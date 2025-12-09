@@ -23,8 +23,8 @@
 #define USE_AP_MODE false
 #define AP_SSID "UWB_TAG_AP"
 #define AP_PASS "12345678"
-#define STA_SSID "iPhone de Nico"
-#define STA_PASS "12345678"
+#define STA_SSID "LunarComms4"
+#define STA_PASS "11223344"
 
 // Server configuration 
 #define HTTP_PORT 80
@@ -32,7 +32,7 @@ AsyncWebServer server(HTTP_PORT);
 AsyncWebSocket ws("/ws");
 
 // MQTT Configuration
-const char* mqtt_server = "172.20.10.5"; 
+const char* mqtt_server = "10.42.0.1"; 
 const int mqtt_port = 1883;
 char status_topic[30];                      
 WiFiClient espClient;
@@ -788,6 +788,11 @@ void setup() {
   SPI.setFrequency(8000000);
   DW3000.hardReset(); delay(200);
   DW3000.softReset(); delay(200);
+
+  // FORCE CHANNEL 5 CONFIGURATION (Override library defaults)
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+  
   DW3000.init();
   DW3000.setupGPIO();
   DW3000.configureAsTX();
