@@ -76,8 +76,8 @@ const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
 
 // Variables for Kalman Filter (Core 1 Local)
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
-float kalman_dist_q = 0.005; 
-float kalman_dist_r = 0.08; 
+float kalman_dist_q = 0.06; 
+float kalman_dist_r = 0.06; 
 
 float kalman_x = 0.0;
 float kalman_y = 0.0;
@@ -100,9 +100,9 @@ bool median_init[NUM_ANCHORS] = {false};
 // ===== GLOBAL ANCHOR POSITIONS (anchors 1-6) =====
 const float anchorsPos[NUM_ANCHORS][3] = {
   {0.0,  0.0,  1.8},   // Anchor 1
-  {0.0,  6.40, 0.8},   // Anchor 2
-  {4,  6.40, 1.8},   // Anchor 3
-  {10.6, 6.40, 0.8},   // Anchor 4
+  {0.0,  6.35, 0.8},   // Anchor 2 (10cm from wall)
+  {4.0,  6.35, 1.8},   // Anchor 3 (10cm from wall)
+  {10.6, 6.35, 0.8},   // Anchor 4 (10cm from wall)
   {10.6, 0.0,  1.8},   // Anchor 5
   {5.5,  0.0,  0.8}    // Anchor 6
 };
@@ -504,7 +504,7 @@ void TaskUWB(void *pvParameters) {
     int ranging_time = 0;
     bool waitingForResponse = false;
     unsigned long timeoutStart = 0;
-    const unsigned long RESPONSE_TIMEOUT = 5;
+    const unsigned long RESPONSE_TIMEOUT = 3;
     int rx_status;
     int fin_de_com = 0;
 
