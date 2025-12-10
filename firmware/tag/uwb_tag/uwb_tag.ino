@@ -23,8 +23,8 @@
 #define USE_AP_MODE false
 #define AP_SSID "UWB_TAG_AP"
 #define AP_PASS "12345678"
-#define STA_SSID "iPhone de Nico"
-#define STA_PASS "12345678"
+#define STA_SSID "LunarComms4"
+#define STA_PASS "11223344"
 
 // Server configuration 
 #define HTTP_PORT 80
@@ -32,7 +32,7 @@ AsyncWebServer server(HTTP_PORT);
 AsyncWebSocket ws("/ws");
 
 // MQTT Configuration
-const char* mqtt_server = "172.20.10.5"; 
+const char* mqtt_server = "10.42.0.1"; 
 const int mqtt_port = 1883;
 char status_topic[30];                      
 WiFiClient espClient;
@@ -76,8 +76,8 @@ const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
 
 // Variables for Kalman Filter (Core 1 Local)
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
-float kalman_dist_q = 0.005; 
-float kalman_dist_r = 0.08; 
+float kalman_dist_q = 0.06; 
+float kalman_dist_r = 0.06; 
 
 float kalman_x = 0.0;
 float kalman_y = 0.0;
@@ -100,9 +100,9 @@ bool median_init[NUM_ANCHORS] = {false};
 // ===== GLOBAL ANCHOR POSITIONS (anchors 1-6) =====
 const float anchorsPos[NUM_ANCHORS][3] = {
   {0.0,  0.0,  1.8},   // Anchor 1
-  {0.0,  6.40, 0.8},   // Anchor 2
-  {4,  6.40, 1.8},   // Anchor 3
-  {10.6, 6.40, 0.8},   // Anchor 4
+  {0.0,  6.35, 0.8},   // Anchor 2 (10cm from wall)
+  {4.0,  6.35, 1.8},   // Anchor 3 (10cm from wall)
+  {10.6, 6.35, 0.8},   // Anchor 4 (10cm from wall)
   {10.6, 0.0,  1.8},   // Anchor 5
   {5.5,  0.0,  0.8}    // Anchor 6
 };
@@ -504,7 +504,7 @@ void TaskUWB(void *pvParameters) {
     int ranging_time = 0;
     bool waitingForResponse = false;
     unsigned long timeoutStart = 0;
-    const unsigned long RESPONSE_TIMEOUT = 5;
+    const unsigned long RESPONSE_TIMEOUT = 3;
     int rx_status;
     int fin_de_com = 0;
 
@@ -788,6 +788,11 @@ void setup() {
   SPI.setFrequency(8000000);
   DW3000.hardReset(); delay(200);
   DW3000.softReset(); delay(200);
+
+  // FORCE CHANNEL 5 CONFIGURATION (Override library defaults)
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+  
   DW3000.init();
   DW3000.setupGPIO();
   DW3000.configureAsTX();

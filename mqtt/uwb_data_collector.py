@@ -22,9 +22,8 @@ from threading import Lock
 
 # ===== OPTIMIZED CONFIGURATIONS =====
 DEFAULT_BROKERS = [
-    ("127.0.0.1", "Local Test")
+    ("10.42.0.1", "Local Test 2")
 ]
-
 # OPTIMIZED: Reduced timeouts to eliminate gaps
 MQTT_CONNECT_TIMEOUT = 1  
 MQTT_KEEPALIVE = 15       
