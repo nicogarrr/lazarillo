@@ -346,14 +346,32 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 // ===== HELPER FUNCTIONS =====
 
 bool invertMatrix4x4(float A[4][4], float A_inv[4][4]) {
+  // Partial pivoting + threshold relative to the largest diagonal: a
+  // degenerate anchor set (e.g. 4 coplanar anchors) makes H_T_W_H singular
+  // and the old fixed 1e-6 test "inverted" it into garbage/NaN positions.
+  float max_diag = 0.0f;
+  for (int i = 0; i < 4; i++) {
+    if (fabs(A[i][i]) > max_diag) max_diag = fabs(A[i][i]);
+  }
+  const float eps = max_diag * 1e-5f;
   for (int i = 0; i < 4; i++) {
     for (int j = 0; j < 4; j++) {
       A_inv[i][j] = (i == j) ? 1.0f : 0.0f;
     }
   }
   for (int i = 0; i < 4; i++) {
+    int piv = i;
+    for (int r = i + 1; r < 4; r++) {
+      if (fabs(A[r][i]) > fabs(A[piv][i])) piv = r;
+    }
+    if (piv != i) {
+      for (int j = 0; j < 4; j++) {
+        float t = A[i][j]; A[i][j] = A[piv][j]; A[piv][j] = t;
+        t = A_inv[i][j]; A_inv[i][j] = A_inv[piv][j]; A_inv[piv][j] = t;
+      }
+    }
     float pivot = A[i][i];
-    if (fabs(pivot) < 1e-6) return false;
+    if (fabs(pivot) < eps) return false;
     for (int j = 0; j < 4; j++) {
       A[i][j] /= pivot;
       A_inv[i][j] /= pivot;
@@ -412,6 +430,15 @@ bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y
       theta[r] += H_T_W_H_inv[r][c] * H_T_W_Y[c];
     }
   }
+  // A near-singular geometry can still "invert" numerically and return
+  // inf/NaN or a point absurdly far outside the anchor volume. Reject it
+  // here: a NaN accepted once poisons the Kalman state (and the 2 s
+  // last-position fallback) until reboot.
+  if (isnan(theta[0]) || isinf(theta[0]) ||
+      isnan(theta[1]) || isinf(theta[1]) ||
+      isnan(theta[2]) || isinf(theta[2]) ||
+      isnan(theta[3]) || isinf(theta[3])) return false;
+  if (fabs(theta[0]) > 50.0f || fabs(theta[1]) > 50.0f || fabs(theta[2]) > 50.0f) return false;
   *x = theta[0]; *y = theta[1]; *z = theta[2];
   return true;
 }
