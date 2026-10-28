@@ -1,0 +1,21 @@
+# TFG UWB - Indoor GPS System for Futsal
+# Essential dependencies for UWB data analysis and visualization
+
+# ===== CORE DATA PROCESSING =====
+pandas>=1.5.0          # Data manipulation and CSV handling
+numpy>=1.21.0           # Numerical computations and arrays
+
+# ===== MQTT CLIENT =====
+paho-mqtt>=1.6.0        # MQTT communication with UWB hardware
+
+# ===== VISUALIZATION =====
+matplotlib>=3.6.0       # Real-time plotting and animation
+
+# ===== MACHINE LEARNING =====
+scikit-learn>=1.1.0     # Gaussian Process Regression for trajectory prediction
+
+# ===== UTILITIES =====
+python-dateutil>=2.8.0
+
+# ===== PERFORMANCE OPTIMIZATION =====
+numba>=0.56.0 

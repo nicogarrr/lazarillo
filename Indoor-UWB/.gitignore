@@ -1,0 +1,43 @@
+# ===== CREDENCIALES SENSIBLES =====
+# Archivo centralizado de credenciales
+common/secrets.h
+# Archivos de credenciales en cualquier ubicación (por compatibilidad)
+secrets.h
+*.credentials
+*.env.local
+
+# ===== PYTHON =====
+__pycache__/
+*.py[cod]
+*.pyc
+.Python
+venv/
+env/
+*.csv
+
+# ===== PLATFORMIO/ARDUINO =====
+.pio/
+.vscode/
+lib/
+
+# ===== COMPILACIÓN =====
+*.bin
+*.elf
+*.map
+
+# ===== LOGS Y TEMPORALES =====
+*.log
+*.tmp
+*.bak
+*~
+
+# ===== SISTEMA =====
+.DS_Store
+Thumbs.db
+
+# ===== DATOS GENERADOS AUTOMÁTICAMENTE =====
+# (uwb_data/ se incluye manualmente con git add -f)
+outputs/
+processed_data/
+*.png 
+uwb_data/
