@@ -8,7 +8,7 @@ No se ha compilado ni ejecutado nada. Las cifras de RuView y Radio-Vision son la
 | Decisión | Efecto en el plan |
 |---|---|
 | 6 o 10 anclas | 6 = hardware ya comprado (README de Indoor-UWB: 6 anclas + 1 tag). 10 = rama `10-anclas`, pedir 4+ placas. El plan funciona con 6; con 10 se añade el experimento E3b (cobertura). |
-| 2D o altura real | 2D = código actual (WLSQ + Kalman en x,y). Altura real exige anclas a distinta altura (geometría no coplanar) y solver 3D. Añade ~2 semanas y el experimento E3c. |
+| 2D o altura real | DECIDIDO por Nico (29 oct): no cerrar en 2D. Hacer fiable la z entra en el alcance del TFM, apoyándose en los repos existentes. Exige anclas a distinta altura (geometría no coplanar) y solver 3D; E3c pasa a ser experimento central. |
 | Borrar rama 9 | Sin impacto en el plan. Antes de borrar, comprobar que no tenga datos (`uwb_data/`) que no estén en main. |
 
 ## 1. Punto de partida
@@ -17,7 +17,7 @@ No se ha compilado ni ejecutado nada. Las cifras de RuView y Radio-Vision son la
 - 6x Makerfabs ESP32 UWB DW3000 (6 anclas + 1 tag), DS-TWR, FreeRTOS dual-core, WLSQ + Kalman, MQTT, CSV, replay y scripts de análisis.
 - Medido (README, 28 nov 2025): ~36 Hz, jitter estático ±10 cm (x) / ±9 cm (y), RMSE caminando ~0,20 m, latencia <25 ms.
 - Medido (analysis_report.txt, 10 dic 2025, punto fijo 3,9 / 2,0 m): error medio 0,184 m, RMSE 0,188 m, CEP95 0,242 m, deriva 10 s: 0,6 cm en x, -3,8 cm en y.
-- Dato de Nico (WhatsApp, 29 oct, no medido por nosotros): x e y muy bien, pero la altura z no era nada fiable. Es el punto de partida para la decisión 2D vs altura real, que sigue siendo suya. Con anclas casi coplanares, z es mal condicionada (GDOP vertical alto), por eso E3c exige anclas a distintas alturas y medir z con verdad-terreno propia.
+- Dato de Nico (WhatsApp, 29 oct, no medido por nosotros): x e y muy bien, pero la altura z no era nada fiable. Es el punto de partida del objetivo z del TFM. Con anclas casi coplanares, z es mal condicionada (GDOP vertical alto), por eso E3c exige anclas a distintas alturas y medir z con verdad-terreno propia.
 - Límites: un solo punto de verdad-terreno, una sala, un tag, sin NLOS ni múltiples personas medidos, sin IMU (rama `15-implementar-imu` sin integrar).
 - Licencia: librería DW3000 bajo GPLv3; el resto sin licencia explícita. Hay que fijar una licencia para el TFM antes de publicar.
 
@@ -50,11 +50,11 @@ No reutilizar: pose de 17 puntos de RuView (no validada y fuera del alcance de l
 
 ### Integración en el repo (condicional)
 
-RuView y Radio-Vision se añadirían como submódulo solo si E4/E5 los usan de verdad. No se añaden ahora. Decisión de Nico (29 oct). Criterio: al llegar a S5 (montaje CSI), si se va a compilar o ejecutar código suyo, se añade entonces como submódulo fijado a un commit; si solo se toman ideas o ADRs, basta citarlos en la bibliografía.
+RuView y Radio-Vision se añadirían como submódulo solo si E4/E5 los usan de verdad. No se añaden ahora. Decisión de Nico (29 oct). Criterio: al llegar a S6 (montaje CSI) o antes si se usa código suyo para z, si se va a compilar o ejecutar código suyo, se añade entonces como submódulo fijado a un commit; si solo se toman ideas o ADRs, basta citarlos en la bibliografía.
 
 ## 3. Pregunta de investigación sugerida
 
-¿Cuánto mejora un sensado RF pasivo barato (CSI ESP32-S3) la robustez de un sistema UWB indoor de bajo coste, sobre todo en NLOS/oclusión y sin tag, comparado con UWB solo?
+¿Se puede hacer fiable la altura z de un sistema UWB indoor de bajo coste (hoy x,y bien, z no fiable) y cuánto aporta un sensado RF pasivo barato (CSI ESP32-S3) a la robustez en NLOS/oclusión, comparado con UWB solo?
 
 Hipótesis: UWB da la posición métrica; CSI da presencia/movimiento sin tag y detecta NLOS. La fusión reduce el error en NLOS y permite seguir sin tag.
 
@@ -66,7 +66,8 @@ Hipótesis: UWB da la posición métrica; CSI da presencia/movimiento sin tag y 
 | E2 | Robustez UWB: LOS vs persona bloqueando vs mueble/pared | Error, outliers, % rangos rechazados | Actual |
 | E3a | Efecto de geometría con 6 anclas (subconjuntos de 4/5/6 anclas) | Error vs nº de anclas, GDOP | Actual |
 | E3b | (si 10 anclas) mismas pruebas con 10 | Ganancia marginal 6→10 | +4 placas |
-| E3c | (si altura real) solver 3D con anclas a 2 alturas | Error z y xy | Re-montaje |
+| E3c (núcleo) | Solver 3D con anclas a ≥2 alturas (p. ej. a 0,3 m y 2,2 m), comparar con la geometría coplanar actual y diagnosticar la z mala (GDOP vertical, sesgo de antena, calibración de delays) | Error z y xy, GDOP | Re-montaje + soportes |
+| E3d | Mejoras de z: restricción de altura conocida del tag, IMU/barómetro, fusión con CSI (ADR-144 como modelo) | Error z | Opcional IMU/barómetro |
 | E4 | CSI solo: detección presencia/movimiento en la misma sala con 2-3 nodos ESP32-S3 (RuView) y con detector de Radio-Vision | AUC/F1 presencia, latencia | +3 ESP32-S3 |
 | E5 | Fusión UWB+CSI: usar CSI para marcar NLOS/oclusión y ajustar la covarianza del Kalman; ADR-144 como referencia | Reducción de error en E2 | Lo anterior |
 | E6 | Opcional: IMU (rama 15) en el tag para continuidad cuando faltan rangos | Error en tramos con pérdida | IMU en tag |
@@ -76,7 +77,7 @@ Protocolo común: mismo cuarto, misma disposición, verdad-terreno marcada, CSVs
 ## 5. Hardware que falta (estimación; precios a confirmar)
 
 - 3x ESP32-S3 para nodos CSI (RuView indica ~9 $/unidad; ya hay S3 en uso según la conversación del 2 oct, confirmar cuántos hay libres).
-- Opcional según decisión: 4x Makerfabs ESP32 UWB DW3000 (para 10 anclas).
+- Para z: soportes/trípodes a dos alturas (necesario). Opcional según decisión: 4x Makerfabs ESP32 UWB DW3000 (para 10 anclas).
 - Metro láser o cinta, trípodes/soportes para anclas a altura fija, router dedicado 2,4 GHz.
 - Opcional: IMU para el tag (MPU6050/BNO055).
 - Para Radio-Vision RAW_DAC: nada que emita en abierto; solo banco con carga ficticia, o usar `WIFI_CERTIFIED`.
@@ -90,7 +91,7 @@ Protocolo común: mismo cuarto, misma disposición, verdad-terreno marcada, CSVs
 | Cumplimiento radio (FCC/ETSI) con el TX raw | Media | Solo `WIFI_CERTIFIED` o banco |
 | Licencias: GPLv3 en DW3000, repo sin licencia, Radio-Vision sin confirmar | Media | Decidir licencia del TFM y registrar atribuciones; el README ya separa los directorios |
 | Dependencias ESP-IDF/toolchains distintas (Arduino IDE vs IDF 5.5) | Media | Dos toolchains separados, sin mezclar firmware |
-| Tiempo: demasiados frentes | Alta | Orden fijo: E1, E2, E3 antes de tocar CSI |
+| Tiempo: demasiados frentes | Alta | Orden fijo: E1, E2, E3 (incluida z) antes de tocar CSI |
 | Reparto de tiempo con GerarAI | Media | Bloques fijos de trabajo; ver calendario |
 
 ## 7. Calendario (relativo; falta la fecha de entrega/defensa)
@@ -101,17 +102,18 @@ Se asume ~12 semanas desde S1. Ajustar cuando se confirme la fecha real.
 |---|---|
 | S1 | Decisiones abiertas cerradas, licencia, plan de sala, pedido de hardware |
 | S2-S3 | E1 línea base UWB multipunto + análisis |
-| S4 | E2 y E3a (NLOS, subconjuntos de anclas) |
-| S5 | Montaje CSI: 3 nodos S3, captura real, calibración |
-| S6-S7 | E4 presencia/movimiento con RuView y Radio-Vision (modo certificado) |
-| S8-S9 | E5 fusión (y E3b/E3c/E6 si se decidieron) |
+| S4 | E2 y E3a (NLOS, subconjuntos de anclas); diagnóstico de por qué z falla hoy |
+| S4-S6 | E3c/E3d: z fiable (prioridad alta, antes que CSI) |
+| S6 | Montaje CSI: 3 nodos S3, captura real, calibración |
+| S7 | E4 presencia/movimiento con RuView y Radio-Vision (modo certificado) |
+| S8-S9 | E5 fusión (y E3b/E6 si se decidieron) |
 | S10 | Análisis estadístico, figuras, comparación final |
 | S11-S12 | Redacción, revisión con tutor, defensa |
 
-Puntos de corte: si en S6 el CSI no da resultados útiles, pasar a plan B (UWB + robustez) y cerrar el CSI como trabajo exploratorio.
+Puntos de corte: si en S7 el CSI no da resultados útiles, pasar a plan B (UWB 3D fiable + robustez) y cerrar el CSI como trabajo exploratorio.
 
 ## 8. Siguiente paso inmediato
 
-1. Nico decide anclas (6/10), 2D/3D y rama 9.
+1. Nico decide anclas (6/10) y rama 9. (2D/3D ya decidido: z entra.)
 2. Ejecutar E1 y subir los CSV a `Indoor-UWB/uwb_data/` con metadatos.
 3. Confirmar fecha de entrega y tutor.
