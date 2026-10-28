@@ -16,6 +16,7 @@ import sys
 FUNCTIONS = [
     "invertMatrix4x4",
     "calculateWLSQPosition",
+    "refineGaussNewton",
     "kalmanFilterDistance",
     "kalmanFilterPosition3D",
     "calculateMedian",

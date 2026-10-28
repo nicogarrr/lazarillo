@@ -92,6 +92,8 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
     float x, y, z;
     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,
                               (float*)dist, (float*)rssi, local_quality)) {
+      refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
+                        (float*)dist, (float*)rssi, local_quality, 1);
       // Smooth Limits
       if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
       if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -351,6 +353,28 @@ int selftest() {
     }
     char buf[96]; snprintf(buf, 96, "%d fuera de cota + %d no finitas en 20000 ciclos", bad, bad_nan);
     check(bad == 0 && bad_nan == 0, "T8 fuzz 20000 ciclos (finito y acotado)", buf);
+  }
+
+  // T10: refinamiento Gauss-Newton - con rangos exactos converge a la
+  // posicion real desde el punto WLSQ y nunca devuelve no-finito
+  {
+    double worst = 0; int fails = 0;
+    for (int t = 0; t < 200; t++) {
+      double px = ux(rng), py = uy(rng), pz = uz(rng);
+      int all[6] = {0,1,2,3,4,5};
+      float d[6], ss[6], qq[6];
+      for (int i = 0; i < 6; i++) { d[i] = (float)dist3(anchorsPos[i], px, py, pz); ss[i] = -60.0f; qq[i] = 1.0f; }
+      float x, y, z;
+      if (!calculateWLSQPosition(all, 6, &x, &y, &z, d, ss, qq)) { fails++; continue; }
+      double e0 = sqrt((x-px)*(x-px) + (y-py)*(y-py) + (z-pz)*(z-pz));
+      if (!refineGaussNewton(all, 6, &x, &y, &z, d, ss, qq, 2)) { fails++; continue; }
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) { fails++; continue; }
+      double e1 = sqrt((x-px)*(x-px) + (y-py)*(y-py) + (z-pz)*(z-pz));
+      if (e1 > worst) worst = e1;
+      (void)e0;
+    }
+    char buf[80]; snprintf(buf, 80, "error max tras GN = %.6f m, fallos=%d", worst, fails);
+    check(worst < 1e-3 && fails == 0, "T10 Gauss-Newton (rangos exactos)", buf);
   }
 
   // T9: anchor que responde con distancia 0 NO debe entrar al solver
