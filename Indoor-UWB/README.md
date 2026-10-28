@@ -6,7 +6,7 @@
 This project is designed to work with **Makerfabs ESP32 UWB** boards.
 
 #### Hardware Used
-* 6x **[ESP32 UWB DW3000](https://www.makerfabs.com/esp32-uwb-dw3000.html)** boards (6 anchors + 1 tag)
+* 7x **[ESP32 UWB DW3000](https://www.makerfabs.com/esp32-uwb-dw3000.html)** boards (6 anchors + 1 tag)
 
 
 
@@ -15,8 +15,8 @@ Firmware Programming
 1. Install Arduino IDE 2.x and add the **ESP32** board package.  
 2. Select **ESP32 WROVER Module** board with PSRAM enabled.  
 3. Compile and upload the following firmware:
-   * `firmware/anchors/anchor_X.ino` (change `X` to 1-6 according to anchor).  
-   * `firmware/tag/uwb_tag.ino` for the mobile tag.
+   * `firmware/anchors/anchor/anchor.ino` — a single firmware for all anchors; set the anchor's unique ID in the line `static int ID_PONG = 5;` (1-6) before uploading to each anchor.
+   * `firmware/tag/uwb_tag/uwb_tag.ino` for the mobile tag.
 4. Configure Wi-Fi network parameters in each file and, if necessary, the anchor identifier (`ID_PONG`).
 
 System Usage
@@ -29,19 +29,19 @@ System Usage
    CSV files will be generated in the `uwb_data/` folder.
 3. After the session, replay the data with:
    ```bash
-   python replay/movement_replay.py --file path/to/file.csv
+   python replay/movement_replay.py path/to/file.csv
    ```
-   The player allows pausing, adjusting speed, and applying filters in real time.
+   (`csv_file` is a positional argument; run it without arguments for interactive file selection.) The player allows pausing, adjusting speed, and applying filters in real time.
 
 4. **Analyze Data**:
    ```bash
-   python uwb_data/analyze_csv.py
+   python analyze_performance.py uwb_data/uwb_positions_XXXXXXXX_XXXXXX.csv --gt-x 3.9 --gt-y 2.0
    ```
-   Provides statistical metrics (jitter, frequency, packet loss) for a selected file.
+   Provides statistical metrics (jitter, frequency, position error against a ground-truth point) and writes `analysis_report.txt`.
 
 5. **Compare Datasets**:
    ```bash
-   python uwb_data/compare_csv.py
+   python scripts/precision_analysis.py before.csv after.csv
    ```
    Compares two CSV files side-by-side to evaluate improvements or changes in configuration.
 
@@ -73,7 +73,8 @@ Data Format
 * Ranging: `uwb_ranging_YYYYMMDD_HHMMSS.csv`  
   * Columns: `Tag_ID,Timestamp_ms,Anchor_ID,Raw_Distance_m,Filtered_Distance_m,Signal_Power_dBm,Anchor_Status`
 * Positions: `uwb_positions_YYYYMMDD_HHMMSS.csv`  
-  * Columns: `timestamp,tag_id,x,y,anchor_1_dist,anchor_2_dist,anchor_3_dist,anchor_4_dist,anchor_5_dist`
+  * Columns: `timestamp,tag_id,x,y,z,anchor_1_dist,anchor_2_dist,anchor_3_dist,anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp`  
+  (Older captures may lack `z` and/or `device_timestamp`.)
 
 System Performance
 ------------------
