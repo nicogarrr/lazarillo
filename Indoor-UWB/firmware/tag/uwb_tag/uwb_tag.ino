@@ -38,8 +38,13 @@ WiFiClient espClient;
 PubSubClient client(espClient);
 
 // ===== TDMA Configuration (INDOOR) =====
-const unsigned long TDMA_CYCLE_MS = 33;  // Target: ~30 Hz
-const unsigned long TDMA_SLOT_DURATION_MS = 33;  // Full cycle for this tag
+// One slot per tag. The cycle must be NUM_TAGS * slot, otherwise
+// (TAG_ID-1)*slot lies outside [0, cycle) and tags with TAG_ID >= 2 never
+// get a slot. Per-tag rate is 1000 / cycle (~15 Hz with 2 tags).
+#define TDMA_NUM_TAGS 2
+static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
+const unsigned long TDMA_SLOT_DURATION_MS = 33;
+const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
 
 // ===== RANGING CONFIGURATION =====
 #define NUM_ANCHORS 6 
