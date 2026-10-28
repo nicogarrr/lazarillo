@@ -28,6 +28,17 @@
 // secrets.h next to this sketch and fill in your values.
 #include "secrets.h"
 
+// OTA updates over WiFi. OFF by default: /data, /ws and MQTT are already
+// unauthenticated on this LAN (documented in PR #5), so OTA gets an explicit
+// opt-in PLUS a password (OTA_PASS in secrets.h). When disabled it adds no
+// code and no attack surface.
+#ifndef ENABLE_OTA
+#define ENABLE_OTA false
+#endif
+#if ENABLE_OTA
+#include <ArduinoOTA.h>
+#endif
+
 // Server configuration 
 #define HTTP_PORT 80
 AsyncWebServer server(HTTP_PORT);
@@ -956,6 +967,12 @@ void TaskComms(void *pvParameters) {
     // internet) with a public pool as fallback. Until synced, utc_s stays 0.
     configTime(0, 0, mqtt_server, "pool.ntp.org");
 
+#if ENABLE_OTA
+    ArduinoOTA.setPassword(OTA_PASS);
+    ArduinoOTA.begin();
+    Serial.println("[OTA] Enabled (password-protected)");
+#endif
+
     // WebServer Setup
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
     server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){ req->send(200, "application/json", getDataJson()); });
@@ -1038,6 +1055,10 @@ void TaskComms(void *pvParameters) {
             }
         }
         client.loop();
+
+#if ENABLE_OTA
+        ArduinoOTA.handle();
+#endif
 
         // 3. WebSocket Broadcast (Throttled)
         if (millis() - lastWsSend > 20) { // 50Hz
