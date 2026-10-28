@@ -66,6 +66,12 @@ int main() {
     CHECK(!isPlausibleDistance(NAN), "dist: NaN rejected");
     CHECK(!isPlausibleDistance(INFINITY), "dist: inf rejected");
 
+    // ---- Low power: can enter on silence and leave on activity ----
+    CHECK(!lowPowerShouldEnter(299999), "lp: 4:59 min of silence -> normal");
+    CHECK(lowPowerShouldEnter(300000), "lp: 5 min of silence -> low power");
+    CHECK(lowPowerShouldExit(true), "lp: any response exits low power");
+    CHECK(!lowPowerShouldExit(false), "lp: silence keeps low power");
+
     // ---- TDMA slots are disjoint and exact for both tags ----
     bool overlap = false; int t1 = 0, t2 = 0;
     for (unsigned long t = 0; t < TDMA_CYCLE_MS; t++) {

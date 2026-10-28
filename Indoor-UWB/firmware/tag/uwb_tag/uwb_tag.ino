@@ -621,6 +621,21 @@ static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
 }
 // END HOST-TESTABLE
 
+// ===== LOW POWER POLICY =====
+// BEGIN HOST-TESTABLE
+// Enter low power after 5 min without ANY anchor answering (e.g. anchors off
+// or all out of range), probe at ~1 Hz while in it, and leave as soon as one
+// anchor responds. The old code could never enter (it counted "having a TDMA
+// slot" as activity, and the slot always exists) and could never leave (it
+// stopped ranging altogether in low power, so no anchor could ever answer).
+static bool lowPowerShouldEnter(unsigned long ms_since_any_response) {
+    return ms_since_any_response >= 300000UL;
+}
+static bool lowPowerShouldExit(bool any_anchor_responded) {
+    return any_anchor_responded;
+}
+// END HOST-TESTABLE
+
 // ===== TASKS =====
 
 // CORE 1: UWB Physics Task
@@ -653,8 +668,8 @@ void TaskUWB(void *pvParameters) {
     for(;;) {
         unsigned long currentMillis = millis();
 
-        // Low Power Logic
-        if (!lowPowerMode && (currentMillis - lastActivityTime >= 300000)) {
+        // Low Power Logic: activity means an anchor actually answered.
+        if (!lowPowerMode && lowPowerShouldEnter(currentMillis - lastActivityTime)) {
             lowPowerMode = true;
             updateInterval = 1000;
         }
@@ -665,8 +680,9 @@ void TaskUWB(void *pvParameters) {
             unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
             bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
 
-            if (is_my_slot && !lowPowerMode) {
-                lastActivityTime = currentMillis;
+            // In low power we still probe (at the 1 Hz updateInterval):
+            // ranging is the only way to notice the anchors came back.
+            if (is_my_slot) {
                 
                 // Reset local status
                 for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
@@ -828,6 +844,14 @@ void TaskUWB(void *pvParameters) {
                         kalman_x = last_valid_position_3d[0];
                         kalman_y = last_valid_position_3d[1];
                         kalman_z = last_valid_position_3d[2];
+                    }
+                }
+
+                if (responding_anchors > 0) {
+                    lastActivityTime = currentMillis;
+                    if (lowPowerShouldExit(true) && lowPowerMode) {
+                        lowPowerMode = false;
+                        updateInterval = 12;
                     }
                 }
 
