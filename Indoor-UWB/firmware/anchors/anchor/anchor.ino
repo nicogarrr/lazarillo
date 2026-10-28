@@ -4,22 +4,26 @@
 static int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
 
 // ===== COMMUNICATION VARIABLES =====
-static int frame_buffer = 0;
 static int rx_status;
-static int tx_status;
 
 // States of the double-sided ranging protocol
 static int curr_stage = 0;
+static unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
 static int t_roundB = 0;
 static int t_replyB = 0;
 static long long rx = 0;
 static long long tx = 0;
 
-// ===== IMPROVED ACTIVITY MANAGEMENT =====
+// ===== ACTIVITY / RECOVERY MANAGEMENT =====
 unsigned long lastSuccessfulActivityTime = 0;
 unsigned long lastDebugOutput = 0;
-const unsigned long ANCHOR_RESET_TIMEOUT_MS = 30000; // 30 seconds
+const unsigned long ANCHOR_RECOVER_TIMEOUT_MS = 30000; // re-arm the receiver after 30 s of silence
 const unsigned long DEBUG_INTERVAL_MS = 10000; // Debug every 10 seconds
+// Longest the anchor stays in stages 1-3 waiting for the next frame of an
+// exchange. The tag abandons an exchange 3 ms after its last frame, so 25 ms
+// of silence means the rest of the exchange is never coming: go back to
+// listening instead of waiting for the 30 s MCU restart.
+const unsigned long STAGE_TIMEOUT_MS = 25;
 
 // ===== PERFORMANCE STATISTICS =====
 struct AnchorStats {
@@ -31,7 +35,6 @@ struct AnchorStats {
 } stats;
 
 // ===== OPTIMIZED CONFIGURATIONS =====
-const unsigned long RX_TIMEOUT_MS = 20; // Optimized for 20Hz Tag (was 100ms)
 const unsigned long RESPONSE_DELAY_US = 50; // Minimum delay between responses
 
 void setup() {
@@ -121,15 +124,35 @@ void loop() {
   }
 }
 
+void setStage(int stage) {
+  curr_stage = stage;
+  stage_entered_ms = millis();
+}
+
 void manageActivity() {
   unsigned long currentTime = millis();
-  
-  // Auto-restart by inactivity
-  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RESET_TIMEOUT_MS) {
-    Serial.println("[AUTO-RESET] Inactivity detected. Restarting anchor...");
+
+  // A frame got lost mid-exchange: go back to listening, no reboot needed.
+  if (curr_stage != 0 && currentTime - stage_entered_ms > STAGE_TIMEOUT_MS) {
+    Serial.printf("[RECOVER] Exchange stuck in stage %d for %lu ms, back to listening\n",
+                  curr_stage, currentTime - stage_entered_ms);
+    stats.timeouts++;
+    resetToStage0();
+  }
+
+  // Long silence: re-arm the receiver. Only restart the MCU when the radio
+  // itself does not answer on SPI (a silent tag is normal, not a fault).
+  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
+    if (!DW3000.checkSPI()) {
+      Serial.println("[ERROR] DW3000 does not answer on SPI. Restarting MCU...");
+      printPerformanceStats();
+      delay(100);
+      ESP.restart();
+    }
+    Serial.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
     printPerformanceStats();
-    delay(100);
-    ESP.restart();
+    lastSuccessfulActivityTime = millis();
+    resetToStage0();
   }
 }
 
@@ -164,7 +187,7 @@ void handleStage0_AwaitRanging() {
       }
       
       // Everything is correct, advance to stage 1
-      curr_stage = 1;
+      setStage(1);
       
     } else {
       Serial.println("[ERROR] Error in stage 0");
@@ -182,8 +205,8 @@ void handleStage1_SendResponse() {
   rx = DW3000.readRXTimestamp();
   tx = DW3000.readTXTimestamp();
   t_replyB = tx - rx;
-  
-  curr_stage = 2;
+
+  setStage(2);
 }
 
 void handleStage2_AwaitSecondResponse() {
@@ -200,7 +223,7 @@ void handleStage2_AwaitSecondResponse() {
       
       if (DW3000.getDestinationID() != ID_PONG) {
         Serial.println("[DEBUG] Destination different in stage 2, cleaning");
-        curr_stage = 4; // Clean and return to stage 0
+        setStage(4); // Clean and return to stage 0
         return;
       }
       
@@ -212,7 +235,7 @@ void handleStage2_AwaitSecondResponse() {
         return;
       }
       
-      curr_stage = 3;
+      setStage(3);
       
     } else {
       Serial.println("[ERROR] Error in stage 2");
@@ -247,7 +270,7 @@ void handleUnknownStage() {
 }
 
 void resetToStage0() {
-  curr_stage = 0;
+  setStage(0);
   DW3000.standardRX();
   
   // Small delay to stabilize
