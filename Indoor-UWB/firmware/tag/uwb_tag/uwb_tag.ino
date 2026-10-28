@@ -1100,6 +1100,16 @@ void setup() {
   // FORCE CHANNEL 5 CONFIGURATION (Override library defaults)
   DW3000.setChannel(CHANNEL_5);
   DW3000.setPreambleCode(9);
+
+  // Antenna delay calibration (NOT SET - intentionally):
+  // the library default TX delay is 0x3FCA and RX is left at 0. A delay
+  // common to all units cancels in DS-TWR, so today's ranges are consistent
+  // with the existing CSV dataset. Setting RX/TX delays changes EVERY
+  // measured distance; only do it with a calibration run at known distances
+  // (e.g. 1/2/3/5 m, solve per-unit delay) and then set BOTH:
+  //   DW3000.setTXAntennaDelay(value); DW3000.setRXAntennaDelay(value);
+  // The OTP 0x0B per-unit factory value is a candidate source (format
+  // undocumented; see DW3000.cpp setRXAntennaDelay note).
   
   DW3000.init();
   DW3000.setupGPIO();

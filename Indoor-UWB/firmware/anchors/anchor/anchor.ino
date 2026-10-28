@@ -105,6 +105,10 @@ void initializeDW3000() {
   DW3000.setChannel(CHANNEL_5);
   DW3000.setPreambleCode(9);
 
+  // Antenna delay: see the note in uwb_tag.ino setup(). Do NOT set values
+  // here without a calibration run - and keep TX/RX policy identical across
+  // all 6 anchors and the tags.
+
   DW3000.init();
   DW3000.setupGPIO();
   DW3000.configureAsTX();
