@@ -43,7 +43,8 @@ struct MockDW3000Class {
     void init() { init_calls++; }
     void setupGPIO() {}
     void configureAsTX() {}
-    bool checkForIDLE() { return true; }
+    bool idle_ok = true;
+    bool checkForIDLE() { return idle_ok; }
     bool checkSPI() { return spi_ok; }
     void setChannel(uint8_t c) { channel_set = c; }
     void setPreambleCode(uint8_t p) { preamble_set = p; }

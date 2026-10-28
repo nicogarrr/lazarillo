@@ -107,6 +107,18 @@ int main() {
     CHECK(!DW3000.sendRTInfo_called, "txfail: no RT info sent");
     CHECK(stats.error_frames == 1, "txfail: counted as error");
 
+    // ---- Case 7: SPI configured at 8 MHz (same as the tag) ----
+    fresh(1000);
+    CHECK(SPI.frequency == 8000000, "spi: 8 MHz configured");
+
+    // ---- Case 8: dead radio at boot backs off 10 s before restarting ----
+    DW3000.reset(); ESP.restarted = false; mock_millis = 1000;
+    DW3000.idle_ok = false;
+    setup();
+    CHECK(ESP.restarted, "bootfail: still restarts (only fix for dead radio)");
+    CHECK(mock_millis - 1000 >= 10000, "bootfail: backs off >= 10 s instead of a <1 s boot loop");
+    DW3000.idle_ok = true;
+
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

@@ -1,3 +1,4 @@
+#include <SPI.h>
 #include "DW3000.h"
 
 // ===== CONFIGURATION OF ANCHOR =====
@@ -54,18 +55,26 @@ void setup() {
 
 void initializeDW3000() {
   DW3000.begin();
+  // Match the tag's SPI speed (it sets 8 MHz). The anchor polls the status
+  // register in a tight loop; at the ~1 MHz default each poll costs ~50 us
+  // vs ~7 us, and that latency lands directly in t_replyB jitter.
+  SPI.setFrequency(8000000);
   DW3000.hardReset();
   delay(10); // Reduced for faster startup (was 100ms)
-  
+
   // Verification with retries
   int retries = 0;
   while (!DW3000.checkForIDLE() && retries < 5) {
     Serial.printf("[WARNING] IDLE check failed, retry %d/5\n", ++retries);
     delay(10); // Reduced retry delay
   }
-  
+
   if (retries >= 5) {
-    Serial.println("[ERROR] DW3000 initialization failed! Restarting...");
+    // Dead radio: the old code restarted instantly, looping the boot every
+    // <1 s forever. Back off so the serial log stays readable and the
+    // power supply is not hammered; the reboot itself is unchanged.
+    Serial.println("[ERROR] DW3000 initialization failed! Restarting in 10 s...");
+    delay(10000);
     ESP.restart();
   }
   
@@ -73,7 +82,8 @@ void initializeDW3000() {
   delay(10); // Reduced (was 100ms)
 
   if (!DW3000.checkForIDLE()) {
-    Serial.println("[ERROR] DW3000 soft reset failed! Restarting...");
+    Serial.println("[ERROR] DW3000 soft reset failed! Restarting in 10 s...");
+    delay(10000);
     ESP.restart();
   }
 
