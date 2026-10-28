@@ -28,10 +28,3 @@ struct MockESP {
     void restart() { restarted = true; printf("[MOCK] ESP.restart() CALLED\n"); }
 };
 static MockESP ESP;
-
-struct MockSPI {
-    long frequency = 1000000; // ESP32 Arduino default
-    void begin() {}
-    void setFrequency(long f) { frequency = f; }
-};
-static MockSPI SPI;

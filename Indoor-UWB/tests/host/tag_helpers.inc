@@ -25,6 +25,15 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
+// Masking the delta to 40 bits survives the wrap; the result must still fit
+// the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
+static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
+    long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
+    if (d < 0 || d > 0x7FFFFFFFLL) return false;
+    *out = (int)d;
+    return true;
+}
 // END HOST-TESTABLE
 // BEGIN HOST-TESTABLE
 // Slot position inside the TDMA cycle. When SNTP has synced the wall clock,
@@ -48,5 +57,33 @@ static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
 static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
     unsigned long slot_start = (unsigned long)(tag_id - 1) * TDMA_SLOT_DURATION_MS;
     return time_in_cycle >= slot_start && time_in_cycle < slot_start + TDMA_SLOT_DURATION_MS;
+}
+// END HOST-TESTABLE
+// BEGIN HOST-TESTABLE
+// NLOS heuristic: when the first path is much weaker than the total received
+// power, the direct ray was attenuated (person/wall in between) and the
+// ranging tends to read LONG. Margin is a Decawave-style rule of thumb to be
+// calibrated against measured data; the factor only DOWNWEIGHTS the anchor
+// in the solver, it never discards it (geometry still beats no geometry).
+#define NLOS_MARGIN_DB 6.0f
+#define NLOS_WEIGHT_FACTOR 0.25f
+static bool isLikelyNLOS(float total_dbm, float first_path_dbm) {
+    return (total_dbm - first_path_dbm) > NLOS_MARGIN_DB;
+}
+static float rangingQuality(float total_dbm, float first_path_dbm) {
+    return isLikelyNLOS(total_dbm, first_path_dbm) ? NLOS_WEIGHT_FACTOR : 1.0f;
+}
+// END HOST-TESTABLE
+// BEGIN HOST-TESTABLE
+// Enter low power after 5 min without ANY anchor answering (e.g. anchors off
+// or all out of range), probe at ~1 Hz while in it, and leave as soon as one
+// anchor responds. The old code could never enter (it counted "having a TDMA
+// slot" as activity, and the slot always exists) and could never leave (it
+// stopped ranging altogether in low power, so no anchor could ever answer).
+static bool lowPowerShouldEnter(unsigned long ms_since_any_response) {
+    return ms_since_any_response >= 300000UL;
+}
+static bool lowPowerShouldExit(bool any_anchor_responded) {
+    return any_anchor_responded;
 }
 // END HOST-TESTABLE
