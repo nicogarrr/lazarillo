@@ -9,6 +9,7 @@ No se reimplementa nada: si el sketch cambia y la extraccion falla, falla aqui
 
 Uso: extract_core.py <ruta/a/uwb_tag.ino> <salida.cpp>
 """
+import os
 import re
 import sys
 
@@ -118,7 +119,11 @@ def main() -> None:
         if not m:
             sys.exit(f"ERROR: no se encontro la declaracion /{pat}/")
         chunks.append(m.group(0).strip())
+    skip_missing = set(filter(None, os.environ.get("EXTRACT_SKIP_MISSING", "").split(",")))
     for fn in FUNCTIONS:
+        if fn in skip_missing and not re.search(r"^[\w].*\b" + re.escape(fn) + r"\s*\(", src, re.MULTILINE):
+            print(f"AVISO: se omite {fn} (ausente en {sketch_path}; EXTRACT_SKIP_MISSING)", file=sys.stderr)
+            continue
         chunks.append(extract_function(src, fn))
 
     has_num_tags = "TDMA_NUM_TAGS" in defines_found or any(

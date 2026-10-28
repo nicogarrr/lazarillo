@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# build_emu.sh - genera los cores (AFTER=firmware actual, BEFORE=snapshot
+# pre-ronda-3) y compila los tests del emulador. Llamado desde run_all.sh.
+set -euo pipefail
+cd "$(dirname "$0")/../.."   # tests/
+mkdir -p generated
+python3 host/extract_core.py ../firmware/tag/uwb_tag/uwb_tag.ino generated/tagA_core_raw.cpp >/dev/null
+EXTRACT_SKIP_MISSING=refineGaussNewton,registerAnchorFailure python3 host/extract_core.py host/emu/firmware_pre_r3/uwb_tag.ino generated/tagB_core_raw.cpp >/dev/null
+sed 's/namespace tag /namespace tagA /' generated/tagA_core_raw.cpp > generated/tagA_core.cpp
+sed 's/namespace tag /namespace tagB /' generated/tagB_core_raw.cpp > generated/tagB_core.cpp
+cp generated/tagA_core_raw.cpp generated/tag_core.cpp
+for i in $(seq 1 12); do sed "s/namespace tag /namespace tagT$i /" generated/tagA_core_raw.cpp > generated/tagT${i}_core.cpp; done
+python3 host/emu/gen_anchor_node.py ../firmware/anchors/anchor/anchor.ino host/emu/anchor_node.h
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/test_emu.cpp -o generated/emu_tests
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/scenarios.cpp -o generated/emu_scenarios

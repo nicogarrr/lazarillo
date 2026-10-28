@@ -175,8 +175,9 @@ int main() {
     const int WARMUP = 30; // transitorio de arranque de los filtros median/Kalman
                            // (en realidad el tag arranca una vez y corre horas)
     for (int cycle = 0; cycle < 150; cycle++) {
-      float dist[NUM_ANCHORS], rssi[NUM_ANCHORS]; int responded_idx[NUM_ANCHORS]; int nresp = 0;
-      float quality[NUM_ANCHORS]; for (int i = 0; i < NUM_ANCHORS; i++) quality[i] = 1.0f; // emulador sin NLOS
+      float dist[NUM_ANCHORS], rssi[NUM_ANCHORS], qual[NUM_ANCHORS];
+      int responded_idx[NUM_ANCHORS]; int nresp = 0;
+      for (int i = 0; i < NUM_ANCHORS; i++) qual[i] = 1.0f;
       for (int i = 0; i < NUM_ANCHORS; i++) {
         double d = range_one_anchor(radio, i + 1);
         radio.advance_ms(4); // el sketch tarda ~4 ms por anchor
@@ -188,7 +189,7 @@ int main() {
       }
       if (nresp >= 4) {
         float x, y, z;
-        if (calculateWLSQPosition(responded_idx, nresp, &x, &y, &z, dist, rssi, quality)) {
+        if (calculateWLSQPosition(responded_idx, nresp, &x, &y, &z, dist, rssi, qual)) {
           kalmanFilterPosition3D(x, y, z);
           if (cycle >= WARMUP) {
             ex += (kalman_x - px) * (kalman_x - px);
