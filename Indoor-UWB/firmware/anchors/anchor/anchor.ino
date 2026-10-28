@@ -71,12 +71,19 @@ void initializeDW3000() {
   
   DW3000.softReset();
   delay(10); // Reduced (was 100ms)
-  
+
   if (!DW3000.checkForIDLE()) {
     Serial.println("[ERROR] DW3000 soft reset failed! Restarting...");
     ESP.restart();
   }
-  
+
+  // Explicit radio config: the tag FORCES channel 5 + preamble code 9, the
+  // anchor used to rely on the library defaults (which today coincide).
+  // If the library default ever changes, anchors and tag go radio-deaf with
+  // no error anywhere. Cheap to say it out loud.
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+
   DW3000.init();
   DW3000.setupGPIO();
   DW3000.configureAsTX();
