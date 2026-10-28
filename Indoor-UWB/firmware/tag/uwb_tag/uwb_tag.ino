@@ -17,6 +17,7 @@
 #include <freertos/task.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
+#include <esp_task_wdt.h>
 
 // ===== TAG IDENTIFICATION =====
 #define TAG_ID 1 
@@ -665,6 +666,13 @@ static bool lowPowerShouldExit(bool any_anchor_responded) {
 void TaskUWB(void *pvParameters) {
     Serial.println("[Core 1] UWB Task Started");
 
+    // Subscribe to the Task Watchdog (already running for loopTask in
+    // Arduino). If the radio state machine ever wedges (the library has
+    // unbounded wait loops, e.g. init()'s IDLE waits), the TWDT panics and
+    // reboots instead of hanging the positioning silently. No-op if the
+    // TWDT is disabled in sdkconfig.
+    esp_task_wdt_add(nullptr);
+
     // Local variables for this task
     float local_anchor_distance[NUM_ANCHORS] = {0};
     float local_pot_sig[NUM_ANCHORS] = {0};
@@ -693,6 +701,7 @@ void TaskUWB(void *pvParameters) {
 
     for(;;) {
         unsigned long currentMillis = millis();
+        esp_task_wdt_reset();
 
         // Low Power Logic: activity means an anchor actually answered.
         if (!lowPowerMode && lowPowerShouldEnter(currentMillis - lastActivityTime)) {
