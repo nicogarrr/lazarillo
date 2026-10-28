@@ -57,6 +57,8 @@ float global_pot_sig[NUM_ANCHORS] = {0};
 float global_tagPositionX = 0.0;
 float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
+bool global_fix_valid = false;
+unsigned long global_fix_age_ms = 0xFFFFFFFFUL;
 
 // Queue for Inter-Core Communication
 struct TagDataPacket {
@@ -68,6 +70,8 @@ struct TagDataPacket {
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
+    bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
+    unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
 };
 QueueHandle_t uwbQueue;
 
@@ -445,6 +449,8 @@ String getDataJson() {
       positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
       positionObject["y"] = isnan(global_tagPositionY) || isinf(global_tagPositionY) ? 0.0 : global_tagPositionY;
       positionObject["z"] = isnan(global_tagPositionZ) || isinf(global_tagPositionZ) ? 0.0 : global_tagPositionZ;
+      doc["fix_valid"] = global_fix_valid;
+      if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
       xSemaphoreGive(dataMutex);
   } else {
       // Failed to take mutex, return empty or old data
@@ -638,6 +644,7 @@ void TaskUWB(void *pvParameters) {
                     if(local_anchor_responded[k]) responded_idx[responding_anchors++] = k;
                 }
 
+                bool fix_ok = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
                     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
@@ -651,6 +658,7 @@ void TaskUWB(void *pvParameters) {
                         if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; } // Floor fix
 
                         last_wlsq_time = millis();
+                        fix_ok = true;
                         last_valid_position_3d[0] = kalman_x;
                         last_valid_position_3d[1] = kalman_y;
                         last_valid_position_3d[2] = kalman_z;
@@ -669,6 +677,10 @@ void TaskUWB(void *pvParameters) {
                 packet.y = kalman_y;
                 packet.z = kalman_z;
                 packet.timestamp = millis();
+                // x/y/z may be the last known position, not a new measurement:
+                // consumers must check fix_valid / fix_age_ms.
+                packet.fix_valid = fix_ok;
+                packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
                     packet.anchor_rssi[i] = local_pot_sig[i];
@@ -726,6 +738,8 @@ void TaskComms(void *pvParameters) {
                 global_tagPositionX = packet.x;
                 global_tagPositionY = packet.y;
                 global_tagPositionZ = packet.z;
+                global_fix_valid = packet.fix_valid;
+                global_fix_age_ms = packet.fix_age_ms;
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
@@ -738,6 +752,8 @@ void TaskComms(void *pvParameters) {
                 StaticJsonDocument<512> doc;
                 doc["tag_id"] = TAG_ID;
                 doc["timestamp_ms"] = packet.timestamp;
+                doc["fix_valid"] = packet.fix_valid;
+                if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
                 
                 JsonObject position = doc.createNestedObject("position");
                 position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
