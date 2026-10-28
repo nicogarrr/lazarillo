@@ -58,6 +58,11 @@ float global_tagPositionX = 0.0;
 float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
 bool global_fix_valid = false;
+uint32_t global_seq = 0;
+float global_sigma[3] = {0, 0, 0};
+// Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
+uint32_t boot_id = 0;
+uint32_t tx_seq = 0;
 unsigned long global_fix_age_ms = 0xFFFFFFFFUL;
 
 // Queue for Inter-Core Communication
@@ -70,6 +75,8 @@ struct TagDataPacket {
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
+    uint32_t seq;                   // increments per published packet, resets on reboot
+    float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
     bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
     unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
 };
@@ -434,7 +441,7 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
 
 // Generate data in JSON format (Thread-Safe Reading)
 String getDataJson() {
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -449,6 +456,14 @@ String getDataJson() {
       positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
       positionObject["y"] = isnan(global_tagPositionY) || isinf(global_tagPositionY) ? 0.0 : global_tagPositionY;
       positionObject["z"] = isnan(global_tagPositionZ) || isinf(global_tagPositionZ) ? 0.0 : global_tagPositionZ;
+      // /data and /ws: position in m, anchor dist in cm (legacy, kept for the web UI).
+      // MQTT is all metres. Units are now explicit so nobody has to guess.
+      JsonObject units = doc.createNestedObject("units");
+      units["position"] = "m"; units["dist"] = "cm";
+      doc["seq"] = global_seq;
+      doc["boot_id"] = boot_id;
+      JsonArray sg = doc.createNestedArray("sigma_m");
+      for (int k = 0; k < 3; k++) sg.add(global_sigma[k]);
       doc["fix_valid"] = global_fix_valid;
       if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
       xSemaphoreGive(dataMutex);
@@ -680,6 +695,10 @@ void TaskUWB(void *pvParameters) {
                 // x/y/z may be the last known position, not a new measurement:
                 // consumers must check fix_valid / fix_age_ms.
                 packet.fix_valid = fix_ok;
+                packet.seq = ++tx_seq;
+                packet.sigma[0] = sqrtf(kalman_p_x);
+                packet.sigma[1] = sqrtf(kalman_p_y);
+                packet.sigma[2] = sqrtf(kalman_p_z);
                 packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
@@ -739,6 +758,8 @@ void TaskComms(void *pvParameters) {
                 global_tagPositionY = packet.y;
                 global_tagPositionZ = packet.z;
                 global_fix_valid = packet.fix_valid;
+                global_seq = packet.seq;
+                for (int k = 0; k < 3; k++) global_sigma[k] = packet.sigma[k];
                 global_fix_age_ms = packet.fix_age_ms;
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
@@ -749,9 +770,14 @@ void TaskComms(void *pvParameters) {
 
             // MQTT Publish
             if (client.connected()) {
-                StaticJsonDocument<512> doc;
+                StaticJsonDocument<1024> doc;
                 doc["tag_id"] = TAG_ID;
-                doc["timestamp_ms"] = packet.timestamp;
+                doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
+                doc["seq"] = packet.seq;
+                doc["boot_id"] = boot_id;
+                doc["units"] = "m";
+                JsonArray sg = doc.createNestedArray("sigma_m");
+                for (int k = 0; k < 3; k++) sg.add(packet.sigma[k]);
                 doc["fix_valid"] = packet.fix_valid;
                 if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
                 
@@ -765,7 +791,7 @@ void TaskComms(void *pvParameters) {
                     }
                 }
 
-                char buffer[512];
+                char buffer[1024];
                 size_t n = serializeJson(doc, buffer);
                 client.publish(status_topic, buffer, n);
             }
@@ -797,6 +823,7 @@ void TaskComms(void *pvParameters) {
 
 void setup() {
   Serial.begin(115200);
+  boot_id = esp_random();
   
   // Init Mutex & Queue
   dataMutex = xSemaphoreCreateMutex();
