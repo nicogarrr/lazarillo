@@ -544,6 +544,62 @@ float calculateMedian(float new_val, int anchor_idx) {
     return sorted[MEDIAN_WINDOW_SIZE / 2];
 }
 
+// ===== RANGING FRAME VALIDATION =====
+// BEGIN HOST-TESTABLE
+// Sanity bounds for one ranging result. The room diagonal is ~12.4 m, so
+// 30 m is generous. Values outside (0.2, 30) m - including the 0.0 that a
+// failed/garbage exchange produced - are radio/protocol garbage. Feeding
+// them into the filters was bad enough; worse, calculateWLSQPosition gives
+// d=0 the HIGHEST weight (1/(d^2+0.1) = 10) and such anchors still counted
+// as 'responded', so one corrupt ranging dragged the whole fix.
+static bool isPlausibleDistance(float d) {
+    return d > 0.2f && d < 30.0f;
+}
+
+// A frame may only advance the exchange if it is exactly the stage we are
+// waiting for. With 2 tags in the air, frames from the OTHER tag's exchange
+// (its polls carry the same destination anchor ID, its finals arrive while we
+// wait for a report) used to be accepted as ours: stage 1 accepted any
+// non-error frame with matching destination (another tag's POLL qualifies!)
+// and stage 3 accepted any non-error frame at all (another tag's FINAL
+// qualifies, and ds_processRTInfo then read t_roundB/t_replyB out of a
+// 4-byte frame). That mixed two exchanges and fed garbage timestamps into
+// the median/Kalman filters.
+static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expected_dest) {
+    if (rx_status != 1) return false; // 0 = no frame yet, 2 = RX error
+    if (DW3000.ds_isErrorFrame()) return false;
+    if (DW3000.ds_getStage() != expected_stage) return false;
+    if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
+    return true;
+}
+// END HOST-TESTABLE
+
+// ===== TDMA SLOT POSITION =====
+// BEGIN HOST-TESTABLE
+// Slot position inside the TDMA cycle. When SNTP has synced the wall clock,
+// derive it from epoch milliseconds: two tags then share the cycle phase no
+// matter when each one booted. With the old millis() basis the phase came
+// from each boot instant - nothing aligns two boots, and crystal drift
+// (~20-50 ppm, i.e. ~2-6 ms/hour on a 33 ms slot) walks the slots into each
+// other. While unsynced it falls back to millis() (documented as NOT
+// synchronized between tags). SNTP accuracy on a LAN (order of ms) is far
+// below the 33 ms slot width, so sync jitter cannot flip a slot.
+static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_sec > 1700000000L) { // same "synced" criterion as utc_s
+        uint64_t epoch_ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
+        return (unsigned long)(epoch_ms % TDMA_CYCLE_MS);
+    }
+    return fallback_millis % TDMA_CYCLE_MS;
+}
+
+static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
+    unsigned long slot_start = (unsigned long)(tag_id - 1) * TDMA_SLOT_DURATION_MS;
+    return time_in_cycle >= slot_start && time_in_cycle < slot_start + TDMA_SLOT_DURATION_MS;
+}
+// END HOST-TESTABLE
+
 // ===== TASKS =====
 
 // CORE 1: UWB Physics Task
@@ -566,6 +622,7 @@ void TaskUWB(void *pvParameters) {
     const unsigned long RESPONSE_TIMEOUT = 3;
     int rx_status;
     int fin_de_com = 0;
+    int consecutive_timeouts = 0; // across anchors: a full sweep of failures means a wedged radio
 
     unsigned long lastUpdate = millis();
     unsigned long lastActivityTime = millis();
@@ -584,10 +641,8 @@ void TaskUWB(void *pvParameters) {
         if (currentMillis - lastUpdate >= updateInterval) {
             lastUpdate = currentMillis;
             
-            unsigned long time_in_cycle = currentMillis % TDMA_CYCLE_MS;
-            unsigned long assigned_slot_start = (TAG_ID - 1) * TDMA_SLOT_DURATION_MS;
-            unsigned long assigned_slot_end = assigned_slot_start + TDMA_SLOT_DURATION_MS;
-            bool is_my_slot = (time_in_cycle >= assigned_slot_start && time_in_cycle < assigned_slot_end);
+            unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
+            bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
 
             if (is_my_slot && !lowPowerMode) {
                 lastActivityTime = currentMillis;
@@ -606,6 +661,14 @@ void TaskUWB(void *pvParameters) {
                         }
                     }
 
+                    // A slow anchor (or its recovery) may have eaten the rest
+                    // of our slot: stop before transmitting in the NEXT tag's
+                    // slot. The remaining anchors are simply not ranged this
+                    // cycle (their last filtered value is published).
+                    if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
+                        break;
+                    }
+
                     DW3000.setDestinationID(ID_PONG[ii]);
                     fin_de_com = 0;
                     curr_stage = 0;
@@ -615,12 +678,25 @@ void TaskUWB(void *pvParameters) {
                         // Timeout Logic
                         if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
                             anchor_fail_count[ii]++;
+                            consecutive_timeouts++;
                             if (anchor_fail_count[ii] >= MAX_FAILURES) {
                                 anchor_is_active[ii] = false;
                                 anchor_inactive_ts[ii] = millis();
                                 anchor_fail_count[ii] = 0;
                             }
-                            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            // Light recovery first: clear status + re-arm RX is
+                            // enough after a lost frame. The old full
+                            // softReset+init costs 300+ ms (softReset has a
+                            // 100 ms delay, init() 200 ms + IDLE waits) - ten
+                            // TDMA slots lost per single timeout. Escalate to
+                            // the full re-init only when a whole sweep fails,
+                            // which points to a wedged radio, not a lost frame.
+                            if (consecutive_timeouts >= NUM_ANCHORS) {
+                                consecutive_timeouts = 0;
+                                DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            } else {
+                                DW3000.clearSystemStatus(); DW3000.standardRX();
+                            }
                             local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
                             fin_de_com = 1; break;
                         }
@@ -635,15 +711,15 @@ void TaskUWB(void *pvParameters) {
                             case 1: // Wait for Response
                                 if (rx_status = DW3000.receivedFrameSucc()) {
                                     DW3000.clearSystemStatus();
-                                    if ((rx_status == 1) && (DW3000.getDestinationID() == ID_PONG[ii]) && !DW3000.ds_isErrorFrame()) {
+                                    if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
                                         curr_stage = 2; waitingForResponse = false;
-                                    } else {
-                                        // Error
-                                        anchor_fail_count[ii]++;
-                                        if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
-                                        DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
-                                        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; fin_de_com = 1;
                                     }
+                                    // Any other frame (the other tag's traffic,
+                                    // an error frame, a wrong stage) is ignored
+                                    // here: RESPONSE_TIMEOUT above handles the
+                                    // failure. Before, a foreign frame counted
+                                    // as an anchor failure AND triggered a
+                                    // 300+ ms full radio re-init.
                                 }
                                 break;
                             case 2: // Send Final
@@ -655,32 +731,40 @@ void TaskUWB(void *pvParameters) {
                             case 3: // Wait for Report
                                 if (rx_status = DW3000.receivedFrameSucc()) {
                                     DW3000.clearSystemStatus();
-                                    if (rx_status == 1 && !DW3000.ds_isErrorFrame()) {
+                                    if (isExpectedRangingFrame(rx_status, 4, -1)) {
                                         clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
-                                    } else {
-                                        // Error
-                                        anchor_fail_count[ii]++;
-                                        if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
-                                        DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
-                                        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; fin_de_com = 1;
                                     }
+                                    // Same as stage 1: ignore foreign/late
+                                    // frames, let RESPONSE_TIMEOUT fail the
+                                    // exchange. (The RT report carries
+                                    // destination 0 by library design, so only
+                                    // the stage identifies it.)
                                 }
                                 break;
                             case 4: // Calculate
                                 ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
                                 float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
                                 local_pot_sig[ii] = DW3000.getSignalStrength();
-                                local_anchor_responded[ii] = true;
-                                anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
 
-                                if (distance_meters > 0) {
+                                if (isPlausibleDistance(distance_meters)) {
+                                    local_anchor_responded[ii] = true;
+                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+                                    consecutive_timeouts = 0;
+
                                     // 1. Apply Median Filter (Remove Glitches)
                                     float median_dist = calculateMedian(distance_meters, ii);
-                                    
+
                                     // 2. Apply Kalman Filter (Smooth Noise)
                                     local_anchor_distance[ii] = kalmanFilterDistance(median_dist, ii);
                                 } else {
+                                    // Garbage ranging: exclude it from the fix
+                                    // (before it stayed 'responded' with d=0,
+                                    // the maximum solver weight) and count it
+                                    // as a failed exchange for skip logic.
+                                    local_anchor_responded[ii] = false;
                                     local_anchor_distance[ii] = 0;
+                                    anchor_fail_count[ii]++;
+                                    if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
                                 }
                                 fin_de_com = 1;
                                 break;

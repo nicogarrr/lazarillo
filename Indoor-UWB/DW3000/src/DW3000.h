@@ -34,7 +34,7 @@ class DW3000Class {
 		static void setupGPIO();
 
 		// Double-Sided Ranging
-		static void ds_sendFrame(int stage);
+		static bool ds_sendFrame(int stage); // false if the chip never reported TX done
 		static void ds_sendRTInfo(int t_roundB, int t_replyB);
 		static int  ds_processRTInfo(int t_roundA, int t_replyA, int t_roundB, int t_replyB, int clock_offset);
 		static int  ds_getStage();

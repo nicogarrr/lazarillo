@@ -4,22 +4,26 @@
 static int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
 
 // ===== COMMUNICATION VARIABLES =====
-static int frame_buffer = 0;
 static int rx_status;
-static int tx_status;
 
 // States of the double-sided ranging protocol
 static int curr_stage = 0;
+static unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
 static int t_roundB = 0;
 static int t_replyB = 0;
 static long long rx = 0;
 static long long tx = 0;
 
-// ===== IMPROVED ACTIVITY MANAGEMENT =====
+// ===== ACTIVITY / RECOVERY MANAGEMENT =====
 unsigned long lastSuccessfulActivityTime = 0;
 unsigned long lastDebugOutput = 0;
-const unsigned long ANCHOR_RESET_TIMEOUT_MS = 30000; // 30 seconds
+const unsigned long ANCHOR_RECOVER_TIMEOUT_MS = 30000; // re-arm the receiver after 30 s of silence
 const unsigned long DEBUG_INTERVAL_MS = 10000; // Debug every 10 seconds
+// Longest the anchor stays in stages 1-3 waiting for the next frame of an
+// exchange. The tag abandons an exchange 3 ms after its last frame, so 25 ms
+// of silence means the rest of the exchange is never coming: go back to
+// listening instead of waiting for the 30 s MCU restart.
+const unsigned long STAGE_TIMEOUT_MS = 25;
 
 // ===== PERFORMANCE STATISTICS =====
 struct AnchorStats {
@@ -31,7 +35,6 @@ struct AnchorStats {
 } stats;
 
 // ===== OPTIMIZED CONFIGURATIONS =====
-const unsigned long RX_TIMEOUT_MS = 20; // Optimized for 20Hz Tag (was 100ms)
 const unsigned long RESPONSE_DELAY_US = 50; // Minimum delay between responses
 
 void setup() {
@@ -42,7 +45,7 @@ void setup() {
   
   initializeDW3000();
   
-  Serial.println("> ANCHOR 1 OPTIMIZED - Double-sided PONG v2.0 <");
+  Serial.printf("> ANCHOR %d - Double-sided PONG v2.1 <\n", ID_PONG);
   Serial.println("[INFO] Setup completed. Ready for ranging.");
   
   lastSuccessfulActivityTime = millis();
@@ -68,12 +71,19 @@ void initializeDW3000() {
   
   DW3000.softReset();
   delay(10); // Reduced (was 100ms)
-  
+
   if (!DW3000.checkForIDLE()) {
     Serial.println("[ERROR] DW3000 soft reset failed! Restarting...");
     ESP.restart();
   }
-  
+
+  // Explicit radio config: the tag FORCES channel 5 + preamble code 9, the
+  // anchor used to rely on the library defaults (which today coincide).
+  // If the library default ever changes, anchors and tag go radio-deaf with
+  // no error anywhere. Cheap to say it out loud.
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+
   DW3000.init();
   DW3000.setupGPIO();
   DW3000.configureAsTX();
@@ -121,15 +131,35 @@ void loop() {
   }
 }
 
+void setStage(int stage) {
+  curr_stage = stage;
+  stage_entered_ms = millis();
+}
+
 void manageActivity() {
   unsigned long currentTime = millis();
-  
-  // Auto-restart by inactivity
-  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RESET_TIMEOUT_MS) {
-    Serial.println("[AUTO-RESET] Inactivity detected. Restarting anchor...");
+
+  // A frame got lost mid-exchange: go back to listening, no reboot needed.
+  if (curr_stage != 0 && currentTime - stage_entered_ms > STAGE_TIMEOUT_MS) {
+    Serial.printf("[RECOVER] Exchange stuck in stage %d for %lu ms, back to listening\n",
+                  curr_stage, currentTime - stage_entered_ms);
+    stats.timeouts++;
+    resetToStage0();
+  }
+
+  // Long silence: re-arm the receiver. Only restart the MCU when the radio
+  // itself does not answer on SPI (a silent tag is normal, not a fault).
+  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
+    if (!DW3000.checkSPI()) {
+      Serial.println("[ERROR] DW3000 does not answer on SPI. Restarting MCU...");
+      printPerformanceStats();
+      delay(100);
+      ESP.restart();
+    }
+    Serial.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
     printPerformanceStats();
-    delay(100);
-    ESP.restart();
+    lastSuccessfulActivityTime = millis();
+    resetToStage0();
   }
 }
 
@@ -139,8 +169,7 @@ void handleStage0_AwaitRanging() {
   
   if (rx_status = DW3000.receivedFrameSucc()) {
     DW3000.clearSystemStatus();
-    stats.total_requests++;
-    
+
     if (rx_status == 1) {
       if (DW3000.ds_isErrorFrame()) {
         Serial.println("[WARNING] Error frame detected, returning to stage 0");
@@ -148,12 +177,13 @@ void handleStage0_AwaitRanging() {
         resetToStage0();
         return;
       }
-      
+
       if (DW3000.getDestinationID() != ID_PONG) {
-        // Not
+        // Not for this anchor: ignore it completely (do not count it either).
         DW3000.standardRX();
         return;
       }
+      stats.total_requests++; // only frames addressed to THIS anchor
       
       if (DW3000.ds_getStage() != 1) {
         Serial.printf("[WARNING] Incorrect stage received: %d\n", DW3000.ds_getStage());
@@ -164,7 +194,7 @@ void handleStage0_AwaitRanging() {
       }
       
       // Everything is correct, advance to stage 1
-      curr_stage = 1;
+      setStage(1);
       
     } else {
       Serial.println("[ERROR] Error in stage 0");
@@ -177,13 +207,20 @@ void handleStage0_AwaitRanging() {
 
 void handleStage1_SendResponse() {
   DW3000.setDestinationID(ID_PONG);
-  DW3000.ds_sendFrame(2);
-  
+  if (!DW3000.ds_sendFrame(2)) {
+    // TX never completed: without this check the anchor used to read stale
+    // timestamps and wait in stage 2 for a frame nobody would send.
+    Serial.println("[ERROR] Response TX failed, back to listening");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
+
   rx = DW3000.readRXTimestamp();
   tx = DW3000.readTXTimestamp();
   t_replyB = tx - rx;
-  
-  curr_stage = 2;
+
+  setStage(2);
 }
 
 void handleStage2_AwaitSecondResponse() {
@@ -200,7 +237,7 @@ void handleStage2_AwaitSecondResponse() {
       
       if (DW3000.getDestinationID() != ID_PONG) {
         Serial.println("[DEBUG] Destination different in stage 2, cleaning");
-        curr_stage = 4; // Clean and return to stage 0
+        setStage(4); // Clean and return to stage 0
         return;
       }
       
@@ -212,7 +249,7 @@ void handleStage2_AwaitSecondResponse() {
         return;
       }
       
-      curr_stage = 3;
+      setStage(3);
       
     } else {
       Serial.println("[ERROR] Error in stage 2");
@@ -247,7 +284,7 @@ void handleUnknownStage() {
 }
 
 void resetToStage0() {
-  curr_stage = 0;
+  setStage(0);
   DW3000.standardRX();
   
   // Small delay to stabilize
@@ -256,13 +293,15 @@ void resetToStage0() {
 
 void printPerformanceStats() {
   unsigned long uptime = millis() - stats.uptime_start;
-  float success_rate = stats.total_requests > 0 ? 
+  float success_rate = stats.total_requests > 0 ?
     (float)stats.successful_responses / stats.total_requests * 100.0 : 0.0;
-  
-  Serial.println("\n=== ANCHOR 1 STATISTICS ===");
-  Serial.printf("Success rate: %.1f%%\n", success_rate);
+
+  Serial.printf("\n=== ANCHOR %d STATISTICS ===\n", ID_PONG);
+  Serial.printf("Success rate: %.1f%% (%lu/%lu)\n", success_rate,
+                stats.successful_responses, stats.total_requests);
   Serial.printf("Frames with error: %lu\n", stats.error_frames);
   Serial.printf("Timeouts: %lu\n", stats.timeouts);
+  Serial.printf("Uptime: %lu s\n", uptime / 1000);
   Serial.printf("Last activity: %lu ms ago\n", millis() - lastSuccessfulActivityTime);
   Serial.println("================================\n");
-} 
+}

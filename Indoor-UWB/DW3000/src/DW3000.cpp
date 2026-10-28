@@ -349,7 +349,7 @@ void DW3000Class::setupGPIO() {
  @param stage Double-sided Ranging is more complicated than regular single-sided Ranging. Therefore,
               stages were introduced to make sure that the right frames get received at the right time. stage is a 3 bit int.
 */
-void DW3000Class::ds_sendFrame(int stage) {
+bool DW3000Class::ds_sendFrame(int stage) {
     setMode(1);
     write(0x14, 0x01, sender & 0xFF);
     write(0x14, 0x02, destination & 0xFF);
@@ -358,16 +358,13 @@ void DW3000Class::ds_sendFrame(int stage) {
 
     TXInstantRX(); //Await response
 
-    bool error = true;
     for (int i = 0; i < 50; i++) {
         if (sentFrameSucc()) {
-            error = false;
-            break;
+            return true;
         }
     };
-    if (error) {
-        Serial.println("[ERROR] Could not send frame successfully!");
-    }
+    Serial.println("[ERROR] Could not send frame successfully!");
+    return false;
 }
 
 /*
