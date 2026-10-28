@@ -207,8 +207,15 @@ void handleStage0_AwaitRanging() {
 
 void handleStage1_SendResponse() {
   DW3000.setDestinationID(ID_PONG);
-  DW3000.ds_sendFrame(2);
-  
+  if (!DW3000.ds_sendFrame(2)) {
+    // TX never completed: without this check the anchor used to read stale
+    // timestamps and wait in stage 2 for a frame nobody would send.
+    Serial.println("[ERROR] Response TX failed, back to listening");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
+
   rx = DW3000.readRXTimestamp();
   tx = DW3000.readTXTimestamp();
   t_replyB = tx - rx;
