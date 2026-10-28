@@ -36,6 +36,10 @@
 #include <string>
 #include <vector>
 
+// Reloj del harness: el codigo extraido usa millis() (p.ej. registerAnchorFailure)
+static unsigned long g_now_ms = 0;
+static unsigned long millis() { return g_now_ms; }
+
 #include "tag_core.cpp"
 
 using namespace tag;
@@ -145,7 +149,8 @@ static CycleOut run_cycle(const float* raw_dist, const float* raw_rssi, const in
     } else {
       // Timeout, trama erronea o distancia implausible (p.ej. d=0): mismo
       // camino que el sketch (registerAnchorFailure, extraido verbatim)
-      registerAnchorFailure(ii, now_ms);
+      g_now_ms = now_ms;
+      registerAnchorFailure(ii);
       dist[ii] = 0; rssi[ii] = -120.0f;
     }
   }
