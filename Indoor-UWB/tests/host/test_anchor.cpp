@@ -107,6 +107,14 @@ int main() {
     CHECK(!DW3000.sendRTInfo_called, "txfail: no RT info sent");
     CHECK(stats.error_frames == 1, "txfail: counted as error");
 
+    // ---- Case 6c: wrong-stage frame -> back to listening, NOTHING on air ----
+    fresh(1000);
+    DW3000.inject({1, 5, 3, false});   // a final, while we wait for a poll
+    loop();
+    CHECK(curr_stage == 0, "noframe: still listening after wrong stage");
+    CHECK(stats.error_frames == 1, "noframe: counted");
+    CHECK(DW3000.errorFrames_sent == 0, "noframe: no error frame emitted");
+
     // ---- Case 6b: timings across the 40-bit timestamp wrap ----
     fresh(1000);
     DW3000.inject({1, 5, 1, false});

@@ -207,8 +207,11 @@ void handleStage0_AwaitRanging() {
       stats.total_requests++; // only frames addressed to THIS anchor
       
       if (DW3000.ds_getStage() != 1) {
+        // Wrong stage for us: just go back to listening. We used to emit an
+        // error frame here, but that is extra airtime in someone else's TDMA
+        // slot, and the tag resolves a broken exchange with its own 3 ms
+        // timeout (it now ignores error frames anyway).
         Serial.printf("[WARNING] Incorrect stage received: %d\n", DW3000.ds_getStage());
-        DW3000.ds_sendErrorFrame();
         stats.error_frames++;
         resetToStage0();
         return;
@@ -270,7 +273,6 @@ void handleStage2_AwaitSecondResponse() {
       
       if (DW3000.ds_getStage() != 3) {
         Serial.printf("[WARNING] Incorrect stage in stage 2: %d\n", DW3000.ds_getStage());
-        DW3000.ds_sendErrorFrame();
         stats.error_frames++;
         resetToStage0();
         return;
