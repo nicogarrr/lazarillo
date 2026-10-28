@@ -66,6 +66,7 @@ float global_sigma[3] = {0, 0, 0};
 uint32_t boot_id = 0;
 uint32_t tx_seq = 0;
 unsigned long global_fix_age_ms = 0xFFFFFFFFUL;
+bool global_z_clamped = false;
 
 // Queue for Inter-Core Communication
 struct TagDataPacket {
@@ -83,6 +84,7 @@ struct TagDataPacket {
     float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
     bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
     unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
+    bool z_clamped;                 // true if the floor fix forced z to 1.0 m this cycle (z is NOT a measurement)
 };
 QueueHandle_t uwbQueue;
 
@@ -497,6 +499,7 @@ String getDataJson() {
       for (int k = 0; k < 3; k++) sg.add(global_sigma[k]);
       doc["fix_valid"] = global_fix_valid;
       if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
+      doc["z_clamped"] = global_z_clamped;
       xSemaphoreGive(dataMutex);
   } else {
       // Failed to take mutex, return empty or old data
@@ -691,6 +694,7 @@ void TaskUWB(void *pvParameters) {
                 }
 
                 bool fix_ok = false;
+                bool z_clamped = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
                     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
@@ -700,8 +704,8 @@ void TaskUWB(void *pvParameters) {
                         if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
 
                         kalmanFilterPosition3D(x, y, z);
-                        
-                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; } // Floor fix
+
+                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix (z forced, not measured)
 
                         last_wlsq_time = millis();
                         fix_ok = true;
@@ -726,6 +730,7 @@ void TaskUWB(void *pvParameters) {
                 // x/y/z may be the last known position, not a new measurement:
                 // consumers must check fix_valid / fix_age_ms.
                 packet.fix_valid = fix_ok;
+                packet.z_clamped = z_clamped;
                 packet.seq = ++tx_seq;
                 {
                     struct timeval tv;
@@ -803,6 +808,7 @@ void TaskComms(void *pvParameters) {
                 global_seq = packet.seq;
                 for (int k = 0; k < 3; k++) global_sigma[k] = packet.sigma[k];
                 global_fix_age_ms = packet.fix_age_ms;
+                global_z_clamped = packet.z_clamped;
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
@@ -824,7 +830,9 @@ void TaskComms(void *pvParameters) {
                 for (int k = 0; k < 3; k++) sg.add(packet.sigma[k]);
                 doc["fix_valid"] = packet.fix_valid;
                 if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
-                
+                // true => position.z was forced to 1.0 m by the floor fix; do not trust z this cycle
+                doc["z_clamped"] = packet.z_clamped;
+
                 JsonObject position = doc.createNestedObject("position");
                 position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
 
