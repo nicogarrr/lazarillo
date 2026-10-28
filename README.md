@@ -18,7 +18,7 @@ Este repo junta **literalmente** los dos proyectos en un mismo repositorio, cada
 ## Alcance de la importación
 
 - Se importó la rama `main` de cada repo. Las ramas extra que existen en cada origen (p. ej. `10-anclas`, `15-implementar-imu`… en Indoor-UWB; ramas `adr-*`… en RuView) **no** se copiaron; se pueden añadir después si hacen falta.
-- RuView usa **submódulos git** (`RuView/vendor/*`, `RuView/v2/crates/ruv-neural`): se conservan los punteros y el `.gitmodules`, pero el contenido de los submódulos no está clonado aquí (`git submodule update --init` dentro de `RuView/` si se necesita).
+- RuView usa **submódulos git** (`RuView/vendor/*`, `RuView/v2/crates/*`): se conservan los punteros, pero el contenido de los submódulos no está clonado aquí. El mapeo de submódulos vive en el `.gitmodules` de la **raíz** (con rutas prefijadas `RuView/`; git solo lee el `.gitmodules` de la raíz del superproyecto). Para clonarlos, desde la raíz del repo: `git submodule update --init` (o `git submodule update --init RuView/vendor/midstream` para uno concreto). El `RuView/.gitmodules` original se conserva tal cual vino del upstream, pero no es el que usa git.
 - No se ha compilado ni ejecutado nada: es una unión de contenido, no una integración funcional.
 
 Creado: 2026-10-28.
