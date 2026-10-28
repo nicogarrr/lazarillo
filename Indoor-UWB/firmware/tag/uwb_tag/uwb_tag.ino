@@ -564,6 +564,32 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
 }
 // END HOST-TESTABLE
 
+// ===== TDMA SLOT POSITION =====
+// BEGIN HOST-TESTABLE
+// Slot position inside the TDMA cycle. When SNTP has synced the wall clock,
+// derive it from epoch milliseconds: two tags then share the cycle phase no
+// matter when each one booted. With the old millis() basis the phase came
+// from each boot instant - nothing aligns two boots, and crystal drift
+// (~20-50 ppm, i.e. ~2-6 ms/hour on a 33 ms slot) walks the slots into each
+// other. While unsynced it falls back to millis() (documented as NOT
+// synchronized between tags). SNTP accuracy on a LAN (order of ms) is far
+// below the 33 ms slot width, so sync jitter cannot flip a slot.
+static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_sec > 1700000000L) { // same "synced" criterion as utc_s
+        uint64_t epoch_ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
+        return (unsigned long)(epoch_ms % TDMA_CYCLE_MS);
+    }
+    return fallback_millis % TDMA_CYCLE_MS;
+}
+
+static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
+    unsigned long slot_start = (unsigned long)(tag_id - 1) * TDMA_SLOT_DURATION_MS;
+    return time_in_cycle >= slot_start && time_in_cycle < slot_start + TDMA_SLOT_DURATION_MS;
+}
+// END HOST-TESTABLE
+
 // ===== TASKS =====
 
 // CORE 1: UWB Physics Task
@@ -604,10 +630,8 @@ void TaskUWB(void *pvParameters) {
         if (currentMillis - lastUpdate >= updateInterval) {
             lastUpdate = currentMillis;
             
-            unsigned long time_in_cycle = currentMillis % TDMA_CYCLE_MS;
-            unsigned long assigned_slot_start = (TAG_ID - 1) * TDMA_SLOT_DURATION_MS;
-            unsigned long assigned_slot_end = assigned_slot_start + TDMA_SLOT_DURATION_MS;
-            bool is_my_slot = (time_in_cycle >= assigned_slot_start && time_in_cycle < assigned_slot_end);
+            unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
+            bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
 
             if (is_my_slot && !lowPowerMode) {
                 lastActivityTime = currentMillis;
@@ -624,6 +648,14 @@ void TaskUWB(void *pvParameters) {
                             local_pot_sig[ii] = -120.0f;
                             continue;
                         }
+                    }
+
+                    // A slow anchor (or its recovery) may have eaten the rest
+                    // of our slot: stop before transmitting in the NEXT tag's
+                    // slot. The remaining anchors are simply not ranged this
+                    // cycle (their last filtered value is published).
+                    if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
+                        break;
                     }
 
                     DW3000.setDestinationID(ID_PONG[ii]);
