@@ -18,8 +18,11 @@
 //     (comprobacion de anchor_is_active / MAX_FAILURES / RETRY_INTERVAL)
 //   - process_cycle(): TaskUWB, desde "End Anchor Loop" hasta packet
 //     (responding_anchors, WLSQ, smooth limits, kalman posicion, floor fix,
-//      fallback de 2 s, sigma). Referencia rama PR #5 y main (mismo bloque;
-//      main no publica fix_valid/z_clamped, aqui se calculan igual).
+//      fallback de 2 s, sigma). Referencia: main tras #8/#9.
+//   - plausibilidad de distancias (isPlausibleDistance) y contador de fallos
+//     (registerAnchorFailure) se extraen VERBATIM; el harness no tiene CIR,
+//     asi que local_quality es 1.0 para todos (limitacion declarada: la
+//     penalizacion NLOS por calidad no se ejercita aqui).
 // Si cambia TaskUWB hay que revisar este archivo. Es el UNICO sitio con logica
 // no verbatim, y es deliberadamente fino para que cualquier divergencia sea
 // visible en una revision.
@@ -32,6 +35,10 @@
 #include <iostream>
 #include <string>
 #include <vector>
+
+// Reloj del harness: el codigo extraido usa millis() (p.ej. registerAnchorFailure)
+static unsigned long g_now_ms = 0;
+static unsigned long millis() { return g_now_ms; }
 
 #include "tag_core.cpp"
 
@@ -75,12 +82,18 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
     if (responded[k]) responded_idx[responding_anchors++] = k;
   }
 
+  // Sin CIR en el harness: calidad 1.0 (limitacion declarada)
+  float local_quality[NUM_ANCHORS];
+  for (int i = 0; i < NUM_ANCHORS; i++) local_quality[i] = 1.0f;
+
   bool fix_ok = false;
   bool z_clamped = false;
   if (responding_anchors >= 4) {
     float x, y, z;
     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,
-                              (float*)dist, (float*)rssi)) {
+                              (float*)dist, (float*)rssi, local_quality)) {
+      refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
+                        (float*)dist, (float*)rssi, local_quality, 1);
       // Smooth Limits
       if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
       if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -127,26 +140,19 @@ static CycleOut run_cycle(const float* raw_dist, const float* raw_rssi, const in
       dist[ii] = 0; rssi[ii] = -120.0f;
       continue;
     }
-    if (resp[ii]) {
-      // Exito de ranging: el sketch resetea fails y reactiva el anchor
+    if (resp[ii] && isPlausibleDistance(raw_dist[ii])) {
+      // Exito de ranging plausible: el sketch resetea fails y reactiva
       anchor_is_active[ii] = true;
       anchor_fail_count[ii] = 0;
       responded[ii] = true;
-      if (raw_dist[ii] > 0) {
-        float median_dist = calculateMedian(raw_dist[ii], ii);
-        dist[ii] = kalmanFilterDistance(median_dist, ii);
-      } else {
-        dist[ii] = 0;  // el sketch cuenta el anchor como respondido con dist 0
-      }
+      float median_dist = calculateMedian(raw_dist[ii], ii);
+      dist[ii] = kalmanFilterDistance(median_dist, ii);
       rssi[ii] = raw_rssi[ii];
     } else {
-      // Timeout o trama erronea: mismo camino que el sketch
-      anchor_fail_count[ii]++;
-      if (anchor_fail_count[ii] >= MAX_FAILURES) {
-        anchor_is_active[ii] = false;
-        anchor_inactive_ts[ii] = now_ms;
-        anchor_fail_count[ii] = 0;
-      }
+      // Timeout, trama erronea o distancia implausible (p.ej. d=0): mismo
+      // camino que el sketch (registerAnchorFailure, extraido verbatim)
+      g_now_ms = now_ms;
+      registerAnchorFailure(ii);
       dist[ii] = 0; rssi[ii] = -120.0f;
     }
   }
@@ -187,8 +193,8 @@ int selftest() {
       int all[6] = {0,1,2,3,4,5};
       float d[6], s[6];
       for (int i = 0; i < 6; i++) { d[i] = (float)dist3(anchorsPos[i], px, py, pz); s[i] = -60.0f; }
-      float x, y, z;
-      if (!calculateWLSQPosition(all, 6, &x, &y, &z, d, s)) { worst = 1e9; break; }
+      float x, y, z; float q1[6] = {1,1,1,1,1,1};
+      if (!calculateWLSQPosition(all, 6, &x, &y, &z, d, s, q1)) { worst = 1e9; break; }
       double e = sqrt((x-px)*(x-px) + (y-py)*(y-py) + (z-pz)*(z-pz));
       if (e > worst) worst = e;
     }
@@ -207,8 +213,8 @@ int selftest() {
         double px = ux(rng), py = uy(rng), pz = uz(rng);
         float d[6], s[6];
         for (int i = 0; i < 6; i++) { d[i] = (float)dist3(anchorsPos[i], px, py, pz); s[i] = -60.0f; }
-        float x, y, z;
-        bool ok = calculateWLSQPosition(subset.data(), 4, &x, &y, &z, d, s);
+        float x, y, z; float q2[6] = {1,1,1,1,1,1};
+        bool ok = calculateWLSQPosition(subset.data(), 4, &x, &y, &z, d, s, q2);
         bool coplanar = (subset == std::vector<int>{0,1,3,4}); // {A1,A2,A4,A5}
         if (!ok) { rej++; continue; }
         acc++;
@@ -349,25 +355,43 @@ int selftest() {
     check(bad == 0 && bad_nan == 0, "T8 fuzz 20000 ciclos (finito y acotado)", buf);
   }
 
-  // T9: edge - anchor que responde con distancia 0 (caso real: convertToCM ~ 0)
+  // T10: refinamiento Gauss-Newton - con rangos exactos converge a la
+  // posicion real desde el punto WLSQ y nunca devuelve no-finito
+  {
+    double worst = 0; int fails = 0;
+    for (int t = 0; t < 200; t++) {
+      double px = ux(rng), py = uy(rng), pz = uz(rng);
+      int all[6] = {0,1,2,3,4,5};
+      float d[6], ss[6], qq[6];
+      for (int i = 0; i < 6; i++) { d[i] = (float)dist3(anchorsPos[i], px, py, pz); ss[i] = -60.0f; qq[i] = 1.0f; }
+      float x, y, z;
+      if (!calculateWLSQPosition(all, 6, &x, &y, &z, d, ss, qq)) { fails++; continue; }
+      double e0 = sqrt((x-px)*(x-px) + (y-py)*(y-py) + (z-pz)*(z-pz));
+      if (!refineGaussNewton(all, 6, &x, &y, &z, d, ss, qq, 2)) { fails++; continue; }
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) { fails++; continue; }
+      double e1 = sqrt((x-px)*(x-px) + (y-py)*(y-py) + (z-pz)*(z-pz));
+      if (e1 > worst) worst = e1;
+      (void)e0;
+    }
+    char buf[80]; snprintf(buf, 80, "error max tras GN = %.6f m, fallos=%d", worst, fails);
+    check(worst < 1e-3 && fails == 0, "T10 Gauss-Newton (rangos exactos)", buf);
+  }
+
+  // T9: anchor que responde con distancia 0 NO debe entrar al solver
+  // (isPlausibleDistance lo trata como no-respuesta; fix con los 5 restantes)
   {
     reset_state(); reset_skip_state();
     unsigned long now = 0;
     float d[6]; float s[6]; int r[6];
     exact_ranges(5.3, 3.2, 1.2, {0,1,2,3,4,5}, d, s, r);
     for (int c = 0; c < 60; c++) { now += 33; run_cycle(d, s, r, now); }
-    d[5] = 0.0f;  // anchor 6 responde con distancia 0 (el sketch la usa igualmente)
+    d[5] = 0.0f;  // anchor 6 responde con distancia 0 (implausible)
     CycleOut o{};
-    double worst_jump = 0;
-    for (int c = 0; c < 40; c++) {
-      now += 33;
-      CycleOut prev = o; o = run_cycle(d, s, r, now);
-      if (c > 0) worst_jump = fmax(worst_jump, sqrt((o.x-prev.x)*(o.x-prev.x)+(o.y-prev.y)*(o.y-prev.y)));
-    }
+    for (int c = 0; c < 40; c++) { now += 33; o = run_cycle(d, s, r, now); }
     double e = sqrt((o.x-5.3)*(o.x-5.3) + (o.y-3.2)*(o.y-3.2));
     char buf[128];
-    snprintf(buf, 128, "error_xy=%.3f m con A6 en d=0 (INFO: d=0 respondida entra al WLSQ)", e);
-    printf("TEST %-34s INFO  %s\n", "T9 anchor responde d=0", buf);
+    snprintf(buf, 128, "error_xy=%.4f m con A6 en d=0 (excluido del solver)", e);
+    check(e < 0.05 && o.fix_valid, "T9 anchor responde d=0 (excluido)", buf);
   }
 
   printf("SELFTEST: %s\n", g_failures == 0 ? "TODO PASS" : "HAY FALLOS");

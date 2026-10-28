@@ -16,9 +16,12 @@ import sys
 FUNCTIONS = [
     "invertMatrix4x4",
     "calculateWLSQPosition",
+    "refineGaussNewton",
     "kalmanFilterDistance",
     "kalmanFilterPosition3D",
     "calculateMedian",
+    "isPlausibleDistance",
+    "registerAnchorFailure",
 ]
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
