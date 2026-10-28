@@ -68,9 +68,11 @@ Hipótesis: UWB da la posición métrica; CSI da presencia/movimiento sin tag y 
 | E3b | (si 10 anclas) mismas pruebas con 10 | Ganancia marginal 6→10 | +4 placas |
 | E3c (núcleo) | Solver 3D con anclas a ≥2 alturas (p. ej. a 0,3 m y 2,2 m), comparar con la geometría coplanar actual y diagnosticar la z mala (GDOP vertical, sesgo de antena, calibración de delays) | Error z y xy, GDOP | Re-montaje + soportes |
 | E3d | Mejoras de z: restricción de altura conocida del tag, IMU/barómetro, fusión con CSI (ADR-144 como modelo) | Error z | Opcional IMU/barómetro |
-| E4 | CSI solo: detección presencia/movimiento en la misma sala con 2-3 nodos ESP32-S3 (RuView) y con detector de Radio-Vision | AUC/F1 presencia, latencia | +3 ESP32-S3 |
+| E4 | CSI solo: detección presencia/movimiento en la misma sala con 2-3 nodos ESP32-S3 (RuView) y con un detector propio que reimplementa la detección de Radio-Vision (ver nota) | AUC/F1 presencia, latencia | +3 ESP32-S3 |
 | E5 | Fusión UWB+CSI: usar CSI para marcar NLOS/oclusión y ajustar la covarianza del Kalman; ADR-144 como referencia | Reducción de error en E2 | Lo anterior |
 | E6 | Opcional: IMU (rama 15) en el tag para continuidad cuando faltan rangos | Error en tramos con pérdida | IMU en tag |
+
+Nota (decisión de Nico, 29 oct): en E4/E5 el detector de Radio-Vision se reimplementa con código propio (detección invariante a AGC, calibración de sala vacía), citando el repo sin copiar código, porque Radio-Vision no tiene licencia publicada. Su aportación se validará con medidas reales; no se asume que sea mejor que el CSI estándar.
 
 Protocolo común: mismo cuarto, misma disposición, verdad-terreno marcada, CSVs con versión y hash de firmware, scripts `analyze_csv.py` ampliados. Todo reproducible desde el repo.
 
