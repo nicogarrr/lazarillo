@@ -45,7 +45,7 @@ void setup() {
   
   initializeDW3000();
   
-  Serial.println("> ANCHOR 1 OPTIMIZED - Double-sided PONG v2.0 <");
+  Serial.printf("> ANCHOR %d - Double-sided PONG v2.1 <\n", ID_PONG);
   Serial.println("[INFO] Setup completed. Ready for ranging.");
   
   lastSuccessfulActivityTime = millis();
@@ -162,8 +162,7 @@ void handleStage0_AwaitRanging() {
   
   if (rx_status = DW3000.receivedFrameSucc()) {
     DW3000.clearSystemStatus();
-    stats.total_requests++;
-    
+
     if (rx_status == 1) {
       if (DW3000.ds_isErrorFrame()) {
         Serial.println("[WARNING] Error frame detected, returning to stage 0");
@@ -171,12 +170,13 @@ void handleStage0_AwaitRanging() {
         resetToStage0();
         return;
       }
-      
+
       if (DW3000.getDestinationID() != ID_PONG) {
-        // Not
+        // Not for this anchor: ignore it completely (do not count it either).
         DW3000.standardRX();
         return;
       }
+      stats.total_requests++; // only frames addressed to THIS anchor
       
       if (DW3000.ds_getStage() != 1) {
         Serial.printf("[WARNING] Incorrect stage received: %d\n", DW3000.ds_getStage());
@@ -279,13 +279,15 @@ void resetToStage0() {
 
 void printPerformanceStats() {
   unsigned long uptime = millis() - stats.uptime_start;
-  float success_rate = stats.total_requests > 0 ? 
+  float success_rate = stats.total_requests > 0 ?
     (float)stats.successful_responses / stats.total_requests * 100.0 : 0.0;
-  
-  Serial.println("\n=== ANCHOR 1 STATISTICS ===");
-  Serial.printf("Success rate: %.1f%%\n", success_rate);
+
+  Serial.printf("\n=== ANCHOR %d STATISTICS ===\n", ID_PONG);
+  Serial.printf("Success rate: %.1f%% (%lu/%lu)\n", success_rate,
+                stats.successful_responses, stats.total_requests);
   Serial.printf("Frames with error: %lu\n", stats.error_frames);
   Serial.printf("Timeouts: %lu\n", stats.timeouts);
+  Serial.printf("Uptime: %lu s\n", uptime / 1000);
   Serial.printf("Last activity: %lu ms ago\n", millis() - lastSuccessfulActivityTime);
   Serial.println("================================\n");
-} 
+}
