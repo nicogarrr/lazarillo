@@ -21,10 +21,9 @@
 
 // ===== WiFi CONFIGURATION =====
 #define USE_AP_MODE false
-#define AP_SSID "UWB_TAG_AP"
-#define AP_PASS "12345678"
-#define STA_SSID "LunarComms4"
-#define STA_PASS "11223344"
+// Credentials live in secrets.h (gitignored). Copy secrets.example.h to
+// secrets.h next to this sketch and fill in your values.
+#include "secrets.h"
 
 // Server configuration 
 #define HTTP_PORT 80
