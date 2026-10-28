@@ -9,6 +9,8 @@
 #include <ArduinoJson.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
+#include <sys/time.h>
+#include <time.h>
 
 // FreeRTOS Includes
 #include <freertos/FreeRTOS.h>
@@ -75,6 +77,8 @@ struct TagDataPacket {
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
+    uint32_t utc_s;                 // Unix seconds from SNTP, 0 if clock not synced
+    uint16_t utc_ms;                // millisecond part of utc_s
     uint32_t seq;                   // increments per published packet, resets on reboot
     float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
     bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
@@ -696,6 +700,14 @@ void TaskUWB(void *pvParameters) {
                 // consumers must check fix_valid / fix_age_ms.
                 packet.fix_valid = fix_ok;
                 packet.seq = ++tx_seq;
+                {
+                    struct timeval tv;
+                    gettimeofday(&tv, nullptr);
+                    // Treat anything before 2023-11 as "not synced" (epoch default is 1970).
+                    bool synced = tv.tv_sec > 1700000000L;
+                    packet.utc_s = synced ? (uint32_t)tv.tv_sec : 0;
+                    packet.utc_ms = synced ? (uint16_t)(tv.tv_usec / 1000) : 0;
+                }
                 packet.sigma[0] = sqrtf(kalman_p_x);
                 packet.sigma[1] = sqrtf(kalman_p_y);
                 packet.sigma[2] = sqrtf(kalman_p_z);
@@ -733,6 +745,9 @@ void TaskComms(void *pvParameters) {
         Serial.println("\nWiFi Connected");
         WiFi.setTxPower(WIFI_POWER_19_5dBm);
     }
+    // Wall-clock time: SNTP against the broker host (local network may have no
+    // internet) with a public pool as fallback. Until synced, utc_s stays 0.
+    configTime(0, 0, mqtt_server, "pool.ntp.org");
 
     // WebServer Setup
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
@@ -774,6 +789,8 @@ void TaskComms(void *pvParameters) {
                 doc["tag_id"] = TAG_ID;
                 doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
                 doc["seq"] = packet.seq;
+                if (packet.utc_s) { doc["utc_s"] = packet.utc_s; doc["utc_ms"] = packet.utc_ms; }
+                else { doc["utc_s"] = nullptr; }  // clock not synced yet
                 doc["boot_id"] = boot_id;
                 doc["units"] = "m";
                 JsonArray sg = doc.createNestedArray("sigma_m");
