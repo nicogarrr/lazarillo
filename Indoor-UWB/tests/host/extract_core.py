@@ -19,6 +19,8 @@ FUNCTIONS = [
     "kalmanFilterDistance",
     "kalmanFilterPosition3D",
     "calculateMedian",
+    "isPlausibleDistance",
+    "registerAnchorFailure",
 ]
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
