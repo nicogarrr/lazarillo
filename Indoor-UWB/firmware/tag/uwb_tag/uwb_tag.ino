@@ -95,6 +95,18 @@ unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
 const int MAX_FAILURES = 2;
 const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
 
+// Counts a failed exchange and deactivates the anchor after MAX_FAILURES in a
+// row (it is probed again after RETRY_INTERVAL). Single place for what used
+// to be the same 4-line snippet in three failure paths.
+static void registerAnchorFailure(int anchor_idx) {
+    anchor_fail_count[anchor_idx]++;
+    if (anchor_fail_count[anchor_idx] >= MAX_FAILURES) {
+        anchor_is_active[anchor_idx] = false;
+        anchor_inactive_ts[anchor_idx] = millis();
+        anchor_fail_count[anchor_idx] = 0;
+    }
+}
+
 // Variables for Kalman Filter (Core 1 Local)
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
 float kalman_dist_q = 0.06; 
@@ -686,13 +698,8 @@ void TaskUWB(void *pvParameters) {
                     while (fin_de_com == 0) {
                         // Timeout Logic
                         if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
-                            anchor_fail_count[ii]++;
+                            registerAnchorFailure(ii);
                             consecutive_timeouts++;
-                            if (anchor_fail_count[ii] >= MAX_FAILURES) {
-                                anchor_is_active[ii] = false;
-                                anchor_inactive_ts[ii] = millis();
-                                anchor_fail_count[ii] = 0;
-                            }
                             // Light recovery first: clear status + re-arm RX is
                             // enough after a lost frame. The old full
                             // softReset+init costs 300+ ms (softReset has a
@@ -783,8 +790,7 @@ void TaskUWB(void *pvParameters) {
                                     // as a failed exchange for skip logic.
                                     local_anchor_responded[ii] = false;
                                     local_anchor_distance[ii] = 0;
-                                    anchor_fail_count[ii]++;
-                                    if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
+                                    registerAnchorFailure(ii);
                                 }
                                 fin_de_com = 1;
                                 break;
