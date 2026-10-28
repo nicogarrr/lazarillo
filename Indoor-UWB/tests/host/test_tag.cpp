@@ -1,0 +1,90 @@
+// Host tests for the ranging/TDMA helpers extracted VERBATIM from uwb_tag.ino
+// (run_tests.sh extracts the BEGIN/END HOST-TESTABLE blocks). Build: run_tests.sh
+#include <cstdio>
+#include <cmath>
+#include <cstdint>
+#include <sys/time.h>
+#include "DW3000.h" // mock
+
+#define TAG_ID 1
+#define TDMA_NUM_TAGS 2
+static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
+const unsigned long TDMA_SLOT_DURATION_MS = 33;
+const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
+
+#include "tag_helpers.inc"
+
+static int failures = 0;
+#define CHECK(cond, name) do { \
+    if (cond) { printf("PASS  %s\n", name); } \
+    else { printf("FAIL  %s  [%s:%d]\n", name, __FILE__, __LINE__); failures++; } \
+} while (0)
+
+int main() {
+    // ---- Frame acceptance matrix (stage 1 waits the anchor's stage-2 response) ----
+    DW3000.current = {1, 5, 2, false};
+    CHECK(isExpectedRangingFrame(1, 2, 5), "resp: anchor stage-2 response accepted");
+    DW3000.current = {1, 5, 1, false};   // another tag's POLL to the same anchor
+    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: other tag's poll rejected (old code accepted it)");
+    DW3000.current = {1, 5, 4, false};   // stale RT report
+    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: stale report rejected");
+    DW3000.current = {1, 6, 2, false};   // frame for another anchor
+    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: other anchor rejected");
+    DW3000.current = {1, 5, 2, true};    // error frame
+    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: error frame rejected");
+    DW3000.current = {2, 0, 0, false};   // RX error status
+    CHECK(!isExpectedRangingFrame(2, 2, 5), "resp: rx-error status rejected");
+    DW3000.current = {0, 0, 0, false};
+    CHECK(!isExpectedRangingFrame(0, 2, 5), "resp: no frame rejected");
+
+    // ---- Stage 3 waits the stage-4 RT report (destination is 0 by library design) ----
+    DW3000.current = {1, 0, 4, false};
+    CHECK(isExpectedRangingFrame(1, 4, -1), "report: stage-4 report accepted");
+    DW3000.current = {1, 5, 3, false};   // another tag's FINAL
+    CHECK(!isExpectedRangingFrame(1, 4, -1), "report: other tag's final rejected (old code accepted it)");
+    DW3000.current = {1, 0, 2, false};
+    CHECK(!isExpectedRangingFrame(1, 4, -1), "report: wrong stage rejected");
+
+    // ---- Distance sanity ----
+    CHECK(!isPlausibleDistance(-1.0f), "dist: -1 m rejected");
+    CHECK(!isPlausibleDistance(0.0f), "dist: 0 m rejected (was max solver weight)");
+    CHECK(!isPlausibleDistance(0.1f), "dist: 0.1 m rejected");
+    CHECK(!isPlausibleDistance(0.2f), "dist: exactly 0.2 m rejected");
+    CHECK(isPlausibleDistance(0.21f), "dist: 0.21 m accepted");
+    CHECK(isPlausibleDistance(5.0f), "dist: 5 m accepted");
+    CHECK(isPlausibleDistance(12.4f), "dist: room diagonal accepted");
+    CHECK(isPlausibleDistance(29.9f), "dist: 29.9 m accepted");
+    CHECK(!isPlausibleDistance(30.0f), "dist: 30 m rejected");
+    CHECK(!isPlausibleDistance(300.0f), "dist: 300 m rejected");
+    CHECK(!isPlausibleDistance(NAN), "dist: NaN rejected");
+    CHECK(!isPlausibleDistance(INFINITY), "dist: inf rejected");
+
+    // ---- TDMA slots are disjoint and exact for both tags ----
+    bool overlap = false; int t1 = 0, t2 = 0;
+    for (unsigned long t = 0; t < TDMA_CYCLE_MS; t++) {
+        bool a = tdmaIsMySlot(t, 1), b = tdmaIsMySlot(t, 2);
+        if (a && b) overlap = true;
+        t1 += a; t2 += b;
+    }
+    CHECK(!overlap, "tdma: tags 1 and 2 never share a slot ms");
+    CHECK(t1 == 33 && t2 == 33, "tdma: each tag gets exactly 33 ms per 66 ms cycle");
+
+    // ---- Wall-clock basis: both tags derive the same phase from epoch ms ----
+    struct timeval tv; gettimeofday(&tv, nullptr);
+    unsigned long expect = (unsigned long)(((uint64_t)tv.tv_sec * 1000ULL + tv.tv_usec / 1000) % TDMA_CYCLE_MS);
+    unsigned long got = tdmaTimeInCycle(123456);
+    long diff = (long)got - (long)expect;
+    CHECK(diff >= -2 && diff <= 2, "tdma: synced basis follows epoch ms");
+
+    // ---- Why the old millis() basis was broken: a 33 ms boot offset = 100% slot collision ----
+    bool slots_coincide = true;
+    for (unsigned long t = 0; t < 6600; t++) {
+        bool tagA = ((t % TDMA_CYCLE_MS) < 33);                    // tag 1, booted at t=0
+        bool tagB = (((t + 33) % TDMA_CYCLE_MS) >= 33);            // tag 2's slot, booted 33 ms later
+        if (tagA != tagB) slots_coincide = false;                  // both transmit in the same 33 ms window
+    }
+    CHECK(slots_coincide, "tdma: demo - with millis() basis + 33 ms boot offset, slots coincide 100%");
+
+    printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);
+    return failures ? 1 : 0;
+}
