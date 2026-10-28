@@ -612,6 +612,7 @@ void TaskUWB(void *pvParameters) {
     const unsigned long RESPONSE_TIMEOUT = 3;
     int rx_status;
     int fin_de_com = 0;
+    int consecutive_timeouts = 0; // across anchors: a full sweep of failures means a wedged radio
 
     unsigned long lastUpdate = millis();
     unsigned long lastActivityTime = millis();
@@ -667,12 +668,25 @@ void TaskUWB(void *pvParameters) {
                         // Timeout Logic
                         if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
                             anchor_fail_count[ii]++;
+                            consecutive_timeouts++;
                             if (anchor_fail_count[ii] >= MAX_FAILURES) {
                                 anchor_is_active[ii] = false;
                                 anchor_inactive_ts[ii] = millis();
                                 anchor_fail_count[ii] = 0;
                             }
-                            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            // Light recovery first: clear status + re-arm RX is
+                            // enough after a lost frame. The old full
+                            // softReset+init costs 300+ ms (softReset has a
+                            // 100 ms delay, init() 200 ms + IDLE waits) - ten
+                            // TDMA slots lost per single timeout. Escalate to
+                            // the full re-init only when a whole sweep fails,
+                            // which points to a wedged radio, not a lost frame.
+                            if (consecutive_timeouts >= NUM_ANCHORS) {
+                                consecutive_timeouts = 0;
+                                DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            } else {
+                                DW3000.clearSystemStatus(); DW3000.standardRX();
+                            }
                             local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
                             fin_de_com = 1; break;
                         }
@@ -723,6 +737,7 @@ void TaskUWB(void *pvParameters) {
                                 local_pot_sig[ii] = DW3000.getSignalStrength();
                                 local_anchor_responded[ii] = true;
                                 anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+                                consecutive_timeouts = 0;
 
                                 if (distance_meters > 0) {
                                     // 1. Apply Median Filter (Remove Glitches)
