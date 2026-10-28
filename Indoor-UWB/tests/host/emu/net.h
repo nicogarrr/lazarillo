@@ -1,0 +1,182 @@
+// net.h - Canal multi-nodo + radios emuladas para correr firmware REAL de
+// tag y anclas juntos. Cada nodo tiene su reloj (offset + ppm), el canal
+// propaga tramas con ToF geometrico + bias por enlace + ruido por trama,
+// colisiones por solape temporal, perdidas en rafagas (Markov) y NLOS por
+// enlace. Unidades: tiempo global en DTU (15.65 ps), distancias en m.
+#pragma once
+#include <cstdint>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+#include <random>
+#include <algorithm>
+
+namespace net {
+
+constexpr double DTU_S = 1.0 / (499.2e6 * 128.0);
+constexpr double C_M_S = 299792458.0;
+constexpr uint64_t TS_MASK = (1ULL << 40) - 1;
+constexpr double FRAME_AIRTIME_DTU = 250e-6 / DTU_S; // ~250 us por trama corta [hipotesis: DS-TWR frames ~150-300 us]
+
+struct Link {
+  double bias_m = 0.0;      // bias sistematico del enlace (calibracion)
+  bool nlos = false;        // NLOS: atenua RSSI/FP y añade bias nlos
+  double nlos_bias_m = 0.40;
+  // perdidas en rafagas: cadena de Markov buena/mala por enlace
+  double p_enter_bad = 0.0; // prob de entrar en rafaga mala por trama
+  double p_stay_bad = 0.9;  // persistencia de la rafaga
+  double p_drop_bad = 0.9;  // perdida dentro de la rafaga
+  bool bad = false;
+  bool off = false;         // enlace muerto (ancla apagada)
+};
+
+struct Frame {
+  int src = -1, dest = 0, stage = 0;
+  double t_tx = 0;          // tiempo global de TX
+  int rt_round = 0, rt_reply = 0; // payload del REPORT (wire format int32)
+  bool corrupted = false;
+};
+
+class Channel;
+class EmuRadio {
+ public:
+  int node_id = -1;
+  Channel* ch = nullptr;
+  double x = 0, y = 0, z = 1.2; // posicion del nodo
+  double clk_ppm = 0.0;         // deriva local
+  double clk_off = 0.0;         // offset local en DTU
+  // estado RX
+  bool has_frame = false;
+  Frame cur;
+  double t_rx_local = 0;        // timestamp local de RX de la trama actual
+  double t_tx_local = 0;        // timestamp local del ultimo TX
+  double rssi = -100, fp_rssi = -105;
+  bool spi_ok = true;
+  int dest_filter = 0;
+  std::mt19937_64* rng = nullptr;
+
+  uint64_t localNow(double t_global) const {
+    return (uint64_t)llround(t_global * (1.0 + clk_ppm * 1e-6) + clk_off) & TS_MASK;
+  }
+  // --- interfaz de la libreria DW3000 usada por los sketches ---
+  void setDestinationID(int d) { dest_filter = d; }
+  int receivedFrameSucc() { return has_frame ? (cur.corrupted ? 2 : 1) : 0; }
+  void clearSystemStatus() { has_frame = false; }
+  void standardRX() {}
+  bool ds_isErrorFrame() { return cur.corrupted; }
+  int ds_getStage() { return cur.stage; }
+  int getDestinationID() { return cur.dest; }
+  unsigned long long readRXTimestamp() { return (unsigned long long)t_rx_local; }
+  unsigned long long readTXTimestamp() { return (unsigned long long)t_tx_local; }
+  float getSignalStrength() { return (float)rssi; }
+  double getFirstPathSignalStrength() { return fp_rssi; }
+  bool checkSPI() { return spi_ok; }
+  bool checkForIDLE() { return true; }
+  int read(int reg, int off) {
+    if (reg == 0x12 && off == 0x04) return cur.rt_round;
+    if (reg == 0x12 && off == 0x08) return cur.rt_reply;
+    return 0;
+  }
+  bool ds_sendFrame(int stage);      // definida tras Channel
+  void ds_sendRTInfo(int r, int q);  // idem
+  int getRawClockOffset() { return last_peer_ppm; }
+  int last_peer_ppm = 0;
+  // formula DS-TWR (APS013) como la libreria
+  double ds_processRTInfo(long long tRa, long long tDa, long long tRb,
+                          long long tDb, int clock_offset_ppm) {
+    double num = (double)tRa * (double)tRb - (double)tDa * (double)tDb;
+    double den = (double)tRa + (double)tDa + (double)tRb + (double)tDb;
+    if (den == 0.0) return 0.0;
+    return num / den / (1.0 + clock_offset_ppm * 1e-6);
+  }
+  float convertToCM(double rt) { return (float)(rt * DTU_S * C_M_S * 100.0); }
+};
+
+class Channel {
+ public:
+  struct Event { double t_arrival; Frame f; int dst_node; };
+  std::vector<EmuRadio*> nodes;
+  std::vector<std::vector<Link>> links; // links[src][dst]
+  std::vector<Event> queue;
+  double now = 0; // DTU global
+  long tx_frames = 0, corrupted_frames = 0, dropped_frames = 0; // airtime/colisiones
+  double airtime_dtu = 0;
+  double frame_sigma_dtu = 0.10 / C_M_S / DTU_S / 2.0; // ruido por trama (~la mitad del ToF) [calibrado: da sigma ranging ~6 cm]
+  std::mt19937_64 rng;
+
+  explicit Channel(uint64_t seed = 1) : rng(seed) {}
+
+  int addNode(EmuRadio* r) {
+    r->node_id = nodes.size(); r->ch = this; r->rng = &rng;
+    nodes.push_back(r);
+    for (auto& row : links) row.resize(nodes.size());
+    links.resize(nodes.size());
+    for (auto& row : links) row.resize(nodes.size());
+    return r->node_id;
+  }
+  static double dist(const EmuRadio& a, const EmuRadio& b) {
+    double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return sqrt(dx * dx + dy * dy + dz * dz);
+  }
+  void transmit(int src, Frame f) {
+    EmuRadio& s = *nodes[src];
+    f.t_tx = now;
+    tx_frames++; airtime_dtu += FRAME_AIRTIME_DTU;
+    // ventana de solape para colisiones
+    for (auto& e : queue)
+      if (fabs(e.t_arrival - (now)) < FRAME_AIRTIME_DTU && e.f.src != src) {
+        e.f.corrupted = true; corrupted_frames++; // la trama en vuelo se corrompe
+      }
+    for (size_t j = 0; j < nodes.size(); j++) {
+      if ((int)j == src) continue;
+      Link& L = links[src][j];
+      if (L.off) { dropped_frames++; continue; }
+      std::uniform_real_distribution<double> u(0.0, 1.0);
+      // Markov de rafagas
+      if (L.bad) { if (u(rng) > L.p_stay_bad) L.bad = false; }
+      else if (u(rng) < L.p_enter_bad) L.bad = true;
+      if (L.bad && u(rng) < L.p_drop_bad) { dropped_frames++; continue; }
+      double d = dist(s, *nodes[j]);
+      double bias = L.bias_m + (L.nlos ? L.nlos_bias_m : 0.0);
+      double tof = (d + bias) / C_M_S / DTU_S;
+      // colision: otra TX activa del mismo aire en esta RX
+      bool coll = false;
+      for (auto& e : queue)
+        if (e.dst_node == (int)j && fabs(e.t_arrival - (now + tof)) < FRAME_AIRTIME_DTU) { coll = true; e.f.corrupted = true; }
+      Frame fj = f;
+      fj.corrupted = fj.corrupted || coll;
+      queue.push_back({now + tof, fj, (int)j});
+    }
+  }
+  void deliverUntil(double t) { // entrega eventos hasta tiempo t
+    std::sort(queue.begin(), queue.end(), [](const Event& a, const Event& b) { return a.t_arrival < b.t_arrival; });
+    while (!queue.empty() && queue.front().t_arrival <= t) {
+      Event e = queue.front(); queue.erase(queue.begin());
+      EmuRadio& r = *nodes[e.dst_node];
+      Link& L = links[e.f.src][e.dst_node];
+      std::normal_distribution<double> n(0.0, frame_sigma_dtu);
+      r.cur = e.f;
+      r.t_rx_local = (double)r.localNow(e.t_arrival) + n(rng);
+      r.has_frame = true;
+      double d = dist(*nodes[e.f.src], r);
+      r.rssi = -60.0 - 20.0 * log10(d > 0.1 ? d : 0.1) - (L.nlos ? 8.0 : 0.0);
+      r.fp_rssi = r.rssi - (L.nlos ? 8.0 : 1.5); // NLOS: FP cae mas que el total
+      r.last_peer_ppm = (int)llround(nodes[e.f.src]->clk_ppm);
+    }
+    now = t;
+  }
+};
+
+inline bool EmuRadio::ds_sendFrame(int stage) {
+  t_tx_local = (double)localNow(ch->now);
+  Frame f; f.src = node_id; f.dest = dest_filter; f.stage = stage;
+  ch->transmit(node_id, f);
+  return true;
+}
+inline void EmuRadio::ds_sendRTInfo(int r, int q) {
+  t_tx_local = (double)localNow(ch->now);
+  Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q;
+  ch->transmit(node_id, f);
+}
+
+} // namespace net

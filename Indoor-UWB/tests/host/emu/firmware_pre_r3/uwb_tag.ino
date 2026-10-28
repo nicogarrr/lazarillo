@@ -1,0 +1,995 @@
+#include <SPI.h>
+#include "DW3000.h"
+#include <WiFi.h>
+#include <AsyncTCP.h>
+#include <ESPAsyncWebServer.h>
+#define MQTT_MAX_PACKET_SIZE 2048 
+#include <PubSubClient.h>
+#include <cmath>  // For fabs, sqrt, etc.
+#include <ArduinoJson.h>
+#include "esp_wifi.h"
+#include "esp_bt.h"
+#include <sys/time.h>
+#include <time.h>
+
+// FreeRTOS Includes
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
+
+// ===== TAG IDENTIFICATION =====
+#define TAG_ID 1 
+
+// ===== WiFi CONFIGURATION =====
+#define USE_AP_MODE false
+// Credentials live in secrets.h (gitignored). Copy secrets.example.h to
+// secrets.h next to this sketch and fill in your values.
+#include "secrets.h"
+
+// Server configuration 
+#define HTTP_PORT 80
+AsyncWebServer server(HTTP_PORT);
+AsyncWebSocket ws("/ws");
+
+// MQTT Configuration
+const char* mqtt_server = "10.42.0.1"; 
+const int mqtt_port = 1883;
+char status_topic[30];                      
+WiFiClient espClient;
+PubSubClient client(espClient);
+
+// ===== TDMA Configuration (INDOOR) =====
+// One slot per tag. The cycle must be NUM_TAGS * slot, otherwise
+// (TAG_ID-1)*slot lies outside [0, cycle) and tags with TAG_ID >= 2 never
+// get a slot. Per-tag rate is 1000 / cycle (~15 Hz with 2 tags).
+#define TDMA_NUM_TAGS 2
+static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
+const unsigned long TDMA_SLOT_DURATION_MS = 33;
+const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
+
+// ===== RANGING CONFIGURATION =====
+#define NUM_ANCHORS 6 
+int ID_PONG[NUM_ANCHORS] = {1, 2, 3, 4, 5, 6}; 
+
+// Shared Data (Protected by Mutex)
+SemaphoreHandle_t dataMutex;
+float global_anchor_distance[NUM_ANCHORS] = {0};
+float global_pot_sig[NUM_ANCHORS] = {0};
+float global_tagPositionX = 0.0;
+float global_tagPositionY = 0.0;
+float global_tagPositionZ = 0.0;
+bool global_fix_valid = false;
+uint32_t global_seq = 0;
+float global_sigma[3] = {0, 0, 0};
+// Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
+uint32_t boot_id = 0;
+uint32_t tx_seq = 0;
+unsigned long global_fix_age_ms = 0xFFFFFFFFUL;
+bool global_z_clamped = false;
+
+// Queue for Inter-Core Communication
+struct TagDataPacket {
+    float x;
+    float y;
+    float z;
+    float anchor_dist[NUM_ANCHORS];
+    float anchor_rssi[NUM_ANCHORS];
+    bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
+    int last_anchor_id; // For legacy support if needed
+    unsigned long timestamp;
+    uint32_t utc_s;                 // Unix seconds from SNTP, 0 if clock not synced
+    uint16_t utc_ms;                // millisecond part of utc_s
+    uint32_t seq;                   // increments per published packet, resets on reboot
+    float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
+    bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
+    unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
+    bool z_clamped;                 // true if the floor fix forced z to 1.0 m this cycle (z is NOT a measurement)
+};
+QueueHandle_t uwbQueue;
+
+// ===== DYNAMIC ANCHOR SKIPPING (Core 1 Local) =====
+bool anchor_is_active[NUM_ANCHORS] = {true, true, true, true, true, true};
+int anchor_fail_count[NUM_ANCHORS] = {0};
+unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
+const int MAX_FAILURES = 2;
+const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
+
+// Variables for Kalman Filter (Core 1 Local)
+float kalman_dist[NUM_ANCHORS][2] = { {0} };
+float kalman_dist_q = 0.06; 
+float kalman_dist_r = 0.06; 
+
+float kalman_x = 0.0;
+float kalman_y = 0.0;
+float kalman_z = 0.0;
+float kalman_p_x = 1.0;
+float kalman_p_y = 1.0;
+float kalman_p_z = 1.0;
+float kalman_r = 0.05; 
+
+// Variables for WLSQ (Core 1 Local)
+unsigned long last_wlsq_time = 0;
+float last_valid_position_3d[3] = {0.0, 0.0, 0.0}; 
+
+// ===== MEDIAN FILTER VARIABLES (Core 1 Local) =====
+const int MEDIAN_WINDOW_SIZE = 5;
+float median_buffer[NUM_ANCHORS][MEDIAN_WINDOW_SIZE] = {0};
+int median_idx[NUM_ANCHORS] = {0};
+bool median_init[NUM_ANCHORS] = {false};
+
+// ===== GLOBAL ANCHOR POSITIONS (anchors 1-6) =====
+const float anchorsPos[NUM_ANCHORS][3] = {
+  {0.0,  0.0,  1.8},   // Anchor 1
+  {0.0,  6.35, 0.8},   // Anchor 2 (10cm from wall)
+  {4.0,  6.35, 1.8},   // Anchor 3 (10cm from wall)
+  {10.6, 6.35, 0.8},   // Anchor 4 (10cm from wall)
+  {10.6, 0.0,  1.8},   // Anchor 5
+  {5.5,  0.0,  0.8}    // Anchor 6
+};
+
+// HTML Content
+const char INDEX_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UWB Tag Monitor</title>
+  <style>
+    body { font-family: Arial; margin: 0; padding: 0; background: #f0f0f0; }
+    .container { max-width: 800px; margin: 0 auto; padding: 20px; }
+    h1 { color: #333; }
+    .card { background: white; border-radius: 8px; padding: 15px; margin-bottom: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .anchor { display: flex; justify-content: space-between; margin-bottom: 10px; }
+    button { background: #4CAF50; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; }
+    .status { color: #666; font-style: italic; }
+    #visualization { height: 400px; width: 100%; max-width: 600px; position: relative; border: 1px solid #ccc; background: #fafafa; margin: 0 auto; }
+    .anchor-point { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: blue; color: white; display: flex; justify-content: center; align-items: center; transform: translate(-50%, -50%); }
+    .distance-circle { position: absolute; border-radius: 50%; border: 1px dashed rgba(0,0,0,0.3); transform: translate(-50%, -50%); }
+    .tag-point { 
+      position: absolute; width: 14px; height: 14px; border-radius: 50%; background: red; 
+      transform: translate(-50%, -50%); box-shadow: 0 0 15px rgba(255,0,0,0.7); 
+      transition: all 0.1s linear; animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255,0,0,0.7); }
+      70% { box-shadow: 0 0 0 10px rgba(255,0,0,0); }
+      100% { box-shadow: 0 0 0 0 rgba(255,0,0,0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>UWB Tag Monitor</h1>
+    <div class="card">
+      <h2>Anchors</h2>
+      <div id="anchors-container"></div>
+    </div>
+    <div class="card">
+      <h2>Visualization</h2>
+      <div id="visualization"></div>
+      <div style="margin-top: 10px;">
+        <p>Estimated position: <span id="tag-position">Calculating...</span></p>
+      </div>
+    </div>
+    <button onclick="requestUpdate()">Update data</button>
+  </div>
+  <script>
+    let lastUpdate = Date.now();
+    let anchors = [];
+    let tagPosition = { x: 150, y: 150 };
+    let tagTarget   = { x: 150, y: 150 };
+    let visualizationInitialized = false;
+    let vizElements = { container: null, border: null, anchorPoints: {}, distanceCircles: {}, tagPoint: null };
+    let anchorListItems = {};
+
+    const socket = new WebSocket(`ws://${window.location.host}/ws`);
+    socket.addEventListener('message', (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        window.currentTagPositionFromESP = data.position;
+        window.currentAnchorsData = data.anchors;
+        updateUI(data);
+      } catch (e) { console.error('WS parse error', e); }
+    });
+
+    function animateTag() {
+      const dx = tagTarget.x - tagPosition.x;
+      const dy = tagTarget.y - tagPosition.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      const baseLerp = 0.12;
+      const adaptiveLerp = Math.min(0.25, baseLerp + distance * 0.002);
+      tagPosition.x += dx * adaptiveLerp;
+      tagPosition.y += dy * adaptiveLerp;
+      if (vizElements.tagPoint) {
+        vizElements.tagPoint.style.transform = `translate(${tagPosition.x - 7}px, ${tagPosition.y - 7}px)`;
+      }
+      requestAnimationFrame(animateTag);
+    }
+    requestAnimationFrame(animateTag);
+
+    function fetchData() {
+      fetch('/data').then(response => response.json()).then(data => {
+          window.currentTagPositionFromESP = data.position;
+          window.currentAnchorsData = data.anchors;
+          updateUI(data);
+          lastUpdate = Date.now();
+      });
+    }
+    
+    function updateUI(data) {
+      anchors = data.anchors;
+      const anchorsContainer = document.getElementById('anchors-container');
+      anchors.forEach((anchor, i) => {
+        let anchorDiv = anchorListItems[anchor.id];
+        if (!anchorDiv) {
+          anchorDiv = document.createElement('div');
+          anchorDiv.className = 'anchor';
+          anchorDiv.id = `anchor-list-item-${anchor.id}`;
+          anchorDiv.innerHTML = `<div><strong>Anchor ${anchor.id}</strong><p>Distance: <span class="anchor-dist">${(anchor.dist / 100).toFixed(2)}</span> m</p></div><div><p>Signal: <span class="anchor-rssi">${anchor.rssi.toFixed(1)}</span> dBm</p></div>`;
+          anchorsContainer.appendChild(anchorDiv);
+          anchorListItems[anchor.id] = anchorDiv;
+        } else {
+          anchorDiv.querySelector('.anchor-dist').textContent = (anchor.dist / 100).toFixed(2);
+          anchorDiv.querySelector('.anchor-rssi').textContent = anchor.rssi.toFixed(1);
+        }
+      });
+      calculateTagPosition();
+      renderVisualization();
+    }
+
+    function calculateTagPosition() {
+        const minX = -0.5, maxX = 11.1, minY = -0.5, maxY = 7.85;
+        const scale = 40, margin = 15;
+        const vizHeight = (maxY - minY) * scale + 2 * margin;
+
+        if (!window.currentTagPositionFromESP) return;
+        let esp_x = window.currentTagPositionFromESP.x;
+        let esp_y = window.currentTagPositionFromESP.y;
+
+        try {
+          const boundedX = Math.max(minX, Math.min(maxX, esp_x));
+          const boundedY = Math.max(minY, Math.min(maxY, esp_y));
+          const pixelX = margin + (boundedX - minX) * scale;
+          const pixelY = vizHeight - margin - (boundedY - minY) * scale;
+          tagTarget.x = pixelX;
+          tagTarget.y = pixelY;
+          document.getElementById('tag-position').textContent = `X: ${boundedX.toFixed(2)}m, Y: ${boundedY.toFixed(2)}m (ESP32)`;
+        } catch (e) {}
+    }
+    
+    function renderVisualization() {
+      const viz = document.getElementById('visualization');
+      if (!viz) return; 
+      if (!visualizationInitialized) {
+        vizElements.container = viz;
+        viz.innerHTML = ''; 
+        const minX = -0.5, maxX = 11.1, minY = -0.5, maxY = 7.85;
+        const scale = 40, margin = 15;
+        const vizWidth = (maxX - minX) * scale + 2 * margin;
+        const vizHeight = (maxY - minY) * scale + 2 * margin;
+        viz.style.width = vizWidth + 'px';
+        viz.style.height = vizHeight + 'px';
+        
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("width", vizWidth);
+        svg.setAttribute("height", vizHeight);
+        svg.style.position = 'absolute'; svg.style.left = '0'; svg.style.top  = '0';
+
+        const hexVertices = [{x:0,y:0}, {x:0,y:6.40}, {x:10.6,y:6.40}, {x:10.6,y:0}];
+        const pointsAttr = hexVertices.map(v => {
+          const px = margin + (v.x - minX) * scale;
+          const py = vizHeight - margin - (v.y - minY) * scale;
+          return `${px},${py}`;
+        }).join(' ');
+
+        const polygon = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+        polygon.setAttribute('points', pointsAttr);
+        polygon.setAttribute('stroke', 'orange');
+        polygon.setAttribute('stroke-width', '2');
+        polygon.setAttribute('fill', 'none');
+        svg.appendChild(polygon);
+        viz.appendChild(svg);
+
+        const anchorsPosMetros = [
+          { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
+          { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
+          { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
+        ];
+
+        anchorsPosMetros.forEach(anchorCfg => {
+            const anchorPixelX = margin + (anchorCfg.x - minX) * scale;
+            const anchorPixelY = vizHeight - margin - (anchorCfg.y - minY) * scale;
+            const dot = document.createElement('div');
+            dot.className = 'anchor-point';
+            dot.textContent = anchorCfg.id;
+            dot.style.left = anchorPixelX + 'px';
+            dot.style.top = anchorPixelY + 'px';
+            viz.appendChild(dot);
+            vizElements.anchorPoints[anchorCfg.id] = dot; 
+
+            const circle = document.createElement('div');
+            circle.className = 'distance-circle';
+            circle.style.left = anchorPixelX + 'px';
+            circle.style.top = anchorPixelY + 'px';
+            viz.appendChild(circle);
+            vizElements.distanceCircles[anchorCfg.id] = circle; 
+        });
+
+        const tagPoint = document.createElement('div');
+        tagPoint.className = 'tag-point';
+        tagPoint.style.left = '0px'; tagPoint.style.top = '0px';
+        viz.appendChild(tagPoint);
+        vizElements.tagPoint = tagPoint; 
+        visualizationInitialized = true;
+      } else {
+        const scale = 40; 
+        const currentAnchorsToRender = window.currentAnchorsData || anchors;
+        if (currentAnchorsToRender && currentAnchorsToRender.length > 0) {
+            currentAnchorsToRender.forEach((anchorData) => {
+                const circle = vizElements.distanceCircles[anchorData.id];
+                if (circle) {
+                    const radius = (anchorData.dist / 100) * scale;
+                    circle.style.width = radius * 2 + 'px';
+                    circle.style.height = radius * 2 + 'px';
+                }
+            });
+        }
+      }
+    }
+    function requestUpdate() { fetchData(); }
+    setInterval(() => { if (socket.readyState !== WebSocket.OPEN) fetchData(); }, 1000);
+  </script>
+</body>
+</html>
+)rawliteral";
+
+// ===== HELPER FUNCTIONS =====
+
+bool invertMatrix4x4(float A[4][4], float A_inv[4][4]) {
+  // Partial pivoting + threshold relative to the largest diagonal: a
+  // degenerate anchor set (e.g. 4 coplanar anchors) makes H_T_W_H singular
+  // and the old fixed 1e-6 test "inverted" it into garbage/NaN positions.
+  float max_diag = 0.0f;
+  for (int i = 0; i < 4; i++) {
+    if (fabs(A[i][i]) > max_diag) max_diag = fabs(A[i][i]);
+  }
+  const float eps = max_diag * 1e-5f;
+  for (int i = 0; i < 4; i++) {
+    for (int j = 0; j < 4; j++) {
+      A_inv[i][j] = (i == j) ? 1.0f : 0.0f;
+    }
+  }
+  for (int i = 0; i < 4; i++) {
+    int piv = i;
+    for (int r = i + 1; r < 4; r++) {
+      if (fabs(A[r][i]) > fabs(A[piv][i])) piv = r;
+    }
+    if (piv != i) {
+      for (int j = 0; j < 4; j++) {
+        float t = A[i][j]; A[i][j] = A[piv][j]; A[piv][j] = t;
+        t = A_inv[i][j]; A_inv[i][j] = A_inv[piv][j]; A_inv[piv][j] = t;
+      }
+    }
+    float pivot = A[i][i];
+    if (fabs(pivot) < eps) return false;
+    for (int j = 0; j < 4; j++) {
+      A[i][j] /= pivot;
+      A_inv[i][j] /= pivot;
+    }
+    for (int k = 0; k < 4; k++) {
+      if (k != i) {
+        float factor = A[k][i];
+        for (int j = 0; j < 4; j++) {
+          A[k][j] -= factor * A[i][j];
+          A_inv[k][j] -= factor * A_inv[i][j];
+        }
+      }
+    }
+  }
+  return true;
+}
+
+bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y, float* z, float* local_anchor_dist, float* local_pot_sig) {
+  if (count < 4) return false; 
+  float H_T_W_H[4][4] = {0};
+  float H_T_W_Y[4] = {0};
+
+  for (int i = 0; i < count; i++) {
+    int anchor_idx = available_anchors[i];
+    float ax = anchorsPos[anchor_idx][0];
+    float ay = anchorsPos[anchor_idx][1];
+    float az = anchorsPos[anchor_idx][2];
+    float d = local_anchor_dist[anchor_idx];
+    float rssi = local_pot_sig[anchor_idx];
+
+    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f); 
+    float dist_weight = 1.0f / (d * d + 0.1f); 
+    weight *= dist_weight;
+    if (weight < 0.001f) weight = 0.001f;
+
+    float h_row[4] = { -2.0f * ax, -2.0f * ay, -2.0f * az, 1.0f };
+    float k_i = ax*ax + ay*ay + az*az;
+    float y_val = d*d - k_i;
+
+    for (int r = 0; r < 4; r++) {
+      for (int c = 0; c < 4; c++) {
+        H_T_W_H[r][c] += h_row[r] * weight * h_row[c];
+      }
+    }
+    for (int r = 0; r < 4; r++) {
+      H_T_W_Y[r] += h_row[r] * weight * y_val;
+    }
+  }
+
+  float H_T_W_H_inv[4][4];
+  if (!invertMatrix4x4(H_T_W_H, H_T_W_H_inv)) return false;
+
+  float theta[4] = {0};
+  for (int r = 0; r < 4; r++) {
+    for (int c = 0; c < 4; c++) {
+      theta[r] += H_T_W_H_inv[r][c] * H_T_W_Y[c];
+    }
+  }
+  // A near-singular geometry can still "invert" numerically and return
+  // inf/NaN or a point absurdly far outside the anchor volume. Reject it
+  // here: a NaN accepted once poisons the Kalman state (and the 2 s
+  // last-position fallback) until reboot.
+  if (isnan(theta[0]) || isinf(theta[0]) ||
+      isnan(theta[1]) || isinf(theta[1]) ||
+      isnan(theta[2]) || isinf(theta[2]) ||
+      isnan(theta[3]) || isinf(theta[3])) return false;
+  if (fabs(theta[0]) > 50.0f || fabs(theta[1]) > 50.0f || fabs(theta[2]) > 50.0f) return false;
+  *x = theta[0]; *y = theta[1]; *z = theta[2];
+  return true;
+}
+
+float kalmanFilterDistance(float measurement, int anchor_id) {
+  kalman_dist[anchor_id][1] = kalman_dist[anchor_id][1] + kalman_dist_q;
+  float k = kalman_dist[anchor_id][1] / (kalman_dist[anchor_id][1] + kalman_dist_r);
+  kalman_dist[anchor_id][0] = kalman_dist[anchor_id][0] + k * (measurement - kalman_dist[anchor_id][0]);
+  kalman_dist[anchor_id][1] = (1 - k) * kalman_dist[anchor_id][1];
+  return kalman_dist[anchor_id][0];
+}
+
+void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z) {
+  float dist_moved = sqrt(pow(measured_x - kalman_x, 2) + pow(measured_y - kalman_y, 2) + pow(measured_z - kalman_z, 2));
+  float adaptive_q = 0.01;
+  if (dist_moved > 0.5) adaptive_q = 0.1;
+  else if (dist_moved > 0.2) adaptive_q = 0.05;
+  else adaptive_q = 0.005;
+  
+  kalman_p_x += adaptive_q; kalman_p_y += adaptive_q; kalman_p_z += adaptive_q;
+  float k_x = kalman_p_x / (kalman_p_x + kalman_r);
+  float k_y = kalman_p_y / (kalman_p_y + kalman_r);
+  float k_z = kalman_p_z / (kalman_p_z + kalman_r);
+  
+  kalman_x += k_x * (measured_x - kalman_x);
+  kalman_y += k_y * (measured_y - kalman_y);
+  kalman_z += k_z * (measured_z - kalman_z);
+  
+  kalman_p_x *= (1 - k_x); kalman_p_y *= (1 - k_y); kalman_p_z *= (1 - k_z);
+}
+
+// Generate data in JSON format (Thread-Safe Reading)
+String getDataJson() {
+  StaticJsonDocument<1536> doc;
+  
+  // Lock Mutex to read globals safely
+  if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      JsonArray anchorsArray = doc.createNestedArray("anchors");
+      for (int i = 0; i < NUM_ANCHORS; i++) {
+        JsonObject anchorObject = anchorsArray.createNestedObject();
+        anchorObject["id"] = ID_PONG[i];
+        anchorObject["dist"] = isnan(global_anchor_distance[i]) || isinf(global_anchor_distance[i]) ? 0.0 : (global_anchor_distance[i] * 100);
+        anchorObject["rssi"] = isnan(global_pot_sig[i]) || isinf(global_pot_sig[i]) ? -100.0 : global_pot_sig[i];
+      }
+      JsonObject positionObject = doc.createNestedObject("position");
+      positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
+      positionObject["y"] = isnan(global_tagPositionY) || isinf(global_tagPositionY) ? 0.0 : global_tagPositionY;
+      positionObject["z"] = isnan(global_tagPositionZ) || isinf(global_tagPositionZ) ? 0.0 : global_tagPositionZ;
+      // /data and /ws: position in m, anchor dist in cm (legacy, kept for the web UI).
+      // MQTT is all metres. Units are now explicit so nobody has to guess.
+      JsonObject units = doc.createNestedObject("units");
+      units["position"] = "m"; units["dist"] = "cm";
+      doc["seq"] = global_seq;
+      doc["boot_id"] = boot_id;
+      JsonArray sg = doc.createNestedArray("sigma_m");
+      for (int k = 0; k < 3; k++) sg.add(global_sigma[k]);
+      doc["fix_valid"] = global_fix_valid;
+      if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
+      doc["z_clamped"] = global_z_clamped;
+      xSemaphoreGive(dataMutex);
+  } else {
+      // Failed to take mutex, return empty or old data
+      return "{}";
+  }
+
+  String output;
+  serializeJson(doc, output);
+  return output;
+}
+
+// Median Filter Function
+float calculateMedian(float new_val, int anchor_idx) {
+    // Initialize buffer if first run
+    if (!median_init[anchor_idx]) {
+        for(int i=0; i<MEDIAN_WINDOW_SIZE; i++) median_buffer[anchor_idx][i] = new_val;
+        median_init[anchor_idx] = true;
+    }
+
+    // Add new value to circular buffer
+    median_buffer[anchor_idx][median_idx[anchor_idx]] = new_val;
+    median_idx[anchor_idx] = (median_idx[anchor_idx] + 1) % MEDIAN_WINDOW_SIZE;
+
+    // Create a temporary array for sorting
+    float sorted[MEDIAN_WINDOW_SIZE];
+    for (int i = 0; i < MEDIAN_WINDOW_SIZE; i++) {
+        sorted[i] = median_buffer[anchor_idx][i];
+    }
+
+    // Bubble Sort (Efficient for small N=5)
+    for (int i = 0; i < MEDIAN_WINDOW_SIZE - 1; i++) {
+        for (int j = 0; j < MEDIAN_WINDOW_SIZE - i - 1; j++) {
+            if (sorted[j] > sorted[j + 1]) {
+                float temp = sorted[j];
+                sorted[j] = sorted[j + 1];
+                sorted[j + 1] = temp;
+            }
+        }
+    }
+
+    // Return Median
+    return sorted[MEDIAN_WINDOW_SIZE / 2];
+}
+
+// ===== RANGING FRAME VALIDATION =====
+// BEGIN HOST-TESTABLE
+// Sanity bounds for one ranging result. The room diagonal is ~12.4 m, so
+// 30 m is generous. Values outside (0.2, 30) m - including the 0.0 that a
+// failed/garbage exchange produced - are radio/protocol garbage. Feeding
+// them into the filters was bad enough; worse, calculateWLSQPosition gives
+// d=0 the HIGHEST weight (1/(d^2+0.1) = 10) and such anchors still counted
+// as 'responded', so one corrupt ranging dragged the whole fix.
+static bool isPlausibleDistance(float d) {
+    return d > 0.2f && d < 30.0f;
+}
+
+// A frame may only advance the exchange if it is exactly the stage we are
+// waiting for. With 2 tags in the air, frames from the OTHER tag's exchange
+// (its polls carry the same destination anchor ID, its finals arrive while we
+// wait for a report) used to be accepted as ours: stage 1 accepted any
+// non-error frame with matching destination (another tag's POLL qualifies!)
+// and stage 3 accepted any non-error frame at all (another tag's FINAL
+// qualifies, and ds_processRTInfo then read t_roundB/t_replyB out of a
+// 4-byte frame). That mixed two exchanges and fed garbage timestamps into
+// the median/Kalman filters.
+static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expected_dest) {
+    if (rx_status != 1) return false; // 0 = no frame yet, 2 = RX error
+    if (DW3000.ds_isErrorFrame()) return false;
+    if (DW3000.ds_getStage() != expected_stage) return false;
+    if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
+    return true;
+}
+// END HOST-TESTABLE
+
+// ===== TDMA SLOT POSITION =====
+// BEGIN HOST-TESTABLE
+// Slot position inside the TDMA cycle. When SNTP has synced the wall clock,
+// derive it from epoch milliseconds: two tags then share the cycle phase no
+// matter when each one booted. With the old millis() basis the phase came
+// from each boot instant - nothing aligns two boots, and crystal drift
+// (~20-50 ppm, i.e. ~2-6 ms/hour on a 33 ms slot) walks the slots into each
+// other. While unsynced it falls back to millis() (documented as NOT
+// synchronized between tags). SNTP accuracy on a LAN (order of ms) is far
+// below the 33 ms slot width, so sync jitter cannot flip a slot.
+static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_sec > 1700000000L) { // same "synced" criterion as utc_s
+        uint64_t epoch_ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
+        return (unsigned long)(epoch_ms % TDMA_CYCLE_MS);
+    }
+    return fallback_millis % TDMA_CYCLE_MS;
+}
+
+static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
+    unsigned long slot_start = (unsigned long)(tag_id - 1) * TDMA_SLOT_DURATION_MS;
+    return time_in_cycle >= slot_start && time_in_cycle < slot_start + TDMA_SLOT_DURATION_MS;
+}
+// END HOST-TESTABLE
+
+// ===== TASKS =====
+
+// CORE 1: UWB Physics Task
+void TaskUWB(void *pvParameters) {
+    Serial.println("[Core 1] UWB Task Started");
+
+    // Local variables for this task
+    float local_anchor_distance[NUM_ANCHORS] = {0};
+    float local_pot_sig[NUM_ANCHORS] = {0};
+    bool local_anchor_responded[NUM_ANCHORS] = {false};
+    
+    // Ranging state variables
+    int curr_stage = 0;
+    int t_roundA = 0, t_replyA = 0;
+    long long rx = 0, tx = 0;
+    int clock_offset = 0;
+    int ranging_time = 0;
+    bool waitingForResponse = false;
+    unsigned long timeoutStart = 0;
+    const unsigned long RESPONSE_TIMEOUT = 3;
+    int rx_status;
+    int fin_de_com = 0;
+    int consecutive_timeouts = 0; // across anchors: a full sweep of failures means a wedged radio
+
+    unsigned long lastUpdate = millis();
+    unsigned long lastActivityTime = millis();
+    bool lowPowerMode = false;
+    unsigned long updateInterval = 12;
+
+    for(;;) {
+        unsigned long currentMillis = millis();
+
+        // Low Power Logic
+        if (!lowPowerMode && (currentMillis - lastActivityTime >= 300000)) {
+            lowPowerMode = true;
+            updateInterval = 1000;
+        }
+
+        if (currentMillis - lastUpdate >= updateInterval) {
+            lastUpdate = currentMillis;
+            
+            unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
+            bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
+
+            if (is_my_slot && !lowPowerMode) {
+                lastActivityTime = currentMillis;
+                
+                // Reset local status
+                for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
+
+                // Ranging Loop
+                for (int ii = 0; ii < NUM_ANCHORS; ii++) {
+                    // Dynamic Skipping Check
+                    if (!anchor_is_active[ii]) {
+                        if (millis() - anchor_inactive_ts[ii] < RETRY_INTERVAL) {
+                            local_anchor_distance[ii] = 0;
+                            local_pot_sig[ii] = -120.0f;
+                            continue;
+                        }
+                    }
+
+                    // A slow anchor (or its recovery) may have eaten the rest
+                    // of our slot: stop before transmitting in the NEXT tag's
+                    // slot. The remaining anchors are simply not ranged this
+                    // cycle (their last filtered value is published).
+                    if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
+                        break;
+                    }
+
+                    DW3000.setDestinationID(ID_PONG[ii]);
+                    fin_de_com = 0;
+                    curr_stage = 0;
+                    waitingForResponse = false;
+
+                    while (fin_de_com == 0) {
+                        // Timeout Logic
+                        if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
+                            anchor_fail_count[ii]++;
+                            consecutive_timeouts++;
+                            if (anchor_fail_count[ii] >= MAX_FAILURES) {
+                                anchor_is_active[ii] = false;
+                                anchor_inactive_ts[ii] = millis();
+                                anchor_fail_count[ii] = 0;
+                            }
+                            // Light recovery first: clear status + re-arm RX is
+                            // enough after a lost frame. The old full
+                            // softReset+init costs 300+ ms (softReset has a
+                            // 100 ms delay, init() 200 ms + IDLE waits) - ten
+                            // TDMA slots lost per single timeout. Escalate to
+                            // the full re-init only when a whole sweep fails,
+                            // which points to a wedged radio, not a lost frame.
+                            if (consecutive_timeouts >= NUM_ANCHORS) {
+                                consecutive_timeouts = 0;
+                                DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            } else {
+                                DW3000.clearSystemStatus(); DW3000.standardRX();
+                            }
+                            local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
+                            fin_de_com = 1; break;
+                        }
+
+                        // State Machine
+                        switch (curr_stage) {
+                            case 0: // Poll
+                                DW3000.ds_sendFrame(1);
+                                tx = DW3000.readTXTimestamp();
+                                curr_stage = 1; timeoutStart = millis(); waitingForResponse = true;
+                                break;
+                            case 1: // Wait for Response
+                                if (rx_status = DW3000.receivedFrameSucc()) {
+                                    DW3000.clearSystemStatus();
+                                    if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
+                                        curr_stage = 2; waitingForResponse = false;
+                                    }
+                                    // Any other frame (the other tag's traffic,
+                                    // an error frame, a wrong stage) is ignored
+                                    // here: RESPONSE_TIMEOUT above handles the
+                                    // failure. Before, a foreign frame counted
+                                    // as an anchor failure AND triggered a
+                                    // 300+ ms full radio re-init.
+                                }
+                                break;
+                            case 2: // Send Final
+                                rx = DW3000.readRXTimestamp();
+                                DW3000.ds_sendFrame(3);
+                                t_roundA = rx - tx; tx = DW3000.readTXTimestamp(); t_replyA = tx - rx;
+                                curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
+                                break;
+                            case 3: // Wait for Report
+                                if (rx_status = DW3000.receivedFrameSucc()) {
+                                    DW3000.clearSystemStatus();
+                                    if (isExpectedRangingFrame(rx_status, 4, -1)) {
+                                        clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
+                                    }
+                                    // Same as stage 1: ignore foreign/late
+                                    // frames, let RESPONSE_TIMEOUT fail the
+                                    // exchange. (The RT report carries
+                                    // destination 0 by library design, so only
+                                    // the stage identifies it.)
+                                }
+                                break;
+                            case 4: // Calculate
+                                ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
+                                float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
+                                local_pot_sig[ii] = DW3000.getSignalStrength();
+
+                                if (isPlausibleDistance(distance_meters)) {
+                                    local_anchor_responded[ii] = true;
+                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+                                    consecutive_timeouts = 0;
+
+                                    // 1. Apply Median Filter (Remove Glitches)
+                                    float median_dist = calculateMedian(distance_meters, ii);
+
+                                    // 2. Apply Kalman Filter (Smooth Noise)
+                                    local_anchor_distance[ii] = kalmanFilterDistance(median_dist, ii);
+                                } else {
+                                    // Garbage ranging: exclude it from the fix
+                                    // (before it stayed 'responded' with d=0,
+                                    // the maximum solver weight) and count it
+                                    // as a failed exchange for skip logic.
+                                    local_anchor_responded[ii] = false;
+                                    local_anchor_distance[ii] = 0;
+                                    anchor_fail_count[ii]++;
+                                    if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
+                                }
+                                fin_de_com = 1;
+                                break;
+                        }
+                    }
+                } // End Anchor Loop
+                int responding_anchors = 0;
+                int responded_idx[NUM_ANCHORS];
+                for(int k=0; k<NUM_ANCHORS; k++) {
+                    if(local_anchor_responded[k]) responded_idx[responding_anchors++] = k;
+                }
+
+                bool fix_ok = false;
+                bool z_clamped = false;
+                if (responding_anchors >= 4) {
+                    float x, y, z;
+                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
+                        // Smooth Limits
+                        if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
+                        if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
+                        if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
+
+                        kalmanFilterPosition3D(x, y, z);
+
+                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix (z forced, not measured)
+
+                        last_wlsq_time = millis();
+                        fix_ok = true;
+                        last_valid_position_3d[0] = kalman_x;
+                        last_valid_position_3d[1] = kalman_y;
+                        last_valid_position_3d[2] = kalman_z;
+                    }
+                } else {
+                    if (millis() - last_wlsq_time < 2000) {
+                        kalman_x = last_valid_position_3d[0];
+                        kalman_y = last_valid_position_3d[1];
+                        kalman_z = last_valid_position_3d[2];
+                    }
+                }
+
+                // Send Data to Queue
+                TagDataPacket packet;
+                packet.x = kalman_x;
+                packet.y = kalman_y;
+                packet.z = kalman_z;
+                packet.timestamp = millis();
+                // x/y/z may be the last known position, not a new measurement:
+                // consumers must check fix_valid / fix_age_ms.
+                packet.fix_valid = fix_ok;
+                packet.z_clamped = z_clamped;
+                packet.seq = ++tx_seq;
+                {
+                    struct timeval tv;
+                    gettimeofday(&tv, nullptr);
+                    // Treat anything before 2023-11 as "not synced" (epoch default is 1970).
+                    bool synced = tv.tv_sec > 1700000000L;
+                    packet.utc_s = synced ? (uint32_t)tv.tv_sec : 0;
+                    packet.utc_ms = synced ? (uint16_t)(tv.tv_usec / 1000) : 0;
+                }
+                packet.sigma[0] = sqrtf(kalman_p_x);
+                packet.sigma[1] = sqrtf(kalman_p_y);
+                packet.sigma[2] = sqrtf(kalman_p_z);
+                packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
+                for(int i=0; i<NUM_ANCHORS; i++) {
+                    packet.anchor_dist[i] = local_anchor_distance[i];
+                    packet.anchor_rssi[i] = local_pot_sig[i];
+                    packet.anchor_resp[i] = local_anchor_responded[i];
+                }
+                
+                // Overwrite if full (we want latest data)
+                xQueueOverwrite(uwbQueue, &packet);
+            }
+        }
+        vTaskDelay(1); // Yield
+    }
+}
+
+// CORE 0: Communications Task
+void TaskComms(void *pvParameters) {
+    Serial.println("[Core 0] Comms Task Started");
+
+    // WiFi Setup
+    if (USE_AP_MODE) {
+        WiFi.mode(WIFI_AP);
+        WiFi.softAP(AP_SSID, AP_PASS);
+    } else {
+        WiFi.mode(WIFI_STA);
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        WiFi.begin(STA_SSID, STA_PASS);
+        while (WiFi.status() != WL_CONNECTED) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            Serial.print(".");
+        }
+        Serial.println("\nWiFi Connected");
+        WiFi.setTxPower(WIFI_POWER_19_5dBm);
+    }
+    // Wall-clock time: SNTP against the broker host (local network may have no
+    // internet) with a public pool as fallback. Until synced, utc_s stays 0.
+    configTime(0, 0, mqtt_server, "pool.ntp.org");
+
+    // WebServer Setup
+    server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
+    server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){ req->send(200, "application/json", getDataJson()); });
+    ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
+    server.addHandler(&ws);
+    server.begin();
+
+    // MQTT Setup
+    client.setServer(mqtt_server, mqtt_port);
+    snprintf(status_topic, sizeof(status_topic), "uwb/tag/%d/status", TAG_ID);
+
+    TagDataPacket packet;
+    unsigned long lastMqttReconnect = 0;
+    unsigned long lastWsSend = 0;
+
+    for(;;) {
+        // 1. Receive Data from Queue
+        if (xQueueReceive(uwbQueue, &packet, pdMS_TO_TICKS(10)) == pdTRUE) {
+            // Update Globals (Protected)
+            if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+                global_tagPositionX = packet.x;
+                global_tagPositionY = packet.y;
+                global_tagPositionZ = packet.z;
+                global_fix_valid = packet.fix_valid;
+                global_seq = packet.seq;
+                for (int k = 0; k < 3; k++) global_sigma[k] = packet.sigma[k];
+                global_fix_age_ms = packet.fix_age_ms;
+                global_z_clamped = packet.z_clamped;
+                for(int i=0; i<NUM_ANCHORS; i++) {
+                    global_anchor_distance[i] = packet.anchor_dist[i];
+                    global_pot_sig[i] = packet.anchor_rssi[i];
+                }
+                xSemaphoreGive(dataMutex);
+            }
+
+            // MQTT Publish
+            if (client.connected()) {
+                StaticJsonDocument<1024> doc;
+                doc["tag_id"] = TAG_ID;
+                doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
+                doc["seq"] = packet.seq;
+                if (packet.utc_s) { doc["utc_s"] = packet.utc_s; doc["utc_ms"] = packet.utc_ms; }
+                else { doc["utc_s"] = nullptr; }  // clock not synced yet
+                doc["boot_id"] = boot_id;
+                doc["units"] = "m";
+                JsonArray sg = doc.createNestedArray("sigma_m");
+                for (int k = 0; k < 3; k++) sg.add(packet.sigma[k]);
+                doc["fix_valid"] = packet.fix_valid;
+                if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
+                // true => position.z was forced to 1.0 m by the floor fix; do not trust z this cycle
+                doc["z_clamped"] = packet.z_clamped;
+
+                JsonObject position = doc.createNestedObject("position");
+                position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
+
+                JsonObject anchorDistances = doc.createNestedObject("anchor_distances");
+                for (int i = 0; i < NUM_ANCHORS; i++) {
+                    if (packet.anchor_resp[i]) {
+                        anchorDistances[String(ID_PONG[i])] = packet.anchor_dist[i];
+                    }
+                }
+
+                char buffer[1024];
+                size_t n = serializeJson(doc, buffer);
+                client.publish(status_topic, buffer, n);
+            }
+        }
+
+        // 2. Maintain MQTT Connection
+        if (!client.connected()) {
+            if (millis() - lastMqttReconnect > 5000) {
+                lastMqttReconnect = millis();
+                String clientId = "ESP32-Tag-" + String(TAG_ID) + "-" + WiFi.macAddress();
+                if (client.connect(clientId.c_str())) {
+                    Serial.println("[MQTT] Connected");
+                }
+            }
+        }
+        client.loop();
+
+        // 3. WebSocket Broadcast (Throttled)
+        if (millis() - lastWsSend > 20) { // 50Hz
+            lastWsSend = millis();
+            String json = getDataJson();
+            ws.cleanupClients();
+            if (ws.count() > 0) ws.textAll(json);
+        }
+
+        vTaskDelay(1); // Yield
+    }
+}
+
+void setup() {
+  Serial.begin(115200);
+  boot_id = esp_random();
+  
+  // Init Mutex & Queue
+  dataMutex = xSemaphoreCreateMutex();
+  uwbQueue = xQueueCreate(1, sizeof(TagDataPacket)); // Size 1, overwrite mode
+
+  // Init DW3000
+  SPI.begin();
+  DW3000.begin();
+  SPI.setFrequency(8000000);
+  DW3000.hardReset(); delay(200);
+  DW3000.softReset(); delay(200);
+
+  // FORCE CHANNEL 5 CONFIGURATION (Override library defaults)
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+  
+  DW3000.init();
+  DW3000.setupGPIO();
+  DW3000.configureAsTX();
+  DW3000.clearSystemStatus();
+
+  // Create Tasks
+  // Core 1: UWB (High Priority)
+  xTaskCreatePinnedToCore(TaskUWB, "UWB_Task", 10000, NULL, 2, NULL, 1);
+  
+  // Core 0: Comms (Standard Priority)
+  xTaskCreatePinnedToCore(TaskComms, "Comms_Task", 10000, NULL, 1, NULL, 0);
+}
+
+void loop() {
+  // Empty - tasks handle everything
+  vTaskDelete(NULL);
+}

@@ -38,6 +38,8 @@ echo "Comparativa de estimadores alternativos (opcional, lenta):"
 echo "  PYTHONPATH=sim python3 sim/evaluate_alternatives.py $BIN --sketch $SKETCH"
 
 # ===== Emulador DW3000 orientado al canal (firmware real vs radio simulada) =====
-echo "--- Emulador DW3000 (E1-E6) ---"
-g++ -O2 -std=c++17 -Igenerated host/emu/test_emu.cpp -o generated/emu_tests \
-  && ./generated/emu_tests | tee results/emulador_dw3000.txt || exit 1
+echo "--- Emulador DW3000: unitarios E1-E6 ---"
+bash host/emu/build_emu.sh
+./generated/emu_tests | tee results/emulador_dw3000.txt || exit 1
+echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
+./generated/emu_scenarios | tee results/emulador_escenarios.txt || exit 1
