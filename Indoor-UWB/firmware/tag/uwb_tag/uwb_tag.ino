@@ -9,6 +9,8 @@
 #include <ArduinoJson.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
+#include <sys/time.h>
+#include <time.h>
 
 // FreeRTOS Includes
 #include <freertos/FreeRTOS.h>
@@ -21,10 +23,9 @@
 
 // ===== WiFi CONFIGURATION =====
 #define USE_AP_MODE false
-#define AP_SSID "UWB_TAG_AP"
-#define AP_PASS "12345678"
-#define STA_SSID "LunarComms4"
-#define STA_PASS "11223344"
+// Credentials live in secrets.h (gitignored). Copy secrets.example.h to
+// secrets.h next to this sketch and fill in your values.
+#include "secrets.h"
 
 // Server configuration 
 #define HTTP_PORT 80
@@ -39,8 +40,13 @@ WiFiClient espClient;
 PubSubClient client(espClient);
 
 // ===== TDMA Configuration (INDOOR) =====
-const unsigned long TDMA_CYCLE_MS = 33;  // Target: ~30 Hz
-const unsigned long TDMA_SLOT_DURATION_MS = 33;  // Full cycle for this tag
+// One slot per tag. The cycle must be NUM_TAGS * slot, otherwise
+// (TAG_ID-1)*slot lies outside [0, cycle) and tags with TAG_ID >= 2 never
+// get a slot. Per-tag rate is 1000 / cycle (~15 Hz with 2 tags).
+#define TDMA_NUM_TAGS 2
+static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
+const unsigned long TDMA_SLOT_DURATION_MS = 33;
+const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
 
 // ===== RANGING CONFIGURATION =====
 #define NUM_ANCHORS 6 
@@ -53,6 +59,14 @@ float global_pot_sig[NUM_ANCHORS] = {0};
 float global_tagPositionX = 0.0;
 float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
+bool global_fix_valid = false;
+uint32_t global_seq = 0;
+float global_sigma[3] = {0, 0, 0};
+// Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
+uint32_t boot_id = 0;
+uint32_t tx_seq = 0;
+unsigned long global_fix_age_ms = 0xFFFFFFFFUL;
+bool global_z_clamped = false;
 
 // Queue for Inter-Core Communication
 struct TagDataPacket {
@@ -64,6 +78,13 @@ struct TagDataPacket {
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
+    uint32_t utc_s;                 // Unix seconds from SNTP, 0 if clock not synced
+    uint16_t utc_ms;                // millisecond part of utc_s
+    uint32_t seq;                   // increments per published packet, resets on reboot
+    float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
+    bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
+    unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
+    bool z_clamped;                 // true if the floor fix forced z to 1.0 m this cycle (z is NOT a measurement)
 };
 QueueHandle_t uwbQueue;
 
@@ -327,14 +348,32 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 // ===== HELPER FUNCTIONS =====
 
 bool invertMatrix4x4(float A[4][4], float A_inv[4][4]) {
+  // Partial pivoting + threshold relative to the largest diagonal: a
+  // degenerate anchor set (e.g. 4 coplanar anchors) makes H_T_W_H singular
+  // and the old fixed 1e-6 test "inverted" it into garbage/NaN positions.
+  float max_diag = 0.0f;
+  for (int i = 0; i < 4; i++) {
+    if (fabs(A[i][i]) > max_diag) max_diag = fabs(A[i][i]);
+  }
+  const float eps = max_diag * 1e-5f;
   for (int i = 0; i < 4; i++) {
     for (int j = 0; j < 4; j++) {
       A_inv[i][j] = (i == j) ? 1.0f : 0.0f;
     }
   }
   for (int i = 0; i < 4; i++) {
+    int piv = i;
+    for (int r = i + 1; r < 4; r++) {
+      if (fabs(A[r][i]) > fabs(A[piv][i])) piv = r;
+    }
+    if (piv != i) {
+      for (int j = 0; j < 4; j++) {
+        float t = A[i][j]; A[i][j] = A[piv][j]; A[piv][j] = t;
+        t = A_inv[i][j]; A_inv[i][j] = A_inv[piv][j]; A_inv[piv][j] = t;
+      }
+    }
     float pivot = A[i][i];
-    if (fabs(pivot) < 1e-6) return false;
+    if (fabs(pivot) < eps) return false;
     for (int j = 0; j < 4; j++) {
       A[i][j] /= pivot;
       A_inv[i][j] /= pivot;
@@ -393,6 +432,15 @@ bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y
       theta[r] += H_T_W_H_inv[r][c] * H_T_W_Y[c];
     }
   }
+  // A near-singular geometry can still "invert" numerically and return
+  // inf/NaN or a point absurdly far outside the anchor volume. Reject it
+  // here: a NaN accepted once poisons the Kalman state (and the 2 s
+  // last-position fallback) until reboot.
+  if (isnan(theta[0]) || isinf(theta[0]) ||
+      isnan(theta[1]) || isinf(theta[1]) ||
+      isnan(theta[2]) || isinf(theta[2]) ||
+      isnan(theta[3]) || isinf(theta[3])) return false;
+  if (fabs(theta[0]) > 50.0f || fabs(theta[1]) > 50.0f || fabs(theta[2]) > 50.0f) return false;
   *x = theta[0]; *y = theta[1]; *z = theta[2];
   return true;
 }
@@ -426,7 +474,7 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
 
 // Generate data in JSON format (Thread-Safe Reading)
 String getDataJson() {
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<1536> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -441,6 +489,17 @@ String getDataJson() {
       positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
       positionObject["y"] = isnan(global_tagPositionY) || isinf(global_tagPositionY) ? 0.0 : global_tagPositionY;
       positionObject["z"] = isnan(global_tagPositionZ) || isinf(global_tagPositionZ) ? 0.0 : global_tagPositionZ;
+      // /data and /ws: position in m, anchor dist in cm (legacy, kept for the web UI).
+      // MQTT is all metres. Units are now explicit so nobody has to guess.
+      JsonObject units = doc.createNestedObject("units");
+      units["position"] = "m"; units["dist"] = "cm";
+      doc["seq"] = global_seq;
+      doc["boot_id"] = boot_id;
+      JsonArray sg = doc.createNestedArray("sigma_m");
+      for (int k = 0; k < 3; k++) sg.add(global_sigma[k]);
+      doc["fix_valid"] = global_fix_valid;
+      if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
+      doc["z_clamped"] = global_z_clamped;
       xSemaphoreGive(dataMutex);
   } else {
       // Failed to take mutex, return empty or old data
@@ -634,6 +693,8 @@ void TaskUWB(void *pvParameters) {
                     if(local_anchor_responded[k]) responded_idx[responding_anchors++] = k;
                 }
 
+                bool fix_ok = false;
+                bool z_clamped = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
                     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
@@ -643,10 +704,11 @@ void TaskUWB(void *pvParameters) {
                         if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
 
                         kalmanFilterPosition3D(x, y, z);
-                        
-                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; } // Floor fix
+
+                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix (z forced, not measured)
 
                         last_wlsq_time = millis();
+                        fix_ok = true;
                         last_valid_position_3d[0] = kalman_x;
                         last_valid_position_3d[1] = kalman_y;
                         last_valid_position_3d[2] = kalman_z;
@@ -665,6 +727,23 @@ void TaskUWB(void *pvParameters) {
                 packet.y = kalman_y;
                 packet.z = kalman_z;
                 packet.timestamp = millis();
+                // x/y/z may be the last known position, not a new measurement:
+                // consumers must check fix_valid / fix_age_ms.
+                packet.fix_valid = fix_ok;
+                packet.z_clamped = z_clamped;
+                packet.seq = ++tx_seq;
+                {
+                    struct timeval tv;
+                    gettimeofday(&tv, nullptr);
+                    // Treat anything before 2023-11 as "not synced" (epoch default is 1970).
+                    bool synced = tv.tv_sec > 1700000000L;
+                    packet.utc_s = synced ? (uint32_t)tv.tv_sec : 0;
+                    packet.utc_ms = synced ? (uint16_t)(tv.tv_usec / 1000) : 0;
+                }
+                packet.sigma[0] = sqrtf(kalman_p_x);
+                packet.sigma[1] = sqrtf(kalman_p_y);
+                packet.sigma[2] = sqrtf(kalman_p_z);
+                packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
                     packet.anchor_rssi[i] = local_pot_sig[i];
@@ -698,6 +777,9 @@ void TaskComms(void *pvParameters) {
         Serial.println("\nWiFi Connected");
         WiFi.setTxPower(WIFI_POWER_19_5dBm);
     }
+    // Wall-clock time: SNTP against the broker host (local network may have no
+    // internet) with a public pool as fallback. Until synced, utc_s stays 0.
+    configTime(0, 0, mqtt_server, "pool.ntp.org");
 
     // WebServer Setup
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
@@ -722,6 +804,11 @@ void TaskComms(void *pvParameters) {
                 global_tagPositionX = packet.x;
                 global_tagPositionY = packet.y;
                 global_tagPositionZ = packet.z;
+                global_fix_valid = packet.fix_valid;
+                global_seq = packet.seq;
+                for (int k = 0; k < 3; k++) global_sigma[k] = packet.sigma[k];
+                global_fix_age_ms = packet.fix_age_ms;
+                global_z_clamped = packet.z_clamped;
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
@@ -731,10 +818,21 @@ void TaskComms(void *pvParameters) {
 
             // MQTT Publish
             if (client.connected()) {
-                StaticJsonDocument<512> doc;
+                StaticJsonDocument<1024> doc;
                 doc["tag_id"] = TAG_ID;
-                doc["timestamp_ms"] = packet.timestamp;
-                
+                doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
+                doc["seq"] = packet.seq;
+                if (packet.utc_s) { doc["utc_s"] = packet.utc_s; doc["utc_ms"] = packet.utc_ms; }
+                else { doc["utc_s"] = nullptr; }  // clock not synced yet
+                doc["boot_id"] = boot_id;
+                doc["units"] = "m";
+                JsonArray sg = doc.createNestedArray("sigma_m");
+                for (int k = 0; k < 3; k++) sg.add(packet.sigma[k]);
+                doc["fix_valid"] = packet.fix_valid;
+                if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
+                // true => position.z was forced to 1.0 m by the floor fix; do not trust z this cycle
+                doc["z_clamped"] = packet.z_clamped;
+
                 JsonObject position = doc.createNestedObject("position");
                 position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
 
@@ -745,7 +843,7 @@ void TaskComms(void *pvParameters) {
                     }
                 }
 
-                char buffer[512];
+                char buffer[1024];
                 size_t n = serializeJson(doc, buffer);
                 client.publish(status_topic, buffer, n);
             }
@@ -777,6 +875,7 @@ void TaskComms(void *pvParameters) {
 
 void setup() {
   Serial.begin(115200);
+  boot_id = esp_random();
   
   // Init Mutex & Queue
   dataMutex = xSemaphoreCreateMutex();
