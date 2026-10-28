@@ -1,9 +1,10 @@
 # PILS UWB Precision Analysis Tool - Simple Version
 # Compares before/after optimization tests
 
+import argparse
+
 import pandas as pd
 import numpy as np
-import sys
 
 def analyze_uwb_test(csv_path, ground_truth_x, ground_truth_y, label="Test"):
     print(f"\n{'='*60}")
@@ -136,22 +137,29 @@ def compare_tests(before, after):
 
 
 if __name__ == "__main__":
-    GROUND_TRUTH_X = 4.03
-    GROUND_TRUTH_Y = 1.95
-    BEFORE_FILE = r"data\raw\uwb_positions_20251205_123142.csv"
-    
+    parser = argparse.ArgumentParser(
+        description="Analyze one UWB positions CSV, or compare two (before/after).")
+    parser.add_argument("before_csv",
+                        help="Path to the baseline uwb_positions_*.csv")
+    parser.add_argument("after_csv", nargs="?", default=None,
+                        help="Optional second CSV to compare against the baseline")
+    parser.add_argument("--gt-x", type=float, default=4.03,
+                        help="Ground-truth X in meters (default: 4.03)")
+    parser.add_argument("--gt-y", type=float, default=1.95,
+                        help="Ground-truth Y in meters (default: 1.95)")
+    args = parser.parse_args()
+
     print("\n" + "PILS UWB PRECISION ANALYSIS TOOL".center(60))
     print("="*60)
-    
-    before_results = analyze_uwb_test(BEFORE_FILE, GROUND_TRUTH_X, GROUND_TRUTH_Y, "BEFORE Optimizations")
-    
-    if len(sys.argv) > 1:
-        after_file = sys.argv[1]
-        after_results = analyze_uwb_test(after_file, GROUND_TRUTH_X, GROUND_TRUTH_Y, "AFTER Optimizations")
+
+    before_results = analyze_uwb_test(args.before_csv, args.gt_x, args.gt_y, "BEFORE Optimizations")
+
+    if args.after_csv:
+        after_results = analyze_uwb_test(args.after_csv, args.gt_x, args.gt_y, "AFTER Optimizations")
         if before_results and after_results:
             compare_tests(before_results, after_results)
     else:
         print("\n" + "-"*60)
-        print("TIP: Run with new CSV to compare:")
-        print("   python scripts/precision_analysis.py <path_to_new_csv>")
+        print("TIP: Run with a second CSV to compare:")
+        print("   python scripts/precision_analysis.py before.csv after.csv")
         print("-"*60)
