@@ -1,0 +1,4 @@
+uwb_positions_20250702_125802.csv: filas=22 finito=True acotado=True determinista=True golden OK fix_rate=1.00 med|xy-replay - xy-csv|=nan m -> OK
+uwb_positions_20251120_134419.csv: filas=903 finito=True acotado=True determinista=True golden OK fix_rate=0.89 med|xy-replay - xy-csv|=2.432 m -> OK
+uwb_positions_20251125_120726.csv: filas=1438 finito=True acotado=True determinista=True golden OK fix_rate=1.00 med|xy-replay - xy-csv|=0.757 m -> OK
+uwb_positions_20251125_124316.csv: filas=927 finito=True acotado=True determinista=True golden OK fix_rate=0.96 med|xy-replay - xy-csv|=0.193 m -> OK
