@@ -501,9 +501,14 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
   kalman_p_x *= (1 - k_x); kalman_p_y *= (1 - k_y); kalman_p_z *= (1 - k_z);
 }
 
-// Generate data in JSON format (Thread-Safe Reading)
-String getDataJson() {
-  StaticJsonDocument<1536> doc;
+// Generate data in JSON format (Thread-Safe Reading).
+// Writes into the caller's buffer: the /ws loop used to build an Arduino
+// String (heap alloc + serialize) at 50 Hz forever - classic ESP32 heap
+// fragmentation source. StaticJsonDocument lives on the stack.
+// Doc budget measured in host with ArduinoJson 6.21.5
+// (Indoor-UWB/tests/host/test_json_sizes.cpp).
+size_t getDataJson(char* out, size_t out_len) {
+  StaticJsonDocument<1792> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -532,13 +537,13 @@ String getDataJson() {
       doc["z_clamped"] = global_z_clamped;
       xSemaphoreGive(dataMutex);
   } else {
-      // Failed to take mutex, return empty or old data
-      return "{}";
+      // Failed to take mutex, return empty object
+      strncpy(out, "{}", out_len - 1);
+      out[out_len - 1] = '\0';
+      return strlen(out);
   }
 
-  String output;
-  serializeJson(doc, output);
-  return output;
+  return serializeJson(doc, out, out_len);
 }
 
 // Median Filter Function
@@ -975,7 +980,11 @@ void TaskComms(void *pvParameters) {
 
     // WebServer Setup
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
-    server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){ req->send(200, "application/json", getDataJson()); });
+    server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){
+        static char http_buf[1792]; // handlers run on the AsyncTCP task; ws has its own buffer
+        size_t n = getDataJson(http_buf, sizeof http_buf);
+        req->send(200, "application/json", (const uint8_t*)http_buf, n);
+    });
     ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
@@ -1063,9 +1072,10 @@ void TaskComms(void *pvParameters) {
         // 3. WebSocket Broadcast (Throttled)
         if (millis() - lastWsSend > 20) { // 50Hz
             lastWsSend = millis();
-            String json = getDataJson();
+            static char ws_buf[1792];
+            size_t n = getDataJson(ws_buf, sizeof ws_buf);
             ws.cleanupClients();
-            if (ws.count() > 0) ws.textAll(json);
+            if (ws.count() > 0) ws.textAll(ws_buf, n);
         }
 
         vTaskDelay(1); // Yield
