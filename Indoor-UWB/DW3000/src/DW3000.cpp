@@ -569,6 +569,20 @@ void DW3000Class::setTXAntennaDelay(int delay) {
 }
 
 /*
+ Set the RX antenna delay (RXANTD, register file 0x0E offset 0x00, 16 bits).
+ The library used to set only the TX side (0x01:0x04 = TX_ANTD). In DS-TWR a
+ delay common to TX on both devices cancels out; the residual range bias
+ comes from the TX/RX asymmetry of each unit, so calibrating both sides is
+ what actually removes bias. Register layout per Qorvo driver/user manual
+ (8.2.2.19 TX_ANTD, 8.2.13.36 RXANTD); OTP 0x0B carries a per-unit factory
+ value (undocumented format, see Qorvo forum) - candidate for a calibration
+ routine once measured on the bench.
+*/
+void DW3000Class::setRXAntennaDelay(int delay) {
+    write(0x0E, 0x00, delay);
+}
+
+/*
  Set the chips sender ID. As long as the value is not changed, it won't be changed by the program.
  @param senderID The ID that should be set. Can be between 0 and 255. Default is 0
 */

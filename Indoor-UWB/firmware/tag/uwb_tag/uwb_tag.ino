@@ -17,6 +17,7 @@
 #include <freertos/task.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
+#include <esp_task_wdt.h>
 
 // ===== TAG IDENTIFICATION =====
 #define TAG_ID 1 
@@ -26,6 +27,17 @@
 // Credentials live in secrets.h (gitignored). Copy secrets.example.h to
 // secrets.h next to this sketch and fill in your values.
 #include "secrets.h"
+
+// OTA updates over WiFi. OFF by default: /data, /ws and MQTT are already
+// unauthenticated on this LAN (documented in PR #5), so OTA gets an explicit
+// opt-in PLUS a password (OTA_PASS in secrets.h). When disabled it adds no
+// code and no attack surface.
+#ifndef ENABLE_OTA
+#define ENABLE_OTA false
+#endif
+#if ENABLE_OTA
+#include <ArduinoOTA.h>
+#endif
 
 // Server configuration 
 #define HTTP_PORT 80
@@ -60,6 +72,7 @@ float global_tagPositionX = 0.0;
 float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
 bool global_fix_valid = false;
+bool global_anchor_nlos[NUM_ANCHORS] = {false};
 uint32_t global_seq = 0;
 float global_sigma[3] = {0, 0, 0};
 // Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
@@ -76,6 +89,7 @@ struct TagDataPacket {
     float anchor_dist[NUM_ANCHORS];
     float anchor_rssi[NUM_ANCHORS];
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
+    bool anchor_nlos[NUM_ANCHORS]; // first path much weaker than total power
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
     uint32_t utc_s;                 // Unix seconds from SNTP, 0 if clock not synced
@@ -94,6 +108,18 @@ int anchor_fail_count[NUM_ANCHORS] = {0};
 unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
 const int MAX_FAILURES = 2;
 const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
+
+// Counts a failed exchange and deactivates the anchor after MAX_FAILURES in a
+// row (it is probed again after RETRY_INTERVAL). Single place for what used
+// to be the same 4-line snippet in three failure paths.
+static void registerAnchorFailure(int anchor_idx) {
+    anchor_fail_count[anchor_idx]++;
+    if (anchor_fail_count[anchor_idx] >= MAX_FAILURES) {
+        anchor_is_active[anchor_idx] = false;
+        anchor_inactive_ts[anchor_idx] = millis();
+        anchor_fail_count[anchor_idx] = 0;
+    }
+}
 
 // Variables for Kalman Filter (Core 1 Local)
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
@@ -391,7 +417,9 @@ bool invertMatrix4x4(float A[4][4], float A_inv[4][4]) {
   return true;
 }
 
-bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y, float* z, float* local_anchor_dist, float* local_pot_sig) {
+// local_quality: per-anchor weight multiplier from rangingQuality() (1.0 =
+// full trust). Solver internals unchanged: this only feeds input quality.
+bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y, float* z, float* local_anchor_dist, float* local_pot_sig, const float* local_quality) {
   if (count < 4) return false; 
   float H_T_W_H[4][4] = {0};
   float H_T_W_Y[4] = {0};
@@ -404,9 +432,10 @@ bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y
     float d = local_anchor_dist[anchor_idx];
     float rssi = local_pot_sig[anchor_idx];
 
-    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f); 
-    float dist_weight = 1.0f / (d * d + 0.1f); 
+    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f);
+    float dist_weight = 1.0f / (d * d + 0.1f);
     weight *= dist_weight;
+    weight *= local_quality[anchor_idx];
     if (weight < 0.001f) weight = 0.001f;
 
     float h_row[4] = { -2.0f * ax, -2.0f * ay, -2.0f * az, 1.0f };
@@ -472,9 +501,14 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
   kalman_p_x *= (1 - k_x); kalman_p_y *= (1 - k_y); kalman_p_z *= (1 - k_z);
 }
 
-// Generate data in JSON format (Thread-Safe Reading)
-String getDataJson() {
-  StaticJsonDocument<1536> doc;
+// Generate data in JSON format (Thread-Safe Reading).
+// Writes into the caller's buffer: the /ws loop used to build an Arduino
+// String (heap alloc + serialize) at 50 Hz forever - classic ESP32 heap
+// fragmentation source. StaticJsonDocument lives on the stack.
+// Doc budget measured in host with ArduinoJson 6.21.5
+// (Indoor-UWB/tests/host/test_json_sizes.cpp).
+size_t getDataJson(char* out, size_t out_len) {
+  StaticJsonDocument<1792> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -484,6 +518,7 @@ String getDataJson() {
         anchorObject["id"] = ID_PONG[i];
         anchorObject["dist"] = isnan(global_anchor_distance[i]) || isinf(global_anchor_distance[i]) ? 0.0 : (global_anchor_distance[i] * 100);
         anchorObject["rssi"] = isnan(global_pot_sig[i]) || isinf(global_pot_sig[i]) ? -100.0 : global_pot_sig[i];
+        anchorObject["nlos"] = global_anchor_nlos[i];
       }
       JsonObject positionObject = doc.createNestedObject("position");
       positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
@@ -502,13 +537,13 @@ String getDataJson() {
       doc["z_clamped"] = global_z_clamped;
       xSemaphoreGive(dataMutex);
   } else {
-      // Failed to take mutex, return empty or old data
-      return "{}";
+      // Failed to take mutex, return empty object
+      strncpy(out, "{}", out_len - 1);
+      out[out_len - 1] = '\0';
+      return strlen(out);
   }
 
-  String output;
-  serializeJson(doc, output);
-  return output;
+  return serializeJson(doc, out, out_len);
 }
 
 // Median Filter Function
@@ -572,6 +607,15 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
+// Masking the delta to 40 bits survives the wrap; the result must still fit
+// the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
+static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
+    long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
+    if (d < 0 || d > 0x7FFFFFFFLL) return false;
+    *out = (int)d;
+    return true;
+}
 // END HOST-TESTABLE
 
 // ===== TDMA SLOT POSITION =====
@@ -600,17 +644,59 @@ static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
 }
 // END HOST-TESTABLE
 
+// ===== RANGING QUALITY (NLOS) =====
+// BEGIN HOST-TESTABLE
+// NLOS heuristic: when the first path is much weaker than the total received
+// power, the direct ray was attenuated (person/wall in between) and the
+// ranging tends to read LONG. Margin is a Decawave-style rule of thumb to be
+// calibrated against measured data; the factor only DOWNWEIGHTS the anchor
+// in the solver, it never discards it (geometry still beats no geometry).
+#define NLOS_MARGIN_DB 6.0f
+#define NLOS_WEIGHT_FACTOR 0.25f
+static bool isLikelyNLOS(float total_dbm, float first_path_dbm) {
+    return (total_dbm - first_path_dbm) > NLOS_MARGIN_DB;
+}
+static float rangingQuality(float total_dbm, float first_path_dbm) {
+    return isLikelyNLOS(total_dbm, first_path_dbm) ? NLOS_WEIGHT_FACTOR : 1.0f;
+}
+// END HOST-TESTABLE
+
+// ===== LOW POWER POLICY =====
+// BEGIN HOST-TESTABLE
+// Enter low power after 5 min without ANY anchor answering (e.g. anchors off
+// or all out of range), probe at ~1 Hz while in it, and leave as soon as one
+// anchor responds. The old code could never enter (it counted "having a TDMA
+// slot" as activity, and the slot always exists) and could never leave (it
+// stopped ranging altogether in low power, so no anchor could ever answer).
+static bool lowPowerShouldEnter(unsigned long ms_since_any_response) {
+    return ms_since_any_response >= 300000UL;
+}
+static bool lowPowerShouldExit(bool any_anchor_responded) {
+    return any_anchor_responded;
+}
+// END HOST-TESTABLE
+
 // ===== TASKS =====
 
 // CORE 1: UWB Physics Task
 void TaskUWB(void *pvParameters) {
     Serial.println("[Core 1] UWB Task Started");
 
+    // Subscribe to the Task Watchdog (already running for loopTask in
+    // Arduino). If the radio state machine ever wedges (the library has
+    // unbounded wait loops, e.g. init()'s IDLE waits), the TWDT panics and
+    // reboots instead of hanging the positioning silently. No-op if the
+    // TWDT is disabled in sdkconfig.
+    esp_task_wdt_add(nullptr);
+
     // Local variables for this task
     float local_anchor_distance[NUM_ANCHORS] = {0};
     float local_pot_sig[NUM_ANCHORS] = {0};
     bool local_anchor_responded[NUM_ANCHORS] = {false};
     
+    float local_anchor_quality[NUM_ANCHORS] = {0};
+    bool local_anchor_nlos[NUM_ANCHORS] = {false};
+
     // Ranging state variables
     int curr_stage = 0;
     int t_roundA = 0, t_replyA = 0;
@@ -631,9 +717,10 @@ void TaskUWB(void *pvParameters) {
 
     for(;;) {
         unsigned long currentMillis = millis();
+        esp_task_wdt_reset();
 
-        // Low Power Logic
-        if (!lowPowerMode && (currentMillis - lastActivityTime >= 300000)) {
+        // Low Power Logic: activity means an anchor actually answered.
+        if (!lowPowerMode && lowPowerShouldEnter(currentMillis - lastActivityTime)) {
             lowPowerMode = true;
             updateInterval = 1000;
         }
@@ -644,8 +731,9 @@ void TaskUWB(void *pvParameters) {
             unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
             bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
 
-            if (is_my_slot && !lowPowerMode) {
-                lastActivityTime = currentMillis;
+            // In low power we still probe (at the 1 Hz updateInterval):
+            // ranging is the only way to notice the anchors came back.
+            if (is_my_slot) {
                 
                 // Reset local status
                 for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
@@ -677,13 +765,8 @@ void TaskUWB(void *pvParameters) {
                     while (fin_de_com == 0) {
                         // Timeout Logic
                         if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
-                            anchor_fail_count[ii]++;
+                            registerAnchorFailure(ii);
                             consecutive_timeouts++;
-                            if (anchor_fail_count[ii] >= MAX_FAILURES) {
-                                anchor_is_active[ii] = false;
-                                anchor_inactive_ts[ii] = millis();
-                                anchor_fail_count[ii] = 0;
-                            }
                             // Light recovery first: clear status + re-arm RX is
                             // enough after a lost frame. The old full
                             // softReset+init costs 300+ ms (softReset has a
@@ -725,7 +808,18 @@ void TaskUWB(void *pvParameters) {
                             case 2: // Send Final
                                 rx = DW3000.readRXTimestamp();
                                 DW3000.ds_sendFrame(3);
-                                t_roundA = rx - tx; tx = DW3000.readTXTimestamp(); t_replyA = tx - rx;
+                                {
+                                    long long tx_prev = tx;
+                                    tx = DW3000.readTXTimestamp();
+                                    if (!deltaTs40(rx, tx_prev, &t_roundA) || !deltaTs40(tx, rx, &t_replyA)) {
+                                        // 40-bit wrap or absurd delay: drop the
+                                        // exchange instead of feeding the
+                                        // ranging math garbage.
+                                        waitingForResponse = false;
+                                        fin_de_com = 1;
+                                        break;
+                                    }
+                                }
                                 curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
                                 break;
                             case 3: // Wait for Report
@@ -751,6 +845,11 @@ void TaskUWB(void *pvParameters) {
                                     anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
                                     consecutive_timeouts = 0;
 
+                                    // NLOS quality for the solver + telemetry
+                                    float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
+                                    local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
+                                    local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
+
                                     // 1. Apply Median Filter (Remove Glitches)
                                     float median_dist = calculateMedian(distance_meters, ii);
 
@@ -763,8 +862,7 @@ void TaskUWB(void *pvParameters) {
                                     // as a failed exchange for skip logic.
                                     local_anchor_responded[ii] = false;
                                     local_anchor_distance[ii] = 0;
-                                    anchor_fail_count[ii]++;
-                                    if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
+                                    registerAnchorFailure(ii);
                                 }
                                 fin_de_com = 1;
                                 break;
@@ -781,7 +879,7 @@ void TaskUWB(void *pvParameters) {
                 bool z_clamped = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
-                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
+                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)) {
                         // Smooth Limits
                         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
                         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -802,6 +900,14 @@ void TaskUWB(void *pvParameters) {
                         kalman_x = last_valid_position_3d[0];
                         kalman_y = last_valid_position_3d[1];
                         kalman_z = last_valid_position_3d[2];
+                    }
+                }
+
+                if (responding_anchors > 0) {
+                    lastActivityTime = currentMillis;
+                    if (lowPowerShouldExit(true) && lowPowerMode) {
+                        lowPowerMode = false;
+                        updateInterval = 12;
                     }
                 }
 
@@ -832,6 +938,7 @@ void TaskUWB(void *pvParameters) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
                     packet.anchor_rssi[i] = local_pot_sig[i];
                     packet.anchor_resp[i] = local_anchor_responded[i];
+                    packet.anchor_nlos[i] = local_anchor_nlos[i];
                 }
                 
                 // Overwrite if full (we want latest data)
@@ -865,9 +972,19 @@ void TaskComms(void *pvParameters) {
     // internet) with a public pool as fallback. Until synced, utc_s stays 0.
     configTime(0, 0, mqtt_server, "pool.ntp.org");
 
+#if ENABLE_OTA
+    ArduinoOTA.setPassword(OTA_PASS);
+    ArduinoOTA.begin();
+    Serial.println("[OTA] Enabled (password-protected)");
+#endif
+
     // WebServer Setup
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *req){ req->send_P(200, "text/html", INDEX_HTML); });
-    server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){ req->send(200, "application/json", getDataJson()); });
+    server.on("/data", HTTP_GET, [](AsyncWebServerRequest *req){
+        static char http_buf[1792]; // handlers run on the AsyncTCP task; ws has its own buffer
+        size_t n = getDataJson(http_buf, sizeof http_buf);
+        req->send(200, "application/json", (const uint8_t*)http_buf, n);
+    });
     ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
@@ -896,6 +1013,7 @@ void TaskComms(void *pvParameters) {
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
+                    global_anchor_nlos[i] = packet.anchor_nlos[i];
                 }
                 xSemaphoreGive(dataMutex);
             }
@@ -921,9 +1039,11 @@ void TaskComms(void *pvParameters) {
                 position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
 
                 JsonObject anchorDistances = doc.createNestedObject("anchor_distances");
+                JsonObject anchorNlos = doc.createNestedObject("anchor_nlos");
                 for (int i = 0; i < NUM_ANCHORS; i++) {
                     if (packet.anchor_resp[i]) {
                         anchorDistances[String(ID_PONG[i])] = packet.anchor_dist[i];
+                        anchorNlos[String(ID_PONG[i])] = packet.anchor_nlos[i];
                     }
                 }
 
@@ -945,12 +1065,17 @@ void TaskComms(void *pvParameters) {
         }
         client.loop();
 
+#if ENABLE_OTA
+        ArduinoOTA.handle();
+#endif
+
         // 3. WebSocket Broadcast (Throttled)
         if (millis() - lastWsSend > 20) { // 50Hz
             lastWsSend = millis();
-            String json = getDataJson();
+            static char ws_buf[1792];
+            size_t n = getDataJson(ws_buf, sizeof ws_buf);
             ws.cleanupClients();
-            if (ws.count() > 0) ws.textAll(json);
+            if (ws.count() > 0) ws.textAll(ws_buf, n);
         }
 
         vTaskDelay(1); // Yield
@@ -975,6 +1100,16 @@ void setup() {
   // FORCE CHANNEL 5 CONFIGURATION (Override library defaults)
   DW3000.setChannel(CHANNEL_5);
   DW3000.setPreambleCode(9);
+
+  // Antenna delay calibration (NOT SET - intentionally):
+  // the library default TX delay is 0x3FCA and RX is left at 0. A delay
+  // common to all units cancels in DS-TWR, so today's ranges are consistent
+  // with the existing CSV dataset. Setting RX/TX delays changes EVERY
+  // measured distance; only do it with a calibration run at known distances
+  // (e.g. 1/2/3/5 m, solve per-unit delay) and then set BOTH:
+  //   DW3000.setTXAntennaDelay(value); DW3000.setRXAntennaDelay(value);
+  // The OTP 0x0B per-unit factory value is a candidate source (format
+  // undocumented; see DW3000.cpp setRXAntennaDelay note).
   
   DW3000.init();
   DW3000.setupGPIO();

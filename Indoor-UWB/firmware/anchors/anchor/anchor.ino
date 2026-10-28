@@ -1,3 +1,4 @@
+#include <SPI.h>
 #include "DW3000.h"
 
 // ===== CONFIGURATION OF ANCHOR =====
@@ -5,6 +6,17 @@ static int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 
 
 // ===== COMMUNICATION VARIABLES =====
 static int rx_status;
+
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
+// A plain rx-tx across the wrap yields a huge negative delta; masking to 40
+// bits yields the true small delta. The result must still fit the 32-bit
+// wire format of ds_sendRTInfo (~33 ms); beyond that the exchange is broken.
+static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
+  long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
+  if (d < 0 || d > 0x7FFFFFFFLL) return false;
+  *out = (int)d;
+  return true;
+}
 
 // States of the double-sided ranging protocol
 static int curr_stage = 0;
@@ -54,18 +66,26 @@ void setup() {
 
 void initializeDW3000() {
   DW3000.begin();
+  // Match the tag's SPI speed (it sets 8 MHz). The anchor polls the status
+  // register in a tight loop; at the ~1 MHz default each poll costs ~50 us
+  // vs ~7 us, and that latency lands directly in t_replyB jitter.
+  SPI.setFrequency(8000000);
   DW3000.hardReset();
   delay(10); // Reduced for faster startup (was 100ms)
-  
+
   // Verification with retries
   int retries = 0;
   while (!DW3000.checkForIDLE() && retries < 5) {
     Serial.printf("[WARNING] IDLE check failed, retry %d/5\n", ++retries);
     delay(10); // Reduced retry delay
   }
-  
+
   if (retries >= 5) {
-    Serial.println("[ERROR] DW3000 initialization failed! Restarting...");
+    // Dead radio: the old code restarted instantly, looping the boot every
+    // <1 s forever. Back off so the serial log stays readable and the
+    // power supply is not hammered; the reboot itself is unchanged.
+    Serial.println("[ERROR] DW3000 initialization failed! Restarting in 10 s...");
+    delay(10000);
     ESP.restart();
   }
   
@@ -73,7 +93,8 @@ void initializeDW3000() {
   delay(10); // Reduced (was 100ms)
 
   if (!DW3000.checkForIDLE()) {
-    Serial.println("[ERROR] DW3000 soft reset failed! Restarting...");
+    Serial.println("[ERROR] DW3000 soft reset failed! Restarting in 10 s...");
+    delay(10000);
     ESP.restart();
   }
 
@@ -83,6 +104,10 @@ void initializeDW3000() {
   // no error anywhere. Cheap to say it out loud.
   DW3000.setChannel(CHANNEL_5);
   DW3000.setPreambleCode(9);
+
+  // Antenna delay: see the note in uwb_tag.ino setup(). Do NOT set values
+  // here without a calibration run - and keep TX/RX policy identical across
+  // all 6 anchors and the tags.
 
   DW3000.init();
   DW3000.setupGPIO();
@@ -186,8 +211,11 @@ void handleStage0_AwaitRanging() {
       stats.total_requests++; // only frames addressed to THIS anchor
       
       if (DW3000.ds_getStage() != 1) {
+        // Wrong stage for us: just go back to listening. We used to emit an
+        // error frame here, but that is extra airtime in someone else's TDMA
+        // slot, and the tag resolves a broken exchange with its own 3 ms
+        // timeout (it now ignores error frames anyway).
         Serial.printf("[WARNING] Incorrect stage received: %d\n", DW3000.ds_getStage());
-        DW3000.ds_sendErrorFrame();
         stats.error_frames++;
         resetToStage0();
         return;
@@ -218,7 +246,13 @@ void handleStage1_SendResponse() {
 
   rx = DW3000.readRXTimestamp();
   tx = DW3000.readTXTimestamp();
-  t_replyB = tx - rx;
+  if (!deltaTs40(tx, rx, &t_replyB)) {
+    // 40-bit wrap or absurd delay: abort instead of sending garbage timings.
+    Serial.println("[WARNING] t_replyB out of range, dropping exchange");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
 
   setStage(2);
 }
@@ -243,7 +277,6 @@ void handleStage2_AwaitSecondResponse() {
       
       if (DW3000.ds_getStage() != 3) {
         Serial.printf("[WARNING] Incorrect stage in stage 2: %d\n", DW3000.ds_getStage());
-        DW3000.ds_sendErrorFrame();
         stats.error_frames++;
         resetToStage0();
         return;
@@ -261,8 +294,13 @@ void handleStage2_AwaitSecondResponse() {
 
 void handleStage3_SendInfo() {
   rx = DW3000.readRXTimestamp();
-  t_roundB = rx - tx;
-  
+  if (!deltaTs40(rx, tx, &t_roundB)) {
+    Serial.println("[WARNING] t_roundB out of range, dropping exchange");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
+
   // Send timing information
   DW3000.ds_sendRTInfo(t_roundB, t_replyB);
   

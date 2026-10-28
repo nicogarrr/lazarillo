@@ -55,6 +55,7 @@ class DW3000Class {
 		static void setTXFrame(unsigned long long frame_data);
 		static void setFrameLength(int frame_len);
 		static void setTXAntennaDelay(int delay);
+		static void setRXAntennaDelay(int delay);
 		static void setSenderID(int senderID);
 		static void setDestinationID(int destID);
 

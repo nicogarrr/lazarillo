@@ -107,6 +107,40 @@ int main() {
     CHECK(!DW3000.sendRTInfo_called, "txfail: no RT info sent");
     CHECK(stats.error_frames == 1, "txfail: counted as error");
 
+    // ---- Case 6c: wrong-stage frame -> back to listening, NOTHING on air ----
+    fresh(1000);
+    DW3000.inject({1, 5, 3, false});   // a final, while we wait for a poll
+    loop();
+    CHECK(curr_stage == 0, "noframe: still listening after wrong stage");
+    CHECK(stats.error_frames == 1, "noframe: counted");
+    CHECK(DW3000.errorFrames_sent == 0, "noframe: no error frame emitted");
+
+    // ---- Case 6b: timings across the 40-bit timestamp wrap ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop();
+    DW3000.rx_timestamp = (1LL << 40) - 5;  // poll received just before wrap
+    DW3000.tx_timestamp = 15;               // response sent just after wrap
+    loop();                               // stage 1 computes t_replyB
+    DW3000.inject({1, 5, 3, false});
+    DW3000.rx_timestamp = 25;             // final received after wrap
+    loop(); loop();
+    CHECK(DW3000.sendRTInfo_called, "wrap: exchange completed across wrap");
+    CHECK(DW3000.last_t_replyB == 20, "wrap: t_replyB = 20 units, not negative garbage");
+    CHECK(DW3000.last_t_roundB == 10, "wrap: t_roundB = 10 units");
+
+    // ---- Case 7: SPI configured at 8 MHz (same as the tag) ----
+    fresh(1000);
+    CHECK(SPI.frequency == 8000000, "spi: 8 MHz configured");
+
+    // ---- Case 8: dead radio at boot backs off 10 s before restarting ----
+    DW3000.reset(); ESP.restarted = false; mock_millis = 1000;
+    DW3000.idle_ok = false;
+    setup();
+    CHECK(ESP.restarted, "bootfail: still restarts (only fix for dead radio)");
+    CHECK(mock_millis - 1000 >= 10000, "bootfail: backs off >= 10 s instead of a <1 s boot loop");
+    DW3000.idle_ok = true;
+
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);
     return failures ? 1 : 0;
 }
