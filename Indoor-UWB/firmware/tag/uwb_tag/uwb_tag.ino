@@ -544,6 +544,26 @@ float calculateMedian(float new_val, int anchor_idx) {
     return sorted[MEDIAN_WINDOW_SIZE / 2];
 }
 
+// ===== RANGING FRAME VALIDATION =====
+// BEGIN HOST-TESTABLE
+// A frame may only advance the exchange if it is exactly the stage we are
+// waiting for. With 2 tags in the air, frames from the OTHER tag's exchange
+// (its polls carry the same destination anchor ID, its finals arrive while we
+// wait for a report) used to be accepted as ours: stage 1 accepted any
+// non-error frame with matching destination (another tag's POLL qualifies!)
+// and stage 3 accepted any non-error frame at all (another tag's FINAL
+// qualifies, and ds_processRTInfo then read t_roundB/t_replyB out of a
+// 4-byte frame). That mixed two exchanges and fed garbage timestamps into
+// the median/Kalman filters.
+static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expected_dest) {
+    if (rx_status != 1) return false; // 0 = no frame yet, 2 = RX error
+    if (DW3000.ds_isErrorFrame()) return false;
+    if (DW3000.ds_getStage() != expected_stage) return false;
+    if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
+    return true;
+}
+// END HOST-TESTABLE
+
 // ===== TASKS =====
 
 // CORE 1: UWB Physics Task
@@ -635,15 +655,15 @@ void TaskUWB(void *pvParameters) {
                             case 1: // Wait for Response
                                 if (rx_status = DW3000.receivedFrameSucc()) {
                                     DW3000.clearSystemStatus();
-                                    if ((rx_status == 1) && (DW3000.getDestinationID() == ID_PONG[ii]) && !DW3000.ds_isErrorFrame()) {
+                                    if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
                                         curr_stage = 2; waitingForResponse = false;
-                                    } else {
-                                        // Error
-                                        anchor_fail_count[ii]++;
-                                        if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
-                                        DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
-                                        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; fin_de_com = 1;
                                     }
+                                    // Any other frame (the other tag's traffic,
+                                    // an error frame, a wrong stage) is ignored
+                                    // here: RESPONSE_TIMEOUT above handles the
+                                    // failure. Before, a foreign frame counted
+                                    // as an anchor failure AND triggered a
+                                    // 300+ ms full radio re-init.
                                 }
                                 break;
                             case 2: // Send Final
@@ -655,15 +675,14 @@ void TaskUWB(void *pvParameters) {
                             case 3: // Wait for Report
                                 if (rx_status = DW3000.receivedFrameSucc()) {
                                     DW3000.clearSystemStatus();
-                                    if (rx_status == 1 && !DW3000.ds_isErrorFrame()) {
+                                    if (isExpectedRangingFrame(rx_status, 4, -1)) {
                                         clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
-                                    } else {
-                                        // Error
-                                        anchor_fail_count[ii]++;
-                                        if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
-                                        DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
-                                        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; fin_de_com = 1;
                                     }
+                                    // Same as stage 1: ignore foreign/late
+                                    // frames, let RESPONSE_TIMEOUT fail the
+                                    // exchange. (The RT report carries
+                                    // destination 0 by library design, so only
+                                    // the stage identifies it.)
                                 }
                                 break;
                             case 4: // Calculate
