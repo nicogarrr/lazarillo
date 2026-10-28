@@ -60,6 +60,7 @@ float global_tagPositionX = 0.0;
 float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
 bool global_fix_valid = false;
+bool global_anchor_nlos[NUM_ANCHORS] = {false};
 uint32_t global_seq = 0;
 float global_sigma[3] = {0, 0, 0};
 // Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
@@ -76,6 +77,7 @@ struct TagDataPacket {
     float anchor_dist[NUM_ANCHORS];
     float anchor_rssi[NUM_ANCHORS];
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
+    bool anchor_nlos[NUM_ANCHORS]; // first path much weaker than total power
     int last_anchor_id; // For legacy support if needed
     unsigned long timestamp;
     uint32_t utc_s;                 // Unix seconds from SNTP, 0 if clock not synced
@@ -403,7 +405,9 @@ bool invertMatrix4x4(float A[4][4], float A_inv[4][4]) {
   return true;
 }
 
-bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y, float* z, float* local_anchor_dist, float* local_pot_sig) {
+// local_quality: per-anchor weight multiplier from rangingQuality() (1.0 =
+// full trust). Solver internals unchanged: this only feeds input quality.
+bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y, float* z, float* local_anchor_dist, float* local_pot_sig, const float* local_quality) {
   if (count < 4) return false; 
   float H_T_W_H[4][4] = {0};
   float H_T_W_Y[4] = {0};
@@ -416,9 +420,10 @@ bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y
     float d = local_anchor_dist[anchor_idx];
     float rssi = local_pot_sig[anchor_idx];
 
-    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f); 
-    float dist_weight = 1.0f / (d * d + 0.1f); 
+    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f);
+    float dist_weight = 1.0f / (d * d + 0.1f);
     weight *= dist_weight;
+    weight *= local_quality[anchor_idx];
     if (weight < 0.001f) weight = 0.001f;
 
     float h_row[4] = { -2.0f * ax, -2.0f * ay, -2.0f * az, 1.0f };
@@ -496,6 +501,7 @@ String getDataJson() {
         anchorObject["id"] = ID_PONG[i];
         anchorObject["dist"] = isnan(global_anchor_distance[i]) || isinf(global_anchor_distance[i]) ? 0.0 : (global_anchor_distance[i] * 100);
         anchorObject["rssi"] = isnan(global_pot_sig[i]) || isinf(global_pot_sig[i]) ? -100.0 : global_pot_sig[i];
+        anchorObject["nlos"] = global_anchor_nlos[i];
       }
       JsonObject positionObject = doc.createNestedObject("position");
       positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
@@ -621,6 +627,23 @@ static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
 }
 // END HOST-TESTABLE
 
+// ===== RANGING QUALITY (NLOS) =====
+// BEGIN HOST-TESTABLE
+// NLOS heuristic: when the first path is much weaker than the total received
+// power, the direct ray was attenuated (person/wall in between) and the
+// ranging tends to read LONG. Margin is a Decawave-style rule of thumb to be
+// calibrated against measured data; the factor only DOWNWEIGHTS the anchor
+// in the solver, it never discards it (geometry still beats no geometry).
+#define NLOS_MARGIN_DB 6.0f
+#define NLOS_WEIGHT_FACTOR 0.25f
+static bool isLikelyNLOS(float total_dbm, float first_path_dbm) {
+    return (total_dbm - first_path_dbm) > NLOS_MARGIN_DB;
+}
+static float rangingQuality(float total_dbm, float first_path_dbm) {
+    return isLikelyNLOS(total_dbm, first_path_dbm) ? NLOS_WEIGHT_FACTOR : 1.0f;
+}
+// END HOST-TESTABLE
+
 // ===== LOW POWER POLICY =====
 // BEGIN HOST-TESTABLE
 // Enter low power after 5 min without ANY anchor answering (e.g. anchors off
@@ -647,6 +670,9 @@ void TaskUWB(void *pvParameters) {
     float local_pot_sig[NUM_ANCHORS] = {0};
     bool local_anchor_responded[NUM_ANCHORS] = {false};
     
+    float local_anchor_quality[NUM_ANCHORS] = {0};
+    bool local_anchor_nlos[NUM_ANCHORS] = {false};
+
     // Ranging state variables
     int curr_stage = 0;
     int t_roundA = 0, t_replyA = 0;
@@ -794,6 +820,11 @@ void TaskUWB(void *pvParameters) {
                                     anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
                                     consecutive_timeouts = 0;
 
+                                    // NLOS quality for the solver + telemetry
+                                    float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
+                                    local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
+                                    local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
+
                                     // 1. Apply Median Filter (Remove Glitches)
                                     float median_dist = calculateMedian(distance_meters, ii);
 
@@ -823,7 +854,7 @@ void TaskUWB(void *pvParameters) {
                 bool z_clamped = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
-                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig)) {
+                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)) {
                         // Smooth Limits
                         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
                         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -882,6 +913,7 @@ void TaskUWB(void *pvParameters) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
                     packet.anchor_rssi[i] = local_pot_sig[i];
                     packet.anchor_resp[i] = local_anchor_responded[i];
+                    packet.anchor_nlos[i] = local_anchor_nlos[i];
                 }
                 
                 // Overwrite if full (we want latest data)
@@ -946,6 +978,7 @@ void TaskComms(void *pvParameters) {
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
+                    global_anchor_nlos[i] = packet.anchor_nlos[i];
                 }
                 xSemaphoreGive(dataMutex);
             }
@@ -971,9 +1004,11 @@ void TaskComms(void *pvParameters) {
                 position["x"] = packet.x; position["y"] = packet.y; position["z"] = packet.z;
 
                 JsonObject anchorDistances = doc.createNestedObject("anchor_distances");
+                JsonObject anchorNlos = doc.createNestedObject("anchor_nlos");
                 for (int i = 0; i < NUM_ANCHORS; i++) {
                     if (packet.anchor_resp[i]) {
                         anchorDistances[String(ID_PONG[i])] = packet.anchor_dist[i];
+                        anchorNlos[String(ID_PONG[i])] = packet.anchor_nlos[i];
                     }
                 }
 

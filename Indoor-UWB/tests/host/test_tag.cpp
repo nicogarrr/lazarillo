@@ -66,6 +66,13 @@ int main() {
     CHECK(!isPlausibleDistance(NAN), "dist: NaN rejected");
     CHECK(!isPlausibleDistance(INFINITY), "dist: inf rejected");
 
+    // ---- NLOS quality ----
+    CHECK(!isLikelyNLOS(-60.0f, -61.0f), "nlos: 1 dB gap -> LOS");
+    CHECK(isLikelyNLOS(-60.0f, -70.0f), "nlos: 10 dB gap -> NLOS");
+    CHECK(!isLikelyNLOS(-60.0f, -66.0f), "nlos: exactly 6 dB -> LOS (margin is strict)");
+    CHECK(rangingQuality(-60.0f, -61.0f) == 1.0f, "nlos: LOS keeps full weight");
+    CHECK(rangingQuality(-60.0f, -70.0f) == 0.25f, "nlos: NLOS downweights x0.25");
+
     // ---- Low power: can enter on silence and leave on activity ----
     CHECK(!lowPowerShouldEnter(299999), "lp: 4:59 min of silence -> normal");
     CHECK(lowPowerShouldEnter(300000), "lp: 5 min of silence -> low power");
