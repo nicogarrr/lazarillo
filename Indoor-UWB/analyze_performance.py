@@ -1,12 +1,12 @@
+import argparse
+import os
+import sys
+
 import pandas as pd
 import numpy as np
-import datetime
 
-# Configuration
-csv_file = r'c:\Users\Control Lunar\Documents\Indoor-UWB-Tracking-Platform-Firmware-Tools-\uwb_data\uwb_positions_20251210_120639.csv'
-ground_truth_x = 3.9
-ground_truth_y = 2.0
-def analyze_uwb_data():
+
+def analyze_uwb_data(csv_file, ground_truth_x, ground_truth_y, output_file):
     try:
         # Read CSV
         df = pd.read_csv(csv_file, on_bad_lines='skip')
@@ -80,7 +80,7 @@ def analyze_uwb_data():
             drift_y = 0
 
         # Report to file
-        with open('analysis_report.txt', 'w') as f:
+        with open(output_file, 'w') as f:
             f.write(f"ANALYSIS REPORT (ENHANCED)\n")
             f.write(f"==========================\n")
             f.write(f"File: {csv_file}\n")
@@ -117,10 +117,27 @@ def analyze_uwb_data():
             f.write(f"Specific timing between individual anchor responses is NOT available in the CSV.\n")
             f.write(f"The 'device_timestamp' represents the end of the full ranging cycle (all anchors).\n")
         
-        print("Analysis complete. Written to analysis_report.txt")
+        print(f"Analysis complete. Written to {output_file}")
 
+    except FileNotFoundError:
+        print(f"Error: CSV file not found: {csv_file}")
+        sys.exit(1)
     except Exception as e:
         print(f"Error analyzing data: {e}")
+        sys.exit(1)
+
 
 if __name__ == "__main__":
-    analyze_uwb_data()
+    parser = argparse.ArgumentParser(
+        description="Analyze a UWB positions CSV against a ground-truth point.")
+    parser.add_argument("csv_file",
+                        help="Path to uwb_positions_*.csv")
+    parser.add_argument("--gt-x", type=float, default=3.9,
+                        help="Ground-truth X in meters (default: 3.9)")
+    parser.add_argument("--gt-y", type=float, default=2.0,
+                        help="Ground-truth Y in meters (default: 2.0)")
+    parser.add_argument("--output", "-o", default="analysis_report.txt",
+                        help="Report output file (default: analysis_report.txt)")
+    args = parser.parse_args()
+
+    analyze_uwb_data(args.csv_file, args.gt_x, args.gt_y, args.output)
