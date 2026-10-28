@@ -7,6 +7,17 @@ static int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 
 // ===== COMMUNICATION VARIABLES =====
 static int rx_status;
 
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
+// A plain rx-tx across the wrap yields a huge negative delta; masking to 40
+// bits yields the true small delta. The result must still fit the 32-bit
+// wire format of ds_sendRTInfo (~33 ms); beyond that the exchange is broken.
+static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
+  long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
+  if (d < 0 || d > 0x7FFFFFFFLL) return false;
+  *out = (int)d;
+  return true;
+}
+
 // States of the double-sided ranging protocol
 static int curr_stage = 0;
 static unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
@@ -228,7 +239,13 @@ void handleStage1_SendResponse() {
 
   rx = DW3000.readRXTimestamp();
   tx = DW3000.readTXTimestamp();
-  t_replyB = tx - rx;
+  if (!deltaTs40(tx, rx, &t_replyB)) {
+    // 40-bit wrap or absurd delay: abort instead of sending garbage timings.
+    Serial.println("[WARNING] t_replyB out of range, dropping exchange");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
 
   setStage(2);
 }
@@ -271,8 +288,13 @@ void handleStage2_AwaitSecondResponse() {
 
 void handleStage3_SendInfo() {
   rx = DW3000.readRXTimestamp();
-  t_roundB = rx - tx;
-  
+  if (!deltaTs40(rx, tx, &t_roundB)) {
+    Serial.println("[WARNING] t_roundB out of range, dropping exchange");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
+
   // Send timing information
   DW3000.ds_sendRTInfo(t_roundB, t_replyB);
   

@@ -107,6 +107,20 @@ int main() {
     CHECK(!DW3000.sendRTInfo_called, "txfail: no RT info sent");
     CHECK(stats.error_frames == 1, "txfail: counted as error");
 
+    // ---- Case 6b: timings across the 40-bit timestamp wrap ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop();
+    DW3000.rx_timestamp = (1LL << 40) - 5;  // poll received just before wrap
+    DW3000.tx_timestamp = 15;               // response sent just after wrap
+    loop();                               // stage 1 computes t_replyB
+    DW3000.inject({1, 5, 3, false});
+    DW3000.rx_timestamp = 25;             // final received after wrap
+    loop(); loop();
+    CHECK(DW3000.sendRTInfo_called, "wrap: exchange completed across wrap");
+    CHECK(DW3000.last_t_replyB == 20, "wrap: t_replyB = 20 units, not negative garbage");
+    CHECK(DW3000.last_t_roundB == 10, "wrap: t_roundB = 10 units");
+
     // ---- Case 7: SPI configured at 8 MHz (same as the tag) ----
     fresh(1000);
     CHECK(SPI.frequency == 8000000, "spi: 8 MHz configured");

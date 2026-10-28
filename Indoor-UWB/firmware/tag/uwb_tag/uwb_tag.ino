@@ -572,6 +572,15 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
+// Masking the delta to 40 bits survives the wrap; the result must still fit
+// the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
+static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
+    long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
+    if (d < 0 || d > 0x7FFFFFFFLL) return false;
+    *out = (int)d;
+    return true;
+}
 // END HOST-TESTABLE
 
 // ===== TDMA SLOT POSITION =====
@@ -725,7 +734,18 @@ void TaskUWB(void *pvParameters) {
                             case 2: // Send Final
                                 rx = DW3000.readRXTimestamp();
                                 DW3000.ds_sendFrame(3);
-                                t_roundA = rx - tx; tx = DW3000.readTXTimestamp(); t_replyA = tx - rx;
+                                {
+                                    long long tx_prev = tx;
+                                    tx = DW3000.readTXTimestamp();
+                                    if (!deltaTs40(rx, tx_prev, &t_roundA) || !deltaTs40(tx, rx, &t_replyA)) {
+                                        // 40-bit wrap or absurd delay: drop the
+                                        // exchange instead of feeding the
+                                        // ranging math garbage.
+                                        waitingForResponse = false;
+                                        fin_de_com = 1;
+                                        break;
+                                    }
+                                }
                                 curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
                                 break;
                             case 3: // Wait for Report

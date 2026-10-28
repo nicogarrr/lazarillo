@@ -45,6 +45,13 @@ int main() {
     DW3000.current = {1, 0, 2, false};
     CHECK(!isExpectedRangingFrame(1, 4, -1), "report: wrong stage rejected");
 
+    // ---- 40-bit timestamp deltas (wrap every ~4.8 h) ----
+    int dv = 0;
+    CHECK(deltaTs40(2000000, 1000000, &dv) && dv == 1000000, "ts40: normal delta");
+    CHECK(deltaTs40(10, (1LL << 40) - 10, &dv) && dv == 20, "ts40: across the 40-bit wrap");
+    CHECK(!deltaTs40(100, 200, &dv), "ts40: negative (impossible order) rejected");
+    CHECK(!deltaTs40(3000000000LL, 0, &dv), "ts40: > 32-bit wire range rejected");
+
     // ---- Distance sanity ----
     CHECK(!isPlausibleDistance(-1.0f), "dist: -1 m rejected");
     CHECK(!isPlausibleDistance(0.0f), "dist: 0 m rejected (was max solver weight)");
