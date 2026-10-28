@@ -546,6 +546,16 @@ float calculateMedian(float new_val, int anchor_idx) {
 
 // ===== RANGING FRAME VALIDATION =====
 // BEGIN HOST-TESTABLE
+// Sanity bounds for one ranging result. The room diagonal is ~12.4 m, so
+// 30 m is generous. Values outside (0.2, 30) m - including the 0.0 that a
+// failed/garbage exchange produced - are radio/protocol garbage. Feeding
+// them into the filters was bad enough; worse, calculateWLSQPosition gives
+// d=0 the HIGHEST weight (1/(d^2+0.1) = 10) and such anchors still counted
+// as 'responded', so one corrupt ranging dragged the whole fix.
+static bool isPlausibleDistance(float d) {
+    return d > 0.2f && d < 30.0f;
+}
+
 // A frame may only advance the exchange if it is exactly the stage we are
 // waiting for. With 2 tags in the air, frames from the OTHER tag's exchange
 // (its polls carry the same destination anchor ID, its finals arrive while we
@@ -735,18 +745,26 @@ void TaskUWB(void *pvParameters) {
                                 ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
                                 float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
                                 local_pot_sig[ii] = DW3000.getSignalStrength();
-                                local_anchor_responded[ii] = true;
-                                anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
-                                consecutive_timeouts = 0;
 
-                                if (distance_meters > 0) {
+                                if (isPlausibleDistance(distance_meters)) {
+                                    local_anchor_responded[ii] = true;
+                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+                                    consecutive_timeouts = 0;
+
                                     // 1. Apply Median Filter (Remove Glitches)
                                     float median_dist = calculateMedian(distance_meters, ii);
-                                    
+
                                     // 2. Apply Kalman Filter (Smooth Noise)
                                     local_anchor_distance[ii] = kalmanFilterDistance(median_dist, ii);
                                 } else {
+                                    // Garbage ranging: exclude it from the fix
+                                    // (before it stayed 'responded' with d=0,
+                                    // the maximum solver weight) and count it
+                                    // as a failed exchange for skip logic.
+                                    local_anchor_responded[ii] = false;
                                     local_anchor_distance[ii] = 0;
+                                    anchor_fail_count[ii]++;
+                                    if (anchor_fail_count[ii] >= MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = millis(); anchor_fail_count[ii] = 0; }
                                 }
                                 fin_de_com = 1;
                                 break;
