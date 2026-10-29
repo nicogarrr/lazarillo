@@ -2,11 +2,24 @@ ROBUSTEZ DEL DETECTOR DE CAIDAS ANTE PERDIDA DE 1 ANCLA (lote 38) [medido emu]
 Setup: emu_fall con firmware real, suite completa (7 escenarios x 6 semillas)
 repetida apagando CADA una de las 6 anclas por turno (./emu_fall 5 <idx>).
 
-Resultado identico para las 6 anclas caidas:
-  fall 6/6 TP (latencia 0.68-0.75 s) | slowfall 6/6 (regla lenta)
-  FP humanos 0/18 | sleepfloor 6/6 (FP documentado lote 36c)
-  droptag 6/6 con sospecha tag-en-suelo 6/6
+Resultado por ancla caida (ARBITRAJE lote 46, arbol canonico main 45c36feb):
+  ancla #0: fall 6/6 0.74 s | slowfall 6/6 8.12 s | lie/pick/sitfast 0/6
+  ancla #1: fall 6/6 0.73 s | slowfall 6/6 8.10 s | 0/6
+  ancla #2: fall 6/6 0.71 s | slowfall 5/6 15.21 s (!) | lie FP 1/6 (2.05 s)
+  ancla #3: fall 6/6 0.74 s | slowfall 6/6 8.16 s | 0/6
+  ancla #4: fall 6/6 0.72 s | slowfall 6/6 8.53 s | 0/6
+  ancla #5: fall 6/6 0.68 s | slowfall 6/6 8.08 s | 0/6
+  sleepfloor 6/6 (FP documentado lote 36c) | droptag 6/6 con sospecha 6/6
   RMSE z en fase estatica: 0.022-0.026 m (vs 0.020-0.024 con 6 anclas)
+CORRECCION lote 46: la primera version (lote 38) decia "identico para las 6";
+FALSO: con la ancla #2 caida la regla lenta tarda 15.2 s y pierde 1 semilla
+(5/6) y lie da 1 FP (el ruido z extra reinicia la ventana sostenida).
+Deteccion fall 6/6 y latencias ~0.7 s se mantienen en las 6 configs.
+NOTA DE REPRODUCIBILIDAD: el lote 46 midio en SU arbol (f946c74) slowfall 6/6
+(14.6 s) y lie 0/6 con la ancla #2; en el arbol CANONICO mergeado (45c36feb,
+arbitraje del publisher) es 5/6 (15.2 s) y lie FP 1/6. Las cifras exactas
+dependen del firmware fusionado; tratar como rango: slowfall 5-6/6, latencia
+lenta 8-15 s, lie FP 0-1/6.
 
 CONCILIA con optimizacion_anclas.txt ("perder 1 ancla -> z se desploma a
 1.26 m"): aquella cifra es el PEOR CASO sobre toda la rejilla de la habitacion

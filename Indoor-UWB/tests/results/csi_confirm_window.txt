@@ -12,6 +12,10 @@ recortando la sesion a los primeros W paquetes.
   W=200  CV5 74.0%   LOSO 32.1%
   W=300  CV5 74.0%   LOSO 32.6%   (referencia lote 31: CV5 74.5%)
 
+SENSIBILIDAD (lote 46): vacia/persona segun W y semilla CV5: W=150 -> vacia
+66-69% persona 66-72%; W=200 -> 77-78% / 67-72%; W=300 -> 75-78% / 68-70%.
+El publisher midio 65.6%/84.4% en otra submuestra/split -> RANGO HONESTO:
+vacia 66-78%, persona 66-84%. Conclusion (priorizar, nunca suprimir) intacta.
 CONCLUSION: la confirmacion in-situ (CV5) alcanza su techo con ~200 paquetes;
 300 no aporta nada sobre 200 y por debajo de 100 cae 4-6 puntos. Con fs tipica
 de captura CSI (~100 pkt/s [leido ESP32-CSI-Tool]) son ~2 s de escucha; con
@@ -33,6 +37,13 @@ Mismo metodo (15 features + RF):
   W=400   CV5 85.8%   LOSO 85.2%
   W=500   CV5 85.8%   LOSO 84.8%
 
+LOSO por usuario (W=400): el lote 46 mide media 85.4% en SU submuestra de
+758 sesiones (RANGO 63-100%; peores: U06 64%, U22 63%). El publisher midio en
+el arbol canonico con las 890 sesiones COMPLETAS (17 usuarios): media ~60%
+(W=400: 60.0%, W=500: 60.7%). NOTA lote 46: la atribucion original decia "146
+sesiones" - error: 146 era la submuestra de RESPIRACION; el LOSO de caida del
+publisher usa las 890 sesiones de FallDetection. RANGO HONESTO: 55-85% segun
+submuestra y split; "LOSO aguanta" no se sostiene en el dataset completo.
 CONCLUSION: al contrario que la respiracion (techo ~200 paquetes), la caida
 CSI necesita el clip CASI completo: techo en ~400 paquetes (85.2% LOSO,
 consistente con el 84.1% del lote 31 a 500). La firma de caida es temporal

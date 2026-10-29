@@ -36,7 +36,7 @@ Regla de decision:
    lote 36b]). FP conocido: dormir en suelo/colchon bajo (6/6 [lote 36c])
    -> zonas inhibidas o alarma suave con escalado obligatorios.
 4. Veredicto posterior CSI-ML de caida: necesita el evento casi completo
-   (~400 paquetes [medido real lote 39]); NO es alarma rapida.
+   (~400 paquetes; LOSO 55-85% segun submuestra/split [medido real lotes 39/46]); NO es alarma rapida.
 5. Barometro NUNCA como detector independiente (FP 10/12 en agacharse y
    sofa [sim]); solo como prior de altura en el Kalman.
 
@@ -47,7 +47,7 @@ Linea temporal medida de una caida real (persona mayor, casa):
   t~0.7 s   heuristico z_post: si <0.10 m -> "probable tag suelto", baja prioridad
   t~2-20 s  CSI respiracion (~200 paquetes): PRIORIZA (confirmada/por
             verificar); no suprime [medido real lotes 37/43]
-  t~evento  CSI-ML caida (~400 paquetes): veredicto posterior [medido real lote 39]
+  t~evento  CSI-ML caida (~400 paquetes): veredicto posterior, LOSO 55-85%
   t~8.2 s   (si fue caida lenta) regla z sostenida: candidato
 
 ## Tabla de valor por sensor
@@ -55,7 +55,7 @@ Linea temporal medida de una caida real (persona mayor, casa):
 | Sensor | Que aporta | Medida clave | Coste/consumo | Valor marginal | Evidencia |
 |---|---|---|---|---|---|
 | UWB DW3000 (tag+anclas) | posicion 3D, z, asigna persona->habitacion | caida TP 6/6 lat 0.71 s, 0 FP humanos | caida lenta 6/6 lat 8.2 s PERO FP dormir-en-suelo 6/6: requiere zonas inhibidas o alarma suave | ya desplegado, ~46 h-4.8 dias bateria tag [medido lote 26] | BASE: unico sin entrenar que funciona cross-usuario | [medido emu firmware real lote 25; calibracion real CSV] |
-| CSI ESP32 | presencia + respiracion, ML caidas | FP tag-soltado 6/6->0/6; RF caídas LOSO 75.5% (WiFall) y 84.1% (CSI-Bench) | hardware ya presente | ELIMINA el unico punto ciego de UWB; ML necesita entrenar in-situ (no generaliza a usuario nuevo: respiracion LOSO ~50%) | [medido emu+sim lote 25; medido real lotes 22,24,31] |
+| CSI ESP32 | presencia + respiracion, ML caidas | FP tag-soltado 6/6->0/6; RF caídas LOSO 75.5% (WiFall) y 55-85% (CSI-Bench, segun usuarios/submuestra) | hardware ya presente | ELIMINA el unico punto ciego de UWB; ML necesita entrenar in-situ (no generaliza a usuario nuevo: respiracion LOSO ~50%) | [medido emu+sim lote 25; medido real lotes 22,24,31] |
 | IMU en tag (LSM6DS3) | impacto inmediato, funciona sin cobertura | latencia 0.55 s vs 0.71 s UWB [emu lote 36]; 0 FP en actividades diarias | ~1-2 EUR, <1 mA | ALTO: alarma ~1.3x mas rapida + cobertura fuera de casa; NO distingue tag-soltado (FP 12/12) | [sim calibrado lote 32; literatura IMU cintura >95% [leido]] |
 | Barometro (BMP390) | altura relativa, prior de z | RMSE z 0.133->0.087 m (-35%); latencia UWB 1.03->0.80 s | ~1-2 EUR, ~3 uA | MEDIO: mejora z y latencia en toda la cadena; inutil solo (FP 10/12 sofa/agacharse) | [sim calibrado lote 32; sigma 0.06 m de datasheet [leido]] |
 | PIR | bit habitacion ocupada | (no medido) | ~1 EUR, uA | BAJO: redundante con presencia-CSI si ya hay CSI; util solo sin CSI | [hipotesis] |
