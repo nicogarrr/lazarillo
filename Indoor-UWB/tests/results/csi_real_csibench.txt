@@ -59,3 +59,19 @@ CONCLUSION
    o usar UWB (sin entrenar), coherente con la fusion del lote 25.
 3. Licencia CC BY-NC-ND 4.0: usable para investigacion/TFG, NO para producto
    comercial ni redistribuir derivados.
+
+ADDENDUM (2026-10-29, reproduccion independiente Instinct, subsample distinto):
+  - Fall: 890 sesiones (421 Fall / 469 Nonfall, 17 usuarios, TODAS las
+    dificultades y dispositivos, seed 7): CV5 acc 0.840 bal 0.843;
+    LOSO (13 usuarios evaluables) bal 0.770 sens 0.933 spec 0.607.
+    -> CV5 consistente con lo reportado (85.1/84.9). LOSO 7 pp por debajo
+    (77.0% vs 84.1%): muestra mas dura (incluye Medium/Hard y otros
+    dispositivos, no solo HP-Easy) y alta varianza inter-usuario; el rango
+    por usuario del propio lote era 62-98%. Estimacion prudente de LOSO
+    fall en CSI-Bench con este pipeline: 77-84% segun subsample.
+  - Breathing: 146 sesiones (90 sleep / 56 empty, U06/U23/U24, seed 42):
+    CV5 acc 0.767 bal 0.742 (exacto a lo reportado: 74.4/74.5);
+    LOSO bal 0.501 (sens 0.983 spec 0.018) -> colapso a usuario nuevo
+    CONFIRMADO.
+  - Nota: bug del split LOSO para --task fall corregido en el squash del
+    lote 31 (4bb94871) antes de esta reproduccion.
