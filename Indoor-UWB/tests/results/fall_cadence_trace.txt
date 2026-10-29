@@ -1,0 +1,37 @@
+fall con cadencia REAL trace-driven [lote 48c] - emu_fall 6 -1 host/emu/traces/cadence_<sesion>.txt
+trazas = deltas de host-timestamp de los CSVs reales de Nico (extract_cadence.py)
+distribucion: med 52-54 ms, p95 70-85, p99 429-510, max ~1000 (bimodal: ciclo ~54 ms + stalls raros)
+
+== 
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.48 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.72 s
+lie        0/6 FP 
+pick       0/6 FP 
+sitfast    0/6 FP 
+sleepfloor 6/6 FP latencia media 8.20 s (solo regla lenta: 6, lat 8.20 s)
+slowfall   6/6 TP latencia media 8.13 s (solo regla lenta: 6, lat 8.13 s)
+fix rate real: 18.5 Hz (firmware actual, NUM_TAGS=2)
+== 
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.41 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.62 s
+lie        0/6 FP 
+pick       0/6 FP 
+sitfast    0/6 FP 
+sleepfloor 6/6 FP latencia media 8.08 s (solo regla lenta: 6, lat 8.08 s)
+slowfall   6/6 TP latencia media 8.06 s (solo regla lenta: 6, lat 8.06 s)
+fix rate real: 18.2 Hz (firmware actual, NUM_TAGS=2)
+== 
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.51 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.95 s
+lie        0/6 FP 
+pick       0/6 FP 
+sitfast    0/6 FP 
+sleepfloor 6/6 FP latencia media 8.37 s (solo regla lenta: 6, lat 8.37 s)
+slowfall   6/6 TP latencia media 7.24 s (solo regla lenta: 5, lat 8.14 s)
+fix rate real: 19.2 Hz (firmware actual, NUM_TAGS=2)
+Referencia baseline (TDMA ideal 66 ms): fall 6/6 @0.71 s, slowfall 6/6 @8.19 s, sleepfloor FP 6/6 @8.16 s, lie/pick/sitfast 0 FP.
+Nota: una cadencia degradada constante de ~420 ms (2.4 Hz, mas alla del p99 real) rompe la regla lenta:
+lie 4/6 FP [medido emu] - vulnerabilidad si el fix rate cae de forma sostenida (p.ej. perdida severa de anclas).

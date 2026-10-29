@@ -16,3 +16,5 @@ python3 host/emu/gen_anchor_node.py "$ANCHOR_INO" host/emu/anchor_node.h
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/test_emu.cpp -o generated/emu_tests
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/scenarios.cpp -o generated/emu_scenarios
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/multitag.cpp -o generated/emu_multitag
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/emu_fall.cpp -o generated/emu_fall
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/emu_fall2.cpp -o generated/emu_fall2
