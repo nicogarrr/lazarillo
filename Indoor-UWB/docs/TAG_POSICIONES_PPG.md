@@ -33,20 +33,25 @@ Valor PARA NOSOTROS [hipotesis sobre medidas propias]:
 
 ## 2. Coste de la muneca para UWB y caidas [medido sim + leido]
 
-Sim geometrico (4000 poses, 6 anclas, torso cilindro r=0.18 m):
+Sim geometrico (4000 poses, 6 anclas, torso cilindro r=0.18 m); deteccion con
+el SISTEMA vigente (rapida vz<-0.65 + lenta z sostenida, lotes 36/36b):
 | posicion | anclas LOS | err z (m) | deteccion caida por z |
 |---|---|---|---|
 | cintura (clip) | 63% | 0.205 | 100% |
-| muneca (pulsera) | 86% | 0.077 | 3% (!) |
+| muneca (pulsera) | 86% | 0.077 | 16% (!) |
 | pecho (arnes) | 63% | 0.205 | 100% |
 | espalda alta (chaleco) | 63% | 0.205 | 100% |
-| tobillo/espinillera | 100% | 0.000 | 0% (z no baja) |
+| tobillo/espinillera | 100% | 0.000 | 0% (z no baja; regla lenta INVALIDA: z normal 0.15<0.35 = FP permanente) |
 | cuello (colgante) | 77% | 0.129 | 100% |
 | bolsillo (muslo) | 70% | 0.167 | 100% |
 
 - La muneca tiene MEJOR radio (el brazo se aleja del torso) pero la regla
   z de caida MUERE ahi: la muneca de pie esta a ~0.75 m y en la caida puede
-  quedar a cualquier altura (brazo arriba/abajo) -> 3% deteccion [medido sim].
+  quedar a cualquier altura (brazo arriba/abajo) -> 16% deteccion con el
+  sistema rapida+lenta (era 3% con solo la rapida) [medido sim lote 44].
+  Sigue siendo inaceptable: en pulsera la deteccion debe venir del IMU.
+- La regla lenta (z sostenida) exige tag en torso: en tobillo la z NORMAL
+  ya es <0.35 m y seria FP permanente -> inhibirla segun posicion.
 - Tobillo: radio perfecto (sin sombra) pero z no baja en la caida -> 0%.
 - Cintura/pecho/espalda/cuello/bolsillo: regla z intacta (100%).
 - Sombra de cuerpo real en UWB [leido: LAWP 2017 doi 10.1109/lawp.2017.2656246;
