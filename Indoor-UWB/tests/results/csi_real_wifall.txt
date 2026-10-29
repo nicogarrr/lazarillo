@@ -11,3 +11,9 @@ dopp fall 8.8 walk 22.6 sit 2.4 (tampoco separa solo)
 == breathing_rate en 'sit' ==
 NO EVALUABLE: clips 3 s -> resolucion FFT 19.9 rpm, 1 solo bin en banda
   -> respiracion necesita >=30 s continuos; WiFall no los tiene
+== k-NN clasico sobre WiFall real (numpy puro, LOSO 10 personas) ==
+5 features manuales (spike/dopp/calma/var): acc=0.663 sens=0.703 espec=0.623
+52 varianzas por subportadora:            acc=0.725 sens=0.815 espec=0.636
+  -> ML simple ya supera a umbrales (0/15) pero lejos del ~95% del paper
+     KNN-MMD [leido, no reproducido: requiere torch]; el pipeline completo
+     (CSI-BERT + tensors crudos) es lo que alcanza esas cifras.
