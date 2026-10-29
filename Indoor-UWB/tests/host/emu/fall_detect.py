@@ -51,13 +51,28 @@ def detect_uwb_slow(fixes, z_low=0.35, t_low=5.0, still_m=0.30, warmup=15):
 
 print(f"{'escenario':10s} {'TP/FP':6s} detalles")
 res = defaultdict(list)
+def tag_en_suelo(fixes, t_det, z_tag=0.10):
+    """Heuristica UWB-only (lote 37b): z_post mediana < z_tag -> probable TAG
+    en el suelo, no persona. [medido emu] tag caido z_post 0.047-0.057;
+    persona en suelo 0.245-0.259; dormir en colchon bajo 0.146-0.158.
+    Margenes ~4-5 cm: heuristico, la confirmacion definitiva es el CSI."""
+    post = [p for p in fixes if t_det + 1.5 < p[0] < t_det + 5]
+    if len(post) < 3:
+        return None
+    return np.median([p[3] for p in post]) < z_tag
+
 slow_only = {}
+tags = {}
 for (n, s), f in sorted(runs.items()):
     d = detect_uwb(f)
     d_slow = detect_uwb_slow(f)
     if d is None and d_slow is not None:
         slow_only[(n, s)] = d_slow
-    res[n].append(d if d is not None else d_slow)
+    det = d if d is not None else d_slow
+    res[n].append(det)
+    if det is not None:
+        tg = tag_en_suelo(f, det)
+        if tg: tags[(n, s)] = tg
 for n, ds in res.items():
     det = sum(x is not None for x in ds)
     lat = [x - 20 for x in ds if x is not None]
@@ -67,6 +82,9 @@ for n, ds in res.items():
     sl = [v for (nn, ss), v in slow_only.items() if nn == n]
     if sl:
         extra = f" (solo regla lenta: {len(sl)}, lat {np.mean([v-20 for v in sl]):.2f} s)"
+    tg = sum(1 for (nn, ss) in tags if nn == n)
+    if tg:
+        extra += f" [sospecha tag-en-suelo: {tg}/{len(ds)}]"
     print(f"{n:10s} {det}/{len(ds)} {kind} {lat_s}{extra}")
 # frecuencia de fix
 f0 = runs[("fall", "1")]

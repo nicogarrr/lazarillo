@@ -16,7 +16,7 @@ CAPA TAG (en la persona)
 CAPA HABITACION (infraestructura)
   anclas UWB  -> z-fall candidato ~1.0 s, asigna persona -> habitacion
   CSI ESP32   -> presencia/respiracion en ESA habitacion:
-                 elimina el FP "tag soltado" (6/6 -> 0/6) [lote 25]
+                 elimina el FP "tag soltado" (6/6 -> 0/6) [lote 25; heuristico rapido UWB z_post<0.10 m: 6/6 sin esperar al CSI, lote 37b]
   PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
         |
         v
