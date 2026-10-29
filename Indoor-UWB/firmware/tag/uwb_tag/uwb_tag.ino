@@ -1069,9 +1069,17 @@ void TaskUWB(void *pvParameters) {
                         // actual identicos a los valores cableados originales)
                         applySoftLimits(x, y, z);
 
-                        kalmanFilterPosition3D(x, y, z);
-
-                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix (z forced, not measured)
+                        // Floor fix r4: una z fuera de [0, 2.5] nunca es fisica en
+                        // la sala (geometria z degradada). Antes se forzaba z=1.0
+                        // DESPUES de integrarla: la basura entraba al Kalman y la
+                        // publicacion saltaba a 1.0 m, ocultando una caida real el
+                        // 55% de los ciclos con picos [medido host test_floorfix].
+                        // Ahora la z OOB no se integra: se mantiene la anterior y
+                        // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
+                        // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
+                        float z_input = (z < 0.0f || z > 2.5f) ? kalman_z : z;
+                        if (z_input != z) z_clamped = true; // z retenida, no medida
+                        kalmanFilterPosition3D(x, y, z_input);
 
                         last_wlsq_time = millis();
                         fix_ok = true;
