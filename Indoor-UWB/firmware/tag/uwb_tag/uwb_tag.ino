@@ -47,7 +47,10 @@ AsyncWebSocket ws("/ws");
 // MQTT Configuration
 const char* mqtt_server = "10.42.0.1"; 
 const int mqtt_port = 1883;
-char status_topic[30];                      
+char status_topic[30];
+// Geometria del despliegue para la web UI (se construye en setup() desde
+// anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
+static char CONFIG_JSON[512];                      
 WiFiClient espClient;
 PubSubClient client(espClient);
 
@@ -259,6 +262,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     let visualizationInitialized = false;
     let vizElements = { container: null, border: null, anchorPoints: {}, distanceCircles: {}, tagPoint: null };
     let anchorListItems = {};
+    // Geometria del despliegue: la pide a /config (fuente unica = anchorsPos
+    // del firmware). El fallback es la sala original por si /config no responde.
+    let roomAnchors = [
+      { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
+      { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
+      { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
+    ];
+    fetch('/config').then(r => r.json()).then(cfg => {
+      if (cfg && Array.isArray(cfg.anchors_xy) && cfg.anchors_xy.length === roomAnchors.length) {
+        roomAnchors = cfg.anchors_xy.map((p, i) => ({ id: i + 1, x: p[0], y: p[1] }));
+        visualizationInitialized = false; // repintar con la geometria real
+        renderVisualization();
+      }
+    }).catch(() => {});
 
     const socket = new WebSocket(`ws://${window.location.host}/ws`);
     socket.addEventListener('message', (evt) => {
@@ -361,7 +378,9 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         svg.setAttribute("height", vizHeight);
         svg.style.position = 'absolute'; svg.style.left = '0'; svg.style.top  = '0';
 
-        const hexVertices = [{x:0,y:0}, {x:0,y:6.40}, {x:10.6,y:6.40}, {x:10.6,y:0}];
+        const xs = roomAnchors.map(a => a.x), ys = roomAnchors.map(a => a.y);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const hexVertices = [{x:x0,y:y0}, {x:x0,y:y1}, {x:x1,y:y1}, {x:x1,y:y0}];
         const pointsAttr = hexVertices.map(v => {
           const px = margin + (v.x - minX) * scale;
           const py = vizHeight - margin - (v.y - minY) * scale;
@@ -376,13 +395,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         svg.appendChild(polygon);
         viz.appendChild(svg);
 
-        const anchorsPosMetros = [
-          { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
-          { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
-          { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
-        ];
-
-        anchorsPosMetros.forEach(anchorCfg => {
+        roomAnchors.forEach(anchorCfg => {
             const anchorPixelX = margin + (anchorCfg.x - minX) * scale;
             const anchorPixelY = vizHeight - margin - (anchorCfg.y - minY) * scale;
             const dot = document.createElement('div');
@@ -1178,7 +1191,10 @@ void TaskComms(void *pvParameters) {
         size_t n = getDataJson(http_buf, sizeof http_buf);
         req->send(200, "application/json", (const uint8_t*)http_buf, n);
     });
-    ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
+    server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
+        req->send(200, "application/json", CONFIG_JSON);
+    });
+  ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
 
@@ -1321,6 +1337,17 @@ void setup() {
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
+
+  {
+    size_t off = 0;
+    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+      off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
+                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
+    }
+    snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
+             "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", SMOOTH_LIMIT_X, SMOOTH_LIMIT_Y);
+  }
 
   // Create Tasks
   // Core 1: UWB (High Priority)
