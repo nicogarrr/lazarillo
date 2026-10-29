@@ -24,6 +24,7 @@ FUNCTIONS = [
     "isPlausibleDistance",
     "registerAnchorFailure",
     "applySoftLimits",
+    "selectKalmanZInput",
 ]
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
