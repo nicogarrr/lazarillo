@@ -35,6 +35,14 @@
 #ifndef ENABLE_OTA
 #define ENABLE_OTA false
 #endif
+
+// Ahorro WiFi opt-in [medido Espressif: modem-sleep ~15-20 mA continuos vs
+// light-sleep DTIM ~0.13-0.93 mA; autonomia estimada del tag ~46 h -> ~4.8
+// dias, ver tests/results/power_light_sleep.txt]. OFF por defecto: sube la
+// latencia WiFi/MQTT y el consumo real solo es medible en banco.
+#ifndef TAG_WIFI_POWER_SAVE
+#define TAG_WIFI_POWER_SAVE false
+#endif
 #if ENABLE_OTA
 #include <ArduinoOTA.h>
 #endif
@@ -1167,7 +1175,11 @@ void TaskComms(void *pvParameters) {
         WiFi.softAP(AP_SSID, AP_PASS);
     } else {
         WiFi.mode(WIFI_STA);
+#if TAG_WIFI_POWER_SAVE
+        esp_wifi_set_ps(WIFI_PS_MAX_MODEM); // DTIM sleep entre beacons (opt-in)
+#else
         esp_wifi_set_ps(WIFI_PS_NONE);
+#endif
         WiFi.begin(STA_SSID, STA_PASS);
         while (WiFi.status() != WL_CONNECTED) {
             vTaskDelay(pdMS_TO_TICKS(500));
