@@ -75,30 +75,36 @@ void DW3000Class::begin() {
 /*
  Initializes the chip, checks for a connection and sets up a initial configuration
 */
-void DW3000Class::init() {
+bool DW3000Class::init() {
     Serial.println("\n+++ DecaWave DW3000 Test +++\n");
 
     if (!checkForDevID()) {
         Serial.println("[ERROR] Dev ID is wrong! Aborting!");
-        return;
+        return false;
     }
 
     setBitHigh(GEN_CFG_AES_LOW_REG, 0x10, 4);
 
-
-    while (!checkForIDLE()) {
+    // Bounded IDLE waits: these used to be endless while() loops, so a chip
+    // that never reaches IDLE (wiring, power, dead chip) wedged boot forever
+    // with serial spam. Now: 20 x 100 ms per stage, then give up and report
+    // false so the caller can decide (log, retry, reboot). Happy path (chip
+    // reaches IDLE) is timing-identical to the old code.
+    for (int i = 0; i < 20 && !checkForIDLE(); i++) {
         Serial.println("[WARNING] IDLE FAILED (stage 1)");
         delay(100);
     }
+    if (!checkForIDLE()) return false;
 
     softReset();
 
     delay(200);
 
-    while (!checkForIDLE()) {
+    for (int i = 0; i < 20 && !checkForIDLE(); i++) {
         Serial.println("[WARNING] IDLE FAILED (stage 2)");
         delay(100);
     }
+    if (!checkForIDLE()) return false;
 
     uint32_t ldo_low = readOTP(0x04);
     uint32_t ldo_high = readOTP(0x05);
@@ -169,6 +175,8 @@ void DW3000Class::init() {
 
     write(0x11, 0x08, 0x80030738);
     Serial.println("[INFO] Initialization finished.\n");
+    return true;
+
 }
 
 /*
@@ -778,8 +786,10 @@ float DW3000Class::getTempInC() {
 
     write(0x08, 0x00, 0x01); //enable poll
 
+    int poll_tries = 0;
     while (!(read(0x08, 0x04) & 0x01))
     {
+        if (++poll_tries > 1000) return NAN; // sensor poll never completes on a wedged chip (was an endless loop)
     };
 
     int res = read(0x08, 0x08);

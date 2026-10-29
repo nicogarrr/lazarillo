@@ -44,7 +44,7 @@ struct MockDW3000Class {
     void begin() {}
     void hardReset() {}
     void softReset() { softReset_calls++; }
-    void init() { init_calls++; }
+    bool init() { init_calls++; return idle_ok; } // mirrors the bounded real init: false when the chip never idles
     void setupGPIO() {}
     void configureAsTX() {}
     bool idle_ok = true;

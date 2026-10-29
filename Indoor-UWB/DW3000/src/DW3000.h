@@ -27,7 +27,7 @@ class DW3000Class {
 		static void spiSelect(uint8_t cs);
 
 		static void begin();
-		static void init();
+		static bool init(); // false if the chip never reached IDLE (bounded wait; was an endless loop)
 
 		static void writeSysConfig();
 		static void configureAsTX();

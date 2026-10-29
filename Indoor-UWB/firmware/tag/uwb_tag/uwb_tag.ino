@@ -1464,7 +1464,12 @@ void setup() {
   // The OTP 0x0B per-unit factory value is a candidate source (format
   // undocumented; see DW3000.cpp setRXAntennaDelay note).
   
-  DW3000.init();
+  if (!DW3000.init()) {
+    // Chip never reached IDLE (wiring/power/dead chip). The old library hung
+    // here forever; now boot continues so WiFi/MQTT/HTTP stay up for
+    // diagnosis and the TaskUWB watchdog keeps retrying the radio.
+    Serial.println("[ERROR] DW3000 init: IDLE nunca alcanzado; siguiendo sin radio");
+  }
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
