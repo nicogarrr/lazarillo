@@ -1,0 +1,22 @@
+TRANSFERENCIA CSI-Bench <-> WiFall (caida vs no-caida) [medido real]
+tests/csi_sim/xfer_csibench.py - features hardware-independientes de
+csi_csibench.py (perfil espectral normalizado, 15 features, sin fs) + RF 300.
+Datasets: CSI-Bench fall (Kaggle, 890 sesiones, 421 Fall / 469 Nonfall,
+17 usuarios, ESP32 5 GHz) y WiFall (HF RS2002, 928 clips, 464 fall, 10
+personas, ESP32).
+
+Referencias intra-dataset con las MISMAS features (CV5 estratificado):
+  CSI-Bench intra CV5 balanced: 0.848   (consistente con lote 31: 84.0-84.3)
+  WiFall    intra CV5 balanced: 0.859   (consistente con lotes 22-24)
+
+Transferencia cruzada (entrenar en uno, evaluar en el otro, TODO el otro):
+  CSI-Bench -> WiFall: acc=0.374 sens=0.450 espec=0.297 balanced=0.374
+  WiFall -> CSI-Bench: acc=0.503 sens=0.126 espec=0.842 balanced=0.484
+
+LECTURA: cada dataset se separa bien intra (85-86% balanced) pero los modelos
+NO transfieren entre datasets: balanced 0.37-0.48, en torno al azar o peor.
+Mismo patron que WiFall<->NTU-Fi (lote 28, sensibilidad 2-4%): la "firma" de
+caida que aprende un RF depende del entorno/enlace/despliegue, no solo del
+hardware (aqui ambos son ESP32). Consecuencia para el TFM: entrenar el
+detector CSI in-situ (casa del usuario) o con adaptacion de dominio; un
+modelo pre-entrenado en datasets publicos no sirve como detector listo-para-usar.
