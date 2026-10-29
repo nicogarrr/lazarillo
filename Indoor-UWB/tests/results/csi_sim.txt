@@ -1,0 +1,52 @@
+== Presencia a traves de pared ==
+  pared=none     : presencia detectada 30/30  |  falsas alarmas vacio 1/30
+OK   presencia none: >=90% deteccion
+OK   presencia none: <=10% falsas
+  pared=pladur   : presencia detectada 30/30  |  falsas alarmas vacio 1/30
+OK   presencia pladur: >=90% deteccion
+OK   presencia pladur: <=10% falsas
+  pared=ladrillo : presencia detectada 1/30  |  falsas alarmas vacio 1/30
+OK   presencia ladrillo: respiracion sola NO detectable (declarado)
+OK   presencia ladrillo: <=10% falsas
+  ladrillo + caminar: detectado 15/15
+OK   ladrillo+caminar: >=80%
+== Caidas ==
+  sensibilidad: 20/20, latencia media 2.89s (max 3.00s)
+OK   caidas: >=90% detectadas
+OK   caidas: latencia media < 5s
+  falsas alarmas con actividad normal: 0 en 24 h simuladas
+OK   caidas: falsas alarmas < 1/dia  [0/24h]
+== Vitales (respiracion) ==
+  SNR=35 dB: error medio 0.5 rpm equiv (0.008 Hz), n=10/10
+OK   respiracion SNR=35: error < 0.05 Hz
+  SNR=25 dB: error medio 0.5 rpm equiv (0.008 Hz), n=10/10
+OK   respiracion SNR=25: error < 0.05 Hz
+  SNR=15 dB: error medio 0.5 rpm equiv (0.008 Hz), n=10/10
+OK   respiracion SNR=15: error < 0.05 Hz
+== Conteo 1 vs 2 personas ==
+  1 persona clasificada 1: 15/15  |  2 personas clasificadas >1: 15/15
+OK   conteo: 1->1 >= 80%
+OK   conteo: 2->>1 >= 60% (caso duro declarado)
+
+0 fallos
+
+ADENDA - LIMITES DE DETECCION (barridos extra, SNR=25 dB salvo dicho):
+
+5) PRESENCIA: POR QUE LADRILLO FALLA (senal-limitado, no ruido-limitado)
+   - La varianza de la senal de respiracion tras ladrillo (~1.2e-4 con 8 mm)
+     queda BAJO el umbral a CUALQUIER SNR limpio: subir SNR no ayuda.
+     (Barrido SNR 40->15 dB: 0 detecciones reales; las "detecciones" a
+     15-20 dB eran falsas alarmas por ruido: vacio FA 20/20 a 15 dB.)
+   - Mas tiempo de grabacion TAMPOCO ayuda: 12 s con 8 mm -> 0/20.
+   - Lo que SI ayuda (umbral bajado a 1.5e-4, FA vacio 0/30, SNR 25):
+     profundidad respiratoria 8 mm -> 0/20 | 12 mm -> 1/20 | 16 mm -> 17/20.
+   - Conclusion: tras ladrillo, respiracion normal en reposo NO es
+     detectable; hace falta respiracion profunda, movimiento grueso
+     (caminar 15/15 via Doppler), o un enlace con mas SNR/menos perdidas.
+
+6) HORMIGON (-20 dB): respiracion 16 mm -> 0/15; caminar -> 2/15.
+   Presencia practicamente fuera de alcance con este modelo a SNR 25 dB.
+
+7) RANGO LIMPIO (sin pared / pladur): presencia por respiracion 20/20 de
+   40 a 25 dB; a <=20 dB el ruido supera el umbral y las "detecciones" son
+   falsas (operar con margen de SNR o subir el umbral segun SNR estimado).
