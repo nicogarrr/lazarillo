@@ -1,0 +1,61 @@
+CSI-Bench (Kaggle guozhenjennzhu/csi-bench, NeurIPS 2025, CC BY-NC-ND 4.0)
+Evaluacion con datos reales, features genericos + RandomForest (tests/csi_csibench.py)
+=====================================================================================
+
+BREATHING DETECTION (presencia de respiracion: sleep vs empty)
+--------------------------------------------------------------
+Submuestra: 172 sesiones (89 sleep / 83 empty), usuarios U06/U23/U24, 3 entornos,
+despliegues con confusores reales (p.ej. HC_near_Fridge: nevera cerca del enlace).
+Sesiones de 300 paquetes x 56-416 subportadoras (5 GHz, fs no documentada ->
+features en frecuencia normalizada).
+
+Resultados [medido real]:
+  - CV5 estratificado: acc 74.4% +- 7.8, balanced 74.5% +- 7.7
+  - Intra-usuario CV5: U06 balanced 60.5% (n=81), U23 balanced 64.7% (n=62)
+  - LOSO (dejar un usuario fuera): U06 bal 55.4%, U23 bal 44.8% -> colapso
+  - Feature dominante: coef. de variacion del movimiento coherente (17% importancia)
+
+Caveats: clases parcialmente confundidas con usuario (sleep casi todo U06);
+las sesiones "empty" junto a la nevera tienen varianza enorme (confusor real).
+CSI-Bench reporta 97-99.9% para esta tarea [leido de su repo, no reproducido]:
+usan win_len=500 (nuestras sesiones tienen 300 paquetes), modelos profundos
+supervisados y su split oficial probablemente mezcla mismo usuario/entorno
+entre train y test (nuestro LOSO muestra que la generalizacion a usuario nuevo
+es el punto debil, igual que en el resto de datasets que hemos medido).
+
+FALL DETECTION (caida vs no-caida)
+----------------------------------
+Submuestra: 758 sesiones (400 Fall / 358 Nonfall), 17 usuarios, 6 entornos,
+dispositivo HP en su mayoria (Easy + algo de Medium/Hard).
+
+Resultados [medido real]:
+  - CV5 estratificado: acc 85.1% +- 2.2, balanced 84.9% +- 2.2
+    sens (recall caida) 88.5%, spec 81.3%
+  - LOSO (14 usuarios evaluables): balanced medio 84.1%
+    sens media 88.9%, spec media 79.4%
+    rango por usuario: bal 62.0% (U06) .. 98.0% (U08/U14)
+  - Mejor resultado LOSO de todos los datasets medidos hasta ahora
+    (WiFall 75.5%, este 84.1%). Las caidas de CSI-Bench se grabaron con
+    protocolo de laboratorio sobre colchoneta: señal fuerte y consistente.
+
+COMPARATIVA DATASETS REALES (balanced accuracy, nuestro pipeline RF)
+--------------------------------------------------------------------
+  WiFall (LOSO)             75.5%   3 usuarios, caidas reales variadas
+  CSI-Bench Fall (LOSO)     84.1%   17 usuarios, protocolo controlado
+  CSI-Bench Fall (CV5)      84.9%
+  NTU-Fi_HAR (split ofic.)  83.0%   6 actividades, 2 personas
+  UT_HAR (LOSO aprox.)      67.1%
+  CSI-Bench Breathing (CV5) 74.5%   (LOSO colapsa a ~50%)
+
+CONCLUSION
+----------
+1. CSI-Bench FallDetection es el dataset publico mas util para pre-entrenar
+   el modelo de caidas: 6700 sesiones, 17 usuarios, y nuestro pipeline ya da
+   84% balanced LOSO sin tunear. Transferencia a nuestro hardware ESP32
+   pendiente de medir (riesgo alto por cambio de chip/ancho de banda, como
+   vimos en WiFall<->NTU-Fi sens 2-4%) [hipotesis fundamentada].
+2. BreathingDetection confirma el patron: dentro de usuario funciona (75% CV5),
+   a usuario nuevo colapsa (~50%). Para respiracion en el TFG: calibrar in-situ
+   o usar UWB (sin entrenar), coherente con la fusion del lote 25.
+3. Licencia CC BY-NC-ND 4.0: usable para investigacion/TFG, NO para producto
+   comercial ni redistribuir derivados.
