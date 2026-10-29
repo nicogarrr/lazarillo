@@ -39,6 +39,23 @@ int main() {
         if (n >= sizeof buf - 16) { printf("FAIL: /data buffer too tight\n"); return 1; }
         if (doc.memoryUsage() > 1792) { printf("FAIL: /data doc overflow\n"); return 1; }
     }
+    // ---- /config document (mirrors setup() snprintf build, worst width) ----
+    {
+        char buf[512];
+        for (int n_anchors : {6, 12, 24}) {
+            size_t off = 0;
+            off += snprintf(buf + off, sizeof buf - off, "{\"anchors_xy\":[");
+            for (int i = 0; i < n_anchors; i++)
+                off += snprintf(buf + off, sizeof buf - off, "%s[%.2f,%.2f]",
+                                i ? "," : "", -10.60, 99.99); // peor ancho con %.2f
+            off += snprintf(buf + off, sizeof buf - off,
+                            "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", 10.60, 6.40);
+            printf("/config con %2d anclas: %zu bytes (buffer 512)\n", n_anchors, off);
+            if (n_anchors <= 12 && off >= sizeof buf) {
+                printf("FAIL: /config no cabe con %d anclas\n", n_anchors); return 1;
+            }
+        }
+    }
     // ---- MQTT document (mirrors TaskComms publish) ----
     {
         StaticJsonDocument<1024> doc;

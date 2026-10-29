@@ -195,6 +195,13 @@ constexpr float SOFT_LIMIT_Z_MIN = 0.0f;
 constexpr float SOFT_LIMIT_Z_MAX = 2.5f;
 constexpr float SOFT_LIMIT_DAMP = 0.1f;
 
+// Floor fix r4: una z fuera de [FLOOR_FIX_Z_MIN, FLOOR_FIX_Z_MAX] no es
+// fisica en el despliegue (geometria z degradada) y NO se integra al
+// Kalman: se mantiene la anterior y se marca z_clamped. Config por
+// despliegue como los soft limits; defaults = banda legacy de la sala.
+constexpr float FLOOR_FIX_Z_MIN = 0.0f;
+constexpr float FLOOR_FIX_Z_MAX = 2.5f;
+
 void applySoftLimits(float &x, float &y, float &z) {
   float xmin = anchorsPos[0][0], xmax = anchorsPos[0][0];
   float ymin = anchorsPos[0][1], ymax = anchorsPos[0][1];
@@ -1100,7 +1107,7 @@ void TaskUWB(void *pvParameters) {
                         // Ahora la z OOB no se integra: se mantiene la anterior y
                         // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
                         // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
-                        float z_input = (z < 0.0f || z > 2.5f) ? kalman_z : z;
+                        float z_input = (z < FLOOR_FIX_Z_MIN || z > FLOOR_FIX_Z_MAX) ? kalman_z : z;
                         if (z_input != z) z_clamped = true; // z retenida, no medida
                         kalmanFilterPosition3D(x, y, z_input);
 
@@ -1208,7 +1215,7 @@ void TaskComms(void *pvParameters) {
     server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
         req->send(200, "application/json", CONFIG_JSON);
     });
-  ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
+    ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
 
@@ -1353,14 +1360,28 @@ void setup() {
   DW3000.clearSystemStatus();
 
   {
+    // Limites suaves derivados de anchorsPos (misma regla que applySoftLimits):
+    // una sola fuente de verdad para la web. SMOOTH_LIMIT_X/Y no existian
+    // (main no compilaba); se calculan aqui.
+    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
+    for (int i = 1; i < NUM_ANCHORS; i++) {
+      if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
+      if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
+    }
+    lim_ymax += SOFT_LIMIT_MARGIN_Y;
     size_t off = 0;
     off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
     for (int i = 0; i < NUM_ANCHORS; i++) {
       off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
                       i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
     }
-    snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
-             "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", SMOOTH_LIMIT_X, SMOOTH_LIMIT_Y);
+    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
+                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", lim_xmax, lim_ymax);
+    if (off >= sizeof(CONFIG_JSON)) {
+      // Mas anclas de las que caben: servir JSON vacio antes que uno truncado
+      // (presupuesto medido en tests/host/test_json_sizes.cpp).
+      CONFIG_JSON[0] = '{'; CONFIG_JSON[1] = '}'; CONFIG_JSON[2] = '\0';
+    }
   }
 
   // Create Tasks
