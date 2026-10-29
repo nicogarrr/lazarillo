@@ -1,0 +1,8 @@
+NTU-Fi-HumanID (ESP32, 114 SC x3 ant, 200 Hz, 14 personas x 39 tomas) [medido real]
+Solo test_amp (546 tomas) por espacio en sandbox; CV5 estratificado dentro de
+test (OJO: posible fuga misma-sesion entre tomas a1..a9 de una persona ->
+cota optimista; el split oficial train/test queda pendiente de espacio/VM).
+RF (mismas features comunes): acc=0.896 +- 0.025 (azar=0.071)
+  -> identificar a la persona por CSI es viable en el MISMO entorno; para
+     casa-mayores serviria para saber QUIEN esta en cada habitacion (fusion:
+     UWB ya da quien por su tag; CSI sin-tag como respaldo).
