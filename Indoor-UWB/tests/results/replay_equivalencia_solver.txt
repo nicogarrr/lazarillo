@@ -1,0 +1,35 @@
+Equivalencia solver: replay de distancias REALES por el pipeline del firmware [lote 48d]
+==========================================================================================
+Harness: emu_replay CSV [traza_cadencia] - inyecta las anchor_*_dist de un CSV real
+en el pipeline COMPLETO del firmware emulado (median + kalman distancia + plausibilidad
++ WLSQ + quality + Gauss-Newton + smooth limits + kalman posicion + floor fix) y
+compara el fix con el x,y que el sistema real grabo ese ciclo. Sin RSSI en el CSV ->
+quality=1.0 (LOS nominal) en todas las medidas.
+
+1) Autoconsistencia [medido emu]: CSV sintetico generado con la geometria ACTUAL
+   (anchorsPos del firmware) + ruido 2 cm, tag moviendose a ~0.3 m/s:
+   replay vs verdad: med 5.9 cm, p95 7.3 cm (suelo del pipeline: lag de kalman
+   en movimiento + ruido). El harness es correcto.
+
+2) Sesiones reales [medido real]:
+   sesion               raw med   ajuste afin (emu = a*csv+b)          residual med
+   csv_20251125_120726   72 cm    x: 0.98x-0.05   y: 0.67y+0.60        x 1.7 / y 2.7 cm
+   csv_20251125_124316   17 cm    x: 0.65x+2.72   y: 0.85y+0.83        x 3.6 / y 3.6 cm
+   csv_20251120_134419  241 cm    x: 0.96x+2.38   y: 0.87y-0.06        x 33.4 / y 14.2 cm
+
+3) Conclusiones:
+   a. [medido] El SOLVER es equivalente: absorbida una correccion afin por sesion,
+      el pipeline actual reproduce las posiciones grabadas con residuos de 1.7-3.6 cm
+      (dos sesiones) - nivel del ruido. La cadena median->kalman->WLSQ->GN->smooth->
+      floor-fix no es la fuente de error.
+   b. [medido] La GEOMETRIA es la fuente dominante: la anchorsPos actual NO coincide
+      con la de ninguna de las 3 sesiones (errores raw 0.17-2.4 m). Cada sesion tiene
+      un mapa afin distinto -> los anclas se movieron entre sesiones o el x,y del CSV
+      salio de un solver del host con otras coordenadas [hipotesis, preguntar a Nico].
+   c. [medido] csv_20251120 tiene residual pobre incluso tras afin (33/14 cm):
+      esa sesion no encaja con una sola transformacion afin -> ancla(s) en posicion
+      muy distinta o fallos de ancla no registrados [hipotesis].
+   d. Consecuencia practica: validar posiciones contra CSVs viejos SIN la geometria
+      del dia engaña hasta en metros. Refuerza la autocalibracion geometrica (lote 15)
+      como prerequisito de cualquier comparacion real [medido].
+   e. Los CSVs no tienen z: la cadena vertical NO es validable con estos datos.

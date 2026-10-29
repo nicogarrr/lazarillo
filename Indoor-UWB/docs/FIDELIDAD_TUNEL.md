@@ -178,3 +178,27 @@ Pendiente decidir si vale la complejidad [hipotesis].
 Incidencia corregida: build_emu.sh no compilaba emu_fall/emu_fall2 (se
 compilaban a mano); un binario stale me dio una lectura falsa durante este
 lote. Ahora build_emu.sh los incluye.
+
+---
+
+## Lote 48d: equivalencia del solver por replay de CSV real [medido]
+
+Nuevo harness `emu_replay` (build_emu.sh lo compila): inyecta las distancias
+por ancla de un CSV real en el pipeline completo del firmware emulado y compara
+con el x,y grabado. Resultados completos en
+`tests/results/replay_equivalencia_solver.txt`:
+
+- Autoconsistencia [medido emu]: geometria conocida + ruido 2 cm -> replay
+  med 5.9 cm p95 7.3 cm (suelo: lag de kalman en movimiento). Harness correcto.
+- Solver equivalente [medido real]: absorbida una correccion afin por sesion,
+  residuos 1.7-3.6 cm en dos sesiones. La matematica del pipeline no es la
+  fuente de error.
+- La GEOMETRIA domina [medido real]: la anchorsPos actual no coincide con
+  ninguna de las 3 sesiones (raw 0.17-2.4 m); cada sesion tiene su mapa afin
+  (anclas movidas o x,y del CSV calculado en host con otras coordenadas
+  [hipotesis]). csv_20251120 ni siquiera encaja afin (33 cm) [hipotesis:
+  layout muy distinto o anclas caidas no registradas].
+- Consecuencia: comparar posiciones contra CSVs viejos sin la geometria del
+  dia engaña hasta en metros; la autocalibracion geometrica (lote 15) es
+  prerequisito de validacion real. La cadena z no es validable con estos
+  CSVs (no graban z).

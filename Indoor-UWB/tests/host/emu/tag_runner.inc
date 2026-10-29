@@ -8,6 +8,8 @@
 #endif
 // WLSQ_NEEDS_QUALITY: 1 si el solver de este firmware toma local_quality (8 args)
 #include <cstring>
+#include <array>
+#include <vector>
 
 #define _CAT2(a,b) a##b
 #define _CAT(a,b) _CAT2(a,b)
@@ -18,6 +20,10 @@
 // [lote 48c] traza de cadencia real compartida por el harness (una TU por harness)
 std::vector<long> g_cadence_trace_ms;
 size_t g_cadence_idx = 0;
+// [lote 48d] replay de distancias reales (CSV) por el pipeline del firmware:
+// una fila = un ciclo; distancias <=0.01 cuentan como ranging fallido.
+std::vector<std::array<double,6>> g_replay_rows;
+size_t g_replay_idx = 0;
 
 struct ITagNode { // interfaz para barridos multi-tag heterogeneos
   virtual ~ITagNode() {}
@@ -189,7 +195,13 @@ struct TRUNNER : ITagNode {
         }
       }
       if (g_cadence_trace_ms.empty() && !tdma_my_slot(world.now_ms())) break; // fin de slot: el sketch abandona el barrido
-      double d = exchange(world, ii);
+      double d;
+      if (!g_replay_rows.empty()) {           // [lote 48d] replay CSV
+        if (g_replay_idx >= g_replay_rows.size()) return; // sesion agotada
+        d = g_replay_rows[g_replay_idx][ii];
+        if (d <= 0.01) d = -1.0;              // el CSV graba 0 = ranging fallido
+        radio.rssi = -65.0; radio.fp_rssi = -66.5; // sin RSSI en el CSV: LOS nominal -> quality 1.0
+      } else d = exchange(world, ii);
       if (d < 0) { // timeout
         timeouts++;
         anchor_fail_count[ii]++;
@@ -265,6 +277,7 @@ struct TRUNNER : ITagNode {
         last_fix_ms = t_ms;
       }
     }
+    if (!g_replay_rows.empty()) g_replay_idx++;
   }
 };
 #undef LOOP_BATCH4_AUX
