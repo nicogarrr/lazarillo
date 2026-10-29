@@ -21,7 +21,7 @@
 //      fallback de 2 s, sigma). Referencia: main tras #8/#9.
 //   - plausibilidad de distancias (isPlausibleDistance) y contador de fallos
 //     (registerAnchorFailure) se extraen VERBATIM; el harness no tiene CIR,
-//     asi que local_quality es 1.0 para todos (limitacion declarada: la
+//     asi que g_quality es 1.0 para todos (limitacion declarada: la
 //     penalizacion NLOS por calidad no se ejercita aqui).
 // Si cambia TaskUWB hay que revisar este archivo. Es el UNICO sitio con logica
 // no verbatim, y es deliberadamente fino para que cualquier divergencia sea
@@ -74,26 +74,26 @@ struct CycleOut {
 };
 
 // ---------- process_cycle: port del bloque de TaskUWB posterior al ranging ----------
+static float g_quality[NUM_ANCHORS];  // 1.0 = plena confianza (el sim no modela fp_dbm)
+
 static CycleOut process_cycle(const float* dist, const float* rssi, const bool* responded,
                               unsigned long now_ms) {
+  for (int k = 0; k < NUM_ANCHORS; k++) g_quality[k] = 1.0f;
   int responding_anchors = 0;
   int responded_idx[NUM_ANCHORS];
   for (int k = 0; k < NUM_ANCHORS; k++) {
     if (responded[k]) responded_idx[responding_anchors++] = k;
   }
 
-  // Sin CIR en el harness: calidad 1.0 (limitacion declarada)
-  float local_quality[NUM_ANCHORS];
-  for (int i = 0; i < NUM_ANCHORS; i++) local_quality[i] = 1.0f;
 
   bool fix_ok = false;
   bool z_clamped = false;
   if (responding_anchors >= 4) {
     float x, y, z;
     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,
-                              (float*)dist, (float*)rssi, local_quality)) {
+                              (float*)dist, (float*)rssi, g_quality)) {
       refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
-                        (float*)dist, (float*)rssi, local_quality, 1);
+                        (float*)dist, (float*)rssi, g_quality, 1);
       // Smooth Limits
       if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
       if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -288,11 +288,14 @@ int selftest() {
     p_early = kalman_dist[3][1];
     for (int i = 0; i < 199; i++) kalmanFilterDistance(5.0f, 3);
     p_late = kalman_dist[3][1];
-    // estado estacionario teorico con q = r = 0.06: resolver p=(1-k)(p+q),
-    // k=(p+q)/(p+q+r) -> p^2 + q*p - q*r = 0 -> p = 0.0371. La varianza
+    // estado estacionario teorico: resolver p=(1-k)(p+q),
+    // k=(p+q)/(p+q+r) -> p^2 + q*p - q*r = 0 (calculado de las constantes
+    // REALES extraidas, no hardcodeado: si se recalibra q/r el test sigue)
     // arranca en 0 (p_1 = q*(r/(q+r))^2... = 0.030) y SUBE al estacionario.
-    char buf[96]; snprintf(buf, 96, "est=%.4f p_1=%.4f p_200=%.4f (teorico 0.0371)", est, p_early, p_late);
-    check(fabs(est - 5.0f) < 0.01 && fabs(p_late - 0.0371f) < 0.002f, "T5 Kalman distancia", buf);
+    float q_ = kalman_dist_q, r_ = kalman_dist_r;
+    double p_teo = (-q_ + sqrt((double)q_*q_ + 4.0*q_*r_)) / 2.0;
+    char buf[96]; snprintf(buf, 96, "est=%.4f p_1=%.4f p_200=%.4f (teorico %.4f)", est, p_early, p_late, p_teo);
+    check(fabs(est - 5.0f) < 0.01 && fabs(p_late - p_teo) < 0.002f, "T5 Kalman distancia", buf);
   }
 
   // T6: smooth limits comprimen posiciones fuera de la sala
