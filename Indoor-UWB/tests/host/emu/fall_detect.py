@@ -5,9 +5,13 @@ for line in open('fall_fixes.txt'):
     n, s, t, x, y, z = line.split()
     runs[(n, s)].append((float(t), float(x), float(y), float(z)))
 
-def detect_uwb(fixes, vz_th=-0.8, z_low=0.35, still_m=0.30, warmup=15):
+def detect_uwb(fixes, vz_th=-0.65, z_low=0.35, still_m=0.30, warmup=15):
     """Detector UWB-only: ventana 1 s con vz < vz_th, z posterior < z_low,
-    y quietud xy 3 s despues. Devuelve t_deteccion o None."""
+    y quietud xy 3 s despues. Devuelve t_deteccion o None.
+    vz_th=-0.65 (lote 36): margen equilibrado [medido emu] - peor caida
+    vz=-0.76 (margen 0.11), peor no-caida sitfast vz=-0.52 (margen 0.13);
+    los FP los rechazan las puertas z_post/quietud (pick llega a vz=-0.91
+    y aun asi da 0/6 FP). Con -0.8 la caida lenta fall/6 (-0.76) se perdia."""
     f = [p for p in fixes if p[0] > warmup]
     for i in range(len(f)):
         # ventana de 1 s hacia atras

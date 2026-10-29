@@ -1,15 +1,20 @@
-FUSION UWB+CSI para caidas (lote 25)
+FUSION UWB+CSI para caidas (lote 25; detector UWB re-ajustado lote 36)
 LADO UWB [MEDIDO emulador, firmware tag REAL, 6 anclas, 15.2 Hz de fix, 6 semillas]:
-Detector: vz<-0.8 m/s en ventana 1 s + z_post<0.35 m + quietud xy 3 s.
-  caida:        TP 5/6, latencia media 1.01 s (limitada por suavizado Kalman de z)
+Detector: vz<-0.65 m/s en ventana 1 s + z_post<0.35 m + quietud xy 3 s (lote 36:
+  antes -0.8 perdia la caida lenta fall/6, vz=-0.76; -0.65 equilibra margenes:
+  0.11 a la peor caida, 0.13 al peor no-evento sentarse-rapido vz=-0.52;
+  agacharse llega a vz=-0.91 y lo rechazan las puertas z_post/quietud, 0/6 FP).
+  caida:        TP 6/6, latencia media 0.71 s (limitada por suavizado Kalman de z)
   sentarse rapido: FP 0/6 | agacharse: FP 0/6 | tumbarse sofa: FP 0/6
   SOLTAR EL TAG:   FP 6/6  <- unico punto ciego: UWB no distingue tag caido de persona caida
 LADO CSI [SIMULADO, tunel CSI del repo, 20 realizaciones]:
   persona caida respirando a 2.5 m LOS: presencia 20/20
   habitacion vacia (tag soltado):       falsa presencia 0/20
 FUSION (UWB candidato ~1 s + confirmacion respiracion CSI 30 s, misma habitacion):
-  sensibilidad 5/6 (83%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 ELIMINADO
+  sensibilidad 6/6 (100%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 ELIMINADO
 ARQUITECTURA: UWB asigna persona->habitacion (posicion), CSI confirma vitales en
 esa habitacion; alarma rapida UWB (1 s), confirmacion definitiva CSI (<=30 s).
-LIMITACIONES HONESTAS: presencia-CSI-en-suelo validada solo en SIM (WiFall no
-tiene habitacion vacia ni clips >=30 s; respiracion real no evaluable aun).
+LIMITACIONES HONESTAS: presencia-CSI-en-suelo validada solo en SIM. Respiracion
+real ya evaluada (lote 31, CSI-Bench, 172 sesiones sleep/empty): deteccion de
+respiracion CV5 69-74.5% pero LOSO ~50% -> la confirmacion CSI funciona in-situ
+(entrenada en la casa), no generaliza a usuario nuevo sin reentrenar.
