@@ -19,6 +19,8 @@ Fuentes de ruido/bias UWB: CSVs reales de Nico (bias por ancla ±0.10-0.45 m, σ
 | Config actual (6 anclas 0.8/1.8 paredes) | z RMSE 0.32-0.48 m; perder 1 ancla → z se desploma a 1.26 m (peor caso rejilla) | [medido emu] optimizacion_anclas.txt |
 | Pérdida de 1 ancla (cualquiera de las 6) | detector de caídas intacto: fall 6/6 (0.68-0.75 s), 0/18 FP, RMSE z 0.025 m en zona central | [medido emu] fall_anchor_loss.txt |
 | Casa con 2 residentes (TDMA 2×33 ms) | tag que cae TP 6/6 (0.68 s), tag que pasea 0/6 FP, 0 colisiones | [medido emu] fall_2residentes.txt |
+| Pérdida aleatoria de fixes hasta 50% (~7.6 Hz) | fall 6/6 (0.78 s), FP 0/18 | [medido emu + muestreo] fall_dropout.txt |
+| Ráfaga sorda 1-3 s durante la caída (tag tapado) | regla rápida pierde el descenso; regla lenta rescata 6/6 (6.1-8.1 s) | [medido emu + muestreo] fall_dropout.txt |
 | Layout optimizado N=6 | z RMSE 0.13-0.19 m, fix 0.96-1.00, peor-1-ancla 0.31 m | [medido emu] |
 | Layout optimizado N=8 | z RMSE 0.05-0.18 m, peor-1-ancla 0.11 m (coordenadas en optimizacion_anclas.txt) | [medido emu] |
 | N=4 anclas | NO recomendable: fix 0.88 y perder 1 = sin fix | [medido emu] |
@@ -45,7 +47,7 @@ Simulador propio (OFDM 52 SC, humano = reflector puntual, SOLO ruido térmico �
 
 | Función | Sim dice | Validación con datos REALES (WiFall, 928 clips ESP32, 10 personas) |
 |---|---|---|
-| Respiración | útil hasta ~5 m LOS/pladur | NO EVALUABLE: clips de 3 s (resolución FFT 19.9 rpm); respiración necesita ≥30 s |
+| Respiración | útil hasta ~5 m LOS/pladur | NO EVALUABLE en WiFall (clips 3 s); en CSI-Bench real: detección OK con ~200 paquetes (~2-20 s según tasa), NO hacen falta 30 s [medido real lotes 31/37]; la ESTIMACIÓN DE RITMO sí necesita ventanas largas |
 | Presencia estática | LOS 10/10 a 1-3 m | sin clips de habitación vacía en WiFall |
 | Caída (umbrales) | LOS 10/10 a 1 m, 6/10 a 3 m | 0/15: umbrales del sim NO transfieren a CSI real [medido real] csi_real_wifall.txt |
 | Pulso / tras-pared lejano / fases de sueño | sim dice posible | RECHAZADO para producción: modelo demasiado optimista (sin ruido de fase/AGC/jitter ESP32) |
