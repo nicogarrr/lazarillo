@@ -8,6 +8,11 @@ Detector: vz<-0.65 m/s en ventana 1 s + z_post<0.35 m + quietud xy 3 s (lote 36:
   caida LENTA (arrastre/desmayo, vz max -0.24 m/s): la regla vz no la ve (0/6);
   regla lenta lote 36 (z<0.35 sostenido >=5 s + quietud xy): TP 6/6, latencia 8.19 s.
   Margen t_low=5 s [medido emu]: tumbarse en sofa aguanta max 3.1 s bajo 0.35 m.
+  FP CONOCIDO [medido emu, escenario sleepfloor]: dormir en suelo/colchon bajo
+  (z 0.15 sostenida + quietud) tiene firma IDENTICA -> FP 6/6, y la confirmacion
+  CSI de respiracion NO lo salva (el dormilone respira). La regla lenta exige:
+  zonas inhibidas (cama/futon configurado) o alarma suave local con escalado,
+  o activarse solo fuera de dormitorios. Sin una de esas, NO activar.
   sentarse rapido: FP 0/6 | agacharse: FP 0/6 | tumbarse sofa: FP 0/6
   SOLTAR EL TAG:   FP 6/6 (reglas rapida y lenta) <- unico punto ciego: UWB no distingue tag caido de persona caida
 LADO CSI [SIMULADO, tunel CSI del repo, 20 realizaciones]:

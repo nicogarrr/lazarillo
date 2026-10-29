@@ -103,6 +103,18 @@ struct TrajSlowFall : Traj {
     else out[2] = 0.25 + 0.004 * sin(2 * 3.14159265 * 0.25 * t); // respiracion
   }
 };
+// dormir en el suelo / colchon bajo: baja lento (4 s) a z=0.15 y se queda
+// quieto durmiendo. NO es una caida: es el no-evento de larga duracion que
+// estresa la regla lenta (lote 36b) - firma identica: z baja sostenida+quietud
+struct TrajSleepFloor : Traj {
+  double seed; TrajSleepFloor(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed);
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 24) out[2] = lerp(1.1, 0.15, (t - 20) / 4.0);
+    else out[2] = 0.15 + 0.004 * sin(2 * 3.14159265 * 0.25 * t); // respiracion
+  }
+};
 // soltar el tag (se cae el dispositivo, la persona sigue andando)
 struct TrajDropTag : Traj {
   double seed; TrajDropTag(double s) : seed(s) {}
@@ -136,6 +148,7 @@ int main() {
   for (uint64_t s = 1; s <= 6; s++) {
     TrajFall f((double)s);  run<TagRunner_A>("fall", s, f);
     TrajSlowFall slf((double)s); run<TagRunner_A>("slowfall", s, slf);
+    TrajSleepFloor sl((double)s); run<TagRunner_A>("sleepfloor", s, sl);
     TrajSitFast sf((double)s); run<TagRunner_A>("sitfast", s, sf);
     TrajPick pk((double)s);   run<TagRunner_A>("pick", s, pk);
     TrajLie li((double)s);    run<TagRunner_A>("lie", s, li);
