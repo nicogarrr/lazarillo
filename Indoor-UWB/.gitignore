@@ -40,4 +40,5 @@ Thumbs.db
 outputs/
 processed_data/
 *.png 
-uwb_data/
+uwb_data/# excepcion: mock de secrets.h para tests host/CI (valores de mentira)
+!tests/host/mock/secrets.h
