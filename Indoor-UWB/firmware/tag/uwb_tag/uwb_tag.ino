@@ -605,7 +605,16 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
 // gone). Returns false if the refinement diverges or hits a degenerate
 // geometry; the caller then keeps the WLSQ point, so this can only help.
 
+// Sesgo de ranging por ancla (m). Ceros por defecto; medir en el despliegue
+// (procedimiento: tests/results/anchor_autocal.txt, APS014/ALADIn).
+static const float ANCHOR_BIAS_M[12] = {0,0,0,0,0,0,0,0,0,0,0,0};  // AJUSTAR POR DESPLIEGUE
+
 float kalmanFilterDistance(float measurement, int anchor_id) {
+    // Correccion de sesgo por ancla [medido CSV: +-0.10..0.45 m; proyecta ~4.5x
+    // mas en z que en xy]. ANCHOR_BIAS_M a cero = sin correccion. Constante, da
+    // igual antes o despues de la mediana; aqui cubre pipeline y emulador.
+    measurement -= ANCHOR_BIAS_M[anchor_id];
+    if (measurement < 0.2f) measurement = 0.2f;
   // Innovation-scaled process noise (same idea as kalmanFilterPosition3D):
   // a fast tag (futsal sprint) changes ranges ~0.3 m between cycles and the
   // fixed q lagged ~2 updates behind; static tags keep the smooth q=0.06.
@@ -747,7 +756,8 @@ float calculateMedian(float new_val, int anchor_idx) {
 // d=0 the HIGHEST weight (1/(d^2+0.1) = 10) and such anchors still counted
 // as 'responded', so one corrupt ranging dragged the whole fix.
 static bool isPlausibleDistance(float d) {
-    return d > 0.2f && d < 30.0f;
+    return d > 0.2f && d < 60.0f;  // [medido] 30 m rechazaba rangings VALIDOS en
+    // campo 40x20 (esquina-ancla ~45 m). 60 m sigue rechazando basura.
 }
 
 // A frame may only advance the exchange if it is exactly the stage we are
