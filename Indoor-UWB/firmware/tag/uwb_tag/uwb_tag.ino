@@ -35,6 +35,14 @@
 #ifndef ENABLE_OTA
 #define ENABLE_OTA false
 #endif
+
+// Ahorro WiFi opt-in [medido Espressif: modem-sleep ~15-20 mA continuos vs
+// light-sleep DTIM ~0.13-0.93 mA; autonomia estimada del tag ~46 h -> ~4.8
+// dias, ver tests/results/power_light_sleep.txt]. OFF por defecto: sube la
+// latencia WiFi/MQTT y el consumo real solo es medible en banco.
+#ifndef TAG_WIFI_POWER_SAVE
+#define TAG_WIFI_POWER_SAVE false
+#endif
 #if ENABLE_OTA
 #include <ArduinoOTA.h>
 #endif
@@ -47,7 +55,10 @@ AsyncWebSocket ws("/ws");
 // MQTT Configuration
 const char* mqtt_server = "10.42.0.1"; 
 const int mqtt_port = 1883;
-char status_topic[30];                      
+char status_topic[30];
+// Geometria del despliegue para la web UI (se construye en setup() desde
+// anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
+static char CONFIG_JSON[512];                      
 WiFiClient espClient;
 PubSubClient client(espClient);
 
@@ -174,12 +185,14 @@ const float anchorsPos[NUM_ANCHORS][3] = {
 // EXACTAMENTE los valores cableados originales:
 //   x: [min ax, max ax]                     -> [0, 10.6]
 //   y: [min ay, max ay + SOFT_LIMIT_MARGIN_Y] -> [0, 6.35 + 0.05 = 6.40]
-//   z: [SOFT_LIMIT_Z_MIN, SOFT_LIMIT_Z_MAX] -> [0, 3.0] (las anclas no acotan el techo)
+//   z: [SOFT_LIMIT_Z_MIN, SOFT_LIMIT_Z_MAX] -> [0, 2.5] (las anclas no acotan el techo;
+//     tope 2.5: toda z>2.5 queda >2.5 y el floor fix r4 la rechaza; con tope 3.0
+//     una basura de 5 m se comprimia a 2.7 m y ENTRABA al Kalman)
 // Fuera de los limites la posicion se comprime con factor SOFT_LIMIT_DAMP
 // (como antes), nunca se descarta: el fix sigue siendo usable.
 constexpr float SOFT_LIMIT_MARGIN_Y = 0.05f;
 constexpr float SOFT_LIMIT_Z_MIN = 0.0f;
-constexpr float SOFT_LIMIT_Z_MAX = 3.0f;
+constexpr float SOFT_LIMIT_Z_MAX = 2.5f;
 constexpr float SOFT_LIMIT_DAMP = 0.1f;
 
 void applySoftLimits(float &x, float &y, float &z) {
@@ -259,6 +272,20 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     let visualizationInitialized = false;
     let vizElements = { container: null, border: null, anchorPoints: {}, distanceCircles: {}, tagPoint: null };
     let anchorListItems = {};
+    // Geometria del despliegue: la pide a /config (fuente unica = anchorsPos
+    // del firmware). El fallback es la sala original por si /config no responde.
+    let roomAnchors = [
+      { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
+      { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
+      { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
+    ];
+    fetch('/config').then(r => r.json()).then(cfg => {
+      if (cfg && Array.isArray(cfg.anchors_xy) && cfg.anchors_xy.length === roomAnchors.length) {
+        roomAnchors = cfg.anchors_xy.map((p, i) => ({ id: i + 1, x: p[0], y: p[1] }));
+        visualizationInitialized = false; // repintar con la geometria real
+        renderVisualization();
+      }
+    }).catch(() => {});
 
     const socket = new WebSocket(`ws://${window.location.host}/ws`);
     socket.addEventListener('message', (evt) => {
@@ -361,7 +388,9 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         svg.setAttribute("height", vizHeight);
         svg.style.position = 'absolute'; svg.style.left = '0'; svg.style.top  = '0';
 
-        const hexVertices = [{x:0,y:0}, {x:0,y:6.40}, {x:10.6,y:6.40}, {x:10.6,y:0}];
+        const xs = roomAnchors.map(a => a.x), ys = roomAnchors.map(a => a.y);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const hexVertices = [{x:x0,y:y0}, {x:x0,y:y1}, {x:x1,y:y1}, {x:x1,y:y0}];
         const pointsAttr = hexVertices.map(v => {
           const px = margin + (v.x - minX) * scale;
           const py = vizHeight - margin - (v.y - minY) * scale;
@@ -376,13 +405,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         svg.appendChild(polygon);
         viz.appendChild(svg);
 
-        const anchorsPosMetros = [
-          { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
-          { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
-          { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
-        ];
-
-        anchorsPosMetros.forEach(anchorCfg => {
+        roomAnchors.forEach(anchorCfg => {
             const anchorPixelX = margin + (anchorCfg.x - minX) * scale;
             const anchorPixelY = vizHeight - margin - (anchorCfg.y - minY) * scale;
             const dot = document.createElement('div');
@@ -1069,9 +1092,17 @@ void TaskUWB(void *pvParameters) {
                         // actual identicos a los valores cableados originales)
                         applySoftLimits(x, y, z);
 
-                        kalmanFilterPosition3D(x, y, z);
-
-                        if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix (z forced, not measured)
+                        // Floor fix r4: una z fuera de [0, 2.5] nunca es fisica en
+                        // la sala (geometria z degradada). Antes se forzaba z=1.0
+                        // DESPUES de integrarla: la basura entraba al Kalman y la
+                        // publicacion saltaba a 1.0 m, ocultando una caida real el
+                        // 55% de los ciclos con picos [medido host test_floorfix].
+                        // Ahora la z OOB no se integra: se mantiene la anterior y
+                        // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
+                        // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
+                        float z_input = (z < 0.0f || z > 2.5f) ? kalman_z : z;
+                        if (z_input != z) z_clamped = true; // z retenida, no medida
+                        kalmanFilterPosition3D(x, y, z_input);
 
                         last_wlsq_time = millis();
                         fix_ok = true;
@@ -1144,7 +1175,11 @@ void TaskComms(void *pvParameters) {
         WiFi.softAP(AP_SSID, AP_PASS);
     } else {
         WiFi.mode(WIFI_STA);
+#if TAG_WIFI_POWER_SAVE
+        esp_wifi_set_ps(WIFI_PS_MAX_MODEM); // DTIM sleep entre beacons (opt-in)
+#else
         esp_wifi_set_ps(WIFI_PS_NONE);
+#endif
         WiFi.begin(STA_SSID, STA_PASS);
         while (WiFi.status() != WL_CONNECTED) {
             vTaskDelay(pdMS_TO_TICKS(500));
@@ -1170,7 +1205,10 @@ void TaskComms(void *pvParameters) {
         size_t n = getDataJson(http_buf, sizeof http_buf);
         req->send(200, "application/json", (const uint8_t*)http_buf, n);
     });
-    ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
+    server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
+        req->send(200, "application/json", CONFIG_JSON);
+    });
+  ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
 
@@ -1313,6 +1351,17 @@ void setup() {
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
+
+  {
+    size_t off = 0;
+    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+      off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
+                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
+    }
+    snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
+             "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", SMOOTH_LIMIT_X, SMOOTH_LIMIT_Y);
+  }
 
   // Create Tasks
   // Core 1: UWB (High Priority)

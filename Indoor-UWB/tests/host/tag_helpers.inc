@@ -5,12 +5,14 @@
 // EXACTAMENTE los valores cableados originales:
 //   x: [min ax, max ax]                     -> [0, 10.6]
 //   y: [min ay, max ay + SOFT_LIMIT_MARGIN_Y] -> [0, 6.35 + 0.05 = 6.40]
-//   z: [SOFT_LIMIT_Z_MIN, SOFT_LIMIT_Z_MAX] -> [0, 3.0] (las anclas no acotan el techo)
+//   z: [SOFT_LIMIT_Z_MIN, SOFT_LIMIT_Z_MAX] -> [0, 2.5] (las anclas no acotan el techo;
+//     tope 2.5: toda z>2.5 queda >2.5 y el floor fix r4 la rechaza; con tope 3.0
+//     una basura de 5 m se comprimia a 2.7 m y ENTRABA al Kalman)
 // Fuera de los limites la posicion se comprime con factor SOFT_LIMIT_DAMP
 // (como antes), nunca se descarta: el fix sigue siendo usable.
 constexpr float SOFT_LIMIT_MARGIN_Y = 0.05f;
 constexpr float SOFT_LIMIT_Z_MIN = 0.0f;
-constexpr float SOFT_LIMIT_Z_MAX = 3.0f;
+constexpr float SOFT_LIMIT_Z_MAX = 2.5f;
 constexpr float SOFT_LIMIT_DAMP = 0.1f;
 
 void applySoftLimits(float &x, float &y, float &z) {

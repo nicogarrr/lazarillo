@@ -107,13 +107,13 @@ int main() {
         float x, y, z;
         x = 5.0f; y = 3.0f; z = 1.2f; applySoftLimits(x, y, z);
         CHECK(x == 5.0f && y == 3.0f && z == 1.2f, "soft: punto interior intacto");
-        x = 10.6f; y = 6.40f; z = 3.0f; applySoftLimits(x, y, z);
-        CHECK(x == 10.6f && y == 6.40f && z == 3.0f, "soft: limites legacy exactos (10.6/6.40/3.0)");
+        x = 10.6f; y = 6.40f; z = 2.5f; applySoftLimits(x, y, z);
+        CHECK(x == 10.6f && y == 6.40f && z == 2.5f, "soft: limites exactos (10.6/6.40/2.5; tope z bajado en P4 para floor fix r4)");
         x = -2.0f; y = 3.0f; z = 1.0f; applySoftLimits(x, y, z);
         CHECK(fabsf(x - (-0.2f)) < 1e-6f, "soft: x=-2 -> -0.2 (legacy)");
         x = 11.6f; y = 7.40f; z = 4.0f; applySoftLimits(x, y, z);
-        CHECK(fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 3.1f) < 1e-5f,
-              "soft: compresion 0.1 fuera de sala (11.6/7.4/4.0 -> 10.7/6.5/3.1)");
+        CHECK(fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 2.65f) < 1e-5f,
+              "soft: compresion 0.1 fuera de sala (11.6/7.4/4.0 -> 10.7/6.5/2.65 con tope z 2.5)");
     }
 
     // ---- Wall-clock basis: both tags derive the same phase from epoch ms ----
