@@ -94,3 +94,18 @@ Alarma rápida UWB (~1 s), confirmación definitiva CSI (≤30 s). Pendiente: pr
 3. Modelo de paredes UWB (casa entera): teoría +0.25 m/pared, pendiente medir en casa real.
 4. Consumo real del tag: calculado sobre datasheets, no medido en banco.
 5. KNN-MMD ~95%: leído del paper, no reproducido (falta VM/cómputo).
+
+## 8. Datasets CSI reales (verificados 2026-10-29, todos descargados salvo indicado)
+
+| Dataset | Hardware | Contenido | Acceso | Estado | Uso para nosotros |
+|---|---|---|---|---|---|
+| WiFall (HF RS2002/WiFall) | ESP32, 104 SC, 83 pkt/s | caidas+4 actividades, 10 personas, clips 3 s | publico HF | descargado, en uso (lotes 22-24) | LOSO caídas; sin respiración (clips cortos) |
+| NTU-Fi_HAR (via SenseFi Drive) | ESP32, 114 SC x3 ant, 200 Hz | 6 actividades (fall incl.), 1200 tomas 10 s | publico Drive | descargado, evaluado (lote 28) | caídas ESP32; split oficial sin IDs persona (no LOSO) |
+| NTU-Fi-HumanID (SenseFi) | ESP32 | 14 personas, identificación | publico Drive | descargado | identificación persona (futuro) |
+| UT_HAR (SenseFi) | Intel 5300, 90 SC | 7 actividades (fall), 1 s | publico Drive | descargado, evaluado (lote 29) | referencia cruzada hardware |
+| Widar 3.0 (SenseFi) | Intel 5300 | 22 gestos | publico Drive | descargado | gestos (baja prioridad) |
+| CSI-Bench (NeurIPS 2025) | ESP32+otros | FallDetection + BREATHING clips largos | Kaggle, REQUIERE LOGIN | BLOQUEADO | respiración real (la pieza que falta) |
+| FallDeFi | Intel 5300 | caídas | Mega.nz | no descargado | redundante (Intel) |
+
+Transferencia cruzada medida [medido real]: WiFall<->NTU-Fi (ambos ESP32, distinto
+entorno): sensibilidad caída 2-4% -> entrenar in-situ o adaptación de dominio.

@@ -1,0 +1,7 @@
+UT_HAR (Intel 5300, 30 SC x 3 ant = 90, 250 muestras/toma, 7 actividades,
+split oficial) - SenseFi Google Drive oficial [medido real]
+fs asumida 250 Hz [hipotesis]; clase 1=fall [leido SenseFi]
+RF (mismas features comunes) fall-vs-rest: acc=0.894 sens=0.400 espec=0.943
+balanced=0.671 (45 caidas en test, n=500)
+  -> peor sensibilidad que NTU-Fi (0.66) con hardware distinto; consistente
+     con clips mas cortos (1 s aprox) y menos subportadoras.
