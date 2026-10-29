@@ -225,3 +225,15 @@ dos tags en ambas direcciones. Con ruido real: caida 6/6 @0.73 s (0.70 sin
 ruido), el otro residente andando 0/6 FP. La cadencia trace-driven NO aplica a
 multi-tag (la cadencia real multi-tag la domina el TDMA, que el emu ya modela);
 aqui solo se activa el ruido.
+
+---
+
+## Lote 48g: A/B de variante a full-fidelity [medido emu]
+
+compare_variant.sh corre ahora la suite de caidas en DOS condiciones por lado:
+ideal (como antes) y full-fidelity (cadencia real trace-driven 48c + ruido por
+enlace calibrado 48b). Probado con firmware_pre_r3 como variante:
+full-fidelity fall stock 6/6 @0.74 s vs variante 6/6 @0.78 s, 0 FP en
+lie/sitfast/pick en ambos lados, slowfall 6/6 ambos. Cuando el puerto
+Makerfabs/Qorvo (agente COMPARACION) tenga directorio, el mismo comando da su
+A/B realista: `bash host/emu/compare_variant.sh <dir_variante>`.

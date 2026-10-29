@@ -33,3 +33,17 @@ echo "===== SUITE CAIDAS: VARIANTE ====="
 ./generated/variant/emu_fall > /tmp/cmp_variant.txt
 cp /tmp/cmp_variant.txt fall_fixes.txt && python3 host/emu/fall_detect.py; rm -f fall_fixes.txt
 echo "(trazas completas: /tmp/cmp_stock.txt, /tmp/cmp_variant.txt)"
+
+# [lote 48g] FULL-FIDELITY: la suite de caidas con la cadencia real
+# trace-driven (48c) + ruido por enlace calibrado (48b), ambos del CSV real
+# csv_20251125_120726. La variante debe aguantar lo mismo que el stock en
+# condiciones realistas, no solo idealizadas.
+CAD=host/emu/traces/cadence_csv_20251125_120726.txt
+NOI=host/emu/traces/link_noise_csv_20251125_120726.txt
+echo "===== SUITE CAIDAS FULL-FIDELITY (cadencia+ruido reales): STOCK ====="
+./generated/stock/emu_fall 6 -1 "$CAD" "$NOI" > /tmp/cmp_stock_full.txt 2>/dev/null
+cp /tmp/cmp_stock_full.txt fall_fixes.txt && python3 host/emu/fall_detect.py; rm -f fall_fixes.txt
+echo "===== SUITE CAIDAS FULL-FIDELITY (cadencia+ruido reales): VARIANTE ====="
+./generated/variant/emu_fall 6 -1 "$CAD" "$NOI" > /tmp/cmp_variant_full.txt 2>/dev/null
+cp /tmp/cmp_variant_full.txt fall_fixes.txt && python3 host/emu/fall_detect.py; rm -f fall_fixes.txt
+echo "(trazas full: /tmp/cmp_stock_full.txt, /tmp/cmp_variant_full.txt)"
