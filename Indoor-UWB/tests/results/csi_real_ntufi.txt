@@ -1,0 +1,16 @@
+NTU-Fi_HAR (ESP32, 114 SC x 3 ant, clips ~10 s @200 Hz, 1200 tomas,
+6 actividades: box/circle/clean/fall/run/walk) - SenseFi Google Drive oficial
+Descargado y ejecutado. OJO: el split procesado por SenseFi NO trae IDs de
+persona -> LOSO imposible; split oficial train/test (936/264) probablemente
+mezcla mismas personas/entorno -> cota OPTIMISTA vs nuestro LOSO.
+
+RF (mismas features comunes hardware-independientes: perfil varianza SC
+remuestreado a 64 + spike/dopp/calma/bandas) [medido real]:
+  NTU-Fi split oficial fall-vs-rest: acc=0.943 sens=0.659 espec=1.000 balanced=0.830
+
+TRANSFERENCIA cruzada (mismo chipset ESP32, distinto entorno/montaje) [medido real]:
+  WiFall->NTU-Fi: acc=0.750 sens=0.023 espec=0.895 balanced=0.459
+  NTU-Fi->WiFall: acc=0.483 sens=0.039 espec=0.927 balanced=0.483
+  -> COLAPSA: un modelo entrenado en un entorno NO sirve en otro (sens 2-4%).
+     Confirma con medida la dependencia de dominio que KNN-MMD (MK-MMD) ataca;
+     para produccion: entrenar/calibrar IN-SITU o adaptacion de dominio.
