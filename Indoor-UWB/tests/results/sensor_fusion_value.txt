@@ -1,0 +1,7 @@
+escenario     RMSEz UWB RMSEz +baro | latencias de deteccion (s) desde inicio del evento
+                                  | UWB (lote25)        UWB+baro            IMU impacto         baro solo          
+caida         0.133     0.087     | 1.03                0.80                0.55                0.40               
+sentarse      0.107     0.052     | sin deteccion (0/12) sin deteccion (0/12) FP 0/12             0.59               
+agacharse     0.111     0.055     | sin deteccion (0/12) sin deteccion (0/12) FP 0/12             0.75 (10/12)       
+sofa          0.104     0.050     | sin deteccion (0/12) sin deteccion (0/12) FP 0/12             0.85 (10/12)       
+tag_soltado   0.135     0.086     | 0.97                0.75                0.50                0.37               
