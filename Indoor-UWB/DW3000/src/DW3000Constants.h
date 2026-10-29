@@ -23,7 +23,14 @@
 #define DTUNE0_CONFIG 0x0F
 
 #define SYS_STATUS_FRAME_RX_SUCC 0x2000
-#define SYS_STATUS_RX_ERR 0x4279000
+// RXPHE 0x1000 | RXFCE 0x8000 | RXFSL 0x10000 | RXFTO 0x20000 |
+// CIAERR 0x40000 | RXPTO 0x200000 | RXSTO 0x4000000 |
+// + CPERR 0x10000000 | ARFE 0x20000000 (added: official SYS_STATUS_ALL_RX_ERR
+// includes both; same source as above, DWT_INT_*_BIT_MASK).
+// RXFTO/RXPTO are timeouts by the official taxonomy but are kept here on
+// purpose: a timeout means the exchange failed, and the callers' error path
+// is the right handling for this polling library (documented deviation).
+#define SYS_STATUS_RX_ERR 0x34279000
 
 #define SYS_STATUS_FRAME_TX_SUCC 0x80
 
@@ -98,8 +105,18 @@
 
 #define SPEED_OF_LIGHT 0.029979245800 //in centimetres per picosecond
 
+// Carrier-integrator -> clock offset conversion, verified against the
+// official Qorvo dwt_uwb_driver (deca_device_api.h):
+//   FREQ_OFFSET_MULTIPLIER = 998.4e6/2/1024/131072 = 3.7193 Hz/LSB
+//   HERTZ_TO_PPM_CHAN_5    = -1e6/6489.6e6  ->  -5.7312e-4 ppm/LSB  (matches)
+//   HERTZ_TO_PPM_CHAN_9    = -1e6/7987.2e6  ->  -4.6566e-4 ppm/LSB
+// https://github.com/br101/dw3000-decadriver-source/blob/master/dwt_uwb_driver/deca_device_api.h
 #define CLOCK_OFFSET_CHAN_5_CONSTANT -0.5731e-3f
-#define CLOCK_OFFSET_CHAN_9_CONSTANT -0.1252e-3f
+// FIXED: upstream had -0.1252e-3f, which is HERTZ_TO_PPM_CHAN_9 alone and
+// misses the FREQ_OFFSET_MULTIPLIER (3.7193x too small). The register read
+// (DRX_DIAG3 carrier integrator, 21-bit signed) and its semantics are the
+// same on both channels, so the same multiplier applies.
+#define CLOCK_OFFSET_CHAN_9_CONSTANT -0.4657e-3f
 
 //Offsets 
 #define NO_OFFSET 0x0
