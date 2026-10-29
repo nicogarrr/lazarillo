@@ -82,7 +82,16 @@ struct TrajWalk2 {
   }
 };
 
-int main() {
+// [lote 48f] ruido por enlace calibrado del CSV real (mismos params que 48e)
+static double g_noise[6][3]; static bool g_noise_on = false;
+
+int main(int argc, char** argv) {
+  if (argc > 1) {
+    FILE* f = fopen(argv[1], "r");
+    if (f) { int i = 0; while (i < 6 && fscanf(f, "%lf %lf %lf", &g_noise[i][0], &g_noise[i][1], &g_noise[i][2]) == 3) i++;
+             fclose(f); g_noise_on = (i == 6);
+             fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON" : "FORMATO MALO"); }
+  }
   for (uint64_t s = 1; s <= 6; s++) {
     World w(s, 6);
     TagRunner_T1 t1; t1.reset();
@@ -90,8 +99,17 @@ int main() {
     // TDMA del despliegue actual: ciclo 66 ms, slot 33 ms, alineados
     t1.set_tdma(1, 66, 33, 0.0);
     t2.set_tdma(2, 66, 33, 0.0);
-    w.ch.addNode(t1.rad());
-    w.ch.addNode(t2.rad());
+    int n1 = w.ch.addNode(t1.rad());
+    int n2 = w.ch.addNode(t2.rad());
+    if (g_noise_on) // [lote 48f] ambos tags, ambas direcciones
+      for (int t = 0; t < 2; t++) {
+        int tn = t ? n2 : n1;
+        for (int i = 0; i < (int)w.anchors.size() && i < 6; i++)
+          for (int dir = 0; dir < 2; dir++) {
+            net::Link& L = dir ? w.ch.links[i][tn] : w.ch.links[tn][i];
+            L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2];
+          }
+      }
     TrajFall2 f1((double)s); TrajWalk2 w2((double)s);
     double p1[3], p2[3];
     while (w.now_ms() < 45000) {

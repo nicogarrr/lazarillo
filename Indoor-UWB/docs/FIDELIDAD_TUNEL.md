@@ -215,3 +215,13 @@ drop>0.55 m en la ventana de vz (caidas 0.65-0.77, el FP 0.48). Resultado:
 fall 6/6 @0.74 s, slowfall 6/6 @8.15 s, lie/sitfast/pick 0/6 en las 3
 configuraciones, sin cambiar vz_th=-0.65. Detalle:
 tests/results/fall_full_fidelity.txt.
+
+---
+
+## Lote 48f: 2 residentes con ruido calibrado [medido]
+
+emu_fall2 acepta ahora el fichero de ruido por enlace (48b) y lo aplica a los
+dos tags en ambas direcciones. Con ruido real: caida 6/6 @0.73 s (0.70 sin
+ruido), el otro residente andando 0/6 FP. La cadencia trace-driven NO aplica a
+multi-tag (la cadencia real multi-tag la domina el TDMA, que el emu ya modela);
+aqui solo se activa el ruido.
