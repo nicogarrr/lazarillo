@@ -94,10 +94,8 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
                               (float*)dist, (float*)rssi, g_quality)) {
       refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
                         (float*)dist, (float*)rssi, g_quality, 1);
-      // Smooth Limits
-      if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
-      if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
-      if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
+      // Smooth Limits (verbatim del sketch via extract_core; se derivan de anchorsPos)
+      applySoftLimits(x, y, z);
 
       kalmanFilterPosition3D(x, y, z);
 
@@ -395,6 +393,22 @@ int selftest() {
     char buf[128];
     snprintf(buf, 128, "error_xy=%.4f m con A6 en d=0 (excluido del solver)", e);
     check(e < 0.05 && o.fix_valid, "T9 anchor responde d=0 (excluido)", buf);
+  }
+
+  // T10: soft limits derivados de anchorsPos == valores legacy de la sala
+  {
+    float x, y, z;
+    x = 5.0f; y = 3.0f; z = 1.2f; applySoftLimits(x, y, z);
+    bool inside = (x == 5.0f && y == 3.0f && z == 1.2f);
+    x = 10.6f; y = 6.40f; z = 3.0f; applySoftLimits(x, y, z);
+    bool edge = (x == 10.6f && y == 6.40f && z == 3.0f);
+    x = -2.0f; y = 3.0f; z = 1.0f; applySoftLimits(x, y, z);
+    bool comp = fabsf(x - (-0.2f)) < 1e-6f;
+    x = 11.6f; y = 7.40f; z = 4.0f; applySoftLimits(x, y, z);
+    bool out = fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 3.1f) < 1e-5f;
+    char buf[96];
+    snprintf(buf, 96, "inside=%d edge=%d comp=%d out=%d", (int)inside, (int)edge, (int)comp, (int)out);
+    check(inside && edge && comp && out, "T10 soft limits derivados == legacy (0/10.6/6.40/3.0)", buf);
   }
 
   printf("SELFTEST: %s\n", g_failures == 0 ? "TODO PASS" : "HAY FALLOS");

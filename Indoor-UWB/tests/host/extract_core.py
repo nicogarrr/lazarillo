@@ -23,6 +23,7 @@ FUNCTIONS = [
     "calculateMedian",
     "isPlausibleDistance",
     "registerAnchorFailure",
+    "applySoftLimits",
 ]
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
@@ -54,6 +55,10 @@ DECL_LINES = [
 DECL_LINES_OPT = [
     r"const unsigned long RETRY_BASE_MS.*;",
     r"unsigned long anchor_backoff_ms\[NUM_ANCHORS\].*;",
+    r"constexpr float SOFT_LIMIT_MARGIN_Y.*;",
+    r"constexpr float SOFT_LIMIT_Z_MIN.*;",
+    r"constexpr float SOFT_LIMIT_Z_MAX.*;",
+    r"constexpr float SOFT_LIMIT_DAMP.*;",
 ]
 
 # #defines numericos simples (nombre -> obligatorio)
