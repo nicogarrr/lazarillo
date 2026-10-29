@@ -55,20 +55,26 @@ struct World {
 #define NS tagA
 #define SUF A
 #define WLSQ_NEEDS_QUALITY 1
+#define LOOP_BATCH4 1
 #include "tag_runner.inc"
 #undef NS
 #undef SUF
 #undef WLSQ_NEEDS_QUALITY
+#undef LOOP_BATCH4
 #define NS tagB
 #define SUF B
-#define WLSQ_NEEDS_QUALITY 0
+#define WLSQ_NEEDS_QUALITY 1
+#define LOOP_BATCH4 0
 #include "tag_runner.inc"
 #undef NS
 #undef SUF
 #undef WLSQ_NEEDS_QUALITY
+#undef LOOP_BATCH4
 
 // Metricas de una corrida
+bool g_blackout = false;
 struct Metrics {
+  long deact=0, tmo=0; int cyc=0; double recov_s=-1;
   double fix_rate = 0, rmse_x = 0, rmse_y = 0, rmse_z = 0, cep95 = 0,
          z_bias = 0, conv_s = -1, latency_ms = 0;
   long tx = 0, corr = 0, drop = 0;
@@ -162,6 +168,7 @@ static Metrics run_1tag(const char* name, uint64_t seed, Traj& traj, double dur_
   Metrics m;
   m.tx = w.ch.tx_frames; m.corr = w.ch.corrupted_frames; m.drop = w.ch.dropped_frames;
   m.conv_s = tag.conv_ms / 1000.0;
+  m.deact = tag.deactivations; m.tmo = tag.timeouts; m.cyc = tag.cycles;
   m.fix_rate = tag.cycles ? (double)tag.fixes / tag.cycles : 0;
   double sx = 0, sy = 0, sz = 0, zb = 0; int n = 0;
   std::vector<double> errs;
@@ -181,6 +188,10 @@ static Metrics run_1tag(const char* name, uint64_t seed, Traj& traj, double dur_
     double lat = 0; int ln = 0;
     for (size_t i = 1; i < tag.fixes_xyz.size(); i++) { lat += tag.fixes_xyz[i][3] - tag.fixes_xyz[i-1][3]; ln++; }
     m.latency_ms = ln ? lat / ln : 0;
+  }
+  if (g_blackout) {
+    for (auto& f : tag.fixes_xyz) if (f[3] > 30000) { m.recov_s = (f[3] - 30000) / 1000.0; break; }
+    printf("   -> recuperacion tras apagon: %.2f s\n", m.recov_s);
   }
   print_m(name, m);
   return m;
@@ -204,10 +215,14 @@ static void imp_burst(World& w, double) {
 static void imp_burst_mild(World& w, double) {
   for (int i = 0; i < 6; i++) { w.ch.links[6][i].p_enter_bad = 0.01; w.ch.links[6][i].p_stay_bad = 0.85; }
 }
+static void imp_blackout(World& w, double t) { // apagon total 10 s (todos los enlaces cortados)
+  bool b = (t >= 20 && t < 30);
+  for (int i = 0; i < 6; i++) { w.ch.links[6][i].off = b; w.ch.links[i][6].off = b; }
+}
 
 int main() {
   printf("=== EMULADOR FULL-STACK: firmware real ancla+tag, canal simulado ===\n");
-  printf("[BEFORE = main pre-ronda-3 | AFTER = main actual (ronda 3)]\n\n");
+  printf("[BEFORE = main actual pre-lote-4 | AFTER = lote 4: backoff + Kalman adaptativo]\n\n");
 
   printf("--- S1 estatico (arranque en frio incluido), 30 s, sesgos CSV reales ---\n");
   const double csv_bias[6] = {0.12, -0.08, 0.15, -0.05, -0.13, 0.09};
@@ -225,9 +240,14 @@ int main() {
     for (int i = 0; i < 6; i++) w.ch.links[6][i].bias_m = csv_bias[i];
     while (w.now_ms() < 30000) {
       tag.run_cycle(w, truth);
-      w.step(0.5); tag.t_ms += 0.5;
+      w.step(0.5);
     }
     Metrics m = analyze(tag, truth, w, 10);
+    if (g_blackout) {
+      double rec = -1;
+      for (auto& f : tag.fixes_xyz) if (f[3] > 30000) { rec = (f[3] - 30000) / 1000.0; break; }
+      printf("   -> recuperacion tras apagon: %.2f s (deact=%ld tmo=%d)\n", rec, tag.deactivations, tag.timeouts);
+    }
     print_m(nm, m);
     return m;
   };
@@ -248,11 +268,12 @@ int main() {
       tag.radio.x = p[0]; tag.radio.y = p[1]; tag.radio.z = p[2];
       if (impair) impair(w, w.now_ms() / 1000.0);
       tag.run_cycle(w, truth);
-      w.step(0.5); tag.t_ms += 0.5;
+      w.step(0.5);
     }
     // metricas contra trayectoria en tiempos de fix
     Metrics m; m.tx = w.ch.tx_frames; m.corr = w.ch.corrupted_frames; m.drop = w.ch.dropped_frames;
-    m.conv_s = tag.conv_ms / 1000.0; m.fix_rate = tag.cycles ? (double)tag.fixes / tag.cycles : 0;
+    m.conv_s = tag.conv_ms / 1000.0;
+  m.deact = tag.deactivations; m.tmo = tag.timeouts; m.cyc = tag.cycles; m.fix_rate = tag.cycles ? (double)tag.fixes / tag.cycles : 0;
     double sx=0, sy=0, sz=0, zb=0; int n=0; std::vector<double> errs; int idx=0;
     for (auto& f : tag.fixes_xyz) {
       if (++idx <= 10) continue;
@@ -266,6 +287,11 @@ int main() {
       double lat=0; int ln=0;
       for (size_t i=1;i<tag.fixes_xyz.size();i++){lat+=tag.fixes_xyz[i][3]-tag.fixes_xyz[i-1][3];ln++;}
       m.latency_ms = ln?lat/ln:0;
+    }
+    if (g_blackout) {
+      double rec = -1;
+      for (auto& f : tag.fixes_xyz) if (f[3] > 30000) { rec = (f[3] - 30000) / 1000.0; break; }
+      printf("   -> recuperacion tras apagon: %.2f s (deact=%ld tmo=%d)\n", rec, tag.deactivations, tag.timeouts);
     }
     print_m(nm, m);
     return m;
@@ -296,6 +322,12 @@ int main() {
   run_mov(TagRunner_A{}, "S7 burst(0.05) AFTER", 1, walk, 60, 107, imp_burst);
   run_mov(TagRunner_B{}, "S7b burst(0.01) BEFORE", 0, walk, 60, 108, imp_burst_mild);
   run_mov(TagRunner_A{}, "S7b burst(0.01) AFTER", 1, walk, 60, 108, imp_burst_mild);
+
+  printf("\n--- S7c apagon total 10 s (t=20..30), 60 s: latencia de recuperacion ---\n");
+  g_blackout = true;
+  run_mov(TagRunner_B{}, "S7c blackout BEFORE", 0, walk, 60, 109, imp_blackout);
+  run_mov(TagRunner_A{}, "S7c blackout AFTER", 1, walk, 60, 109, imp_blackout);
+  g_blackout = false;
 
   printf("\n=== FIN ===\n");
   return 0;

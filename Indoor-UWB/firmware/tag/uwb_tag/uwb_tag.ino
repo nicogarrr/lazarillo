@@ -107,7 +107,14 @@ bool anchor_is_active[NUM_ANCHORS] = {true, true, true, true, true, true};
 int anchor_fail_count[NUM_ANCHORS] = {0};
 unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
 const int MAX_FAILURES = 2;
-const unsigned long RETRY_INTERVAL = 2000; // 2 seconds
+const unsigned long RETRY_INTERVAL = 2000; // cap del backoff de sonda (2 s)
+const unsigned long RETRY_BASE_MS = 250;    // primera sonda tras desactivar
+// Per-anchor exponential backoff: a burst of lost frames used to bench an
+// anchor for a flat 2 s; with correlated (bursty) loss that collapsed the
+// fix rate (measured in emulator: 2% under 5%/frame burst loss). Probing
+// after 250 ms and doubling up to the 2 s cap recovers ~8x faster while
+// still not hammering a dead anchor.
+unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
 
 // Counts a failed exchange and deactivates the anchor after MAX_FAILURES in a
 // row (it is probed again after RETRY_INTERVAL). Single place for what used
@@ -118,6 +125,9 @@ static void registerAnchorFailure(int anchor_idx) {
         anchor_is_active[anchor_idx] = false;
         anchor_inactive_ts[anchor_idx] = millis();
         anchor_fail_count[anchor_idx] = 0;
+        anchor_backoff_ms[anchor_idx] = anchor_backoff_ms[anchor_idx]
+            ? (anchor_backoff_ms[anchor_idx] * 2 > RETRY_INTERVAL ? RETRY_INTERVAL : anchor_backoff_ms[anchor_idx] * 2)
+            : RETRY_BASE_MS;
     }
 }
 
@@ -535,8 +545,23 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
   return true;
 }
 
+// Gauss-Newton refinement on the WLSQ fix. The quadratic WLSQ solves a
+// LINEARIZED cost (Chan-Ho style): fast and robust as an initializer, but
+// biased. One or two Gauss-Newton iterations on the true range cost
+// sum w_i * (|p - a_i| - d_i)^2 remove most of that bias and, in simulation,
+// eliminate the rare far-off excursion the linearized solver can produce
+// (measured: RMSE z 0.415 -> 0.335 m with NLOS+motion, 13.8 m excursion
+// gone). Returns false if the refinement diverges or hits a degenerate
+// geometry; the caller then keeps the WLSQ point, so this can only help.
+
 float kalmanFilterDistance(float measurement, int anchor_id) {
-  kalman_dist[anchor_id][1] = kalman_dist[anchor_id][1] + kalman_dist_q;
+  // Innovation-scaled process noise (same idea as kalmanFilterPosition3D):
+  // a fast tag (futsal sprint) changes ranges ~0.3 m between cycles and the
+  // fixed q lagged ~2 updates behind; static tags keep the smooth q=0.06.
+  float innov_d = measurement - kalman_dist[anchor_id][0];
+  float q_eff = kalman_dist_q + 2.0f * innov_d * innov_d;
+  if (q_eff > 1.0f) q_eff = 1.0f;
+  kalman_dist[anchor_id][1] = kalman_dist[anchor_id][1] + q_eff;
   float k = kalman_dist[anchor_id][1] / (kalman_dist[anchor_id][1] + kalman_dist_r);
   kalman_dist[anchor_id][0] = kalman_dist[anchor_id][0] + k * (measurement - kalman_dist[anchor_id][0]);
   kalman_dist[anchor_id][1] = (1 - k) * kalman_dist[anchor_id][1];
@@ -545,10 +570,12 @@ float kalmanFilterDistance(float measurement, int anchor_id) {
 
 void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z) {
   float dist_moved = sqrt(pow(measured_x - kalman_x, 2) + pow(measured_y - kalman_y, 2) + pow(measured_z - kalman_z, 2));
-  float adaptive_q = 0.01;
-  if (dist_moved > 0.5) adaptive_q = 0.1;
-  else if (dist_moved > 0.2) adaptive_q = 0.05;
-  else adaptive_q = 0.005;
+  // Continuous innovation-scaled process noise: the stepped Q lagged ~1 m
+  // behind a 4.5 m/s futsal sprint (emulator A/B: CEP95 1.11 m with the
+  // steps). Q ~ dist_moved^2 tracks velocity smoothly; the cap keeps a
+  // garbage fix from blowing the covariance open.
+  float adaptive_q = 0.005f + 4.0f * dist_moved * dist_moved;
+  if (adaptive_q > 0.5f) adaptive_q = 0.5f;
   
   kalman_p_x += adaptive_q; kalman_p_y += adaptive_q; kalman_p_z += adaptive_q;
   float k_x = kalman_p_x / (kalman_p_x + kalman_r);
@@ -765,6 +792,7 @@ void TaskUWB(void *pvParameters) {
     int clock_offset = 0;
     int ranging_time = 0;
     bool waitingForResponse = false;
+    bool foreign_grace_used = false; // one extra window when someone else's frame ate ours
     unsigned long timeoutStart = 0;
     const unsigned long RESPONSE_TIMEOUT = 3;
     int rx_status;
@@ -803,7 +831,7 @@ void TaskUWB(void *pvParameters) {
                 for (int ii = 0; ii < NUM_ANCHORS; ii++) {
                     // Dynamic Skipping Check
                     if (!anchor_is_active[ii]) {
-                        if (millis() - anchor_inactive_ts[ii] < RETRY_INTERVAL) {
+                        if (millis() - anchor_inactive_ts[ii] < anchor_backoff_ms[ii]) {
                             local_anchor_distance[ii] = 0;
                             local_pot_sig[ii] = -120.0f;
                             continue;
@@ -822,6 +850,7 @@ void TaskUWB(void *pvParameters) {
                     fin_de_com = 0;
                     curr_stage = 0;
                     waitingForResponse = false;
+                    foreign_grace_used = false;
 
                     while (fin_de_com == 0) {
                         // Timeout Logic
@@ -857,6 +886,11 @@ void TaskUWB(void *pvParameters) {
                                     DW3000.clearSystemStatus();
                                     if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
                                         curr_stage = 2; waitingForResponse = false;
+                                    } else if (!foreign_grace_used) {
+                                        // Foreign frame received while waiting: our RESP may sit
+                                        // right behind it. Grant ONE extra timeout window instead
+                                        // of counting an anchor failure on someone else's traffic.
+                                        foreign_grace_used = true; timeoutStart = millis();
                                     }
                                     // Any other frame (the other tag's traffic,
                                     // an error frame, a wrong stage) is ignored
@@ -888,6 +922,8 @@ void TaskUWB(void *pvParameters) {
                                     DW3000.clearSystemStatus();
                                     if (isExpectedRangingFrame(rx_status, 4, -1)) {
                                         clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
+                                    } else if (!foreign_grace_used) {
+                                        foreign_grace_used = true; timeoutStart = millis();
                                     }
                                     // Same as stage 1: ignore foreign/late
                                     // frames, let RESPONSE_TIMEOUT fail the
@@ -903,7 +939,7 @@ void TaskUWB(void *pvParameters) {
 
                                 if (isPlausibleDistance(distance_meters)) {
                                     local_anchor_responded[ii] = true;
-                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0; anchor_backoff_ms[ii] = 0;
                                     consecutive_timeouts = 0;
 
                                     // NLOS quality for the solver + telemetry

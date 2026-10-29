@@ -3,5 +3,5 @@ E2 inyeccion de ruido sigma=5cm: OK (media err 2.1 mm, sigma 5.2 cm, n=300)
 E3 bias sistematico +30cm solo en A3: OK
 E4 deriva de reloj 80 ppm y correccion por clock_offset: OK (err corregido -0.08 cm)
 E5 dropout p=0.3 -> timeouts ~30%: OK (tasa 28.2%)
-E6 extremo a extremo: filtros VERBATIM + solver VERBATIM sobre radio emulada: OK (fixes 120/150, RMSE x=0.048 y=0.021 z=0.241 m)
+E6 extremo a extremo: filtros VERBATIM + solver VERBATIM sobre radio emulada: OK (fixes 120/150, RMSE x=0.050 y=0.022 z=0.246 m)
 EMU TESTS: TODOS OK
