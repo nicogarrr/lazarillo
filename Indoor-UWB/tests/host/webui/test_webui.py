@@ -9,6 +9,9 @@ propiedades que atacan el lag medido (ver measure_*.mjs):
   W4 el broadcast WS es por fix nuevo (seq), no polling a 50 Hz
   W5 no se serializa JSON de /ws sin clientes conectados
   W6 cleanupClients no va en el camino caliente (1 Hz)
+  W7 encuadre del lienzo desde anclas (vizBounds, margenes configurables)
+  W8 el WebSocket se reconecta si cae (close -> connectWS)
+  W9 /config reintenta y acepta cualquier n >= 4 anclas (redeploy)
 """
 import re, sys
 
@@ -32,5 +35,7 @@ check("W4 broadcast por seq nuevo", "global_seq != last_sent_seq" in ws, "")
 check("W5 sin serializar sin clientes", ws.index("ws.count() > 0") < ws.index("getDataJson"), "")
 check("W6 cleanupClients a 1 Hz", "lastCleanup > 1000" in ws, "")
 check("W7 encuadre desde anclas (vizBounds)", "function vizBounds()" in html and "VIZ_MARGIN_X" in html and "const minX = -0.5, maxX = 11.1" not in html, "")
+check("W8 reconexion WS", "function connectWS()" in html and "setTimeout(connectWS" in html and "addEventListener('close'" in html, "")
+check("W9 /config reintenta y n>=4", "function loadConfig(" in html and "loadConfig(3)" in html and "anchors_xy.length >= 4" in html, "")
 print("WEBUI TESTS:", "TODO PASS" if not fails else "HAY FALLOS")
 sys.exit(0 if not fails else 1)
