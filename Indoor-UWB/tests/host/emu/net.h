@@ -12,6 +12,13 @@
 #include <algorithm>
 
 namespace net {
+// ---- Extensiones banco A/B (COMPARACION): formula y latencias de respuesta ----
+#include <cstdlib>
+static inline double envd(const char*k,double d){ const char*v=getenv(k); return v?atof(v):d; }
+static inline int envi(const char*k,int d){ const char*v=getenv(k); return v?atoi(v):d; }
+// UWB_FORMULA: 0 = asimetrica estandar (comportamiento previo del emulador); 1 = formula Fhilb REAL (ds_processRTInfo verbatim) signo chip +; 2 = idem signo chip -
+// UWB_REPLY_US: latencia software RX->TX de cada nodo (tag y anchors), media; UWB_REPLY_JIT_US: jitter uniforme +-
+// UWB_PPM_MAX: si >0 cada nodo recibe deriva U(-max,max)/2 (tag-anchor llega a +-max)  UWB_OFFSET_NOISE_PPM: ruido de la lectura de clock offset
 
 constexpr double DTU_S = 1.0 / (499.2e6 * 128.0);
 constexpr double C_M_S = 299792458.0;
@@ -79,15 +86,33 @@ class EmuRadio {
   }
   bool ds_sendFrame(int stage);      // definida tras Channel
   bool ds_sendRTInfo(int r, int q);  // idem
-  int getRawClockOffset() { return last_peer_ppm; }
-  int last_peer_ppm = 0;
-  // formula DS-TWR (APS013) como la libreria
+  int getRawClockOffset() {
+    static int F=envi("UWB_FORMULA",0);
+    if(F==0) return last_peer_ppm;
+    double noise=0; { static double nz=envd("UWB_OFFSET_NOISE_PPM",0.0); if(nz>0&&rng){ std::normal_distribution<double> n(0,nz); noise=n(*rng);} }
+    double ratio=(last_peer_ppm_f-clk_ppm+noise)*1e-6;          // offset del emisor visto por este nodo
+    double s_=(F==1)?1.0:-1.0;
+    return (int)llround(s_*ratio*1e6/(-0.5731e-3));              // unidades del registro como en DW3000Class::getClockOffset
+  }
+  int last_peer_ppm = 0; double last_peer_ppm_f = 0;
+  // F=0: formula asimetrica estandar. F=1/2: ds_processRTInfo REAL de Fhilb (lineas 413-436 DW3000.cpp) en long double
   double ds_processRTInfo(long long tRa, long long tDa, long long tRb,
                           long long tDb, int clock_offset_ppm) {
-    double num = (double)tRa * (double)tRb - (double)tDa * (double)tDb;
-    double den = (double)tRa + (double)tDa + (double)tRb + (double)tDb;
-    if (den == 0.0) return 0.0;
-    return num / den / (1.0 + clock_offset_ppm * 1e-6);
+    static int F=envi("UWB_FORMULA",0);
+    if(F==0){
+      double num = (double)tRa * (double)tRb - (double)tDa * (double)tDb;
+      double den = (double)tRa + (double)tDa + (double)tRb + (double)tDb;
+      if (den == 0.0) return 0.0;
+      return num / den / (1.0 + clock_offset_ppm * 1e-6);
+    }
+    int t_roundA=(int)tRa,t_replyA=(int)tDa,t_roundB=(int)tRb,t_replyB=(int)tDb;
+    long double off = (long double)clock_offset_ppm * (-0.5731e-3f) / 1000000;   // getClockOffset(raw)
+    int reply_diff = t_replyA - t_replyB;
+    long double clock_offset = t_replyA > t_replyB ? 1.0 + off : 1.0 - off;
+    int first_rt = t_roundA - t_replyB;
+    int second_rt = t_roundB - t_replyA;
+    int combined_rt = (first_rt + second_rt - (reply_diff - (reply_diff * clock_offset))) / 2;
+    return combined_rt / 2;
   }
   float convertToCM(double rt) { return (float)(rt * DTU_S * C_M_S * 100.0); }
 };
@@ -108,6 +133,7 @@ class Channel {
 
   int addNode(EmuRadio* r) {
     r->node_id = nodes.size(); r->ch = this; r->rng = &rng;
+    { static double PM=envd("UWB_PPM_MAX",0.0); if(PM>0){ std::uniform_real_distribution<double> u(-PM/2,PM/2); r->clk_ppm=u(rng);} }
     nodes.push_back(r);
     for (auto& row : links) row.resize(nodes.size());
     links.resize(nodes.size());
@@ -118,13 +144,14 @@ class Channel {
     double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     return sqrt(dx * dx + dy * dy + dz * dz);
   }
-  void transmit(int src, Frame f) {
+  void transmit(int src, Frame f, double lat_dtu = 0.0) {
     EmuRadio& s = *nodes[src];
-    f.t_tx = now;
+    const double now0 = now; (void)now0; const double tnow = now + lat_dtu;
+    f.t_tx = tnow;
     tx_frames++; airtime_dtu += FRAME_AIRTIME_DTU;
     // ventana de solape para colisiones
     for (auto& e : queue)
-      if (fabs(e.t_arrival - (now)) < FRAME_AIRTIME_DTU && e.f.src != src) {
+      if (fabs(e.t_arrival - (tnow)) < FRAME_AIRTIME_DTU && e.f.src != src) {
         e.f.corrupted = true; corrupted_frames++; // la trama en vuelo se corrompe
       }
     for (size_t j = 0; j < nodes.size(); j++) {
@@ -142,10 +169,10 @@ class Channel {
       // colision: otra TX activa del mismo aire en esta RX
       bool coll = false;
       for (auto& e : queue)
-        if (e.dst_node == (int)j && fabs(e.t_arrival - (now + tof)) < FRAME_AIRTIME_DTU) { coll = true; e.f.corrupted = true; }
+        if (e.dst_node == (int)j && fabs(e.t_arrival - (tnow + tof)) < FRAME_AIRTIME_DTU) { coll = true; e.f.corrupted = true; }
       Frame fj = f;
       fj.corrupted = fj.corrupted || coll;
-      queue.push_back({now + tof, fj, (int)j});
+      queue.push_back({tnow + tof, fj, (int)j});
     }
   }
   void deliverUntil(double t) { // entrega eventos hasta tiempo t
@@ -161,22 +188,27 @@ class Channel {
       double d = dist(*nodes[e.f.src], r);
       r.rssi = -60.0 - 20.0 * log10(d > 0.1 ? d : 0.1) - (L.nlos ? 8.0 : 0.0);
       r.fp_rssi = r.rssi - (L.nlos ? 8.0 : 1.5); // NLOS: FP cae mas que el total
-      r.last_peer_ppm = (int)llround(nodes[e.f.src]->clk_ppm);
+      r.last_peer_ppm = (int)llround(nodes[e.f.src]->clk_ppm); r.last_peer_ppm_f = nodes[e.f.src]->clk_ppm;
     }
     now = t;
   }
 };
 
+static inline double reply_lat_dtu(std::mt19937_64* rng,int node_id=0){
+  static double L=envd("UWB_REPLY_US",0.0), J=envd("UWB_REPLY_JIT_US",0.0), LT=envd("UWB_TAG_REPLY_US",-1.0);
+  double us=(node_id>=6&&LT>=0)?LT:L; if(J>0&&rng){ std::uniform_real_distribution<double> u(-J,J); us+=u(*rng);} if(us<0) us=0; return us*1e-6/DTU_S; }
 inline bool EmuRadio::ds_sendFrame(int stage) {
-  t_tx_local = (double)localNow(ch->now);
+  double lat=reply_lat_dtu(rng,node_id);
+  t_tx_local = (double)localNow(ch->now+lat);
   Frame f; f.src = node_id; f.dest = dest_filter; f.stage = stage;
-  ch->transmit(node_id, f);
+  ch->transmit(node_id, f, lat);
   return true;
 }
 inline bool EmuRadio::ds_sendRTInfo(int r, int q) {
-  t_tx_local = (double)localNow(ch->now);
+  double lat=reply_lat_dtu(rng,node_id);
+  t_tx_local = (double)localNow(ch->now+lat);
   Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q;
-  ch->transmit(node_id, f);
+  ch->transmit(node_id, f, lat);
   return true; // el emulador no modela fallo de TX-done; la perdida la decide el canal
 }
 
