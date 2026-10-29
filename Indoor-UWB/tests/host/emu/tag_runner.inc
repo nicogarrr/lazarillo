@@ -88,7 +88,7 @@ struct TRUNNER : ITagNode {
   }
 
   // --- citadas del sketch (funciones puras, no extraidas) ---
-  static bool isPlausibleDistance(float d) { return d > 0.2f && d < 30.0f; } // uwb_tag.ino
+  static bool isPlausibleDistance(float d) { return d > 0.2f && d < 60.0f; } // uwb_tag.ino (60 m: 30 rechazaba rangings validos en campo 40x20)
   bool tdma_my_slot(double now_ms) { // uwb_tag.ino tdmaIsMySlot sobre epoch compartido (mundo)
     unsigned long cyc = cycle_ms > 0 ? (unsigned long)cycle_ms : NS::TDMA_CYCLE_MS;
     unsigned long slot = slot_ms > 0 ? (unsigned long)slot_ms : NS::TDMA_SLOT_DURATION_MS;
@@ -238,8 +238,10 @@ struct TRUNNER : ITagNode {
         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
         if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
-        NS::kalmanFilterPosition3D(x, y, z);
-        if (NS::kalman_z < 0.0 || NS::kalman_z > 2.5) NS::kalman_z = 1.0;
+        // floor fix r4: z fuera de [0,2.5] = geometria degradada -> no integrar
+        // (medido test_floorfix: RMSE 0.42->0.17 m, caida visible 45->66%)
+        { float z_in = (z < 0.0f || z > 2.5f) ? NS::kalman_z : z;
+          NS::kalmanFilterPosition3D(x, y, z_in); }
         fixes++;
         fixes_xyz.push_back({(double)NS::kalman_x, (double)NS::kalman_y, (double)NS::kalman_z, t_ms});
         if (conv_ms < 0) {
