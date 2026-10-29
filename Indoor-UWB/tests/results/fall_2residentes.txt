@@ -1,0 +1,13 @@
+CASA CON 2 RESIDENTES (lote 41) [medido emu, firmware real x2, TDMA 2x33 ms]
+Escenario: residente 1 cae a los 20 s; residente 2 pasea por la casa sin
+parar (z 1.10-1.20). 6 semillas, 6 anclas, mismo harness que emu_fall.
+
+  tag que cae:   TP 6/6, latencia media 0.68 s, fix 15.2 Hz (682/682 ciclos)
+  tag que pasea: FP 0/6, fix 15.2 Hz (682/682 ciclos)
+  colisiones TDMA: 0 | frames perdidos: 0 (las 6 semillas)
+
+CONCLUSION: compartir el aire con TDMA 2x33 ms no degrada ni la tasa de fix
+ni el detector; la presencia de otro residente en movimiento no genera FP.
+Cobertura del caso tipico "pareja de mayores": cada tag se evalua de forma
+independiente y la fusion (confirmacion CSI por habitacion) opera sobre la
+habitacion que asigna el UWB del tag que cayo.
