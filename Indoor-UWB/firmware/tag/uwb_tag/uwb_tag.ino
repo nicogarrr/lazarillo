@@ -960,6 +960,24 @@ void TaskUWB(void *pvParameters) {
     int rx_status;
     int fin_de_com = 0;
     int consecutive_timeouts = 0; // across anchors: a full sweep of failures means a wedged radio
+    int consecutive_tx_fails = 0; // TX never left the chip (upstream issue #16): a sweep of those means wedged radio
+
+    // ds_sendFrame returns false when the DW3000 never completed the TX (the
+    // wedge scenario of upstream issue #16). Not the anchor's fault, so no
+    // backoff for it: just radio recovery. Same escalation policy as the
+    // timeout streak: light recovery per failure, full re-init when a whole
+    // sweep fails. Root cause (chip lockup in RX) is NOT fixed here; that
+    // needs hardware validation (see tests/INFORME or the lib review).
+    auto txFailRecover = [&](int anchor_idx) {
+        consecutive_tx_fails++;
+        if (consecutive_tx_fails >= NUM_ANCHORS) {
+            consecutive_tx_fails = 0;
+            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+        } else {
+            DW3000.clearSystemStatus(); DW3000.standardRX();
+        }
+        local_anchor_distance[anchor_idx] = 0; local_pot_sig[anchor_idx] = -120.0f;
+    };
 
     unsigned long lastUpdate = millis();
     unsigned long lastActivityTime = millis();
@@ -1039,7 +1057,16 @@ void TaskUWB(void *pvParameters) {
                         // State Machine
                         switch (curr_stage) {
                             case 0: // Poll
-                                DW3000.ds_sendFrame(1);
+                                if (!DW3000.ds_sendFrame(1)) {
+                                    // POLL never left the chip: the old code read a
+                                    // stale TX timestamp and burned a whole
+                                    // RESPONSE_TIMEOUT waiting for an answer to a
+                                    // frame nobody received. Recover immediately.
+                                    txFailRecover(ii);
+                                    fin_de_com = 1;
+                                    break;
+                                }
+                                consecutive_tx_fails = 0;
                                 tx = DW3000.readTXTimestamp();
                                 curr_stage = 1; timeoutStart = millis(); waitingForResponse = true;
                                 break;
@@ -1064,7 +1091,15 @@ void TaskUWB(void *pvParameters) {
                                 break;
                             case 2: // Send Final
                                 rx = DW3000.readRXTimestamp();
-                                DW3000.ds_sendFrame(3);
+                                if (!DW3000.ds_sendFrame(3)) {
+                                    // FINAL never left the chip: the anchor times
+                                    // out on its side; drop the exchange now with
+                                    // the same recovery as a failed POLL.
+                                    txFailRecover(ii);
+                                    fin_de_com = 1;
+                                    break;
+                                }
+                                consecutive_tx_fails = 0;
                                 {
                                     long long tx_prev = tx;
                                     tx = DW3000.readTXTimestamp();
