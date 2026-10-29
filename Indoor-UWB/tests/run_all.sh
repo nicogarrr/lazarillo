@@ -46,3 +46,4 @@ echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
 
 python3 host/test_pipeline_py.py
 python3 host/test_analyze_performance.py
+python3 csi_sim/test_csi_scenarios.py
