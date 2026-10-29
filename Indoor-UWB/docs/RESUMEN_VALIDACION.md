@@ -57,8 +57,8 @@ Separación real caída-vs-resto (LOSO 10 personas, archivo completo) [medido re
 
 ## 4. Fusión UWB+CSI — caídas [medido emu UWB + medido sim CSI] fusion_uwb_csi.txt
 
-Detector UWB (vz<-0.8 m/s + z_post<0.35 m + quietud xy 3 s), firmware real:
-- Caída: TP 5/6, latencia 1.0 s (límite: suavizado Kalman de z).
+Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware real:
+- Caída: TP 6/6, latencia 0.71 s (límite: suavizado Kalman de z).
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
 - Tag soltado: 6/6 FP ← único punto ciego.
 Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía) → FP tag-soltado 6/6 → 0/6.
