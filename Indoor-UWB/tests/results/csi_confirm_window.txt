@@ -1,0 +1,22 @@
+VENTANA MINIMA DE CONFIRMACION DE RESPIRACION CSI (lote 37) [medido real]
+Datos: CSI-Bench BreathingDetection, 172 sesiones reales (89 sleep / 83 empty,
+usuarios U06/U23/U24 + 28 sin usuario, 300 paquetes x 208 subportadoras 5 GHz,
+fs no documentada -> ventana en PAQUETES).
+Metodo: mismos 15 features genericos + RandomForest que tests/csi_csibench.py,
+recortando la sesion a los primeros W paquetes.
+
+  W=50   CV5 69.6%   LOSO 31.5%
+  W=75   CV5 67.9%   LOSO 29.8%
+  W=100  CV5 71.5%   LOSO 26.8%
+  W=150  CV5 67.5%   LOSO 31.0%
+  W=200  CV5 74.0%   LOSO 32.1%
+  W=300  CV5 74.0%   LOSO 32.6%   (referencia lote 31: CV5 74.5%)
+
+CONCLUSION: la confirmacion in-situ (CV5) alcanza su techo con ~200 paquetes;
+300 no aporta nada sobre 200 y por debajo de 100 cae 4-6 puntos. Con fs tipica
+de captura CSI (~100 pkt/s [leido ESP32-CSI-Tool]) son ~2 s de escucha; con
+los ~10-20 pkt/s de un enlace domestico ahorrando energia, 10-20 s. La cifra
+anterior de "confirmacion <=30 s" queda como cota conservadora: la ventana
+medida suficiente es ~200 paquetes.
+LOSO colapsa en TODA ventana (27-33% pooled; lote 31 por usuario: U06 55.4%,
+U23 44.8%): la confirmacion hay que entrenarla in-situ, no transfere.

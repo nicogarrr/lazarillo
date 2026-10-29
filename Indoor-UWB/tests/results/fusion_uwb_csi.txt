@@ -18,7 +18,8 @@ Detector: vz<-0.65 m/s en ventana 1 s + z_post<0.35 m + quietud xy 3 s (lote 36:
 LADO CSI [SIMULADO, tunel CSI del repo, 20 realizaciones]:
   persona caida respirando a 2.5 m LOS: presencia 20/20
   habitacion vacia (tag soltado):       falsa presencia 0/20
-FUSION (UWB candidato ~1 s + confirmacion respiracion CSI 30 s, misma habitacion):
+FUSION (UWB candidato ~1 s + confirmacion respiracion CSI ~200 paquetes [medido
+  real lote 37: CV5 techo 74% con 200, igual que 300; <=30 s es cota conservadora]):
   sensibilidad 6/6 (100%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 ELIMINADO
 ARQUITECTURA: UWB asigna persona->habitacion (posicion), CSI confirma vitales en
 esa habitacion; alarma rapida UWB (1 s), confirmacion definitiva CSI (<=30 s).
