@@ -98,8 +98,10 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
       applySoftLimits(x, y, z);
 
       // Floor fix r4 (verbatim del sketch via extract_core; ya no hay espejo a mano)
+      float p_z_before = kalman_p_z;
       float z_input = selectKalmanZInput(z, z_clamped);
       kalmanFilterPosition3D(x, y, z_input);
+      if (z_clamped) floorFixRestorePz(p_z_before);
 
       last_wlsq_time = now_ms;
       fix_ok = true;
@@ -443,6 +445,33 @@ int selftest() {
     check(consts && settled && unclamped_late == 0 &&
           z_min_seen > z_settled - 0.05f && z_max_seen < z_settled + 0.05f,
           "T11 floor fix r4: z OOB no se integra, z_clamped tras la mediana, sin teleport", buf);
+  }
+
+  // T12: con z retenida (OOB), sigma_z CRECE (prediccion), no decae
+  {
+    reset_state(); reset_skip_state();
+    unsigned long now = 0;
+    float d[6]; float s[6]; int r[6];
+    exact_ranges(5.3, 3.2, 1.2, {0,1,2,3,4,5}, d, s, r);
+    CycleOut o{};
+    for (int c = 0; c < 60; c++) { now += 33; o = run_cycle(d, s, r, now); }
+    float sigma_settled = o.sigma[2];
+    exact_ranges(5.3, 3.2, 5.0, {0,1,2,3,4,5}, d, s, r);  // z OOB -> retenida
+    for (int c = 0; c < 120; c++) { now += 33; o = run_cycle(d, s, r, now); }
+    float sigma_after = o.sigma[2];
+    // Reentrada: la persona se tumba de verdad (z=0.25). Con p_z honesta la
+    // readquisicion es casi inmediata (k ~ 0.9); con la p_z artificialmente
+    // pequena de antes tardaba ~11 ciclos Kalman (k=0.24) mas la mediana
+    // (~13 total, calculado). Los primeros ~3 ciclos los come la mediana
+    // por ancla (ventana 5) al cambiar las distancias.
+    exact_ranges(5.3, 3.2, 0.25, {0,1,2,3,4,5}, d, s, r);
+    int conv = -1;
+    for (int c = 0; c < 30; c++) { now += 33; o = run_cycle(d, s, r, now); if (conv < 0 && fabsf(o.z - 0.25f) < 0.05f) conv = c; }
+    char buf[224];
+    snprintf(buf, 224, "sigma_z settle=%.4f -> tras 120 OOB=%.4f (sin el fix decae a %.4f); readquisicion z=0.25 en %d ciclos",
+             sigma_settled, sigma_after, sqrtf(0.005f * 0.05f), conv);
+    check(sigma_after > sigma_settled && conv >= 0 && conv <= 5,
+          "T12 z retenida: sigma_z crece (prediccion) + reentrada rapida", buf);
   }
 
   printf("SELFTEST: %s\n", g_failures == 0 ? "TODO PASS" : "HAY FALLOS");

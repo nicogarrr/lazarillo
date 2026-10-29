@@ -25,6 +25,7 @@ const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
 
 // Estado global que usan algunos helpers extraidos (en el sketch es global).
 float kalman_z = 0.0f;
+float kalman_p_z = 1.0f;
 #include "tag_helpers.inc"
 
 static int failures = 0;
@@ -118,6 +119,10 @@ int main() {
         clamped = false;
         in = selectKalmanZInput(-0.3f, clamped);
         CHECK(in == 1.2f && clamped, "floorfix: z OOB (-0.3) -> retiene kalman_z + clamp");
+        kalman_p_z = 0.02f;
+        floorFixRestorePz(0.02f);
+        CHECK(kalman_p_z == 0.02f + FLOOR_FIX_PZ_GROW && FLOOR_FIX_PZ_GROW == 0.005f,
+              "floorfix: p_z restaurada + crecimiento 0.005/ciclo con z retenida");
     }
 
     // ---- Soft limits derivados de anchorsPos: comportamiento por defecto intacto ----

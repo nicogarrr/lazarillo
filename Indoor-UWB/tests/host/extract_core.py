@@ -25,6 +25,7 @@ FUNCTIONS = [
     "registerAnchorFailure",
     "applySoftLimits",
     "selectKalmanZInput",
+    "floorFixRestorePz",
 ]
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
@@ -63,6 +64,7 @@ DECL_LINES_OPT = [
     r"constexpr float SOFT_LIMIT_DAMP.*;",
     r"constexpr float FLOOR_FIX_Z_MIN.*;",
     r"constexpr float FLOOR_FIX_Z_MAX.*;",
+    r"constexpr float FLOOR_FIX_PZ_GROW.*;",
 ]
 
 # #defines numericos simples (nombre -> obligatorio)
