@@ -13,3 +13,18 @@ deja ~7-8 y la mediana temporal aguanta. El detector tolera enlaces malos
 (E5: dropout 30% era el peor caso medido) sin tocar umbrales. OJO: esto es
 perdida ALEATORIA; rafagas correlacionadas (tag tapado por el cuerpo al caer)
 son otro riesgo distinto, pendiente de banco real.
+
+RAFAGA SORDA CORRELACIONADA (lote 42b): fixes eliminados en [20, 20+b] s,
+justo la ventana de descenso (tag tapado por el cuerpo al caer):
+
+  b=0.5 s  fall 6/6 (0.71 s)  <- la regla rapida aun ve la ventana
+  b=1.0 s  fall 6/6 (6.07 s)  <- la rapida PIERDE el descenso; rescata la lenta
+  b=1.5 s  fall 6/6 (6.54 s)
+  b=2.0 s  fall 6/6 (7.06 s)
+  b=3.0 s  fall 6/6 (8.05 s)
+  FP 0/18 en todos; slowfall 6/6 en todos.
+
+CONCLUSION: la regla lenta del lote 36b (z sostenida) es tambien la red de
+seguridad ante rafagas sordas: con hasta 3 s sin fixes durante la caida la
+deteccion se degrada de 0.7 s a ~8 s pero NO se pierde. Las dos reglas son
+complementarias: rapida para el caso nominal, lenta para arrastre y oclusion.
