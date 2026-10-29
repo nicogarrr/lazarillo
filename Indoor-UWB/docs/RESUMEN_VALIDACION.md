@@ -59,7 +59,7 @@ Separación real caída-vs-resto (LOSO 10 personas, archivo completo) [medido re
 
 Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware real:
 - Caída: TP 6/6, latencia 0.71 s (límite: suavizado Kalman de z).
-- Caída lenta (arrastre/desmayo, vz max -0.24 m/s): regla lenta z<0.35 m sostenido ≥5 s + quietud xy → TP 6/6, latencia 8.2 s (margen: tumbarse en sofá aguanta máx 3.1 s bajo 0.35 m).
+- Caída lenta (arrastre/desmayo, vz max -0.24 m/s): regla lenta z<0.35 m sostenido ≥5 s + quietud xy → TP 6/6, latencia 8.2 s (margen: tumbarse en sofá aguanta máx 3.1 s bajo 0.35 m). **FP conocido [medido emu]: dormir en suelo/colchón bajo da firma idéntica (6/6 FP) y el CSI no lo salva (respira) → la regla lenta requiere zonas inhibidas o alarma suave con escalado.**
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
 - Tag soltado: 6/6 FP ← único punto ciego.
 Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía) → FP tag-soltado 6/6 → 0/6.
