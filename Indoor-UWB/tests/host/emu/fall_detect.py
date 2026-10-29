@@ -77,7 +77,8 @@ for n, ds in res.items():
     det = sum(x is not None for x in ds)
     lat = [x - 20 for x in ds if x is not None]
     lat_s = f"latencia media {np.mean(lat):.2f} s" if lat else ""
-    kind = "TP" if n in ("fall", "slowfall") else "FP"
+    base = n.split("_a5")[0]  # _a5 = misma trayectoria con una ancla caida
+    kind = "TP" if base in ("fall", "slowfall") else "FP"
     extra = ""
     sl = [v for (nn, ss), v in slow_only.items() if nn == n]
     if sl:
@@ -87,6 +88,6 @@ for n, ds in res.items():
         extra += f" [sospecha tag-en-suelo: {tg}/{len(ds)}]"
     print(f"{n:10s} {det}/{len(ds)} {kind} {lat_s}{extra}")
 # frecuencia de fix
-f0 = runs[("fall", "1")]
+f0 = runs[("fall", "1")] if ("fall", "1") in runs else runs[("fall_a5", "1")]
 ts = [p[0] for p in f0]
 print(f"\nfix rate real: {1/np.median(np.diff(ts)):.1f} Hz (firmware actual, NUM_TAGS=2)")
