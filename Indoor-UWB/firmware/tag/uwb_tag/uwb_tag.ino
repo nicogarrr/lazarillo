@@ -302,9 +302,9 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     let anchorListItems = {};
     // Geometria del despliegue: la pide a /config (fuente unica = anchorsPos
     // del firmware). El fallback es la sala original por si /config no responde.
-    let roomAnchors = [
-      { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.40 },
-      { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
+    let roomAnchors = [  // espejo EXACTO de anchorsPos (fallback)
+      { id: 1, x: 0.0,  y: 0.0  }, { id: 2, x: 0.0,  y: 6.35 },
+      { id: 3, x: 4,  y: 6.35 }, { id: 4, x: 10.6, y: 6.35 },
       { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
     ];
     // Reintenta unas pocas veces: si el tag esta ocupado al cargar la pagina,
