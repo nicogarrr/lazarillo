@@ -6,7 +6,7 @@ import argparse
 import pandas as pd
 import numpy as np
 
-def analyze_uwb_test(csv_path, ground_truth_x, ground_truth_y, label="Test"):
+def analyze_uwb_test(csv_path, ground_truth_x, ground_truth_y, label="Test", ground_truth_z=None):
     print(f"\n{'='*60}")
     print(f"  PILS UWB ANALYSIS: {label}")
     print(f"{'='*60}")
@@ -18,6 +18,21 @@ def analyze_uwb_test(csv_path, ground_truth_x, ground_truth_y, label="Test"):
     except Exception as e:
         print(f"Error loading file: {e}")
         return None
+
+    # Filas con z forzada por el floor-fix del firmware (z_clamped=true): su z
+    # no es medida y su xy suele ir arrastrada. Se excluyen del analisis y se
+    # reportan; sin esta columna (CSVs antiguos) no se filtra nada.
+    if 'z_clamped' in df.columns:
+        n_clamped = int((df['z_clamped'].astype(str).str.lower().isin(['true','1','1.0'])).sum())
+        if n_clamped:
+            df = df[~df['z_clamped'].astype(str).str.lower().isin(['true','1','1.0'])].copy()
+            print(f"Excluded z_clamped rows: {n_clamped} ({n_clamped/(len(df)+n_clamped)*100:.1f}%)")
+    # Filas con fix invalido (si el CSV trae telemetria del collector nuevo)
+    if 'fix_valid' in df.columns:
+        n_invalid = int((~df['fix_valid'].astype(str).str.lower().isin(['true','1','1.0',''])).sum())
+        if n_invalid:
+            df = df[df['fix_valid'].astype(str).str.lower().isin(['true','1','1.0'])].copy()
+            print(f"Excluded fix_valid=false rows: {n_invalid}")
     
     x_col = 'x'
     y_col = 'y'
@@ -56,6 +71,9 @@ def analyze_uwb_test(csv_path, ground_truth_x, ground_truth_y, label="Test"):
     df['error_x'] = df[x_col] - ground_truth_x
     df['error_y'] = df[y_col] - ground_truth_y
     df['error_2d'] = np.sqrt(df['error_x']**2 + df['error_y']**2)
+    if ground_truth_z is not None and 'z' in df.columns:
+        df['error_z'] = df['z'] - ground_truth_z
+        print(f"Z bias: {df['error_z'].mean()*100:+.1f} cm | Z RMSE: {np.sqrt((df['error_z']**2).mean())*100:.1f} cm | Z std: {df['error_z'].std()*100:.1f} cm")
     
     rmse = np.sqrt((df['error_2d']**2).mean()) * 100
     mae = df['error_2d'].mean() * 100
@@ -147,15 +165,17 @@ if __name__ == "__main__":
                         help="Ground-truth X in meters (default: 4.03)")
     parser.add_argument("--gt-y", type=float, default=1.95,
                         help="Ground-truth Y in meters (default: 1.95)")
+    parser.add_argument("--gt-z", type=float, default=None,
+                        help="Ground-truth Z in meters (optional; enables z bias/RMSE)")
     args = parser.parse_args()
 
     print("\n" + "PILS UWB PRECISION ANALYSIS TOOL".center(60))
     print("="*60)
 
-    before_results = analyze_uwb_test(args.before_csv, args.gt_x, args.gt_y, "BEFORE Optimizations")
+    before_results = analyze_uwb_test(args.before_csv, args.gt_x, args.gt_y, "BEFORE Optimizations", args.gt_z)
 
     if args.after_csv:
-        after_results = analyze_uwb_test(args.after_csv, args.gt_x, args.gt_y, "AFTER Optimizations")
+        after_results = analyze_uwb_test(args.after_csv, args.gt_x, args.gt_y, "AFTER Optimizations", args.gt_z)
         if before_results and after_results:
             compare_tests(before_results, after_results)
     else:

@@ -671,12 +671,16 @@ class UWBHexagonReplaySystem:
     def draw_hexagon_anchors(self):
         """Draw UWB anchors in the indoor arrangement (6 anchors) - updated positions for 10.60 x 6.40"""
         anchors = {
+            # OJO: estas posiciones deben coincidir con anchorsPos del firmware
+            # (uwb_tag.ino). Antes: A3 en x=4.7 y fila superior en y=6.40 -
+            # el firmware usa x=4.0 e y=6.35; el replay dibujaba los anclas
+            # donde no estan.
             'A1': (0.0,  0.0,  'blue'),  # Left Bottom Corner
-            'A2': (0.0,  6.40, 'blue'),  # Left Top Corner
-            'A3': (4.7,  6.40, 'blue'),  # Top Edge Midpoint
-            'A4': (10.6, 6.40, 'blue'),  # Right Top Corner
+            'A2': (0.0,  6.35, 'blue'),  # Left Top Corner
+            'A3': (4.0,  6.35, 'blue'),  # Top Edge
+            'A4': (10.6, 6.35, 'blue'),  # Right Top Corner
             'A5': (10.6, 0.0,  'blue'),  # Right Bottom Corner
-            'A6': (5.50,  0.0,  'blue')   # Bottom Edge Midpoint
+            'A6': (5.50, 0.0,  'blue')   # Bottom Edge Midpoint
         }
 
         for anchor_id, (x, y, color) in anchors.items():
@@ -792,7 +796,9 @@ class UWBHexagonReplaySystem:
         """Determine the current player zone in the indoor area"""
         # === ZONES FOR INDOOR AREA ===
         # Verify if it is within the valid area
-        if not (-1.0 <= x <= 7.0 and -1.0 <= y <= 8.5):
+        # Room 10.60 x 6.35 (+1 m de margen). Antes: x<=7.0 e y<=8.5 -
+        # ejes cambiados; media cancha (x>7) salia como fuera de area.
+        if not (-1.0 <= x <= 11.6 and -1.0 <= y <= 7.35):
             return "OUTSIDE THE AREA"
         
         # Specific zones for the indoor area (10.6m x 6.40m)
