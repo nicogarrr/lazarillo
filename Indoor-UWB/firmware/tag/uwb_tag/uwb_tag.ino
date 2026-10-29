@@ -111,7 +111,7 @@ struct TagDataPacket {
     float sigma[3];                 // sqrt of Kalman position variance (m); filter-internal, not calibrated
     bool fix_valid;                 // true only if THIS cycle produced a fresh WLSQ fix
     unsigned long fix_age_ms;       // ms since last successful WLSQ fix (0xFFFFFFFF = never)
-    bool z_clamped;                 // true if the floor fix forced z to 1.0 m this cycle (z is NOT a measurement)
+    bool z_clamped;                 // true if the floor fix rejected an out-of-band z this cycle (previous z retained; z is NOT a measurement)
 };
 QueueHandle_t uwbQueue;
 
@@ -1314,7 +1314,7 @@ void TaskComms(void *pvParameters) {
                 for (int k = 0; k < 3; k++) sg.add(packet.sigma[k]);
                 doc["fix_valid"] = packet.fix_valid;
                 if (packet.fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = packet.fix_age_ms;
-                // true => position.z was forced to 1.0 m by the floor fix; do not trust z this cycle
+                // true => an out-of-band z was rejected this cycle (previous z retained); do not trust z this cycle
                 doc["z_clamped"] = packet.z_clamped;
 
                 JsonObject position = doc.createNestedObject("position");
