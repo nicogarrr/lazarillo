@@ -400,15 +400,15 @@ int selftest() {
     float x, y, z;
     x = 5.0f; y = 3.0f; z = 1.2f; applySoftLimits(x, y, z);
     bool inside = (x == 5.0f && y == 3.0f && z == 1.2f);
-    x = 10.6f; y = 6.40f; z = 3.0f; applySoftLimits(x, y, z);
-    bool edge = (x == 10.6f && y == 6.40f && z == 3.0f);
+    x = 10.6f; y = 6.40f; z = 2.5f; applySoftLimits(x, y, z);
+    bool edge = (x == 10.6f && y == 6.40f && z == 2.5f);
     x = -2.0f; y = 3.0f; z = 1.0f; applySoftLimits(x, y, z);
     bool comp = fabsf(x - (-0.2f)) < 1e-6f;
     x = 11.6f; y = 7.40f; z = 4.0f; applySoftLimits(x, y, z);
-    bool out = fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 3.1f) < 1e-5f;
+    bool out = fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 2.65f) < 1e-5f;
     char buf[96];
     snprintf(buf, 96, "inside=%d edge=%d comp=%d out=%d", (int)inside, (int)edge, (int)comp, (int)out);
-    check(inside && edge && comp && out, "T10 soft limits derivados == legacy (0/10.6/6.40/3.0)", buf);
+    check(inside && edge && comp && out, "T10 soft limits derivados (0/10.6/6.40/2.5; tope z P4)", buf);
   }
 
   printf("SELFTEST: %s\n", g_failures == 0 ? "TODO PASS" : "HAY FALLOS");
