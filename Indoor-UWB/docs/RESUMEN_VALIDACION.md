@@ -17,7 +17,7 @@ Fuentes de ruido/bias UWB: CSVs reales de Nico (bias por ancla ±0.10-0.45 m, σ
 | Estático (6 anclas, config Nico) | CEP95 0.050 m, z RMSE 0.223 m (zbias -0.21) | [medido emu] emulador_escenarios.txt |
 | Paseo 1.2 m/s | CEP95 0.185 m, z RMSE 0.218 m | [medido emu] |
 | Config actual (6 anclas 0.8/1.8 paredes) | z RMSE 0.32-0.48 m; perder 1 ancla → z se desploma a 1.26 m (peor caso rejilla) | [medido emu] optimizacion_anclas.txt |
-| Pérdida de 1 ancla (cualquiera de las 6) | detector de caídas intacto: fall 6/6 (0.68-0.75 s), 0/18 FP, RMSE z 0.025 m en zona central | [medido emu] fall_anchor_loss.txt |
+| Pérdida de 1 ancla (cualquiera de las 6) | fall 6/6 (0.68-0.75 s) y 0/18 FP en las 6; regla lenta 8.1 s salvo ancla #2 (15.2 s, 5/6, lie FP 1/6 en el árbol canónico). Rango entre árboles (merge firmware): slowfall 5-6/6, lie FP 0-1/6 | [medido emu] fall_anchor_loss.txt |
 | Casa con 2 residentes (TDMA 2×33 ms) | tag que cae TP 6/6 (0.68 s), tag que pasea 0/6 FP, 0 colisiones | [medido emu] fall_2residentes.txt |
 | Pérdida aleatoria de fixes hasta 50% (~7.6 Hz) | fall 6/6 (0.78 s), FP 0/18 | [medido emu + muestreo] fall_dropout.txt |
 | Ráfaga sorda 1-3 s durante la caída (tag tapado) | regla rápida pierde el descenso; regla lenta rescata 6/6 (6.1-8.1 s) | [medido emu + muestreo] fall_dropout.txt |
@@ -66,7 +66,7 @@ Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware 
 - Caída lenta (arrastre/desmayo, vz max -0.24 m/s): regla lenta z<0.35 m sostenido ≥5 s + quietud xy → TP 6/6, latencia 8.2 s (margen: tumbarse en sofá aguanta máx 3.1 s bajo 0.35 m). **FP conocido [medido emu]: dormir en suelo/colchón bajo da firma idéntica (6/6 FP) y el CSI no lo salva (respira) → la regla lenta requiere zonas inhibidas o alarma suave con escalado.**
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
 - Tag soltado: 6/6 FP ← único punto ciego.
-Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía → FP tag-soltado 6/6 → 0/6). **Con datos reales (lote 43, CSI-Bench): la confirmación acierta vacía 78% / persona 70% → usar como priorizador, NUNCA para suprimir alarmas.**
+Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía → FP tag-soltado 6/6 → 0/6). **Con datos reales (lote 43/46, CSI-Bench): la confirmación acierta vacía 66-78% / persona 66-84% (rango por ventana/semilla/submuestra) → usar como priorizador, NUNCA para suprimir alarmas.**
 Alarma rápida UWB (~1 s), confirmación definitiva CSI: ventana medida suficiente ~200 paquetes (≤30 s es cota conservadora) [medido real lote 37]. Pendiente: presencia-CSI-en-suelo con datos reales.
 
 ## 5. Autonomía y carga [calculado: aire UWB medido emu + corrientes [leído] Espressif/Qorvo] power_light_sleep.txt

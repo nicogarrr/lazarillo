@@ -28,10 +28,11 @@ FUSION (UWB candidato ~1 s + confirmacion respiracion CSI ~200 paquetes [medido
   sensibilidad 6/6 (100%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 EN SIM
 CORRECCION CON DATOS REALES (lote 43, CSI-Bench breathing, 172 sesiones, W=200):
   la confirmacion CSI NO es el filtro perfecto del sim (20/20, 0/20):
-  - habitacion vacia (tag soltado): correctamente "vacia" 78.3% -> ~22% de los
-    FP tag-soltado SOBREVIVIRIAN la confirmacion
-  - persona presente: confirmada 69.7% -> un "vacia" falso SUPRIMIRIA ~30% de
-    las alarmas REALES (modo de fallo peligroso)
+  - habitacion vacia (tag soltado): correctamente "vacia" 66-78% (rango por
+    ventana/semilla/submuestra, lote 46) -> ~22-34% de los FP tag-soltado
+    SOBREVIVIRIAN la confirmacion
+  - persona presente: confirmada 66-84% -> un "vacia" falso SUPRIMIRIA ~16-34%
+    de las alarmas REALES (modo de fallo peligroso)
   DISENO: el CSI de respiracion NO debe suprimir alarmas; usarlo como
   PRIORIZADOR (alarma confirmada vs alarma por verificar). La supresion
   total solo valdia en sim.
