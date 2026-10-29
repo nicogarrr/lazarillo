@@ -423,7 +423,6 @@ int DW3000Class::ds_processRTInfo(int t_roundA, int t_replyA, int t_roundB, int 
     int second_rt = t_roundB - t_replyA;
 
     int combined_rt = (first_rt + second_rt - (reply_diff - (reply_diff * clock_offset))) / 2;
-    int combined_rt_raw = (first_rt + second_rt) / 2;
 
     return combined_rt / 2; // divided by 2 to get just one range
 }
