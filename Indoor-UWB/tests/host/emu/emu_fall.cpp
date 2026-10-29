@@ -1,0 +1,133 @@
+// emu_fall.cpp - FUSION UWB+CSI, lado UWB: firma de caida en el stream de
+// fixes del firmware REAL. Trayectorias: caida, sentarse rapido, agacharse,
+// tumbarse, soltar el tag. Imprime fixes (t,x,y,z) para analisis en Python.
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <vector>
+#include <array>
+#include <algorithm>
+#include "net.h"
+#include "anchor_node.h"
+// Reloj del harness: los cores extraidos usan millis() (backoff por ancla)
+static unsigned long g_now_ms = 0;
+static unsigned long millis() { return g_now_ms; }
+#include "tagA_core.cpp"
+
+struct World {
+  net::Channel ch;
+  std::vector<AnchorNode> anchors;
+  double t_ms = 0;
+  World(uint64_t seed, int n_anchors) : ch(seed), anchors(n_anchors) {
+    for (int i = 0; i < n_anchors; i++) {
+      anchors[i].ID_PONG = i + 1;
+      anchors[i].radio.x = tagA::anchorsPos[i][0];
+      anchors[i].radio.y = tagA::anchorsPos[i][1];
+      anchors[i].radio.z = tagA::anchorsPos[i][2];
+      ch.addNode(&anchors[i].radio);
+    }
+  }
+  double now_ms() { return t_ms; }
+  void step(double dt_ms) {
+    t_ms += dt_ms;
+    ch.deliverUntil(t_ms * 1e-3 / net::DTU_S);
+    for (auto& a : anchors) { a.t_ms += dt_ms; a.step(); }
+  }
+};
+
+#define NS tagA
+#define SUF A
+#define WLSQ_NEEDS_QUALITY 1
+#define LOOP_BATCH4 1
+#include "tag_runner.inc"
+#undef NS
+#undef SUF
+#undef WLSQ_NEEDS_QUALITY
+#undef LOOP_BATCH4
+
+struct Traj { virtual void pos(double t_s, double out[3]) = 0; virtual ~Traj() {} };
+static double lerp(double a, double b, double u) { return a + (b - a) * (0.5 - 0.5 * cos(3.14159265 * u)); }
+static void walkxy(double t, double out[3], double seed) {
+  out[0] = 5.3 + 3.5 * sin(0.25 * t + 0.3 * seed);
+  out[1] = 3.175 + 2.0 * sin(0.36 * t + 1.1);
+}
+// caida a los 20 s: z 1.1 -> 0.25 en 0.6 s, luego quieto en el suelo
+struct TrajFall : Traj {
+  double seed; TrajFall(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed);
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 20.6) out[2] = lerp(1.1, 0.25, (t - 20) / 0.6);
+    else out[2] = 0.25 + 0.004 * sin(2 * 3.14159265 * 0.25 * t); // respiracion
+  }
+};
+// sentarse rapido a los 20 s: z 1.1 -> 0.45 en 1.2 s
+struct TrajSitFast : Traj {
+  double seed; TrajSitFast(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed);
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 21.2) out[2] = lerp(1.1, 0.45, (t - 20) / 1.2);
+    else out[2] = 0.45 + 0.02 * sin(0.8 * t);
+  }
+};
+// agacharse a recoger algo: baja a 0.3, 2 s abajo, sube
+struct TrajPick : Traj {
+  double seed; TrajPick(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(t, out, seed);
+    if (t < 20 || t >= 24) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 21) out[2] = lerp(1.1, 0.3, t - 20);
+    else if (t < 23) out[2] = 0.3;
+    else out[2] = lerp(0.3, 1.1, t - 23);
+  }
+};
+// tumbarse en el sofa: baja lento a 0.35 en 2.5 s
+struct TrajLie : Traj {
+  double seed; TrajLie(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed);
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 22.5) out[2] = lerp(1.1, 0.35, (t - 20) / 2.5);
+    else out[2] = 0.35 + 0.004 * sin(2 * 3.14159265 * 0.25 * t);
+  }
+};
+// soltar el tag (se cae el dispositivo, la persona sigue andando)
+struct TrajDropTag : Traj {
+  double seed; TrajDropTag(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed); // el tag se queda donde cayo
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 20.4) out[2] = lerp(1.1, 0.05, (t - 20) / 0.4);
+    else out[2] = 0.05; // suelo, SIN respiracion
+  }
+};
+
+template <typename TR, typename TJ>
+static void run(const char* name, uint64_t seed, TJ& traj) {
+  World w(seed, 6);
+  TR tag; tag.reset();
+  tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.1;
+  w.ch.addNode(&tag.radio);
+  double truth[3]; traj.pos(0, truth);
+  double p[3];
+  while (w.now_ms() < 45000) {
+    traj.pos(w.now_ms() / 1000.0, p);
+    tag.radio.x = p[0]; tag.radio.y = p[1]; tag.radio.z = p[2];
+    tag.run_cycle(w, truth);
+    w.step(0.5); tag.t_ms += 0.5;
+  }
+  for (auto& f : tag.fixes_xyz)
+    printf("%s %lu %.3f %.4f %.4f %.4f\n", name, (unsigned long)seed, f[3] / 1000.0, f[0], f[1], f[2]);
+}
+
+int main() {
+  for (uint64_t s = 1; s <= 6; s++) {
+    TrajFall f((double)s);  run<TagRunner_A>("fall", s, f);
+    TrajSitFast sf((double)s); run<TagRunner_A>("sitfast", s, sf);
+    TrajPick pk((double)s);   run<TagRunner_A>("pick", s, pk);
+    TrajLie li((double)s);    run<TagRunner_A>("lie", s, li);
+    TrajDropTag dt((double)s); run<TagRunner_A>("droptag", s, dt);
+  }
+  return 0;
+}
