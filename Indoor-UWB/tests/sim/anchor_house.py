@@ -77,8 +77,9 @@ def main():
     os.makedirs(a.workdir, exist_ok=True)
     sk = os.path.join(a.workdir, "sketch_house.ino")
     patch_sketch_n(open(a.sketch).read(), ANCHORS, sk)
-    # NOTA [medido]: los smooth limits del firmware/driver son de la SALA
-    # 10.6x6.35; en la casa hay que parametrizarlos (se parchea el driver abajo)
+    # Los smooth limits ya NO van cableados: applySoftLimits se extrae
+    # verbatim del sketch parcheado y deriva x/y de las anclas de la casa
+    # (x [0.5, 11.5], y [0.5, 7.55], z [0, 3.0] con este plano).
     subprocess.run(["python3", "host/extract_core.py", sk,
                     os.path.join(a.workdir, "tag_core.cpp")], check=True,
                    cwd=os.path.dirname(os.path.abspath(__file__)) + "/..")
@@ -91,12 +92,7 @@ def main():
     src = src.replace(
         "    if (!anchor_is_active[ii] && (long)(now_ms - anchor_inactive_ts[ii]) < (long)RETRY_INTERVAL) {",
         "    if (false) {  // skipping emulado en el driver Python (anchor_house.py)")
-    # los smooth limits (port del driver, era sala 10.6x6.35) -> casa 12x8
-    src = src.replace("if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;",
-                      "if (x > 12.0f) x = 12.0f + (x - 12.0f) * 0.1f;")
-    src = src.replace("if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;",
-                      "if (y > 8.00f) y = 8.00f + (y - 8.00f) * 0.1f;")
-    assert "12.0f" in src and "8.00f" in src, "smooth limits no parcheados"
+    assert "applySoftLimits(x, y, z);" in src, "pipeline sin applySoftLimits (extract_core desactualizado?)"
     open(adsrc, "w").write(src)
     subprocess.run(["g++", "-O2", "-std=c++17", "-I" + a.workdir,
                     adsrc, "-o", binary], check=True)

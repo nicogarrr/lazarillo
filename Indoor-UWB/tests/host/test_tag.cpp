@@ -7,6 +7,17 @@
 #include "DW3000.h" // mock
 
 #define TAG_ID 1
+#define NUM_ANCHORS 6
+// Sala actual (10.6 x 6.35 m): los limites derivados deben reproducir los
+// valores cableados originales. Si la sala cambia, actualizar este fixture.
+const float anchorsPos[NUM_ANCHORS][3] = {
+  {0.0,  0.0,  1.8},
+  {0.0,  6.35, 0.8},
+  {4.0,  6.35, 1.8},
+  {10.6, 6.35, 0.8},
+  {10.6, 0.0,  1.8},
+  {5.5,  0.0,  0.8}
+};
 #define TDMA_NUM_TAGS 2
 static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
 const unsigned long TDMA_SLOT_DURATION_MS = 33;
@@ -88,6 +99,20 @@ int main() {
     }
     CHECK(!overlap, "tdma: tags 1 and 2 never share a slot ms");
     CHECK(t1 == 33 && t2 == 33, "tdma: each tag gets exactly 33 ms per 66 ms cycle");
+
+    // ---- Soft limits derivados de anchorsPos: comportamiento por defecto intacto ----
+    {
+        float x, y, z;
+        x = 5.0f; y = 3.0f; z = 1.2f; applySoftLimits(x, y, z);
+        CHECK(x == 5.0f && y == 3.0f && z == 1.2f, "soft: punto interior intacto");
+        x = 10.6f; y = 6.40f; z = 3.0f; applySoftLimits(x, y, z);
+        CHECK(x == 10.6f && y == 6.40f && z == 3.0f, "soft: limites legacy exactos (10.6/6.40/3.0)");
+        x = -2.0f; y = 3.0f; z = 1.0f; applySoftLimits(x, y, z);
+        CHECK(fabsf(x - (-0.2f)) < 1e-6f, "soft: x=-2 -> -0.2 (legacy)");
+        x = 11.6f; y = 7.40f; z = 4.0f; applySoftLimits(x, y, z);
+        CHECK(fabsf(x - 10.7f) < 1e-5f && fabsf(y - 6.5f) < 1e-5f && fabsf(z - 3.1f) < 1e-5f,
+              "soft: compresion 0.1 fuera de sala (11.6/7.4/4.0 -> 10.7/6.5/3.1)");
+    }
 
     // ---- Wall-clock basis: both tags derive the same phase from epoch ms ----
     struct timeval tv; gettimeofday(&tv, nullptr);

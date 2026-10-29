@@ -166,6 +166,41 @@ const float anchorsPos[NUM_ANCHORS][3] = {
   {5.5,  0.0,  0.8}    // Anchor 6
 };
 
+// ===== SOFT POSITION LIMITS (config por despliegue) =====
+// BEGIN HOST-TESTABLE
+// Se derivan de las coordenadas de las anclas: un despliegue nuevo (p. ej.
+// casa entera con anclas por habitacion) solo cambia anchorsPos y los
+// limites le siguen. Con la sala actual (10.6 x 6.35 m) reproducen
+// EXACTAMENTE los valores cableados originales:
+//   x: [min ax, max ax]                     -> [0, 10.6]
+//   y: [min ay, max ay + SOFT_LIMIT_MARGIN_Y] -> [0, 6.35 + 0.05 = 6.40]
+//   z: [SOFT_LIMIT_Z_MIN, SOFT_LIMIT_Z_MAX] -> [0, 3.0] (las anclas no acotan el techo)
+// Fuera de los limites la posicion se comprime con factor SOFT_LIMIT_DAMP
+// (como antes), nunca se descarta: el fix sigue siendo usable.
+constexpr float SOFT_LIMIT_MARGIN_Y = 0.05f;
+constexpr float SOFT_LIMIT_Z_MIN = 0.0f;
+constexpr float SOFT_LIMIT_Z_MAX = 3.0f;
+constexpr float SOFT_LIMIT_DAMP = 0.1f;
+
+void applySoftLimits(float &x, float &y, float &z) {
+  float xmin = anchorsPos[0][0], xmax = anchorsPos[0][0];
+  float ymin = anchorsPos[0][1], ymax = anchorsPos[0][1];
+  for (int i = 1; i < NUM_ANCHORS; i++) {
+    if (anchorsPos[i][0] < xmin) xmin = anchorsPos[i][0];
+    if (anchorsPos[i][0] > xmax) xmax = anchorsPos[i][0];
+    if (anchorsPos[i][1] < ymin) ymin = anchorsPos[i][1];
+    if (anchorsPos[i][1] > ymax) ymax = anchorsPos[i][1];
+  }
+  ymax += SOFT_LIMIT_MARGIN_Y;
+  if (x < xmin) x = xmin + (x - xmin) * SOFT_LIMIT_DAMP;
+  else if (x > xmax) x = xmax + (x - xmax) * SOFT_LIMIT_DAMP;
+  if (y < ymin) y = ymin + (y - ymin) * SOFT_LIMIT_DAMP;
+  else if (y > ymax) y = ymax + (y - ymax) * SOFT_LIMIT_DAMP;
+  if (z < SOFT_LIMIT_Z_MIN) z = SOFT_LIMIT_Z_MIN + (z - SOFT_LIMIT_Z_MIN) * SOFT_LIMIT_DAMP;
+  else if (z > SOFT_LIMIT_Z_MAX) z = SOFT_LIMIT_Z_MAX + (z - SOFT_LIMIT_Z_MAX) * SOFT_LIMIT_DAMP;
+}
+// END HOST-TESTABLE
+
 // HTML Content
 const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -1020,10 +1055,9 @@ void TaskUWB(void *pvParameters) {
                         // win more in motion but cost static z variance).
                         // If the refinement fails we keep the WLSQ point.
                         refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality, 1);
-                        // Smooth Limits
-                        if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
-                        if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
-                        if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
+                        // Smooth Limits (derivados de anchorsPos; con la sala
+                        // actual identicos a los valores cableados originales)
+                        applySoftLimits(x, y, z);
 
                         kalmanFilterPosition3D(x, y, z);
 
