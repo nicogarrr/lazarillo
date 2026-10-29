@@ -34,3 +34,10 @@ esto es exactamente para lo que sirve calibrar el tunel.
 Verificacion extra con perdida de ancla (emu_fall 5 2, sin traza/ruido):
 fall_a5 6/6 @0.69 s, slowfall_a5 6/6 @14.58 s (regla lenta), lie/sitfast/pick
 0/6 - la puerta drop tambien aguanta con una ancla menos.
+
+2 residentes (emu_fall2, TDMA real 66/33 modelado) [lote 48f]:
+  sin ruido:  caida tag1 6/6 @0.70 s (rapida), tag2 andando 0/6 FP
+  con ruido calibrado: caida tag1 6/6 @0.73 s, tag2 andando 0/6 FP
+  (la cadencia trace-driven de 48c NO aplica a multi-tag: con >1 tag la
+  cadencia la domina el TDMA, que el emu ya modela nativamente; por eso aqui
+  solo se activa el ruido por enlace).
