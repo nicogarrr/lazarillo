@@ -14,7 +14,7 @@ CAPA TAG (en la persona)
         |
         v
 CAPA HABITACION (infraestructura)
-  anclas UWB  -> z-fall candidato ~1.0 s, asigna persona -> habitacion
+  anclas UWB  -> z-fall candidato 0.71 s [medido emu lote 36], asigna persona -> habitacion
   CSI ESP32   -> presencia/respiracion en ESA habitacion:
                  FP "tag soltado": 6/6->0/6 en SIM [lote 25]; en real la confirmacion CSI es priorizadora (~78% vacia correcta [lote 43]); heuristico rapido UWB z_post<0.10 m: 6/6 sin esperar al CSI [emu, lote 37b]
   PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
@@ -25,14 +25,30 @@ CAPA CONFIRMACION LENTA (~200 paquetes; <= 30 s cota conservadora [medido real l
 ```
 
 Regla de decision:
-1. Alarma candidata = IMU impacto (0.5 s) OR candidato-z UWB+baro (0.8-1.0 s).
+1. Alarma candidata = IMU impacto (~0.5 s [sim lote 32]) OR candidato-z UWB
+   (0.71 s [medido emu lote 36]).
 2. Ni IMU ni UWB distinguen "tag soltado" de "persona caida" -> la
    confirmacion de respiracion CSI en la habitacion asignada elimina ese FP
    en SIM [lote 25], pero NO es filtro definitivo en real [medido real
    lote 43]: detecta vacia 78% / persona 70% -> usarla como PRIORIZADOR
    (confirmada / por verificar), nunca para suprimir alarmas.
-3. Barometro NUNCA como detector independiente (FP 10/12 en agacharse y
+3. Caida LENTA (arrastre/desmayo): regla z sostenida (8.2 s [medido emu
+   lote 36b]). FP conocido: dormir en suelo/colchon bajo (6/6 [lote 36c])
+   -> zonas inhibidas o alarma suave con escalado obligatorios.
+4. Veredicto posterior CSI-ML de caida: necesita el evento casi completo
+   (~400 paquetes [medido real lote 39]); NO es alarma rapida.
+5. Barometro NUNCA como detector independiente (FP 10/12 en agacharse y
    sofa [sim]); solo como prior de altura en el Kalman.
+
+Linea temporal medida de una caida real (persona mayor, casa):
+  t=0       inicio de la caida
+  t~0.5 s   IMU: alarma candidata [sim lote 32]
+  t~0.7 s   UWB vz<-0.65: candidato + habitacion asignada [medido emu lote 36]
+  t~0.7 s   heuristico z_post: si <0.10 m -> "probable tag suelto", baja prioridad
+  t~2-20 s  CSI respiracion (~200 paquetes): PRIORIZA (confirmada/por
+            verificar); no suprime [medido real lotes 37/43]
+  t~evento  CSI-ML caida (~400 paquetes): veredicto posterior [medido real lote 39]
+  t~8.2 s   (si fue caida lenta) regla z sostenida: candidato
 
 ## Tabla de valor por sensor
 
