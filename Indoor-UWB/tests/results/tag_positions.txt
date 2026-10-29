@@ -1,0 +1,13 @@
+posicion               LOS ancl    z err (m)    detec caida
+cintura (clip)              63%        0.205           100%
+muneca (pulsera)            86%        0.077             3%
+pecho (arnes)               63%        0.205           100%
+espalda alta (chaleco)      63%        0.205           100%
+tobillo/espinillera        100%        0.000             0%
+cuello (colgante)           77%        0.129           100%
+bolsillo (muslo)            70%        0.167           100%
+
+== IMU muneca: FP al agitar el brazo [sim parametrico] ==
+  agitar     FALSOS POSITIVOS 12/12
+  apoyarse   FALSOS POSITIVOS 0/12
+  caida      detecciones 12/12
