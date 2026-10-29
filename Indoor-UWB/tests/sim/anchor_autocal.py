@@ -148,7 +148,47 @@ def run_scenario(name, A, wall_fn=None, dim=3):
     _,ez=procrustes_rmse(P1,Acop)
     print(f"coplanar (todas z=2.2): LM RMSE total={np.sqrt((ez**2).mean()):.3f}  RMSE_z={np.sqrt((np.linalg.norm((procrustes_rmse(P1,Acop)[0]-Acop)[:,2],axis=0)**2/len(A))):.3f}")
 
-if __name__ == "__main__":
+if False:
     run_scenario("HABITACION 6 anclas (sketch)", ROOM6)
     if HOUSE12:
         run_scenario("CASA 12 anclas, paredes", HOUSE12, wall_fn=house_walls)
+
+# ---------- (3) estimacion de delays con geometria conocida (tipo ALADIn) ----------
+def ols_delays(D, M, A):
+    """b_i por minimos cuadrados: residuo_ij = ||pi-pj|| - d_ij = b_i + b_j."""
+    n=len(A); pairs=[(i,j) for i in range(n) for j in range(i+1,n) if M[i,j]]
+    Am=np.zeros((len(pairs),n)); r=np.zeros(len(pairs))
+    for k,(i,j) in enumerate(pairs):
+        Am[k,i]=Am[k,j]=1.0
+        r[k]=D[i,j]-np.linalg.norm(np.array(A[i])-np.array(A[j]))
+    b,res,_,_=np.linalg.lstsq(Am,r,rcond=None)
+    b=b-np.mean(b)  # gauge: media 0 (el delay comun no es separable de un offset global de distancia)
+    return b
+
+def alternating_demo(name, A, wall_fn=None, hand=0.10, rounds=3, seed=5):
+    """Cinta burda (+-hand) -> OLS delays -> corregir -> LM geometria -> iterar."""
+    A=np.array(A,float); n=len(A); rng=np.random.default_rng(seed)
+    b_true=np.array(BIAS_ANCHOR[:n]); b_true=b_true-b_true.mean()
+    D,M,W=pair_dists(A,SIGMA,b_true,seed=2,wall_fn=wall_fn)
+    # linea base ALADIn: geometria conocida EXACTA -> delays por OLS puro
+    b0=ols_delays(D,M,A)
+    print(f"  [base] geometria exacta: RMSE delays={np.sqrt(np.mean((b0-b_true)**2)):.4f} m (limite ruido sigma/sqrt(reps))")
+    Ag=A+rng.normal(0,hand,A.shape)  # geometria a cinta
+    print(f"\n--- {name}: cinta +-{hand} m -> alternancia delays/geometria ({rounds} rondas) ---")
+    for it in range(rounds+1):
+        b=ols_delays(D,M,Ag)
+        err_b=np.sqrt(np.mean((b-b_true)**2))
+        Dc=D.copy()
+        for i in range(n):
+            for j in range(i+1,n):
+                if M[i,j]: Dc[i,j]=Dc[j,i]=D[i,j]-(b[i]+b[j])
+        P0=mds_init(Dc,M,3); P,_=refine_multi(P0,Dc,M,W)
+        Pa,e=procrustes_rmse(P,A)          # alineada a la verdad: SOLO para medir
+        Ag,_=procrustes_rmse(P,Ag)         # alineada a la estimacion previa: realimentacion real
+        cep=tag_error(A,Pa)
+        print(f"  ronda {it}: RMSE delays={err_b:.3f} m  RMSE posiciones={np.sqrt((e**2).mean()):.3f} m  tag CEP95={cep:.3f}")
+
+if __name__ == "__main__":
+    alternating_demo("HABITACION 6 anclas", ROOM6)
+    if HOUSE12:
+        alternating_demo("CASA 12 anclas paredes", HOUSE12, wall_fn=house_walls)

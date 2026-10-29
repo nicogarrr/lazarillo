@@ -65,3 +65,61 @@ INTEGRACION CON EL FIRMWARE [medido inspeccion de codigo]:
   tag, el tag reenvia por MQTT al servidor, el solver (este script,
   portable, numpy+scipy) corre fuera del dispositivo y las posiciones
   vuelven al tag por el canal de config existente. Cero coste de hardware.
+
+
+=== ADDENDUM (lote 16): CALIBRACION DE RETARDO DE ANTENA ===
+[pregunta de Nico: como calibrar el retardo de antena; hay autocalibrado en algun repo?]
+
+(1) PROCEDIMIENTO PRACTICO (APS014, Qorvo/Decawave) [verificado]:
+  App note oficial "Antenna Delay Calibration of DW1000-Based Products and
+  Systems" (qorvo.com/products/r/ra007040). Escrita para DW1000; soporte de
+  Qorvo confirma en su foro que los pasos son los mismos para DW3000/ESP32
+  (forum.qorvo.com/t/15390). Procedimiento: poner 2 dispositivos a una
+  distancia PATRON conocida (p.ej. 1-5 m medida con cinta/laser, LOS, sin
+  obstaculos cerca), medir N rangings, y ajustar TX_ANT_DLY/RX_ANT_DLY hasta
+  que la distancia reportada case con la patron. Una vez calibrado UN
+  dispositivo, ese sirve de REFERENCIA para calibrar todos los demas (ya no
+  hace falta la distancia patron: solo conocer que estan quietos y medir).
+  Coste practico: ~1-2 min por dispositivo con 100-1000 rangings por medicion
+  (el ruido promedia con sqrt(N)): 6 anclas + tags de una casa = ~15 min.
+  Es el metodo robusto recomendado: NO requiere optimizacion ni iteracion.
+
+(2) REPOS OPEN SOURCE DE AUTOCALIBRACION [verificado]:
+  - ALADIn (U. Kiel/Chalmers 2023): "Autonomous Linear Antenna Delay
+    Inference on Resource-Constrained Ultra-Wideband Devices".
+    Paper: research.chalmers.se/en/publication/542354
+    Codigo MIT: github.com/ds-kiel/aladin-uwb (Zephyr, DWM1001/DW1000).
+    Metodo: con geometria CONOCIDA, todos-contra-todos + minimos cuadrados
+    ordinarios resuelven los delays de cada dispositivo. Real en 14
+    dispositivos: error medio 10.7 cm sin calibrar -> 6.7 cm autocalibrado
+    (mejor que la calibracion de fabrica, 8.1 cm). Portable: es OLS puro.
+  - decargroup/uwb_calibration (DECAR group, McGill): paquete Python MIT,
+    32 estrellas, para calibrar modulos UWB a partir de mediciones de
+    ranging. github.com/decargroup/uwb_calibration
+
+(3) VALIDACION EN MI TESTBENCH [medido sim, anadido a anchor_autocal.py]:
+  - Identificabilidad: con posiciones conocidas, N(N-1)/2 pares vs N delays
+    -> sobredeterminado desde N=3 (los delays SI son estimables aunque las
+    posiciones no lo sean; gauge: solo la media comun no es separable de un
+    offset global de distancia). OLS con geometria EXACTA: RMSE delays =
+    0.0014 m (habitacion, 20 rangings/par) = el limite del ruido. Regimen
+    ALADIn confirmado.
+  - Arranque en frio SIN nada conocido (cinta burda +-0.10 m + alternancia
+    delays OLS <-> geometria LM, 3 rondas): habitacion CONVERGE:
+    tag CEP95 0.168 m, MEJOR que la cinta +-0.05 m de la que partiria
+    (0.197) y que +-0.10 m (0.327). O sea: midiendo a cinta MAL y dejando
+    3 rondas de alternancia, el sistema se autocalibra mejor que la cinta.
+  - Casa con paredes: la alternancia NO converge de forma fiable (oscila
+    1.0-1.7 m) - los pares que cruzan pared corrompen los delays. Para casa
+    sigue la recomendacion del lote 15 (por habitacion + costura) o APS014
+    con dispositivo de referencia, que es inmune a todo esto.
+
+(4) ENCAJE EN EL FIRMWARE [diseno]:
+  APS014: modo calibracion por pares en el sketch de ancla (la misma fase
+  iniciadora del lote 15) + ajuste de TX/RX_ANT_DLY en el driver DW3000
+  (registro soportado por la libreria) + guardado en flash. Comando via
+  Serial o via tag+MQTT. ~1 dia de trabajo.
+  ALADIn/alternancia: el OLS son 20 lineas (ols_delays() en
+  anchor_autocal.py, numpy) y cabe en el servidor o hasta en el ESP32 del
+  tag (matrices 12x12); los rangings ancla-ancla son los de la fase de
+  calibracion del lote 15. Delays resultantes -> cada ancla por REPORT.
