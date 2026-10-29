@@ -47,7 +47,7 @@ Simulador propio (OFDM 52 SC, humano = reflector puntual, SOLO ruido térmico �
 
 | Función | Sim dice | Validación con datos REALES (WiFall, 928 clips ESP32, 10 personas) |
 |---|---|---|
-| Respiración | útil hasta ~5 m LOS/pladur | NO EVALUABLE: clips de 3 s (resolución FFT 19.9 rpm); respiración necesita ≥30 s |
+| Respiración | útil hasta ~5 m LOS/pladur | NO EVALUABLE en WiFall (clips 3 s); en CSI-Bench real: detección OK con ~200 paquetes (~2-20 s según tasa), NO hacen falta 30 s [medido real lotes 31/37]; la ESTIMACIÓN DE RITMO sí necesita ventanas largas |
 | Presencia estática | LOS 10/10 a 1-3 m | sin clips de habitación vacía en WiFall |
 | Caída (umbrales) | LOS 10/10 a 1 m, 6/10 a 3 m | 0/15: umbrales del sim NO transfieren a CSI real [medido real] csi_real_wifall.txt |
 | Pulso / tras-pared lejano / fases de sueño | sim dice posible | RECHAZADO para producción: modelo demasiado optimista (sin ruido de fase/AGC/jitter ESP32) |
