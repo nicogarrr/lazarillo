@@ -13,3 +13,12 @@ cualquier punto y solo 52 subportadoras de amplitud (sin fase calibrada, sin ent
 calibrado). KNN-MMD (paper) reporta ~95% [leido, no reproducido]: usa ResNet18
 entrenada + MK-MMD few-shot sobre tensores crudos; en el sandbox cada epoca tarda
 ~38 s en CPU y la llamada maxima es ~2 min: ejecucion completa pendiente.
+
+== CNN pequena propia (torch CPU, 2 conv + fc, ventanas 1-s, LOSO 10 personas) ==
+binario fall-vs-rest: acc=0.588 sens=0.353 espec=0.622 balanced=0.487
+  -> PEOR que RF sobre archivo completo (75.5%). Causas: etiquetas de ventana
+     ruidosas (clip 3 s todo-etiquetado), persona ID8 concentra 1282/1857
+     ventanas, CNN diminuta con 12 epocas. Bug encontrado y corregido: padding
+     -1000 -> log10 NaN (primera version colapsaba a todo-negativo).
+  Conclusion honesta: el salto a ~95% del paper exige su pipeline completo
+  (ResNet18 + MK-MMD few-shot, ~30 epocas, ~25 min CPU): candidato para la VM.
