@@ -296,13 +296,21 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       { id: 3, x: 4,  y: 6.40 }, { id: 4, x: 10.6, y: 6.40 },
       { id: 5, x: 10.6, y: 0.0  }, { id: 6, x: 5.5,  y: 0.0  }
     ];
-    fetch('/config').then(r => r.json()).then(cfg => {
-      if (cfg && Array.isArray(cfg.anchors_xy) && cfg.anchors_xy.length === roomAnchors.length) {
-        roomAnchors = cfg.anchors_xy.map((p, i) => ({ id: i + 1, x: p[0], y: p[1] }));
-        visualizationInitialized = false; // repintar con la geometria real
-        renderVisualization();
-      }
-    }).catch(() => {});
+    // Reintenta unas pocas veces: si el tag esta ocupado al cargar la pagina,
+    // el fallback legacy se quedaba para siempre. Y acepta cualquier n >= 4:
+    // con una casa de 12 anclas, exigir n === 6 (el fallback) la rechazaba.
+    function loadConfig(retries) {
+      fetch('/config').then(r => r.json()).then(cfg => {
+        if (cfg && Array.isArray(cfg.anchors_xy) && cfg.anchors_xy.length >= 4) {
+          roomAnchors = cfg.anchors_xy.map((p, i) => ({ id: i + 1, x: p[0], y: p[1] }));
+          visualizationInitialized = false; // repintar con la geometria real
+          renderVisualization();
+        } else if (retries > 0) {
+          setTimeout(() => loadConfig(retries - 1), 3000);
+        }
+      }).catch(() => { if (retries > 0) setTimeout(() => loadConfig(retries - 1), 3000); });
+    }
+    loadConfig(3);
 
     // Encuadre del lienzo: rango de las anclas + margenes. Los legacy
     // (-0.5/11.1/-0.5/7.85) son exactamente anchorsPos + estos margenes, asi
@@ -317,15 +325,23 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       };
     }
 
-    const socket = new WebSocket(`ws://${window.location.host}/ws`);
-    socket.addEventListener('message', (evt) => {
-      try {
-        const data = JSON.parse(evt.data);
-        window.currentTagPositionFromESP = data.position;
-        window.currentAnchorsData = data.anchors;
-        updateUI(data);
-      } catch (e) { console.error('WS parse error', e); }
-    });
+    let socket = null;
+    // Reconexion: si el WS cae (tag ocupado, reinicio del AP, roaming), antes
+    // la vista quedaba degradada a 1 Hz por fetchData para siempre.
+    function connectWS() {
+      socket = new WebSocket(`ws://${window.location.host}/ws`);
+      socket.addEventListener('message', (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          window.currentTagPositionFromESP = data.position;
+          window.currentAnchorsData = data.anchors;
+          updateUI(data);
+        } catch (e) { console.error('WS parse error', e); }
+      });
+      socket.addEventListener('close', () => setTimeout(connectWS, 2000));
+      socket.addEventListener('error', () => socket.close());
+    }
+    connectWS();
 
     // Single smoothing layer with explicit time constant. Measured step
     // response (tests/host/webui): 95% of a 1 m jump in ~0.23 s at any
@@ -476,7 +492,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }
     function requestUpdate() { fetchData(); }
-    setInterval(() => { if (socket.readyState !== WebSocket.OPEN) fetchData(); }, 1000);
+    setInterval(() => { if (!socket || socket.readyState !== WebSocket.OPEN) fetchData(); }, 1000);
   </script>
 </body>
 </html>
