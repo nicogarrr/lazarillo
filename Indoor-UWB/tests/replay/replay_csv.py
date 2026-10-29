@@ -118,14 +118,21 @@ def main():
         rows = [l for l in out1.strip().split("\n") if l != "RESET_OK"]
         finite = all(all(math.isfinite(float(v)) for v in r.split(",")[:3]) for r in rows)
         bounded = all(all(abs(float(v)) < 15 for v in r.split(",")[:3]) for r in rows)
-        # plausibilidad contra lo grabado (tras warmup)
+        # plausibilidad contra lo grabado (tras warmup; en CSVs cortos se
+        # reduce el warmup para que queden >=10 pares comparables si se puede)
+        warmup = min(WARMUP, max(0, len(rows) - 10))
         diffs = []
-        for r, rec in zip(rows[WARMUP:], recorded[WARMUP:]):
+        for r, rec in zip(rows[warmup:], recorded[warmup:]):
             f = r.split(",")
             if math.isfinite(rec[0]) and math.isfinite(rec[1]):
                 diffs.append(math.hypot(float(f[0]) - rec[0], float(f[1]) - rec[1]))
         diffs.sort()
         med = diffs[len(diffs)//2] if diffs else float("nan")
+        aviso = ""
+        if len(rows) == 0:
+            aviso = " VACIA: 0 filas de datos (golden solo fija 'salida vacia'; borrar o regrabar)"
+        elif not diffs:
+            aviso = f" SIN PARES xy comparables (filas={len(rows)} <= warmup={warmup})"
         fixes = sum(1 for r in rows if r.split(",")[3] == "1") / max(len(rows), 1)
 
         ok = det and golden_ok and finite and bounded
@@ -133,7 +140,7 @@ def main():
             n_fail += 1
         print(f"{name}: filas={len(rows)} finito={finite} acotado={bounded} "
               f"determinista={det} {golden_msg} fix_rate={fixes:.2f} "
-              f"med|xy-replay - xy-csv|={med:.3f} m -> {'OK' if ok else 'FALLO'}")
+              f"med|xy-replay - xy-csv|={med:.3f} m pares={len(diffs)}{aviso} -> {'OK' if ok else 'FALLO'}")
     sys.exit(1 if n_fail else 0)
 
 
