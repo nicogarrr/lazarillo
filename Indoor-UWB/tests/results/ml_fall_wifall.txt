@@ -1,0 +1,15 @@
+Modulo ML caidas CSI (tests/csi_sim/ml_fall.py) - WiFall REAL, LOSO 10 personas,
+unidad = archivo completo (~3 s, 928 archivos, 5 actividades)
+binario fall-vs-rest:
+  RF 300 balanced:  acc=0.644 sens=0.780 espec=0.731 balanced-acc=0.755
+  GB 300:           acc=0.653 sens=0.724 espec=0.709 balanced=0.717
+  ExtraTrees 500:   acc=0.642 sens=0.789 espec=0.703 balanced=0.746
+  LogReg:           acc=0.647 sens=0.580 espec=0.692 balanced=0.636
+  (referencia kNN var-profile lote 23: acc=0.725 sens=0.815 espec=0.636 balanced=0.726)
+5 clases: RF acc=0.495 (ventanas 1-s del pipeline del paper: RF acc=0.403)
+NOTA honesta: la mejora sobre el kNN del lote 23 es pequena (75.5 vs 72.6 balanced).
+El cuello de botella NO es el clasificador: son los clips de 3 s con la caida en
+cualquier punto y solo 52 subportadoras de amplitud (sin fase calibrada, sin entorno
+calibrado). KNN-MMD (paper) reporta ~95% [leido, no reproducido]: usa ResNet18
+entrenada + MK-MMD few-shot sobre tensores crudos; en el sandbox cada epoca tarda
+~38 s en CPU y la llamada maxima es ~2 min: ejecucion completa pendiente.
