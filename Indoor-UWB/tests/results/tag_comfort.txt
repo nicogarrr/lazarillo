@@ -1,0 +1,29 @@
+== Tasa UWB vs caida [sim calibrado lote 32] ==
+    Hz  lat caida       RMSE z   FP diarios
+    15 1.06 (8/8)        0.136            0
+     8 1.12 (2/8)        0.138            0
+     5 1.25 (4/8)        0.171            0
+     2 1.25 (2/8)        0.207            0
+
+== Autonomia calculada [corrientes leido datasheet; aire UWB medido emu lote 26] ==
+configuracion                                   I media
+A actual: modem-sleep, TWR 15 Hz                16.35 mA
+    CR2032 (240 mAh)           15 h
+    LiPo 502030 (250 mAh)      15 h
+    LiPo 1000 mAh              61 h
+B light-sleep C3 + TWR 15 Hz                     3.48 mA
+    CR2032 (240 mAh)           69 h
+    LiPo 502030 (250 mAh)      72 h
+    LiPo 1000 mAh              12.0 dias
+C B + IMU-wake (UWB/WiFi ON solo 30% dia)        1.16 mA
+    CR2032 (240 mAh)           8.6 dias
+    LiPo 502030 (250 mAh)      9.0 dias
+    LiPo 1000 mAh              35.9 dias
+D deporte: B pero 31 Hz                          5.92 mA
+    CR2032 (240 mAh)           41 h
+    LiPo 502030 (250 mAh)      42 h
+    LiPo 1000 mAh              7.0 dias
+E TDoA blink 15 Hz sin WiFi (deep-sleep C3)      0.06 mA
+    CR2032 (240 mAh)           5.7 meses
+    LiPo 502030 (250 mAh)      5.9 meses
+    LiPo 1000 mAh              23.6 meses
