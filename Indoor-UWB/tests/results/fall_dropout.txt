@@ -1,0 +1,15 @@
+ROBUSTEZ DEL DETECTOR DE CAIDAS A PERDIDA ALEATORIA DE FIXES (lote 42)
+[medido emu + muestreo]: stream de fixes del emu (firmware real, 15.2 Hz)
+diezmado al azar con p=0/10/20/30/50% (semilla fija), detector intacto.
+
+  p=0%   fall 6/6 (0.71 s) slowfall 6/6 | FP 0/18 | droptag 6/6
+  p=10%  fall 6/6 (0.72 s) slowfall 6/6 | FP 0/18 | droptag 6/6
+  p=20%  fall 6/6 (0.70 s) slowfall 6/6 | FP 0/18 | droptag 6/6
+  p=30%  fall 6/6 (0.72 s) slowfall 6/6 | FP 0/18 | droptag 6/6
+  p=50%  fall 6/6 (0.78 s) slowfall 6/6 | FP 0/18 | droptag 6/6  (~7.6 Hz efectivos)
+
+CONCLUSION: la ventana de 1 s de vz integra ~15 fixes; perder la mitad aun
+deja ~7-8 y la mediana temporal aguanta. El detector tolera enlaces malos
+(E5: dropout 30% era el peor caso medido) sin tocar umbrales. OJO: esto es
+perdida ALEATORIA; rafagas correlacionadas (tag tapado por el cuerpo al caer)
+son otro riesgo distinto, pendiente de banco real.
