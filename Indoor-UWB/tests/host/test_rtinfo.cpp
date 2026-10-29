@@ -16,6 +16,7 @@
 // ---- VERBATIM SNAPSHOT of DW3000Class::ds_processRTInfo (DW3000/src/DW3000.cpp).
 // The tripwire check below fails the test if the lib drifts from this snapshot.
 static int ds_processRTInfo_snapshot(int t_roundA, int t_replyA, int t_roundB, int t_replyB) {
+    if (t_roundA < 0 || t_replyA < 0 || t_roundB < 0 || t_replyB < 0) return 0;
     long long num = (long long)t_roundA * t_roundB - (long long)t_replyA * t_replyB;
     long long den = (long long)t_roundA + t_roundB + t_replyA + t_replyB;
     if (den <= 0) return 0;
@@ -78,6 +79,18 @@ int main() {
         int rB = (int)llround(2*tof + 300e-6*TICKS_PER_S), pB = (int)llround(600e-6*TICKS_PER_S);
         int got = ds_processRTInfo_snapshot(rA, pA, rB, pB);
         CHECK(fabs(got - tof) < 1.0, "happy path: relojes iguales -> tof exacto (1918 ticks)");
+    }
+    // Negative-input guards (corrupt/foreign frames can carry bit-31-set deltas)
+    CHECK(ds_processRTInfo_snapshot(100, 100, -50, 100) == 0, "guardia: delta negativo -> 0 (implausible, contado como error)");
+    CHECK(ds_processRTInfo_snapshot(20000000, 3000000, 19000000, 2500000) == 8370786LL, "guardia: entradas sanas no afectadas (tof = 8.37e6 ticks)");
+    {
+        FILE* f = fopen("../../DW3000/src/DW3000.cpp", "rb");
+        std::string src;
+        if (f) { char buf[4096]; size_t n; while ((n = fread(buf, 1, sizeof buf, f)) > 0) src.append(buf, n); fclose(f); }
+        CHECK(src.find("if (t_roundA < 0 || t_replyA < 0 || t_roundB < 0 || t_replyB < 0) return 0;") != std::string::npos,
+              "tripwire: ds_processRTInfo rechaza deltas negativos");
+        CHECK(src.find("if (t_roundB < 0 || t_replyB < 0)") != std::string::npos,
+              "tripwire: ds_sendRTInfo rechaza deltas negativos");
     }
     if (failures) { printf("RTINFO FORMULA: %d FAILURES\n", failures); return 1; }
     printf("RTINFO FORMULA: ALL PASS\n");

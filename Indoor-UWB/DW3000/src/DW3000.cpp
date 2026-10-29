@@ -381,6 +381,13 @@ bool DW3000Class::ds_sendFrame(int stage) {
  @param t_replyB The time that the chip took to process the received frame (tx1 - rx1)
 */
 bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
+    // Deltas are produced 40-bit-masked and bounded to int32 by the caller
+    // (deltaTs40 in the sketches). A negative value would be written as
+    // 0xFF.. garbage over the 32-bit wire; refuse it instead.
+    if (t_roundB < 0 || t_replyB < 0) {
+        Serial.println("[ERROR] ds_sendRTInfo: negative round/reply delta, refusing to send");
+        return false;
+    }
     setMode(1);
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
@@ -412,6 +419,10 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
 */
 int DW3000Class::ds_processRTInfo(int t_roundA, int t_replyA, int t_roundB, int t_replyB, int clk_offset) { //returns ranging time in DW3000 ps units (~15.65ps per unit)
     (void)clk_offset; // DEPRECATED: the old clock-offset term was mathematically wrong (see below)
+    // Corrupt/foreign frames can carry bit-31-set deltas that read as
+    // negative ints; they would poison the formula. tof 0 is rejected by
+    // the caller's plausibility check, so 0 is the safe failure value.
+    if (t_roundA < 0 || t_replyA < 0 || t_roundB < 0 || t_replyB < 0) return 0;
 
     // Asymmetric double-sided TWR, the formula Decawave/Qorvo document as
     // their own implementation (APS013, fig. 2, p.4,
