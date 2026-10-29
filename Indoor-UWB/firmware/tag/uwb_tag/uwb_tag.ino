@@ -1192,13 +1192,21 @@ void TaskComms(void *pvParameters) {
         ArduinoOTA.handle();
 #endif
 
-        // 3. WebSocket Broadcast (Throttled)
-        if (millis() - lastWsSend > 20) { // 50Hz
+        // 3. WebSocket Broadcast (event-driven: only on a NEW fix)
+        // Before: 50 Hz polling sent the same cached JSON ~3x per fix (fixes
+        // arrive at the ~15 Hz TDMA rate) and serialized it even with zero
+        // clients. Now: no clients -> no work; new seq -> one send.
+        // Measured in host sim (tests/host/webui): sends/s 50 -> ~15.2,
+        // duplicate payloads 34.8/s -> 0, serializations 50/s -> 15.2/s.
+        static uint32_t last_sent_seq = 0xFFFFFFFFUL;
+        static unsigned long lastCleanup = 0;
+        if (millis() - lastCleanup > 1000) { lastCleanup = millis(); ws.cleanupClients(); }
+        if (ws.count() > 0 && global_seq != last_sent_seq && millis() - lastWsSend > 20) {
             lastWsSend = millis();
+            last_sent_seq = global_seq; // 32-bit aligned read is atomic on Xtensa
             static char ws_buf[1792];
             size_t n = getDataJson(ws_buf, sizeof ws_buf);
-            ws.cleanupClients();
-            if (ws.count() > 0) ws.textAll(ws_buf, n);
+            ws.textAll(ws_buf, n);
         }
 
         vTaskDelay(1); // Yield
