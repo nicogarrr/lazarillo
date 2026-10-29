@@ -33,7 +33,7 @@ def extract_fn(name):
 FUNCS = ["deltaTs40", "setStage", "manageActivity", "handleStage0_AwaitRanging",
          "handleStage1_SendResponse", "handleStage2_AwaitSecondResponse",
          "handleStage3_SendInfo", "handleStage4_Cleanup", "handleUnknownStage",
-         "resetToStage0", "printPerformanceStats"]
+         "resetToStage0", "printPerformanceStats", "reInitRadio"]
 
 body = []
 for fn in FUNCS:
@@ -81,6 +81,8 @@ struct AnchorNode {
   const unsigned long DEBUG_INTERVAL_MS = 10000;
   const unsigned long STAGE_TIMEOUT_MS = 25;
   const unsigned long RESPONSE_DELAY_US = 50;
+  const int SILENCE_REARM_LIMIT = 3;
+  int consecutive_silences = 0;
   struct AnchorStats {
     unsigned long total_requests = 0;
     unsigned long successful_responses = 0;

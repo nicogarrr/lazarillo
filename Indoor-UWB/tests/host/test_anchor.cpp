@@ -17,6 +17,7 @@ void handleStage3_SendInfo();
 void handleStage4_Cleanup();
 void handleUnknownStage();
 void resetToStage0();
+void reInitRadio();
 void setStage(int stage);
 void setup();
 void loop();
@@ -38,6 +39,7 @@ static void fresh(unsigned long now) {
     stats = AnchorStats();
     lastSuccessfulActivityTime = now;
     lastDebugOutput = now;
+    consecutive_silences = 0;
     setup();
     DW3000.reset();          // ignore setup's own radio chatter
     ESP.restarted = false;
@@ -98,6 +100,39 @@ int main() {
     mock_millis += 31000;
     loop();
     CHECK(ESP.restarted, "dead radio: MCU restart when SPI does not answer");
+
+    // ---- Case 5b: deaf-chip watchdog - repeated silences escalate to re-init ----
+    fresh(1000);
+    DW3000.inject({0, 0, 0, false});
+    mock_millis += 31000; loop();
+    CHECK(DW3000.softReset_calls == 0, "watchdog: 1st silence only re-arms");
+    mock_millis += 31000; loop();
+    CHECK(DW3000.softReset_calls == 0, "watchdog: 2nd silence only re-arms");
+    mock_millis += 31000; loop();
+    CHECK(DW3000.softReset_calls >= 1, "watchdog: 3rd silence -> softReset + re-init");
+    CHECK(DW3000.init_calls >= 1, "watchdog: re-init ran bounded init");
+    CHECK(!ESP.restarted, "watchdog: no MCU restart when re-init ok");
+    CHECK(DW3000.standardRX_calls >= 1, "watchdog: listening after re-init");
+
+    // ---- Case 5c: a completed exchange resets the ladder ----
+    fresh(1000);
+    mock_millis += 31000; loop();
+    mock_millis += 31000; loop();          // 2 silences
+    DW3000.inject({1, 5, 1, false}); loop(); loop();
+    DW3000.inject({1, 5, 3, false});
+    DW3000.rx_timestamp = 3000000; loop(); loop();
+    CHECK(stats.successful_responses == 1, "watchdog: exchange completed");
+    mock_millis += 31000; loop();          // 1 silence after success
+    mock_millis += 31000; loop();          // 2nd
+    CHECK(DW3000.softReset_calls == 0, "watchdog: success reset the ladder");
+
+    // ---- Case 5d: re-init with chip still not IDLE -> MCU restart ----
+    fresh(1000);
+    mock_millis += 31000; loop();
+    mock_millis += 31000; loop();
+    DW3000.idle_ok = false;
+    mock_millis += 31000; loop();
+    CHECK(ESP.restarted, "watchdog: failed re-init -> MCU restart");
 
     // ---- Case 6: failed response TX aborts the exchange ----
     fresh(1000);

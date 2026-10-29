@@ -45,6 +45,9 @@ struct Frame {
 };
 
 class Channel;
+#ifndef CHANNEL_5
+#define CHANNEL_5 0 // valor irrelevante en el emulador (setChannel es no-op)
+#endif
 class EmuRadio {
  public:
   int node_id = -1;
@@ -78,6 +81,15 @@ class EmuRadio {
   float getSignalStrength() { return (float)rssi; }
   double getFirstPathSignalStrength() { return fp_rssi; }
   bool checkSPI() { return spi_ok; }
+  // Ciclo de vida de radio que el sketch usa en setup y en el watchdog de
+  // chip sordo: la radio emulada no tiene estado de lockup, asi que el
+  // re-init es un no-op sano (siempre vuelve a IDLE).
+  void softReset() {}
+  bool init() { return true; }
+  void setChannel(int) {}
+  void setPreambleCode(int) {}
+  void setupGPIO() {}
+  void configureAsTX() {}
   bool checkForIDLE() { return true; }
   int read(int reg, int off) {
     if (reg == 0x12 && off == 0x04) return cur.rt_round;
