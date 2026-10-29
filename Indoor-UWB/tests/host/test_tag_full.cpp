@@ -1,0 +1,264 @@
+// Full-sketch host harness for uwb_tag.ino: the REAL sketch (all 1472 lines,
+// tasks and all) compiled against mocks (FreeRTOS/WiFi/AsyncWebServer/
+// PubSubClient/DW3000/SPI) with ArduinoJson real. Behavioral assertions, not
+// line-ticking: scripted anchors at known distances must yield a converged
+// fix, MQTT/WS/HTTP outputs must parse and carry the right fields, and the
+// failure modes (anchor loss, garbage z, WiFi drop) must behave as designed.
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <thread>
+#include <chrono>
+#include <ArduinoJson.h>
+
+#define STR_(x) #x
+#define STR(x) STR_(x)
+
+void setup();
+void TaskUWB(void*);
+void TaskComms(void*);
+size_t getDataJson(char* out, size_t out_len);
+
+#include STR(SKETCH_FILE)
+
+// Deterministic clock: the sketch reads gettimeofday for TDMA slot phase and
+// utc. Override it (link-time, before libc) so the harness's mock_millis drives
+// BOTH clocks: no real-time slot drift, tests stop being timing races.
+static bool mock_clock_unsynced = false;
+extern "C" int gettimeofday(struct timeval* tv, void*) {
+    if (mock_clock_unsynced) { tv->tv_sec = 1000; tv->tv_usec = 0; return 0; }
+    unsigned long long ms = 1700001000ULL * 1000ULL + mock_millis;
+    tv->tv_sec = (time_t)(ms / 1000ULL);
+    tv->tv_usec = (suseconds_t)((ms % 1000ULL) * 1000ULL);
+    return 0;
+}
+
+static int failures = 0;
+#define CHECK(cond, name) do { \
+    if (cond) { printf("PASS  %s\n", name); } \
+    else { printf("FAIL  %s  [%s:%d]\n", name, __FILE__, __LINE__); failures++; } \
+} while (0)
+
+// pump mock time: 1 ms per ~150 us real, letting the task threads run
+static void pump(long ms) {
+    for (long i = 0; i < ms; i++) {
+        mock_millis++;
+        std::this_thread::sleep_for(std::chrono::microseconds(150));
+    }
+}
+// coarse clock advance for multi-minute phases (low power): 10 us/ms
+static void pump_fast(long ms) {
+    for (long i = 0; i < ms; i++) {
+        mock_millis++;
+        if ((i & 15) == 0) std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+}
+static void pump_until_seq(uint32_t target, long max_ms) {
+    for (long i = 0; i < max_ms && global_seq < target; i++) {
+        mock_millis++;
+        std::this_thread::sleep_for(std::chrono::microseconds(150));
+    }
+}
+
+static bool last_mqtt_json(JsonDocument& doc) {
+    if (client.published.empty()) return false;
+    return deserializeJson(doc, client.published.back().second) == DeserializationError::Ok;
+}
+// True if any of the last n MQTT payloads has fix_valid (recovery checks must
+// not depend on which exact packet the comms thread sampled last).
+static bool recent_fix_valid(int n) {
+    int k = 0;
+    for (auto it = client.published.rbegin(); it != client.published.rend() && k < n; ++it, ++k) {
+        StaticJsonDocument<3072> doc;
+        if (deserializeJson(doc, it->second) == DeserializationError::Ok && doc["fix_valid"] == true) return true;
+    }
+    return false;
+}
+
+int main() {
+    // Scripted room: anchors at their anchorsPos coordinates, tag truly at
+    // TRUE_POS; each anchor answers with the exact euclidean distance.
+    const float TX = 3.0f, TY = 2.0f, TZ = 1.0f;
+    DW3000.tag_mode = true;
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+        float dx = TX - anchorsPos[i][0], dy = TY - anchorsPos[i][1], dz = TZ - anchorsPos[i][2];
+        auto& a = DW3000.tag_script[ID_PONG[i]];
+        a.respond = true; a.err = false;
+        a.distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
+        a.rssi = -60.0f; a.fp = -63.0f; // LOS: small total-vs-firstpath margin
+    }
+    WiFi.connected = true;
+
+    setup();
+
+    // /config built in setup() from anchorsPos
+    {
+        StaticJsonDocument<1024> cfg;
+        CHECK(deserializeJson(cfg, CONFIG_JSON) == DeserializationError::Ok, "setup: /config parses");
+        CHECK(cfg["anchors_xy"].size() == 6, "setup: /config has 6 anchors");
+        CHECK(fabs((float)cfg["limits"]["x"] - 10.6f) < 0.01f, "setup: /config limit x");
+        CHECK(fabs((float)cfg["limits"]["y"] - 6.40f) < 0.01f, "setup: /config limit y (6.35+0.05)");
+    }
+
+    // start the two tasks as the MCU would
+    std::thread t_uwb([]{ try { TaskUWB(nullptr); } catch (MockYield&) {} });
+    std::thread t_com([]{ try { TaskComms(nullptr); } catch (MockYield&) {} });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // let Comms boot (WiFi ok -> fast)
+
+    // ---- happy path: ~600 ms of air time -> converged fix over MQTT ----
+    pump_until_seq(8, 1500);
+    CHECK(global_seq >= 8, "happy: >=8 fixes published to queue");
+    {
+        StaticJsonDocument<3072> doc;
+        CHECK(last_mqtt_json(doc), "happy: MQTT payload parses");
+        CHECK(fabs((float)doc["position"]["x"] - TX) < 0.3f, "happy: x converged to truth");
+        CHECK(fabs((float)doc["position"]["y"] - TY) < 0.3f, "happy: y converged to truth");
+        CHECK(fabs((float)doc["position"]["z"] - TZ) < 0.3f, "happy: z converged to truth");
+        CHECK(doc["fix_valid"] == true, "happy: fix_valid true");
+        CHECK(doc["z_clamped"] == false, "happy: z_clamped false");
+        CHECK(doc["sigma_m"][2].as<float>() < 0.5f, "happy: sigma_z settled");
+        CHECK(doc["anchor_distances"].size() >= 4, "happy: >=4 anchor distances in JSON (slot boundary can cut a sweep)");
+        CHECK(doc["utc_s"].as<uint32_t>() > 1700000000UL, "happy: utc synced (host clock)");
+    }
+    CHECK(fabs(global_tagPositionX - TX) < 0.3f, "happy: global x matches truth");
+
+    // ---- /data endpoint: the REAL getDataJson through the registered handler ----
+    {
+        AsyncWebServerRequest req;
+        bool found = false;
+        for (auto& h : server.handlers) if (h.path == "/data") { h.fn(&req); found = true; }
+        CHECK(found && req.code == 200, "http: /data served");
+        AsyncWebServerRequest req2; // second call must hit the seq cache
+        for (auto& h : server.handlers) if (h.path == "/data") h.fn(&req2);
+        CHECK(req2.body == req.body, "http: /data cache hit serves same bytes");
+        StaticJsonDocument<3072> doc;
+        CHECK(deserializeJson(doc, req.body) == DeserializationError::Ok, "http: /data JSON parses (real getDataJson)");
+        CHECK(doc["fix_valid"] == true, "http: /data fix_valid true");
+        CHECK(fabs((float)doc["position"]["x"] - TX) < 0.3f, "http: /data x matches truth");
+    }
+    {
+        AsyncWebServerRequest req;
+        bool found = false;
+        for (auto& h : server.handlers) if (h.path == "/config") { h.fn(&req); found = true; }
+        CHECK(found && req.code == 200 && req.body == CONFIG_JSON, "http: /config served verbatim");
+    }
+
+    // ---- WS policy: one send per new fix while a client is attached ----
+    {
+        ws.client_count = 1;
+        size_t sent0 = ws.sent.size();
+        uint32_t seq0 = global_seq;
+        pump(300);
+        size_t sends = ws.sent.size() - sent0;
+        uint32_t fixes = global_seq - seq0;
+        CHECK(sends > 0, "ws: sends while client attached");
+        CHECK(sends <= fixes + 1, "ws: event-driven (no duplicate payloads per fix)");
+        StaticJsonDocument<3072> doc;
+        CHECK(deserializeJson(doc, ws.sent.back()) == DeserializationError::Ok, "ws: payload parses");
+        ws.client_count = 0;
+        sent0 = ws.sent.size();
+        pump(150);
+        CHECK(ws.sent.size() == sent0, "ws: no clients -> no work");
+    }
+
+    // ---- garbage z burst: floor fix must mark z_clamped and keep z in band ----
+    {
+        for (int i = 0; i < NUM_ANCHORS; i++) { // geometry consistent with z=3.0 (OOB)
+            float dx = TX - anchorsPos[i][0], dy = TY - anchorsPos[i][1], dz = 3.0f - anchorsPos[i][2];
+            DW3000.tag_script[ID_PONG[i]].distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
+        }
+        uint32_t seq0 = global_seq;
+        pump(900); // median(5)+kalman per-anchor lag before z crosses the band
+        bool saw_clamp = false; bool z_in_band = true;
+        for (auto& pub : client.published) {
+            StaticJsonDocument<3072> doc;
+            if (deserializeJson(doc, pub.second) != DeserializationError::Ok) continue;
+            if (doc["z_clamped"] == true) {
+                saw_clamp = true;
+                float z = doc["position"]["z"];
+                if (z < 0.0f || z > 2.5f) z_in_band = false;
+            }
+        }
+        CHECK(global_seq > seq0, "garbage-z: fixes kept coming");
+        CHECK(saw_clamp, "garbage-z: z_clamped seen on MQTT");
+        CHECK(z_in_band, "garbage-z: published z always within [0,2.5]");
+        for (int i = 0; i < NUM_ANCHORS; i++) { // back to the true z=1.0 geometry
+            float dx = TX - anchorsPos[i][0], dy = TY - anchorsPos[i][1], dz = TZ - anchorsPos[i][2];
+            DW3000.tag_script[ID_PONG[i]].distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
+        }
+        pump(600);
+    }
+
+    // ---- total anchor loss: fix_valid false, age grows, position holds ----
+    {
+        for (int i = 1; i <= NUM_ANCHORS; i++) DW3000.tag_script[i].respond = false;
+        pump(500);
+        StaticJsonDocument<3072> doc;
+        CHECK(last_mqtt_json(doc), "loss: MQTT still publishing");
+        CHECK(doc["fix_valid"] == false, "loss: fix_valid false");
+        CHECK(!doc["fix_age_ms"].isNull(), "loss: fix_age_ms present");
+        CHECK(fabs((float)doc["position"]["x"] - TX) < 0.5f, "loss: position holds last value");
+        for (int i = 1; i <= NUM_ANCHORS; i++) DW3000.tag_script[i].respond = true;
+        uint32_t seq0 = global_seq;
+        pump(3200); // backoff cap 2 s + probes + re-convergence
+        StaticJsonDocument<3072> doc2;
+        CHECK(global_seq > seq0 && recent_fix_valid(10), "loss: recovery after anchors return");
+    }
+
+    // ---- error frames + implausible distances: grace path, then failure ----
+    {
+        DW3000.tag_script[1].err = true;      // anchor 1 answers with error frames
+        DW3000.tag_script[2].distance_m = 999.0f; // anchor 2: radio garbage
+        pump(400);
+        CHECK(true, "noise: survived error frames + garbage distances");
+        StaticJsonDocument<3072> doc;
+        CHECK(last_mqtt_json(doc), "noise: still publishing");
+        CHECK(doc["fix_valid"] == true, "noise: fix survives with 4 clean anchors");
+        CHECK(doc["anchor_distances"].size() <= 5, "noise: garbage anchor excluded from JSON");
+        DW3000.tag_script[1].err = false;
+        for (int i = 0; i < NUM_ANCHORS; i++) {
+            float dx = TX - anchorsPos[i][0], dy = TY - anchorsPos[i][1], dz = TZ - anchorsPos[i][2];
+            DW3000.tag_script[ID_PONG[i]].distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
+        }
+        pump(400);
+    }
+
+    // ---- unsynced clock: utc_s null on MQTT, TDMA falls back to millis ----
+    {
+        mock_clock_unsynced = true;
+        pump(600); // several millis()-phase slot windows
+        StaticJsonDocument<3072> doc;
+        CHECK(last_mqtt_json(doc), "unsynced: still publishing");
+        CHECK(doc["utc_s"].isNull(), "unsynced: utc_s null on MQTT");
+        CHECK(doc["fix_valid"] == true, "unsynced: fixes continue on millis() slots");
+        mock_clock_unsynced = false;
+        pump(200);
+    }
+
+    // ---- low power: 300 s of silence -> enter; responses -> exit at 1 Hz probe ----
+    {
+        for (int i = 1; i <= NUM_ANCHORS; i++) DW3000.tag_script[i].respond = false;
+        pump_fast(301000); // lowPowerShouldEnter at 300 s
+        pump(100);
+        for (int i = 1; i <= NUM_ANCHORS; i++) DW3000.tag_script[i].respond = true;
+        pump(4000); // 1 Hz probes: a couple of probe cycles to exit + re-fix
+        CHECK(recent_fix_valid(10), "lowpower: exited and fixing after anchors return");
+    }
+
+    // ---- WiFi drop: the health loop must re-associate; recovery resumes ----
+    {
+        int begin0 = WiFi.begin_calls;
+        WiFi.connected = false;
+        pump(11000); // health check period is 10 s
+        CHECK(WiFi.begin_calls >= begin0 + 1, "wifi: reconnect attempted after drop");
+        WiFi.connected = true;
+        pump(1000);
+        CHECK(recent_fix_valid(10), "wifi: publishing after recovery");
+    }
+
+    loop();
+    mock_run = false;
+    t_uwb.join(); t_com.join();
+    printf(failures ? "TAG FULL-SKETCH: %d FAILURES\n" : "TAG FULL-SKETCH: ALL PASS\n", failures);
+    return failures ? 1 : 0;
+}

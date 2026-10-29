@@ -5,6 +5,9 @@
 #pragma once
 #include "Arduino.h"
 #include <vector>
+#include <thread>
+#include "freertos/FreeRTOS.h"
+#include <chrono>
 
 struct MockFrame {
     int status;   // 0 = nothing, 1 = ok, 2 = rx error
@@ -49,21 +52,69 @@ struct MockDW3000Class {
     bool checkSPI() { return spi_ok; }
     void setChannel(uint8_t c) { channel_set = c; }
     void setPreambleCode(uint8_t p) { preamble_set = p; }
-    void setDestinationID(int) {}
+    void setDestinationID(int d) { tx_dest = d; }
 
     void clearSystemStatus() { clearStatus_calls++; pending = 0; }
     void standardRX() { standardRX_calls++; }
-    int receivedFrameSucc() { return pending; }
+    int receivedFrameSucc() {
+        if (tag_mode) {
+            if (!mock_run.load()) throw MockYield{}; // let the harness stop a mid-exchange task
+            std::this_thread::sleep_for(std::chrono::microseconds(50)); // no busy-spin on the radio
+        }
+        if (tag_mode && tag_resp_pending && mock_millis >= tag_resp_at) {
+            tag_resp_pending = false; delivered++;
+            current.status = 1; current.dest = tag_resp_dest; current.stage = tag_resp_stage; current.error = tag_resp_err;
+            pending = 1;
+        }
+        return pending;
+    }
     bool ds_isErrorFrame() { return current.error; }
     int ds_getStage() { return current.stage; }
     int getDestinationID() { return current.dest; }
     int getSenderID() { return 0; }
     void ds_sendErrorFrame() { errorFrames_sent++; }
-    bool ds_sendFrame(int stage) { sendFrame_calls++; last_sent_stage = stage; return send_ok; }
+    bool ds_sendFrame(int stage) {
+        sendFrame_calls++; last_sent_stage = stage;
+        if (tag_mode && send_ok) {
+            if (stage == 1) { // poll -> anchor response (dest = anchor id, protocol quirk)
+                cur_anchor = tx_dest; polls[cur_anchor]++;
+                TagAnchor& a = tag_script[cur_anchor];
+                if (a.respond) tag_schedule(2, cur_anchor, a.err, 0);
+            } else if (stage == 3) { // final -> RT info (dest 0 by library design)
+                TagAnchor& a = tag_script[cur_anchor];
+                if (a.respond) tag_schedule(4, 0, a.err, 0);
+            }
+        }
+        return send_ok;
+    }
     bool ds_sendRTInfo(int a, int b) { sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b; return sendRTInfo_ok; }
-    unsigned long long readRXTimestamp() { return (unsigned long long)rx_timestamp; }
-    unsigned long long readTXTimestamp() { return (unsigned long long)tx_timestamp; }
+    unsigned long long readRXTimestamp() { if (tag_mode) { tag_ts += 100000; return (unsigned long long)tag_ts; } return (unsigned long long)rx_timestamp; }
+    unsigned long long readTXTimestamp() { if (tag_mode) { tag_ts += 100000; return (unsigned long long)tag_ts; } return (unsigned long long)tx_timestamp; }
+    // tag-only API surface
+    void setDestinationID_tagmode() {}
+    int read(int, int) { return 50000; }
+    int getRawClockOffset() { return 0; }
+    int ds_processRTInfo(int, int, int, int, int) { return (int)(tag_script[cur_anchor].distance_m * 100.0f); }
+    float convertToCM(int x) { return (float)x; } // distance = value/100 m (tag mode)
+    float getSignalStrength() { return tag_script[cur_anchor].rssi; }
+    float getFirstPathSignalStrength() { return tag_script[cur_anchor].fp; }
 
+
+    // ---- tag-side scripting (full-sketch harness; anchor tests untouched) ----
+    bool tag_mode = false;
+    struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; };
+    TagAnchor tag_script[9];       // indexed by anchor ID (1..NUM_ANCHORS)
+    int tx_dest = -1;              // setDestinationID records here
+    int cur_anchor = 0;            // anchor of the in-flight exchange
+    bool tag_resp_pending = false;
+    unsigned long tag_resp_at = 0;
+    int tag_resp_stage = 0, tag_resp_dest = 0; bool tag_resp_err = false;
+    long long tag_ts = 0;          // monotonic timestamp source (tag mode)
+    int polls[9] = {0}; int delivered = 0;
+    void tag_schedule(int stage, int dest, bool err, unsigned long delay_ms) {
+        tag_resp_pending = true; tag_resp_at = mock_millis + delay_ms;
+        tag_resp_stage = stage; tag_resp_dest = dest; tag_resp_err = err;
+    }
     void reset() { *this = MockDW3000Class(); }
 };
 static MockDW3000Class DW3000;

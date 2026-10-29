@@ -28,3 +28,23 @@ struct MockESP {
     void restart() { restarted = true; printf("[MOCK] ESP.restart() CALLED\n"); }
 };
 static MockESP ESP;
+
+#include <string>
+#include <atomic>
+// Minimal Arduino String for the tag sketch (anchor tests do not use it).
+class String : public std::string {
+public:
+    String() : std::string() {}
+    String(const char* p) : std::string(p) {}
+    String(int n) : std::string(std::to_string(n)) {}
+    String(unsigned int n) : std::string(std::to_string(n)) {}
+    String(long n) : std::string(std::to_string(n)) {}
+    String(unsigned long n) : std::string(std::to_string(n)) {}
+    String(const std::string& s) : std::string(s) {}
+};
+#define PROGMEM
+inline uint32_t esp_random() { return 0xC0FFEE01; }
+inline void configTime(long, long, const char*, const char* = nullptr) {}
+
+using std::isnan;
+using std::isinf;

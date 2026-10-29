@@ -1,0 +1,34 @@
+// Host mock of ESPAsyncWebServer: handler registry + captured responses.
+#pragma once
+#include "Arduino.h"
+#include <functional>
+#include <vector>
+#define HTTP_GET 0
+typedef int AwsEventType;
+struct AsyncWebSocketClient {};
+struct AsyncWebServerRequest {
+    int code = 0;
+    std::string ctype;
+    std::string body;
+    void send(int c, const char* t, const uint8_t* d, size_t n) { code=c; ctype=t; body.assign((const char*)d, n); }
+    void send(int c, const char* t, const char* s) { code=c; ctype=t; body=s; }
+    void send_P(int c, const char* t, const char* s) { code=c; ctype=t; body=s; }
+};
+struct AsyncWebSocket {
+    AsyncWebSocket(const char*) {}
+    void onEvent(std::function<void(AsyncWebSocket*, AsyncWebSocketClient*, AwsEventType, void*, uint8_t*, size_t)>) {}
+    int client_count = 0;
+    int count() { return client_count; }
+    std::vector<std::string> sent;
+    void textAll(const char* s, size_t n) { sent.emplace_back(s, n); }
+    void textAll(const char* s) { sent.emplace_back(s); }
+    void cleanupClients() {}
+};
+struct AsyncWebServer {
+    AsyncWebServer(int) {}
+    struct Handler { std::string path; int method; std::function<void(AsyncWebServerRequest*)> fn; };
+    std::vector<Handler> handlers;
+    void on(const char* p, int m, std::function<void(AsyncWebServerRequest*)> f) { handlers.push_back({p, m, f}); }
+    void addHandler(AsyncWebSocket*) {}
+    void begin() {}
+};
