@@ -13,6 +13,12 @@ awk '/BEGIN HOST-TESTABLE/,/END HOST-TESTABLE/' "$TAG_SKETCH" > tag_helpers.inc
 
 g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.cpp -o /tmp/test_anchor
 g++ -std=c++17 -Wall -Wextra -I mock test_tag.cpp -o /tmp/test_tag
+# Full-sketch harness: the WHOLE uwb_tag.ino (tasks included) against mocks.
+TAG_FULL_INC="/home/sandbox/Arduino/libraries/ArduinoJson/src"
+if [ -f "${ARDUINOJSON_SRC:-$TAG_FULL_INC}/ArduinoJson.h" ]; then
+  g++ -std=c++17 -Wall -Wextra -pthread -I mock -I "${ARDUINOJSON_SRC:-$TAG_FULL_INC}" -DSKETCH_FILE="$TAG_SKETCH" test_tag_full.cpp -o /tmp/test_tag_full
+  RUN_TAG_FULL=1
+fi
 # Core completo extraido para el A/B del floor fix (lote 35) y test_webui (lote 37)
 python3 extract_core.py "$TAG_SKETCH" tag_core.cpp
 g++ -std=c++17 -Wall -Wextra -I mock test_floorfix.cpp -o /tmp/test_floorfix
@@ -25,6 +31,7 @@ fi
 
 echo "===== anchor ($ANCHOR_SKETCH) ====="; /tmp/test_anchor
 echo "===== tag helpers ====="; /tmp/test_tag
+if [ "${RUN_TAG_FULL:-0}" = 1 ]; then echo "===== tag full sketch ====="; stdbuf -oL /tmp/test_tag_full | grep -E 'PASS|FAIL' || true; [ "${PIPESTATUS[0]}" -eq 0 ]; fi
 if [ "${RUN_JSON:-0}" = 1 ]; then echo "===== json sizes ====="; /tmp/test_json_sizes; fi
 echo "===== floor fix A/B ====="
 FF_OUT=$(/tmp/test_floorfix); echo "$FF_OUT"
