@@ -63,7 +63,7 @@ Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware 
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
 - Tag soltado: 6/6 FP ← único punto ciego.
 Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía) → FP tag-soltado 6/6 → 0/6.
-Alarma rápida UWB (~1 s), confirmación definitiva CSI (≤30 s). Pendiente: presencia-CSI-en-suelo con datos reales.
+Alarma rápida UWB (~1 s), confirmación definitiva CSI: ventana medida suficiente ~200 paquetes (≤30 s es cota conservadora) [medido real lote 37]. Pendiente: presencia-CSI-en-suelo con datos reales.
 
 ## 5. Autonomía y carga [calculado: aire UWB medido emu + corrientes [leído] Espressif/Qorvo] power_light_sleep.txt
 
@@ -91,7 +91,7 @@ Alarma rápida UWB (~1 s), confirmación definitiva CSI (≤30 s). Pendiente: pr
 ## 7. Lo que NO está validado (honesto)
 
 1. Todo lo medido en emu/sim depende del canal simulado: calibrado con CSVs reales de UWB, pero no sustituye banco físico.
-2. Respiración/presencia CSI real: sin dataset abierto con clips ≥30 s + habitación vacía; WiFall no cubre respiración.
+2. Respiración CSI real: evaluada en CSI-Bench (lote 31: CV5 74.5%, LOSO colapsa → in-situ; lote 37: ~200 paquetes bastan para el techo). Sin validar: presencia de persona EN EL SUELO con datos reales (WiFall no tiene habitación vacía ni clips largos).
 3. Modelo de paredes UWB (casa entera): teoría +0.25 m/pared, pendiente medir en casa real.
 4. Consumo real del tag: calculado sobre datasheets, no medido en banco.
 5. KNN-MMD ~95%: leído del paper, no reproducido (falta VM/cómputo).

@@ -20,7 +20,7 @@ CAPA HABITACION (infraestructura)
   PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
         |
         v
-CAPA CONFIRMACION LENTA (<= 30 s)
+CAPA CONFIRMACION LENTA (~200 paquetes; <= 30 s cota conservadora [medido real lote 37])
   CSI respiracion -> confirmacion definitiva de persona en el suelo
 ```
 
