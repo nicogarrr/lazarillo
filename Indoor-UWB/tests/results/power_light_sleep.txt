@@ -1,11 +1,15 @@
-Autonomia del tag (ESP32-S3 + DW3000) [calculado sobre: aire UWB MEDIDO en
-emulador (ciclo 66 ms, ~6 ms activo/ciclo = 9%) + corrientes ESP32-S3 MEDIDAS
-por Espressif (modem-sleep 19.5-20.7 mA, light-sleep DTIM10 0.93 mA, deep 6.8 uA)
+Autonomia del tag (ESP32 clasico WROVER + DW3000) [calculado sobre: aire UWB
+MEDIDO en emulador (ciclo 66 ms, ~6 ms activo/ciclo = 9%) + corrientes ESP32
+CLASICO de datasheet Espressif tabla 4-2 (modem-sleep 20-31 mA a 80 MHz
+dual-core, light-sleep 0.8 mA, deep-sleep 10 uA; el clasico no desglosa DTIM)
 + DW3000 datasheet (TX 14 mA RX 16 mA)]. Sin hardware: NO medido en banco real.
-- actual (modem-sleep):        ~21.7 mA -> LiPo 1000 mAh = ~46 h
-- light-sleep DTIM10 + bursts 15 Hz MQTT: ~8.7 mA -> ~4.8 dias  [hipotesis]
+NOTA: antes citaba corrientes de ESP32-S3 (19.5-20.7 mA, DTIM10 0.93 mA,
+6.8 uA) pero el target de compilacion es ESP32 clasico (esp32wrover).
+- actual (modem-sleep):        ~21-32 mA -> LiPo 1000 mAh = ~31-47 h
+- light-sleep + bursts 15 Hz MQTT: ~8.6 mA -> ~4.8 dias  [hipotesis]
 - deporte 31 Hz:                            ~14 mA  -> ~3 dias  [hipotesis]
 - TDoA blink (tag solo blink 120 us, sin WiFi en tag): ~0.3 mA -> 4-6 meses [hipotesis]
 Deep-sleep con WiFi NO vale (reconexion demasiado lenta para 6-15 Hz).
 Cambio firmware propuesto: WiFi.setSleep(true) + listen interval + esp_light_sleep
 entre ciclos; medible solo en HW real (consumo), emulador no mide corriente.
+Fuente corrientes: documentation.espressif.com/esp32_datasheet_en.html (tabla 4-2).
