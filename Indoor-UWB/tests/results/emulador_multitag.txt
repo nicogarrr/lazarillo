@@ -3,6 +3,12 @@ NOTA: slot=33ms es el firmware actual (TDMA 2 tags). Slots menores o
 N>2 requieren cambiar TDMA_NUM_TAGS/SLOT en el sketch [hipotesis de despliegue].
 
 --- futsal ---
+futsal     N= 4 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   32ms CEP95=0.480 aire=75.0% col=0 drop=0
+futsal     N= 4 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.823 aire=37.5% col=0 drop=0
+futsal     N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=1.567 aire=18.2% col=0 drop=0
+futsal     N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.566 aire=75.0% col=0 drop=0
+futsal     N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.995 aire=37.5% col=0 drop=0
+futsal     N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=1.934 aire=18.2% col=0 drop=0
 futsal     N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.993 aire=75.0% col=0 drop=0
 futsal     N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=1.882 aire=37.5% col=0 drop=0
 futsal     N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=3.659 aire=18.2% col=0 drop=0
@@ -16,6 +22,12 @@ futsal     N=12 slot=33ms DES fix[min/med]=1.00/1.00 latp95=  396ms CEP95=4.249 
 futsal     N=14 slot=33ms DES fix[min/med]=1.00/1.00 latp95=  462ms CEP95=4.736 aire=18.2% col=0 drop=0
 
 --- residencia ---
+residencia N= 4 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   32ms CEP95=0.112 aire=75.0% col=0 drop=0
+residencia N= 4 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.152 aire=37.5% col=0 drop=0
+residencia N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=0.226 aire=18.2% col=0 drop=0
+residencia N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.121 aire=75.0% col=0 drop=0
+residencia N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.171 aire=37.5% col=0 drop=0
+residencia N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=0.264 aire=18.2% col=0 drop=0
 residencia N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.171 aire=75.0% col=0 drop=0
 residencia N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=0.261 aire=37.5% col=0 drop=0
 residencia N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=0.435 aire=18.2% col=0 drop=0
@@ -29,6 +41,12 @@ residencia N=12 slot=33ms DES fix[min/med]=1.00/1.00 latp95=  396ms CEP95=0.504 
 residencia N=14 slot=33ms DES fix[min/med]=1.00/1.00 latp95=  462ms CEP95=0.715 aire=18.2% col=0 drop=0
 
 --- tienda ---
+tienda     N= 4 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   32ms CEP95=0.157 aire=75.0% col=0 drop=0
+tienda     N= 4 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.238 aire=37.5% col=0 drop=0
+tienda     N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=0.386 aire=18.2% col=0 drop=0
+tienda     N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.177 aire=75.0% col=0 drop=0
+tienda     N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.274 aire=37.5% col=0 drop=0
+tienda     N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=0.455 aire=18.2% col=0 drop=0
 tienda     N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.274 aire=75.0% col=0 drop=0
 tienda     N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=0.447 aire=37.5% col=0 drop=0
 tienda     N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=0.788 aire=18.2% col=0 drop=0
