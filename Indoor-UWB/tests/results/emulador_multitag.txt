@@ -9,6 +9,15 @@ futsal     N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=1.567 
 futsal     N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.566 aire=75.0% col=0 drop=0
 futsal     N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.995 aire=37.5% col=0 drop=0
 futsal     N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=1.934 aire=18.2% col=0 drop=0
+futsal     N= 6 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   48ms CEP95=0.646 aire=75.0% col=0 drop=0
+futsal     N= 6 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   96ms CEP95=1.170 aire=37.5% col=0 drop=0
+futsal     N= 6 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  198ms CEP95=2.296 aire=18.2% col=0 drop=0
+futsal     N= 7 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   56ms CEP95=0.729 aire=75.0% col=0 drop=0
+futsal     N= 7 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  112ms CEP95=1.345 aire=37.5% col=0 drop=0
+futsal     N= 7 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  231ms CEP95=2.654 aire=18.2% col=0 drop=0
+futsal     N= 8 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.816 aire=75.0% col=0 drop=0
+futsal     N= 8 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  128ms CEP95=1.520 aire=37.5% col=0 drop=0
+futsal     N= 8 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  264ms CEP95=2.994 aire=18.2% col=0 drop=0
 futsal     N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.993 aire=75.0% col=0 drop=0
 futsal     N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=1.882 aire=37.5% col=0 drop=0
 futsal     N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=3.659 aire=18.2% col=0 drop=0
@@ -28,6 +37,15 @@ residencia N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=0.226 
 residencia N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.121 aire=75.0% col=0 drop=0
 residencia N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.171 aire=37.5% col=0 drop=0
 residencia N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=0.264 aire=18.2% col=0 drop=0
+residencia N= 6 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   48ms CEP95=0.134 aire=75.0% col=0 drop=0
+residencia N= 6 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   96ms CEP95=0.192 aire=37.5% col=0 drop=0
+residencia N= 6 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  198ms CEP95=0.296 aire=18.2% col=0 drop=0
+residencia N= 7 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   56ms CEP95=0.143 aire=75.0% col=0 drop=0
+residencia N= 7 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  112ms CEP95=0.207 aire=37.5% col=0 drop=0
+residencia N= 7 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  231ms CEP95=0.336 aire=18.2% col=0 drop=0
+residencia N= 8 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.151 aire=75.0% col=0 drop=0
+residencia N= 8 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  128ms CEP95=0.225 aire=37.5% col=0 drop=0
+residencia N= 8 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  264ms CEP95=0.366 aire=18.2% col=0 drop=0
 residencia N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.171 aire=75.0% col=0 drop=0
 residencia N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=0.261 aire=37.5% col=0 drop=0
 residencia N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=0.435 aire=18.2% col=0 drop=0
@@ -47,6 +65,15 @@ tienda     N= 4 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  132ms CEP95=0.386 
 tienda     N= 5 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   40ms CEP95=0.177 aire=75.0% col=0 drop=0
 tienda     N= 5 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.274 aire=37.5% col=0 drop=0
 tienda     N= 5 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  165ms CEP95=0.455 aire=18.2% col=0 drop=0
+tienda     N= 6 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   48ms CEP95=0.199 aire=75.0% col=0 drop=0
+tienda     N= 6 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=   96ms CEP95=0.310 aire=37.5% col=0 drop=0
+tienda     N= 6 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  198ms CEP95=0.523 aire=18.2% col=0 drop=0
+tienda     N= 7 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   56ms CEP95=0.218 aire=75.0% col=0 drop=0
+tienda     N= 7 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  112ms CEP95=0.346 aire=37.5% col=0 drop=0
+tienda     N= 7 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  231ms CEP95=0.591 aire=18.2% col=0 drop=0
+tienda     N= 8 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   64ms CEP95=0.237 aire=75.0% col=0 drop=0
+tienda     N= 8 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  128ms CEP95=0.378 aire=37.5% col=0 drop=0
+tienda     N= 8 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  264ms CEP95=0.651 aire=18.2% col=0 drop=0
 tienda     N=10 slot= 8ms ALI fix[min/med]=1.00/1.00 latp95=   80ms CEP95=0.274 aire=75.0% col=0 drop=0
 tienda     N=10 slot=16ms ALI fix[min/med]=1.00/1.00 latp95=  160ms CEP95=0.447 aire=37.5% col=0 drop=0
 tienda     N=10 slot=33ms ALI fix[min/med]=1.00/1.00 latp95=  330ms CEP95=0.788 aire=18.2% col=0 drop=0

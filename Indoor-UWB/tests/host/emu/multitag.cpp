@@ -267,7 +267,7 @@ int main() {
   const char* names[3] = {"futsal", "residencia", "tienda"};
   for (int kind = 0; kind < 3; kind++) {
     printf("--- %s ---\n", names[kind]);
-    for (int n : {4, 5, 10, 12, 14}) {
+    for (int n : {4, 5, 6, 7, 8, 10, 12, 14}) {
       for (long slot : {8, 16, 33}) {
         run_config(names[kind], kind, n, slot, true, 500 + kind * 100 + n * 10 + slot, 60);
       }
