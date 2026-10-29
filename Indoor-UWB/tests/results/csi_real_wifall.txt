@@ -1,0 +1,13 @@
+Datos REALES WiFall (ESP32, HF RS2002/WiFall, 104 SC, ~83 pkt/s, clips 3 s)
+== detect_fall (puerto fiel, umbrales sim spike>=8) ==
+fall n=15 detectadas=0 | stand/sit/walk/Jump 0 falsas
+  -> clips 3 s < ventana 6 s del detector; spike real med=3.4x (p25 2.5 p75 4.7)
+     vs umbral 8 afinado en sim: UMBRALES NO TRANSFERIBLES a CSI real
+== separacion 1 feature (spike coherente, clips 3 s) ==
+fall spike med 3.4 | stand 2.5 | sit 2.2 | walk 1.9 | Jump 2.2 (rangos solapados)
+dopp fall 8.8 walk 22.6 sit 2.4 (tampoco separa solo)
+  -> el PRINCIPIO (spike+calma post) se ve en real, pero separar exige ML
+     (los autores de WiFall usan KNN-MMD) o calibrado in-situ
+== breathing_rate en 'sit' ==
+NO EVALUABLE: clips 3 s -> resolucion FFT 19.9 rpm, 1 solo bin en banda
+  -> respiracion necesita >=30 s continuos; WiFall no los tiene
