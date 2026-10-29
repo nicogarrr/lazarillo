@@ -37,6 +37,16 @@ const unsigned long DEBUG_INTERVAL_MS = 10000; // Debug every 10 seconds
 // listening instead of waiting for the 30 s MCU restart.
 const unsigned long STAGE_TIMEOUT_MS = 25;
 
+// Deaf-chip watchdog (issue #16 scenario): repeated 30 s silences with a LIVE
+// SPI mean the chip stopped hearing (lockup), not that the tag is quiet.
+// Re-arming the receiver alone does not clear that state; after
+// SILENCE_REARM_LIMIT consecutive silences, re-init the radio (softReset +
+// full config). If the bounded init still reports no IDLE, the MCU reboot is
+// the last resort - same policy as setup's init failure. A completed exchange
+// resets the ladder.
+const int SILENCE_REARM_LIMIT = 3;
+static int consecutive_silences = 0;
+
 // ===== PERFORMANCE STATISTICS =====
 struct AnchorStats {
   unsigned long total_requests = 0;
@@ -187,11 +197,37 @@ void manageActivity() {
       delay(100);
       ESP.restart();
     }
-    Serial.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
     printPerformanceStats();
     lastSuccessfulActivityTime = millis();
-    resetToStage0();
+    consecutive_silences++;
+    if (consecutive_silences >= SILENCE_REARM_LIMIT) {
+      consecutive_silences = 0;
+      reInitRadio();
+    } else {
+      Serial.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
+      resetToStage0();
+    }
   }
+}
+
+// Radio re-init for the deaf-chip watchdog: same config sequence as setup
+// (channel 5 + preamble 9 forced), wrapped in softReset. Kept separate from
+// setup so the setup path stays bit-identical.
+void reInitRadio() {
+  Serial.println("[RECOVER] Deaf radio after repeated silences: softReset + re-init");
+  DW3000.softReset();
+  DW3000.setChannel(CHANNEL_5);
+  DW3000.setPreambleCode(9);
+  if (!DW3000.init()) {
+    Serial.println("[ERROR] Re-init: IDLE never reached. Restarting MCU...");
+    printPerformanceStats();
+    delay(100);
+    ESP.restart();
+  }
+  DW3000.setupGPIO();
+  DW3000.configureAsTX();
+  DW3000.clearSystemStatus();
+  DW3000.standardRX();
 }
 
 void handleStage0_AwaitRanging() {
@@ -320,6 +356,7 @@ void handleStage3_SendInfo() {
   // Transaction completed successfully
   stats.successful_responses++;
   lastSuccessfulActivityTime = millis();
+  consecutive_silences = 0; // a working exchange resets the watchdog ladder
   
   resetToStage0();
 }

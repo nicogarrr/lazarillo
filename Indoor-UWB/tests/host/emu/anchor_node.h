@@ -30,6 +30,8 @@ struct AnchorNode {
   const unsigned long DEBUG_INTERVAL_MS = 10000;
   const unsigned long STAGE_TIMEOUT_MS = 25;
   const unsigned long RESPONSE_DELAY_US = 50;
+  const int SILENCE_REARM_LIMIT = 3;
+  int consecutive_silences = 0;
   struct AnchorStats {
     unsigned long total_requests = 0;
     unsigned long successful_responses = 0;
@@ -82,10 +84,16 @@ void manageActivity() {
       advance_us((100)*1000);
       on_restart();
     }
-    ser.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
     printPerformanceStats();
     lastSuccessfulActivityTime = (unsigned long)t_ms;
-    resetToStage0();
+    consecutive_silences++;
+    if (consecutive_silences >= SILENCE_REARM_LIMIT) {
+      consecutive_silences = 0;
+      reInitRadio();
+    } else {
+      ser.println("[RECOVER] 30 s without a completed ranging, re-arming receiver");
+      resetToStage0();
+    }
   }
 }
 
@@ -215,6 +223,7 @@ void handleStage3_SendInfo() {
   // Transaction completed successfully
   stats.successful_responses++;
   lastSuccessfulActivityTime = (unsigned long)t_ms;
+  consecutive_silences = 0; // a working exchange resets the watchdog ladder
   
   resetToStage0();
 }
@@ -250,5 +259,22 @@ void printPerformanceStats() {
   ser.printf("Uptime: %lu s\n", uptime / 1000);
   ser.printf("Last activity: %lu ms ago\n", (unsigned long)t_ms - lastSuccessfulActivityTime);
   ser.println("================================\n");
+}
+
+void reInitRadio() {
+  ser.println("[RECOVER] Deaf radio after repeated silences: softReset + re-init");
+  radio.softReset();
+  radio.setChannel(CHANNEL_5);
+  radio.setPreambleCode(9);
+  if (!radio.init()) {
+    ser.println("[ERROR] Re-init: IDLE never reached. Restarting MCU...");
+    printPerformanceStats();
+    advance_us((100)*1000);
+    on_restart();
+  }
+  radio.setupGPIO();
+  radio.configureAsTX();
+  radio.clearSystemStatus();
+  radio.standardRX();
 }
 };
