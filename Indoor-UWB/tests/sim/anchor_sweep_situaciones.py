@@ -15,11 +15,6 @@ from anchor_sweep import (CAL, WARMUP, DT_MS, make_layout, patch_sketch,
                           run_pipeline, ROOM_X, ROOM_Y)
 from dw3000_sim import RangeSim
 
-ADAPT_PREFIX = (
-    'static float* ones64() { static float q[64]; static bool init = false;'
-    ' if (!init) { for (int i = 0; i < 64; i++) q[i] = 1.0f; init = true; } return q; }\n'
-)
-
 GENERIC_RUN = r'''
 int run_mode() {
   std::string line;
@@ -54,23 +49,14 @@ def patch_sketch_n(sketch_src, anchors, out_path):
     open(out_path, "w").write(src)
 
 def adapt_pipeline(here, workdir):
-    # pipeline.cpp es de la era WLSQ 6-arg; se adapta al core actual (8-arg
-    # + quality) sin tocar el archivo: quality=1.0 (sin ponderacion NLOS, como
-    # el sweep original) + refinamiento GN como el firmware actual.
+    # pipeline.cpp ya esta al dia con el core actual (8-arg + quality + GN);
+    # solo se sustituye run_mode por una version generica en n de anclas
+    # (el original es sscanf fijo a 6 anclas).
     src = open(os.path.join(here, "..", "host", "pipeline.cpp")).read()
-    src = ADAPT_PREFIX + "#include <sstream>\n" + src
+    src = "#include <sstream>\n" + src
     # run_mode generico: 1 + 3*NUM_ANCHORS campos por linea (el original es sscanf fijo a 6 anclas)
     import re as _re
     src = _re.sub(r"int run_mode\(\) \{.*?\n\}\n", lambda _m: GENERIC_RUN, src, count=1, flags=_re.S)
-    src = src.replace(
-        "    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,\n"
-        "                              (float*)dist, (float*)rssi)) {",
-        "    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,\n"
-        "                              (float*)dist, (float*)rssi, ones64())) {\n"
-        "      refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,\n"
-        "                        (float*)dist, (float*)rssi, ones64(), 1);")
-    src = re.sub(r"calculateWLSQPosition\((all|subset\.data\(\)), (\d+), &x, &y, &z, d, s\)",
-                 r"calculateWLSQPosition(\1, \2, &x, &y, &z, d, s, ones64())", src)
     out = os.path.join(workdir, "pipeline_adapt.cpp")
     open(out, "w").write(src)
     return out
