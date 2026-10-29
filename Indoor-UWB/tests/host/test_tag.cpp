@@ -102,6 +102,10 @@ int main() {
     CHECK(!overlap, "tdma: tags 1 and 2 never share a slot ms");
     CHECK(t1 == 33 && t2 == 33, "tdma: each tag gets exactly 33 ms per 66 ms cycle");
 
+    // ---- Floor fix r4: banda configurable con defaults legacy ----
+    CHECK(FLOOR_FIX_Z_MIN == 0.0f && FLOOR_FIX_Z_MAX == 2.5f,
+          "floorfix: banda por defecto [0, 2.5] (legacy)");
+
     // ---- Soft limits derivados de anchorsPos: comportamiento por defecto intacto ----
     {
         float x, y, z;

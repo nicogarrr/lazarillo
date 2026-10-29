@@ -97,9 +97,10 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
       // Smooth Limits (verbatim del sketch via extract_core; se derivan de anchorsPos)
       applySoftLimits(x, y, z);
 
-      kalmanFilterPosition3D(x, y, z);
-
-      if (kalman_z < 0.0 || kalman_z > 2.5) { kalman_z = 1.0; z_clamped = true; } // Floor fix
+      // Floor fix r4 (espejo del sketch): z fuera de banda NO se integra
+      float z_input = (z < FLOOR_FIX_Z_MIN || z > FLOOR_FIX_Z_MAX) ? kalman_z : z;
+      if (z_input != z) z_clamped = true;
+      kalmanFilterPosition3D(x, y, z_input);
 
       last_wlsq_time = now_ms;
       fix_ok = true;
@@ -409,6 +410,40 @@ int selftest() {
     char buf[96];
     snprintf(buf, 96, "inside=%d edge=%d comp=%d out=%d", (int)inside, (int)edge, (int)comp, (int)out);
     check(inside && edge && comp && out, "T10 soft limits derivados (0/10.6/6.40/2.5; tope z P4)", buf);
+  }
+
+  // T11: floor fix r4 con banda configurable (defaults == legacy [0,2.5])
+  {
+    bool consts = (FLOOR_FIX_Z_MIN == 0.0f && FLOOR_FIX_Z_MAX == 2.5f);
+    reset_state(); reset_skip_state();
+    unsigned long now = 0;
+    float d[6]; float s[6]; int r[6];
+    // Fase 1: z=1.2 en banda -> el Kalman asienta sin clamps
+    exact_ranges(5.3, 3.2, 1.2, {0,1,2,3,4,5}, d, s, r);
+    CycleOut o{};
+    for (int c = 0; c < 60; c++) { now += 33; o = run_cycle(d, s, r, now); }
+    float z_settled = o.z;
+    bool settled = fabsf(z_settled - 1.2f) < 0.05f && !o.z_clamped;
+    // Fase 2: z real 5 m -> soft limits (tope 2.5) la dejan en 2.75 -> OOB ->
+    // r4 NO la integra: z se mantiene en el valor asentado, z_clamped cada
+    // ciclo y NUNCA teleport a 1.0 (comportamiento pre-r4).
+    exact_ranges(5.3, 3.2, 5.0, {0,1,2,3,4,5}, d, s, r);
+    int clamps = 0, unclamped_late = 0; float z_min_seen = 1e9f, z_max_seen = -1e9f;
+    for (int c = 0; c < 120; c++) {
+      now += 33; o = run_cycle(d, s, r, now);
+      // Los 2 primeros ciclos la mediana por ancla (ventana 5) aun mezcla
+      // distancias de la fase 1: z cae dentro de banda y no hay clamp.
+      if (c >= 3 && !o.z_clamped) unclamped_late++;
+      clamps += o.z_clamped ? 1 : 0;
+      if (o.z < z_min_seen) z_min_seen = o.z;
+      if (o.z > z_max_seen) z_max_seen = o.z;
+    }
+    char buf[192];
+    snprintf(buf, 192, "consts=%d settled=%d(z=%.3f) clamps=%d/120 (tarde sin clamp: %d) z en [%.3f, %.3f] (sin teleport)",
+             (int)consts, (int)settled, z_settled, clamps, unclamped_late, z_min_seen, z_max_seen);
+    check(consts && settled && unclamped_late == 0 &&
+          z_min_seen > z_settled - 0.05f && z_max_seen < z_settled + 0.05f,
+          "T11 floor fix r4: z OOB no se integra, z_clamped tras la mediana, sin teleport", buf);
   }
 
   printf("SELFTEST: %s\n", g_failures == 0 ? "TODO PASS" : "HAY FALLOS");

@@ -60,6 +60,8 @@ DECL_LINES_OPT = [
     r"constexpr float SOFT_LIMIT_Z_MIN.*;",
     r"constexpr float SOFT_LIMIT_Z_MAX.*;",
     r"constexpr float SOFT_LIMIT_DAMP.*;",
+    r"constexpr float FLOOR_FIX_Z_MIN.*;",
+    r"constexpr float FLOOR_FIX_Z_MAX.*;",
 ]
 
 # #defines numericos simples (nombre -> obligatorio)

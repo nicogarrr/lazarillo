@@ -15,6 +15,13 @@ constexpr float SOFT_LIMIT_Z_MIN = 0.0f;
 constexpr float SOFT_LIMIT_Z_MAX = 2.5f;
 constexpr float SOFT_LIMIT_DAMP = 0.1f;
 
+// Floor fix r4: una z fuera de [FLOOR_FIX_Z_MIN, FLOOR_FIX_Z_MAX] no es
+// fisica en el despliegue (geometria z degradada) y NO se integra al
+// Kalman: se mantiene la anterior y se marca z_clamped. Config por
+// despliegue como los soft limits; defaults = banda legacy de la sala.
+constexpr float FLOOR_FIX_Z_MIN = 0.0f;
+constexpr float FLOOR_FIX_Z_MAX = 2.5f;
+
 void applySoftLimits(float &x, float &y, float &z) {
   float xmin = anchorsPos[0][0], xmax = anchorsPos[0][0];
   float ymin = anchorsPos[0][1], ymax = anchorsPos[0][1];
