@@ -8,7 +8,9 @@ cuerpo segun posicion. Para 4000 poses (posicion+orientacion aleatorias):
   - error z estimado: bias NLOS +0.30 m por ancla bloqueada [leido UWB NLOS],
     propagado con sensibilidad z~4.5x [medido real lote calibracion]
   - amplitud de bajada de z en caida por posicion -> tasa de deteccion con
-    la regla lote 25 (vz<-0.8 y z_post<0.35 m)
+    el SISTEMA vigente: regla rapida lote 36 (vz<-0.65 y z_post<0.35 m) +
+    regla lenta lote 36b (z<0.35 sostenido >=5 s). OJO: la regla lenta exige
+    tag en torso; en tobillo (z normal 0.15<0.35) seria FP permanente.
   - IMU muneca: FP al agitar el brazo [sim parametrico]
 """
 import numpy as np
@@ -64,16 +66,20 @@ def main():
         fr = np.array(fr)
         nlos = (1-fr.mean())*6
         zerr = 0.30 * (nlos/6.0) / np.sqrt(6) * 4.5  # bias medio propagado a z
-        # deteccion de caida por z
+        # deteccion de caida por z: rapida (Dz>0.6 y z_post<0.35) + lenta
+        # (z_post<0.35 sostenida, solo torso) [sistema lotes 36/36b]
         if name.startswith('muneca'):
             # brazo: zfall aleatoria 0.1 (brazo abajo) a 1.6 (brazo arriba)
             zf = rng.uniform(0.1, 1.6, N)
-            det = ((p['z'] - zf) > 0.6) & (zf < 0.35)
+            rap = ((p['z'] - zf) > 0.6) & (zf < 0.35)
+            det = rap | (zf < 0.35)  # lenta: brazo apoyado en el suelo
         elif name.startswith('tobillo'):
-            det = np.zeros(N, bool)  # z_post 0.10<0.35 pero Dz~0 -> vz nunca <-0.8
+            det = np.zeros(N, bool)  # z_post 0.10<0.35 pero Dz~0 -> vz nunca
+            # y la regla lenta NO vale: z normal 0.15 < 0.35 = FP permanente
         else:
             dz = p['z'] - p['zfall']
-            det = np.full(N, dz > 0.6 and p['zfall'] < 0.35)
+            rap = np.full(N, dz > 0.6 and p['zfall'] < 0.35)
+            det = rap | np.full(N, p['zfall'] < 0.35)  # lenta la cubre entera
         print('%-22s %7.0f%% %12.3f %13.0f%%' % (name, 100*fr.mean(), zerr, 100*det.mean()))
 
     # IMU muneca: agitar brazo vs caida (sim parametrico, 100 Hz)

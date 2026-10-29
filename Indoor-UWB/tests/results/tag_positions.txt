@@ -1,6 +1,10 @@
+POSICION DEL TAG: sombra de cuerpo, error z y deteccion de caida (lote 34;
+re-medido lote 44 con el SISTEMA vigente: regla rapida vz<-0.65 + regla
+lenta z sostenida, lotes 36/36b) [SIM geometrico]
+
 posicion               LOS ancl    z err (m)    detec caida
 cintura (clip)              63%        0.205           100%
-muneca (pulsera)            86%        0.077             3%
+muneca (pulsera)            86%        0.077            16%
 pecho (arnes)               63%        0.205           100%
 espalda alta (chaleco)      63%        0.205           100%
 tobillo/espinillera        100%        0.000             0%
