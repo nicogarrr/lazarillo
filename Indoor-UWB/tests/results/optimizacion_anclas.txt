@@ -1,0 +1,55 @@
+== OPTIMIZACION DE POSICION DE ANCLAS (x,y,z) - busqueda CRLB + firmware real ==
+Metodo: criba CRLB vectorizada (500 layouts aleatorios por N, FIM con sigma por
+enlace calibrada de CSV: 6 cm + crecimiento con distancia + inflacion NLOS;
+rejilla de tag 12x8x3 alturas 0.2/1.2/1.8 m + peor-caso pierde-1-ancla) ->
+refinado local x2 rondas -> finalistas evaluados con el solver REAL del
+firmware actual (WLSQ 8-arg + GN + filtros adaptativos lote 4) en 4 situaciones
+con ruido calibrado. Robustez: peor caso perdiendo 1 ancla, evaluado con
+firmware real para los 2 mejores de cada N. Restricciones: x[0,10.6] y[0,6.35]
+z[0.1,2.5], separacion minima 1 m. Score = RMSEz medio + 0.25*CEP95 + penal.
+fix<0.98 + 0.5*peor-1-ancla. [medido]
+
+== Baseline: config ACTUAL de Nico (6 anclas 0.8/1.8 en paredes) ==
+score=1.405 | z RMSE: estatico 0.324 / paseo 0.365 / futsal 0.476 / residencia 0.359
+fix=1.00 (0.88 futsal) | peor-1-ancla z=1.262 (se desploma)
+
+== Ganadores por N ==
+N=4 : score=5.53 - NO recomendable: z OK (0.10-0.18) pero fix=0.88 y perder
+      1 ancla = sin fix (3 anclas no resuelven). Fragil por construccion.
+N=6 : score=0.449 | z 0.127/0.151/0.186/0.160 | fix 0.96-1.00 | peor-1 z=0.311
+      A1(1.47,3.99,1.58) A2(3.23,2.38,0.19) A3(8.22,1.31,0.54)
+      A4(3.64,1.36,2.32) A5(10.18,4.13,2.19) A6(4.00,0.18,2.36)
+N=8 : score=0.233 | z 0.054/0.130/0.182/0.106 | fix 0.99-1.00 | peor-1 z=0.106
+      A1(3.71,2.10,2.49) A2(1.13,1.19,2.13) A3(8.08,4.38,0.14) A4(1.57,5.06,0.26)
+      A5(6.38,2.14,1.00) A6(5.35,5.11,2.50) A7(8.64,4.16,2.13) A8(1.26,2.92,2.46)
+N=12: score=0.200 | z 0.043/0.139/0.157/0.130 | fix 1.00 | peor-1 z=0.055
+
+== Ganancia vs baseline (misma metrica, mismo ruido, solver real) ==
+N=6 optima: score 1.405 -> 0.449 (3.1x); z futsal 0.476 -> 0.186 (2.6x);
+  robustez peor-1-ancla 1.262 -> 0.311 (4x). SIN anadir anclas.
+N=8 optima: score 0.233 (6x); peor-1 0.106 (12x). Sweet spot coste/precision:
+  de N=8 a N=12 solo se gana 0.03 de score por +50% de hardware.
+
+== VALIDACION EN EMULADOR FULL-STACK (ancla+tag reales, canal calibrado CSV) ==
+Layout ganador N=6 inyectado en el sketch (temporal), mismas semillas que el
+baseline de emulador_escenarios.txt [medido]:
+  S1 estatico: RMSEz 0.228 -> 0.013 (17x), zbias -0.209 -> -0.005, fix 1.00
+  S2 paseo:    RMSEz 0.218 -> 0.090 (2.4x), CEP95 0.185 -> 0.176
+  S3 futsal:   RMSEz 0.224 -> 0.110 (2x), CEP95 0.843 -> 0.851 (xy = lag TDMA,
+               no mejorable por geometria)
+  S4 NLOS:     RMSEz 0.198 -> 0.139 (1.4x), fix 0.94 -> 0.97
+Nota: E6 del emulador falla con el layout nuevo porque su asercion esta
+calibrada a la prediccion de la geometria ANTIGUA (espera RMSEz ~0.24 y mide
+0.028): es una asercion especifica de layout, no una regresion.
+
+== Hipotesis y limites ==
+[hipotesis] Las posiciones optimas caen EN EL INTERIOR de la sala (no solo
+paredes): requieren techo (z~2.4-2.5) o tripodes/pies (z~0.2-0.6). La
+viabilidad de montaje es decision de Nico; si solo paredes, reoptimizar con
+restriccion de perimetro (soporte en el script: acotar x/y a bordes).
+[hipotesis] La criba CRLB usa sigma efectiva con inflacion NLOS aproximada;
+el ranking final es con firmware real, asi que el efecto es menor.
+[medido] Toda cifra de las tablas es simulacion/emulacion con ruido y sesgos
+calibrados de los CSV reales; SIMULADO != REAL: los sesgos por ancla se
+muestrearon U(-0.15,0.15) (rango observado en captura 124316), no medidos en
+la instalacion nueva.
