@@ -1,0 +1,96 @@
+# Resumen de validación (lotes 9-26) — qué está medido, qué es sim y qué es leído
+
+Documento único para el TFG. Etiquetas:
+**[medido emu]** = emulador full-stack con el firmware real de tag y anclas (canal simulado calibrado con CSVs reales de Nico).
+**[medido real]** = datos reales (CSVs UWB de Nico / dataset WiFall ESP32-CSI real).
+**[medido sim]** = simulador de canal CSI/OFDM (modelo, no datos).
+**[leído]** = fuente externa verificada (datasheet, repo, paper) sin ejecución propia.
+**[calculado]** = aritmética sobre los anteriores. **Sin hardware nuevo: nada medido en banco físico.**
+
+Fuentes de ruido/bias UWB: CSVs reales de Nico (bias por ancla ±0.10-0.45 m, σ≈5-6 cm tras quitar bias) [medido real, tests/results/calibracion_csv.txt].
+
+## 1. UWB — localización
+
+| Resultado | Cifra | Etiqueta |
+|---|---|---|
+| Exactitud del emulador (sin ruido) | error <1 cm; ruido inyectado σ=5.2 cm recuperado; bias/deriva/dropout correctos | [medido emu] emulador_dw3000.txt |
+| Estático (6 anclas, config Nico) | CEP95 0.050 m, z RMSE 0.223 m (zbias -0.21) | [medido emu] emulador_escenarios.txt |
+| Paseo 1.2 m/s | CEP95 0.185 m, z RMSE 0.218 m | [medido emu] |
+| Config actual (6 anclas 0.8/1.8 paredes) | z RMSE 0.32-0.48 m; perder 1 ancla → z se desploma a 1.26 m | [medido emu] optimizacion_anclas.txt |
+| Layout optimizado N=6 | z RMSE 0.13-0.19 m, fix 0.96-1.00, peor-1-ancla 0.31 m | [medido emu] |
+| Layout optimizado N=8 | z RMSE 0.05-0.18 m, peor-1-ancla 0.11 m (coordenadas en optimizacion_anclas.txt) | [medido emu] |
+| N=4 anclas | NO recomendable: fix 0.88 y perder 1 = sin fix | [medido emu] |
+| Autocalibración ancla-ancla (MDS+LM) | con retardo de antena calibrado: RMSE anclas 0.056 m (MEJOR que medir a mano ±0.05→0.197 m CEP95); sin calibrar antena: 2.10 m inservible | [medido sim] anchor_autocal.txt |
+| Calibración retardo de antena (método OLS tipo ALADIn) | RMSE 0.0014 m con N≥3 posiciones conocidas | [medido sim] (método [leído] github.com/ds-kiel/aladin-uwb, MIT) |
+| Bias domina z | sesgos ±0.1-0.45 m se proyectan a z ~4.5× más que a xy en la geometría actual | [medido real+sim] z_bias_analysis.txt |
+| Casa entera + roaming (12 anclas, 4 hab) | límites de suavizado estaban cableados a la sala (bias silencioso 0.54 m) → corregido derivándolos de anchorsPos (applySoftLimits, PR #22: cero config por despliegue, idénticos en la sala actual); el colapso de fixes cerca de ancla era causado por el peso 1/d², ya inexistente en main (pesos uniformes desde #17): medido neutro con/sin exclusión <1 m (anchor_house.txt addendum), no aplicado | [medido sim] anchor_house.txt (modelo de pared [teoría], pendiente medir en casa real) |
+
+## 2. TDMA multi-tag [medido emu] emulador_multitag.txt
+
+Ciclo = N_tags × slot. Firmware actual: slot 33 ms, NUM_TAGS=2.
+
+| Caso | Config | Hz/tag | CEP95 sprint | Veredicto |
+|---|---|---|---|---|
+| Casa-mayores | 5 tags, 33 ms | 6.1 Hz | 1.93 m (solo en sprints; casa no hay sprints) | BASTA tal cual |
+| Deporte 1 equipo | 4-6 tags, 16 ms | 10.4-15.6 Hz | 0.82-1.17 m | RECOMENDADO (slot 16 ms + NUM_TAGS=6) |
+| Deporte mínimo | 4-6 tags, 33 ms | 5.1-7.6 Hz | 1.57-2.30 m | usable MVP |
+| 10+ tags, 33 ms | 3.3 Hz | 3.7-4.7 m | inservible en sprints |
+| Slot 8 ms | 20-31 Hz | 0.48-0.82 m | aire 75% ocupado: justo en HW real [hipótesis despliegue] |
+
+## 3. WiFi CSI (tipo RuView) — vitales
+
+Simulador propio (OFDM 52 SC, humano = reflector puntual, SOLO ruido térmico → optimista para señales ~1 mm) [medido sim] csi_vitals.txt:
+
+| Función | Sim dice | Validación con datos REALES (WiFall, 928 clips ESP32, 10 personas) |
+|---|---|---|
+| Respiración | útil hasta ~5 m LOS/pladur | NO EVALUABLE: clips de 3 s (resolución FFT 19.9 rpm); respiración necesita ≥30 s |
+| Presencia estática | LOS 10/10 a 1-3 m | sin clips de habitación vacía en WiFall |
+| Caída (umbrales) | LOS 10/10 a 1 m, 6/10 a 3 m | 0/15: umbrales del sim NO transfieren a CSI real [medido real] csi_real_wifall.txt |
+| Pulso / tras-pared lejano / fases de sueño | sim dice posible | RECHAZADO para producción: modelo demasiado optimista (sin ruido de fase/AGC/jitter ESP32) |
+
+Separación real caída-vs-resto (LOSO 10 personas, archivo completo) [medido real] ml_fall_wifall.txt:
+- Umbrales del sim: 0/15.
+- kNN (52 varianzas): balanced-acc 72.6%.
+- RandomForest (features archivo): sens 78.0% / espec 73.1% (balanced 75.5%) ← mejor módulo propio.
+- CNN pequeña (ventanas 1-s): 48.7% (etiquetas de ventana ruidosas).
+- KNN-MMD (paper WiFall, ~95%) [leído, NO reproducido]: su pipeline (ResNet18+MK-MMD few-shot) ejecutado parcialmente en sandbox; entrenamiento completo ~25 min CPU, pendiente de VM.
+
+## 4. Fusión UWB+CSI — caídas [medido emu UWB + medido sim CSI] fusion_uwb_csi.txt
+
+Detector UWB (vz<-0.8 m/s + z_post<0.35 m + quietud xy 3 s), firmware real:
+- Caída: TP 5/6, latencia 1.0 s (límite: suavizado Kalman de z).
+- Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
+- Tag soltado: 6/6 FP ← único punto ciego.
+Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía) → FP tag-soltado 6/6 → 0/6.
+Alarma rápida UWB (~1 s), confirmación definitiva CSI (≤30 s). Pendiente: presencia-CSI-en-suelo con datos reales.
+
+## 5. Autonomía y carga [calculado: aire UWB medido emu + corrientes [leído] Espressif/Qorvo] power_light_sleep.txt
+
+- Actual (modem-sleep): ~21.7 mA → LiPo 1000 mAh ≈ 46 h.
+- Light-sleep DTIM10: ~8.7 mA → ~4.8 días [hipótesis firmware].
+- TDoA blink (sin WiFi en tag): ~0.3 mA → 4-6 meses [hipótesis arquitectura].
+- Carga RF (Powercast 3 W EIRP → 40 µW @10 m [leído]): 1750× insuficiente; en España 868 MHz ≤25 mW ERP (ERC/REC 70-03 [leído]) → INVIABLE.
+- Qi: no es "a distancia", pero SÍ es la solución práctica (dock petos/pulseras).
+
+## 6. Repos: qué nos vale (URLs verificadas 2026-10-29)
+
+| Repo | Aporta | Probado | Veredicto (licencia) |
+|---|---|---|---|
+| huggingface.co/datasets/RS2002/WiFall | CSI ESP32 real etiquetado (caídas, 10 personas) | descargado y ejecutado contra nuestros detectores | COGER (dataset validación) |
+| github.com/espressif/esp-csi (1724★, Apache-2.0, activo) | SDK oficial captura CSI + ejemplos radar | API verificada | COGER (Apache-2.0, copiable) |
+| github.com/StevenMHernandez/ESP32-CSI-Tool (578★, MIT) | toolkit captura CSI estándar (formato CSV que usa WiFall) | repo verificado | COGER/IDEA (MIT) |
+| github.com/ds-kiel/aladin-uwb (1★, MIT) | OLS retardo de antena sin geometría | método ejecutado en nuestro sim (RMSE 0.0014 m) | COGER método (MIT) |
+| github.com/decargroup/uwb_calibration (32★, MIT) | splines potencia→bias | código leído a fondo | IDEA adoptada (MIT) |
+| github.com/RS2002/KNN-MMD (16★, SIN LICENCIA) | ~95% caídas cross-persona (paper TMC 2025) | pipeline ejecutado hasta preproceso; entrenamiento pendiente VM | IDEA, NO copiable (sin licencia) |
+| github.com/Makerfabs/Makerfabs-ESP32-UWB-DW3000 (177★, SIN LICENCIA) | librería del hardware de Nico | inspeccionada | IDEA/dependencia, NO copiable |
+| github.com/realzoulou/esphome-uwb-dw3000 (25★, Apache-2.0) | puente ESPHome/Home Assistant | repo verificado | IDEA (Apache-2.0) |
+| github.com/ruvnet/RuView (101k★, MIT) | arquitectura pipeline vitales CSI | auditado: principio real, cifras sin validar | IDEA arquitectura; números NO citables |
+| github.com/thotro/arduino-dw1000 (575★, Apache-2.0, parado 2024) | driver DW1000 clásico | verificado | DESCARTAR (DW1000≠DW3000) |
+
+## 7. Lo que NO está validado (honesto)
+
+1. Todo lo medido en emu/sim depende del canal simulado: calibrado con CSVs reales de UWB, pero no sustituye banco físico.
+2. Respiración/presencia CSI real: sin dataset abierto con clips ≥30 s + habitación vacía; WiFall no cubre respiración.
+3. Modelo de paredes UWB (casa entera): teoría +0.25 m/pared, pendiente medir en casa real.
+4. Consumo real del tag: calculado sobre datasheets, no medido en banco.
+5. KNN-MMD ~95%: leído del paper, no reproducido (falta VM/cómputo).
