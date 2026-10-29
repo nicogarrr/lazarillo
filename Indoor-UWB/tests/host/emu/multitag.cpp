@@ -267,14 +267,14 @@ int main() {
   const char* names[3] = {"futsal", "residencia", "tienda"};
   for (int kind = 0; kind < 3; kind++) {
     printf("--- %s ---\n", names[kind]);
-    for (int n : {6, 8, 12}) {
+    for (int n : {10, 12, 14}) {
       for (long slot : {8, 16, 33}) {
         run_config(names[kind], kind, n, slot, true, 500 + kind * 100 + n * 10 + slot, 60);
       }
     }
     // desalineado: peor caso (fases al azar, p.ej. sin SNTP)
-    run_config(names[kind], kind, 8, 33, false, 977, 60);
-    run_config(names[kind], kind, 12, 33, false, 978, 60);
+    run_config(names[kind], kind, 12, 33, false, 977, 60);
+    run_config(names[kind], kind, 14, 33, false, 978, 60);
     printf("\n");
   }
   printf("=== FIN BARRIDO ===\n");
