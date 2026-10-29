@@ -19,12 +19,14 @@ def detrend(v, k=21):
 fp = sys.argv[1]
 rows = list(csv.reader(open(fp)))
 hdr = rows[0]
-na = (len(hdr) - 3)
+# anclas = columnas anchor_*_dist (robusto al orden/numero de columnas)
+acols = [i for i,h in enumerate(hdr) if 'anchor' in h.lower() and 'dist' in h.lower()]
+na = len(acols)
 data = [r for r in rows[1:] if len(r) == len(hdr)]
 print(f"# {fp}: {len(data)} filas, {na} anclas")
 out = {}
 for a in range(na):
-    v = np.array([float(r[3+a]) for r in data])
+    v = np.array([float(r[acols[a]]) for r in data])
     nz = v > 0.01
     p_cero = 1 - nz.mean()
     if nz.sum() < 50:
