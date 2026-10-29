@@ -109,7 +109,13 @@ void initializeDW3000() {
   // here without a calibration run - and keep TX/RX policy identical across
   // all 6 anchors and the tags.
 
-  DW3000.init();
+  if (!DW3000.init()) {
+    // Bounded init reported no IDLE: same recovery policy as the other radio
+    // faults in this function (back off, then reboot).
+    Serial.println("[ERROR] DW3000 init: IDLE nunca alcanzado. Restarting in 10 s...");
+    delay(10000);
+    ESP.restart();
+  }
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
