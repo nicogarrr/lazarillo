@@ -72,7 +72,9 @@ int main() {
     CHECK(isPlausibleDistance(5.0f), "dist: 5 m accepted");
     CHECK(isPlausibleDistance(12.4f), "dist: room diagonal accepted");
     CHECK(isPlausibleDistance(29.9f), "dist: 29.9 m accepted");
-    CHECK(!isPlausibleDistance(30.0f), "dist: 30 m rejected");
+    CHECK(isPlausibleDistance(45.0f), "dist: 45 m accepted (campo 40x20 esquina-ancla)");
+    CHECK(isPlausibleDistance(59.9f), "dist: 59.9 m accepted");
+    CHECK(!isPlausibleDistance(60.0f), "dist: 60 m rejected");
     CHECK(!isPlausibleDistance(300.0f), "dist: 300 m rejected");
     CHECK(!isPlausibleDistance(NAN), "dist: NaN rejected");
     CHECK(!isPlausibleDistance(INFINITY), "dist: inf rejected");

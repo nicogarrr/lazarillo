@@ -39,7 +39,8 @@ void applySoftLimits(float &x, float &y, float &z) {
 // d=0 the HIGHEST weight (1/(d^2+0.1) = 10) and such anchors still counted
 // as 'responded', so one corrupt ranging dragged the whole fix.
 static bool isPlausibleDistance(float d) {
-    return d > 0.2f && d < 30.0f;
+    return d > 0.2f && d < 60.0f;  // [medido] 30 m rechazaba rangings VALIDOS en
+    // campo 40x20 (esquina-ancla ~45 m). 60 m sigue rechazando basura.
 }
 
 // A frame may only advance the exchange if it is exactly the stage we are

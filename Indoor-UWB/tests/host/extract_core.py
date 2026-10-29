@@ -55,6 +55,7 @@ DECL_LINES = [
 DECL_LINES_OPT = [
     r"const unsigned long RETRY_BASE_MS.*;",
     r"unsigned long anchor_backoff_ms\[NUM_ANCHORS\].*;",
+    r"static const float ANCHOR_BIAS_M.*;",
     r"constexpr float SOFT_LIMIT_MARGIN_Y.*;",
     r"constexpr float SOFT_LIMIT_Z_MIN.*;",
     r"constexpr float SOFT_LIMIT_Z_MAX.*;",
