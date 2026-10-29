@@ -1,0 +1,108 @@
+=== CASA COMPLETA + ROAMING + SELECCION DE ANCLAS (tests/sim/anchor_house.py) ===
+[pregunta de Nico: seleccion dinamica de anclas, cobertura de 8, casa entera]
+
+MODELO [simulado]: casa 12x8 m, 4 habitaciones, paredes de pladur con puertas.
+12 anclas (3/habitacion, alturas 2.2/2.2/0.4 m). Modelo de pared [teoria,
+PENDIENTE medir en casa real]: por pared cruzada +0.25 m de bias (+-0.15),
+RSSI -8 dB, 15%/pared de no-respuesta. La trayectoria recorre las 4
+habitaciones por las puertas a 1.0 m/s, z=1.2 m, 300 s, ciclo 33 ms.
+Estrategias: ALL (firmware actual: todas las que responden), NEAR6 (6 mas
+cercanas por distancia estimada, sonda a todas cada 30 ciclos), _D1 =
+excluir del solver anclas a <1 m (ahora integrado en firmware, ver fix 2).
+
+*** HALLAZGO 1 [medido]: los limites del suavizado estan cableados a la
+habitacion 10.6x6.35 (x > 10.6f, y > 6.40f). En una casa COMPRIMEN
+posiciones reales: bias constante 0.54 m medido con el tag a y=7.
+-> Cambio necesario: limites configurables por despliegue (constantes por
+   sketch o provision), no cableados.
+
+*** HALLAZGO 2 [medido]: CAIDA DEL FIX AL PASAR JUNTO A UN ANCLA.
+En (9,7), a 0.94 m del ancla A12, con paredes: fix=0.03. Quitando A12: 0.97.
+Causa: el peso 1/(d^2+0.1) del WLSQ/GN hace dominar al ancla cercana ~25x
+sobre las lejanas; con las lejanas sesgadas por paredes el sistema queda
+inconsistente y el solver rechaza justo cuando pasas junto a un ancla.
+La zona muerta llega hasta ~1.4-2 m. El tope RSSI (-55/-60) no hace nada
+(domina el termino 1/d^2, no el RSSI). Un piso de 3 m en el peso lo arregla
+del todo pero rompe T8 (fuzz: soluciones >46 m con distancias basura
+aleatorias, 7/20000) y empeora CEP95 un 8%.
+
+FIX IMPLEMENTADO (los dos a la vez, en WLSQ y GN):
+  (a) piso de 2 m en el termino de distancia del peso: dd = max(d, 2 m).
+  (b) exclusion del solver de anclas a <1 m (siguen polleadas: presencia).
+Resultados [medido, casa 12 anclas, 300 s, 4 habitaciones]:
+  punto (9,7):  fix 0.03 -> 0.96 ;  (8,7): 0.40 -> 0.94
+  casa global:  fix 0.79 -> 0.83 ; transiciones 0.89 -> 0.91
+  habitacion peor (SEN, tras 2 paredes): 0.47 -> 0.57
+
+REGRESION [medido, escenarios estandar habitacion, mismos seeds]:
+  S1 estatico: IDENTICO (fix 1.00, RMSE 0.016/0.035/0.228, CEP95 0.052)
+  S2 paseo:    fix 0.96 -> 1.00, conv 3.5s -> 0.1s   (el paseo pasa a <2 m
+               de anclas: era el MISMO bug, no exclusivo de casas)
+  S3 futsal:   IDENTICO
+  S4 NLOS:     fix 0.94 -> 1.00, conv 3.5s -> 0.1s, RMSE igual o mejor
+  S5 ancla caida: fix 0.94 -> 1.00, conv 3.6s -> 0.1s
+  S6 deriva:   fix 0.94 -> 1.00
+  S7 burst:    0.20 -> 0.21 ; S7b: 0.90 -> 0.95 ; S7c blackout: 0.77 -> 0.83
+  Montecarlo: S1 std identico (0.027/0.028/0.184); S4 RMSE_xy 0.172->0.163
+  Selftest T1-T9: TODO PASS (T8 fuzz 20000 ciclos: 0 fallos)
+  Emulador E1-E6: TODOS OK (E6 identico: 120/150, 0.050/0.022/0.246)
+
+*** ROAMING / SELECCION DINAMICA (pregunta principal) [medido]:
+  NEAR6 (6 mas cercanas activas) vs ALL en la casa entera, con el fix:
+    fix 0.83 = 0.83 ; CEP95 0.580 vs 0.589 (NEAR6 ligeramente MEJOR) ;
+    RMSE_xy 0.297 vs 0.303 ; activas 5.5 vs 6.3.
+  -> La seleccion dinamica NO pierde precision: es neutra en casa y
+     ligeramente mejor en CEP95 (descarta anclas malas por detras de pared).
+     Su valor real es ESCALABILIDAD (aire/potencia), ver TDMA abajo.
+  Regla dinamica que funciona: proximidad geometrica + sonda periodica a
+  todas (cada 30 ciclos) para redescubrir. El skip actual del firmware no
+  sirve tal cual: no distingue "no polleada" de "fallo de ranging".
+
+*** TDMA / LATENCIA [medido en firmware + teoria airtime]:
+  Ciclo actual: 66 ms = 2 tags x slot 33 ms (constantes del sketch).
+  Cada tag pollea TODAS las anclas dentro de SU slot (~1-2 ms de aire por
+  ancla, 4 tramas): 12 anclas ~12-24 ms -> CABE en el slot.
+  -> Mas anclas NO suben la latencia por ciclo (la fija el numero de TAGS
+     por slots, no de anclas). Anadir anclas solo cuesta aire/potencia
+     dentro del slot, hasta ~16-25 anclas por slot.
+  -> En una casa con >20 anclas, el subset dinamico pasa de opcional a
+     NECESARIO por presupuesto de aire. Con 12, hoy es ahorro, no latencia.
+
+*** COBERTURA [teoria CRLB, sigma=0.06, SIN paredes ni sesgos]:
+  Futsal 40x20, 8 anclas perimetrales (esquinas + medios, alturas 0.5/2.5):
+    sigma_xy mediana 0.050 m, p95 0.067, peor punto 0.079; 100% del campo <0.15.
+  Habitacion 10.6x6.35, ganador N=8 (lote 9):
+    sigma_xy mediana 0.054, p95 0.081, peor 0.111 (bordes/esquinas).
+  -> 8 anclas bien puestas cubren bien las dos escalas EN LOS. La cobertura
+     real se degrada por sesgos/paredes (Hallazgos 1-2), no por geometria.
+
+*** QUE HACE FALTA EN FIRMWARE PARA LA CASA (lista) [teoria diseno]:
+  1. Limites del suavizado configurables (Hallazgo 1) - bloqueante real.
+  2. Fix peso/exclusion (este lote) - ya hecho.
+  3. Roaming: pollear subset activo por proximidad + sonda cada N ciclos +
+     skip con exencion "no polleada != fallo" - aprox. un dia de trabajo.
+  4. Sincronizacion inter-habitacion: NO hace falta red de anclas; el tag
+     lleva el reloj y el filtro. Las anclas solo responden (ya lo hacen).
+     Handoff = el propio subset dinamico. Sin cambio de protocolo de ancla.
+
+*** ADDENDUM [medido en main 21a75a2e, Instinct 2026-10-29]: EL FIX DE PESO
+NO APLICA EN MAIN. La causa raiz del Hallazgo 2 (peso 1/d^2 domina x25) ya no
+existe: main lleva pesos uniformes WLSQ+GN desde el PR #17 (medido en
+capturas reales: sin correlacion sigma-RSSI/dist, R2=0.04). A/B sobre este
+main con este mismo sim (300 s, seed 42):
+  casa global ALL: fix 0.95 = 0.95; CEP95 0.747 (con excl) vs 0.749 (sin)
+  por habitacion: diferencias <=0.02 en ambos sentidos (ruido)
+  -> la caida de fix junto a ancla NO se reproduce con pesos uniformes.
+A/B situaciones estandar (anchor_sweep_situaciones, 90 s/celda):
+  identico en estatico/paseo/residencia; en futsal la exclusion <1 m PIERDE
+  RMSEz (N=8: 0.404 vs 0.382; N=12: 0.254 vs 0.212) y en N=4 baja el fix
+  (0.68 vs 0.81): la ancla cercana aporta la mejor geometria vertical.
+  -> en main la exclusion es neutra en casa y ligeramente negativa en sala.
+DECISION: se mergea el estudio (este sim + resultados) SIN el cambio de
+firmware (ni piso 2 m - no hay termino 1/d^2 que acotar - ni exclusion <1 m).
+Si algun dia se reintroduce ponderacion por distancia, reaplicar el fix del
+lote 14 tal cual (piso 2 m + exclusion <1 m): en base ponderada esta medido
+que arregla la caida (0.03 -> 0.96).
+PENDIENTE REAL del estudio para main: Hallazgo 1 (smooth limits cableados a
+10.6x6.35 comprimen en casa: parametrizar por despliegue) y roaming por
+proximidad + sonda (valor: escalabilidad de aire >20 anclas, no precision).
