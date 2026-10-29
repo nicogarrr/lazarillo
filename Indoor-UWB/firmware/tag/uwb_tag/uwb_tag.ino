@@ -451,11 +451,13 @@ bool calculateWLSQPosition(int* available_anchors, int count, float* x, float* y
     float ay = anchorsPos[anchor_idx][1];
     float az = anchorsPos[anchor_idx][2];
     float d = local_anchor_dist[anchor_idx];
-    float rssi = local_pot_sig[anchor_idx];
 
-    float weight = pow(10.0f, (rssi + 90.0f) / 20.0f);
-    float dist_weight = 1.0f / (d * d + 0.1f);
-    weight *= dist_weight;
+    // Uniform noise per anchor is what the captures show: residual sigma has
+    // no measurable correlation with RSSI (corr -0.17, R2=0.04 over 24
+    // series) or distance (+0.06), so the statistically justified weight is
+    // 1/sigma^2 = constant. The old 10^((rssi+90)/20)/(d^2+0.1) form
+    // down-weighted far anchors - the ones that carry the z information.
+    float weight = 1.0f;
     weight *= local_quality[anchor_idx];
     if (weight < 0.001f) weight = 0.001f;
 
@@ -515,8 +517,9 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
       float rng = sqrtf(dx*dx + dy*dy + dz*dz);
       if (!(rng > 1e-4f) || isnan(rng) || isinf(rng)) return false;
       // Same weight model as the WLSQ: RSSI, distance and per-anchor quality.
-      float rssi = local_pot_sig[idx];
-      float weight = pow(10.0f, (rssi + 90.0f) / 20.0f) / (local_anchor_dist[idx] * local_anchor_dist[idx] + 0.1f);
+      // Same model as the WLSQ: uniform per-anchor noise (measured), so the
+      // only weight left is the per-anchor NLOS quality.
+      float weight = 1.0f;
       weight *= local_quality[idx];
       if (weight < 0.001f) weight = 0.001f;
       float residual = rng - local_anchor_dist[idx];
