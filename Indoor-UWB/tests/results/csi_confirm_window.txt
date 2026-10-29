@@ -20,3 +20,24 @@ anterior de "confirmacion <=30 s" queda como cota conservadora: la ventana
 medida suficiente es ~200 paquetes.
 LOSO colapsa en TODA ventana (27-33% pooled; lote 31 por usuario: U06 55.4%,
 U23 44.8%): la confirmacion hay que entrenarla in-situ, no transfere.
+
+VENTANA MINIMA PARA DETECCION DE CAIDA CSI (lote 39) [medido real]
+Datos: CSI-Bench FallDetection, 758 sesiones reales (400 Fall / 358 Nonfall,
+17 usuarios, 6 entornos, 500 paquetes x 232 subportadoras).
+Mismo metodo (15 features + RF):
+
+  W=50    CV5 74.1%   LOSO 73.0%
+  W=100   CV5 78.1%   LOSO 77.4%
+  W=200   CV5 81.5%   LOSO 80.2%
+  W=300   CV5 85.0%   LOSO 83.6%
+  W=400   CV5 85.8%   LOSO 85.2%
+  W=500   CV5 85.8%   LOSO 84.8%
+
+CONCLUSION: al contrario que la respiracion (techo ~200 paquetes), la caida
+CSI necesita el clip CASI completo: techo en ~400 paquetes (85.2% LOSO,
+consistente con el 84.1% del lote 31 a 500). La firma de caida es temporal
+(pre/durante/post) y truncarla destruye informacion. Implicacion para la
+fusion: la via CSI-ML de caida NO es alarma rapida (necesita capturar el
+evento completo, varios segundos); la alarma rapida es UWB (~0.7 s) y el
+CSI-ML queda como veredicto posterior. OJO: aqui LOSO aguanta (85%) porque
+hay 17 usuarios y la firma de caida es mas universal que la respiracion.
