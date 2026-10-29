@@ -78,7 +78,7 @@ class EmuRadio {
     return 0;
   }
   bool ds_sendFrame(int stage);      // definida tras Channel
-  void ds_sendRTInfo(int r, int q);  // idem
+  bool ds_sendRTInfo(int r, int q);  // idem
   int getRawClockOffset() { return last_peer_ppm; }
   int last_peer_ppm = 0;
   // formula DS-TWR (APS013) como la libreria
@@ -173,10 +173,11 @@ inline bool EmuRadio::ds_sendFrame(int stage) {
   ch->transmit(node_id, f);
   return true;
 }
-inline void EmuRadio::ds_sendRTInfo(int r, int q) {
+inline bool EmuRadio::ds_sendRTInfo(int r, int q) {
   t_tx_local = (double)localNow(ch->now);
   Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q;
   ch->transmit(node_id, f);
+  return true; // el emulador no modela fallo de TX-done; la perdida la decide el canal
 }
 
 } // namespace net

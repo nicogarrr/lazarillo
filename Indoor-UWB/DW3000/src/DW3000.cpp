@@ -372,7 +372,7 @@ bool DW3000Class::ds_sendFrame(int stage) {
  @param t_roundB The time that it took between chip B (this chip) sending an answer and getting a response (rx2 - tx1)
  @param t_replyB The time that the chip took to process the received frame (tx1 - rx1)
 */
-void DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
+bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     setMode(1);
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
@@ -383,6 +383,14 @@ void DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     setFrameLength(12);
 
     TXInstantRX();
+
+    for (int i = 0; i < 50; i++) {
+        if (sentFrameSucc()) {
+            return true;
+        }
+    };
+    Serial.println("[ERROR] Could not send RTInfo frame successfully!");
+    return false;
 }
 
 /*
