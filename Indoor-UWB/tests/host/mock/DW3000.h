@@ -25,6 +25,7 @@ struct MockDW3000Class {
     int sendFrame_calls = 0;
     int last_sent_stage = -1;
     bool send_ok = true;            // set false to simulate TX never completing
+    bool sendRTInfo_ok = true;        // idem for the final RTInfo frame
     bool sendRTInfo_called = false;
     int last_t_roundB = -1, last_t_replyB = -1;
     int standardRX_calls = 0;
@@ -59,7 +60,7 @@ struct MockDW3000Class {
     int getSenderID() { return 0; }
     void ds_sendErrorFrame() { errorFrames_sent++; }
     bool ds_sendFrame(int stage) { sendFrame_calls++; last_sent_stage = stage; return send_ok; }
-    void ds_sendRTInfo(int a, int b) { sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b; }
+    bool ds_sendRTInfo(int a, int b) { sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b; return sendRTInfo_ok; }
     unsigned long long readRXTimestamp() { return (unsigned long long)rx_timestamp; }
     unsigned long long readTXTimestamp() { return (unsigned long long)tx_timestamp; }
 

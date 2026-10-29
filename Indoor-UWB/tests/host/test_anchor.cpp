@@ -133,6 +133,21 @@ int main() {
     fresh(1000);
     CHECK(SPI.frequency == 8000000, "spi: 8 MHz configured");
 
+    // ---- Case 8: failed RTInfo TX must NOT count as success ----
+    fresh(1000);
+    unsigned long act0 = lastSuccessfulActivityTime; // setup() avanza mock_millis via delay()
+    DW3000.sendRTInfo_ok = false;        // final TX never completes on air
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();                      // stage 1 OK (send_ok still true)
+    DW3000.inject({1, 5, 3, false});
+    DW3000.rx_timestamp = 3000000;
+    loop(); loop();                      // stage 3 tries RTInfo, fails
+    CHECK(DW3000.sendRTInfo_called, "rtfail: RT info attempted");
+    CHECK(stats.successful_responses == 0, "rtfail: NOT counted as success");
+    CHECK(stats.error_frames == 1, "rtfail: counted as error");
+    CHECK(curr_stage == 0, "rtfail: back to listening");
+    CHECK(lastSuccessfulActivityTime == act0, "rtfail: activity clock not refreshed");
+
     // ---- Case 8: dead radio at boot backs off 10 s before restarting ----
     DW3000.reset(); ESP.restarted = false; mock_millis = 1000;
     DW3000.idle_ok = false;

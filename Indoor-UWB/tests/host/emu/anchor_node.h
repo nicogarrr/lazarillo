@@ -202,8 +202,15 @@ void handleStage3_SendInfo() {
     return;
   }
 
-  // Send timing information
-  radio.ds_sendRTInfo(t_roundB, t_replyB);
+  // Send timing information. Check the TX like stage 1 does: a failed final
+  // TX used to count as a successful response (inflated stats) and refreshed
+  // the activity clock, delaying the silence recovery by one exchange.
+  if (!radio.ds_sendRTInfo(t_roundB, t_replyB)) {
+    ser.println("[ERROR] RTInfo TX failed, dropping exchange");
+    stats.error_frames++;
+    resetToStage0();
+    return;
+  }
   
   // Transaction completed successfully
   stats.successful_responses++;
