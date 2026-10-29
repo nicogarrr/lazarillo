@@ -26,10 +26,10 @@ S6 drift BEFORE                    fix=0.95 RMSE=(0.120,0.090,0.184) CEP95=0.243
 S6 drift AFTER                     fix=1.00 RMSE=(0.080,0.063,0.135) CEP95=0.165 zbias=-0.121 conv=0.1s lat=66ms tx=21840 col=0 drop=0
 
 --- S7 rafagas de perdida (Markov p_bad=0.05, stay 0.9), 60 s ---
-S7 burst(0.05) BEFORE              fix=0.01 RMSE=(0.595,0.433,0.756) CEP95=0.595 zbias=-0.634 conv=0.3s lat=1644ms tx=4233 col=0 drop=4141
-S7 burst(0.05) AFTER               fix=0.23 RMSE=(0.190,0.172,0.471) CEP95=0.444 zbias=-0.074 conv=0.1s lat=294ms tx=11178 col=0 drop=10735
-S7b burst(0.01) BEFORE             fix=0.45 RMSE=(0.193,0.254,0.470) CEP95=0.514 zbias=-0.150 conv=-0.0s lat=146ms tx=13302 col=0 drop=2378
-S7b burst(0.01) AFTER              fix=0.96 RMSE=(0.097,0.086,0.261) CEP95=0.173 zbias=-0.124 conv=0.1s lat=69ms tx=19966 col=0 drop=3587
+S7 burst(0.05) BEFORE              fix=0.01 RMSE=(0.604,0.429,0.142) CEP95=0.599 zbias=-0.142 conv=0.3s lat=1644ms tx=4233 col=0 drop=4141
+S7 burst(0.05) AFTER               fix=0.23 RMSE=(0.190,0.172,0.444) CEP95=0.447 zbias=-0.028 conv=0.1s lat=294ms tx=11178 col=0 drop=10735
+S7b burst(0.01) BEFORE             fix=0.45 RMSE=(0.193,0.254,0.403) CEP95=0.499 zbias=-0.128 conv=-0.0s lat=146ms tx=13302 col=0 drop=2378
+S7b burst(0.01) AFTER              fix=0.96 RMSE=(0.097,0.086,0.254) CEP95=0.173 zbias=-0.120 conv=0.1s lat=69ms tx=19966 col=0 drop=3587
 
 --- S7c apagon total 10 s (t=20..30), 60 s: latencia de recuperacion ---
    -> recuperacion tras apagon: 0.63 s (deact=30 tmo=60)

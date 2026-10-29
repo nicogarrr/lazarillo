@@ -63,6 +63,16 @@ int main(){
     zseq[i]=z;
   }
   Res a=run<0>(zseq), b=run<1>(zseq), c=run<2>(zseq);
+  // P4: pipeline completo smooth-limit+rechazo con basura alta extrema (5 m):
+  // z comprimida = 2.5+(5-2.5)*0.1 = 2.75 > 2.5 -> rechazada, z retenida.
+  reset_state();
+  for (int i=0;i<40;i++) kalmanFilterPosition3D(2.0f,3.0f,1.2f); // de pie, asentado
+  float z_wlsq = 5.0f;
+  float zc = z_wlsq; if (zc<0.0f) zc*=0.1f; else if (zc>2.5f) zc = 2.5f + (zc-2.5f)*0.1f; // smooth (nuevo tope)
+  float z_in = (zc<0.0f || zc>2.5f) ? kalman_z : zc;                                        // floor fix r4
+  kalmanFilterPosition3D(2.0f,3.0f,z_in);
+  printf("P4 basura 5 m -> comprimida %.2f -> %s (z publicada %.2f, esperada ~1.2)\n",
+         zc, z_in!=zc?"RECHAZADA":"integrada", kalman_z);
   printf("A fuerza-1.0 (actual):  RMSE tumbado %.3f m | caida oculta %d/%d ciclos (%.0f%%) | falsas caidas de pie %d/%d\n",
          a.rmse_lying, a.masked, a.lying_n, 100.0*a.masked/a.lying_n, a.false_fall, a.stand_n);
   printf("B clamp [0,2.5]:        RMSE tumbado %.3f m | caida oculta %d/%d ciclos (%.0f%%) | falsas caidas de pie %d/%d\n",

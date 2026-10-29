@@ -237,7 +237,7 @@ struct TRUNNER : ITagNode {
         // smooth limits + kalman posicion + floor fix (TaskUWB)
         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
-        if (z < 0.0f) z = z * 0.1f; else if (z > 3.0f) z = 3.0f + (z - 3.0f) * 0.1f;
+        if (z < 0.0f) z = z * 0.1f; else if (z > 2.5f) z = 2.5f + (z - 2.5f) * 0.1f; // espejo uwb_tag.ino (tope z 2.5, r4)
         // floor fix r4: z fuera de [0,2.5] = geometria degradada -> no integrar
         // (medido test_floorfix: RMSE 0.42->0.17 m, caida visible 45->66%)
         { float z_in = (z < 0.0f || z > 2.5f) ? NS::kalman_z : z;
