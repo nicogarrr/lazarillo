@@ -33,9 +33,13 @@ CORRECCION CON DATOS REALES (lote 43, CSI-Bench breathing, 172 sesiones, W=200):
   - persona presente: confirmada 69.7% -> un "vacia" falso SUPRIMIRIA ~30% de
     las alarmas REALES (modo de fallo peligroso)
   DISENO: el CSI de respiracion NO debe suprimir alarmas; usarlo como
-  PRIORIZADOR (alarma confirmada vs alarma por verificar) o exigir N ventanas
-  consecutivas "vacias" antes de bajar prioridad. La supresion total solo
-  valdia en sim.
+  PRIORIZADOR (alarma confirmada vs alarma por verificar). La supresion
+  total solo valdia en sim.
+  MULTI-VENTANA NO SALVA (lote 43b, 2 ventanas no solapadas de 150 pkts por
+  sesion): los errores estan CORRELACIONADOS - P(2 ventanas mal)=20.9% vs
+  9.1% si fueran independientes (empty: 18% vs 10%; sleep: 24% vs 11%).
+  Las sesiones dificiles lo son de forma persistente (usuario/entorno), asi
+  que repetir ventanas apenas gana. Refuerza: priorizar, nunca suprimir.
 ARQUITECTURA: UWB asigna persona->habitacion (posicion), CSI confirma vitales en
 esa habitacion; alarma rapida UWB (1 s), confirmacion definitiva CSI (<=30 s).
 LIMITACIONES HONESTAS: la separacion z_post tag/persona (~4-5 cm de margen)
