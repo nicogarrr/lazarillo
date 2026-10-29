@@ -5,8 +5,11 @@ Detector: vz<-0.65 m/s en ventana 1 s + z_post<0.35 m + quietud xy 3 s (lote 36:
   0.11 a la peor caida, 0.13 al peor no-evento sentarse-rapido vz=-0.52;
   agacharse llega a vz=-0.91 y lo rechazan las puertas z_post/quietud, 0/6 FP).
   caida:        TP 6/6, latencia media 0.71 s (limitada por suavizado Kalman de z)
+  caida LENTA (arrastre/desmayo, vz max -0.24 m/s): la regla vz no la ve (0/6);
+  regla lenta lote 36 (z<0.35 sostenido >=5 s + quietud xy): TP 6/6, latencia 8.19 s.
+  Margen t_low=5 s [medido emu]: tumbarse en sofa aguanta max 3.1 s bajo 0.35 m.
   sentarse rapido: FP 0/6 | agacharse: FP 0/6 | tumbarse sofa: FP 0/6
-  SOLTAR EL TAG:   FP 6/6  <- unico punto ciego: UWB no distingue tag caido de persona caida
+  SOLTAR EL TAG:   FP 6/6 (reglas rapida y lenta) <- unico punto ciego: UWB no distingue tag caido de persona caida
 LADO CSI [SIMULADO, tunel CSI del repo, 20 realizaciones]:
   persona caida respirando a 2.5 m LOS: presencia 20/20
   habitacion vacia (tag soltado):       falsa presencia 0/20

@@ -92,6 +92,17 @@ struct TrajLie : Traj {
     else out[2] = 0.35 + 0.004 * sin(2 * 3.14159265 * 0.25 * t);
   }
 };
+// caida LENTA (arrastre/desmayo): z 1.1 -> 0.25 en 3.5 s, vz max ~-0.24 m/s
+// -> la regla rapida (vz<-0.65) NO la ve; la cubre la regla lenta (lote 36)
+struct TrajSlowFall : Traj {
+  double seed; TrajSlowFall(double s) : seed(s) {}
+  void pos(double t, double out[3]) override {
+    walkxy(fmin(t, 20.0), out, seed);
+    if (t < 20) out[2] = 1.1 + 0.08 * sin(2.2 * t);
+    else if (t < 23.5) out[2] = lerp(1.1, 0.25, (t - 20) / 3.5);
+    else out[2] = 0.25 + 0.004 * sin(2 * 3.14159265 * 0.25 * t); // respiracion
+  }
+};
 // soltar el tag (se cae el dispositivo, la persona sigue andando)
 struct TrajDropTag : Traj {
   double seed; TrajDropTag(double s) : seed(s) {}
@@ -124,6 +135,7 @@ static void run(const char* name, uint64_t seed, TJ& traj) {
 int main() {
   for (uint64_t s = 1; s <= 6; s++) {
     TrajFall f((double)s);  run<TagRunner_A>("fall", s, f);
+    TrajSlowFall slf((double)s); run<TagRunner_A>("slowfall", s, slf);
     TrajSitFast sf((double)s); run<TagRunner_A>("sitfast", s, sf);
     TrajPick pk((double)s);   run<TagRunner_A>("pick", s, pk);
     TrajLie li((double)s);    run<TagRunner_A>("lie", s, li);
