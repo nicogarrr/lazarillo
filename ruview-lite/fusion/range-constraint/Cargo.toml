@@ -1,0 +1,8 @@
+[package]
+name = "ruview-lite-range-constraint"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "ADR-144 UWB range-constraint fusion, extracted from ruvnet/RuView (wifi-densepose-mat) with Lazarillo fixes (tag_id, signal_quality/at_ns weighting, weak-prior gate)"
+
+[dependencies]

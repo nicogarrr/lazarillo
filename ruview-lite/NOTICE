@@ -1,0 +1,20 @@
+ruview-lite
+===========
+Este directorio contiene código extraído de ruvnet/RuView
+(https://github.com/ruvnet/RuView), commit 3686bc770f77eb6161d5379861dcd09d7d9a1e4b,
+(c) 2024 rUv, bajo licencia MIT (ver LICENSE).
+
+Archivos copiados verbatim o con modificaciones menores:
+- firmware/esp32-csi-node/   (firmware del nodo CSI ESP32-S3/C6)
+- docs/adr/ADR-018-esp32-dev-implementation.md
+- docs/adr/ADR-144-uwb-range-constraint-fusion.md
+- docs/integrations/home-assistant.md
+- examples/ha-blueprints/
+- fusion/range-constraint/src/lib.rs deriva de
+  v2/crates/wifi-densepose-mat/src/localization/range_constraint.rs
+  con modificaciones de Lazarillo (tag_id, pesos por signal_quality/at_ns,
+  gate adaptativo con prior débil + fallback UWB-only). Copyright original
+  conservado; cambios marcados "Lazarillo fix".
+
+El resto (README.md, IDEAS.md, scripts/medicion/) es trabajo nuevo de
+Lazarillo sobre las mediciones propias.
