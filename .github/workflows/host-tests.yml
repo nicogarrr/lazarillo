@@ -1,0 +1,28 @@
+name: host-tests
+# Banco de pruebas host del firmware UWB: sin Arduino ni hardware, solo g++,
+# python3 y node (preinstalados en ubuntu-latest). Verifica en cada push/PR lo
+# que hoy solo se verifica en local.
+on:
+  push:
+  pull_request:
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4   # los submodulos son de RuView; no hacen falta
+
+      - name: numpy para sim/crlb
+        run: python3 -m pip install --user numpy
+
+      - name: ArduinoJson 6.21.5 (misma version que la instalada en placa)
+        run: git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/arduinojson"
+
+      - name: tests host (anchor real + helpers tag + presupuestos JSON)
+        run: cd Indoor-UWB/tests && ARDUINOJSON_SRC="$RUNNER_TEMP/arduinojson/src" bash host/run_tests.sh
+
+      - name: tests webui (invariantes + mediciones node)
+        run: cd Indoor-UWB/tests/host/webui && bash run_webui_tests.sh
+
+      - name: banco completo (extraccion verbatim, selftest, Monte Carlo, CRLB, replay goldens, emulador)
+        run: cd Indoor-UWB/tests && bash run_all.sh
