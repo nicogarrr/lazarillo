@@ -75,6 +75,8 @@ struct MockDW3000Class {
     void ds_sendErrorFrame() { errorFrames_sent++; }
     bool ds_sendFrame(int stage) {
         sendFrame_calls++; last_sent_stage = stage;
+        if (tx_fail_next > 0) { tx_fail_next--; tx_fails_simulated++; return false; } // chip wedged: TX never completes (issue #16)
+        if (stage == 3 && fail_next_final) { fail_next_final = false; tx_fails_simulated++; return false; }
         if (tag_mode && send_ok) {
             if (stage == 1) { // poll -> anchor response (dest = anchor id, protocol quirk)
                 cur_anchor = tx_dest; polls[cur_anchor]++;
@@ -110,6 +112,9 @@ struct MockDW3000Class {
     unsigned long tag_resp_at = 0;
     int tag_resp_stage = 0, tag_resp_dest = 0; bool tag_resp_err = false;
     long long tag_ts = 0;          // monotonic timestamp source (tag mode)
+    int tx_fail_next = 0;          // next N ds_sendFrame calls fail (wedged chip, issue #16)
+    bool fail_next_final = false;  // the next stage-3 (FINAL) TX fails
+    int tx_fails_simulated = 0;
     bool tag_ts_absurd = false;    // next timestamps go backwards (deltaTs40 must drop the exchange)
     int polls[9] = {0}; int delivered = 0;
     void tag_schedule(int stage, int dest, bool err, unsigned long delay_ms) {

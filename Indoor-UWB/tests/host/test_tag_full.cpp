@@ -258,6 +258,40 @@ int main() {
         pump(300);
     }
 
+    // ---- TX failure (upstream issue #16): failed POLL ends the exchange NOW ----
+    // No stale TX timestamp is consumed, no full RESPONSE_TIMEOUT is burned;
+    // light recovery re-arms RX and the sweep moves on.
+    {
+        int rx0 = DW3000.standardRX_calls, fails0 = DW3000.tx_fails_simulated;
+        DW3000.tx_fail_next = 1; // the very next POLL dies on the chip
+        pump(500);
+        CHECK(DW3000.tx_fails_simulated > fails0, "txfail: a failed TX was injected");
+        CHECK(DW3000.standardRX_calls > rx0, "txfail: failed POLL triggers immediate RX re-arm");
+        CHECK(recent_fix_valid(10), "txfail: system keeps fixing after a single failed TX");
+    }
+
+    // ---- failed FINAL (stage 2): same immediate recovery as a failed POLL ----
+    {
+        int rx0 = DW3000.standardRX_calls;
+        DW3000.fail_next_final = true;
+        pump(500);
+        CHECK(!DW3000.fail_next_final, "txfail: a failed FINAL was injected");
+        CHECK(DW3000.standardRX_calls > rx0, "txfail: failed FINAL triggers immediate RX re-arm");
+        CHECK(recent_fix_valid(10), "txfail: system keeps fixing after a failed FINAL");
+    }
+
+    // ---- wedged chip (issue #16 lockup): a sweep of failed TXs -> watchdog re-init ----
+    {
+        int sr0 = DW3000.softReset_calls, in0 = DW3000.init_calls;
+        DW3000.tx_fail_next = NUM_ANCHORS + 2; // every TX dies: the wedge scenario
+        pump(1500);
+        CHECK(DW3000.softReset_calls > sr0 && DW3000.init_calls > in0,
+              "txfail: sweep of failed TXs -> softReset+init watchdog");
+        // the wedge clears (radio heals): fixes resume without a sketch restart
+        pump(1500);
+        CHECK(recent_fix_valid(10), "txfail: recovered and fixing after the wedge");
+    }
+
     // ---- error frames + implausible distances: grace path, then failure ----
     {
         DW3000.tag_script[1].err = true;      // anchor 1 answers with error frames
