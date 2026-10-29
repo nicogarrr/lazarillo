@@ -16,7 +16,7 @@ CAPA TAG (en la persona)
 CAPA HABITACION (infraestructura)
   anclas UWB  -> z-fall candidato ~1.0 s, asigna persona -> habitacion
   CSI ESP32   -> presencia/respiracion en ESA habitacion:
-                 elimina el FP "tag soltado" (6/6 -> 0/6) [lote 25; heuristico rapido UWB z_post<0.10 m: 6/6 sin esperar al CSI, lote 37b]
+                 FP "tag soltado": 6/6->0/6 en SIM [lote 25]; en real la confirmacion CSI es priorizadora (~78% vacia correcta [lote 43]); heuristico rapido UWB z_post<0.10 m: 6/6 sin esperar al CSI [emu, lote 37b]
   PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
         |
         v
@@ -27,8 +27,10 @@ CAPA CONFIRMACION LENTA (~200 paquetes; <= 30 s cota conservadora [medido real l
 Regla de decision:
 1. Alarma candidata = IMU impacto (0.5 s) OR candidato-z UWB+baro (0.8-1.0 s).
 2. Ni IMU ni UWB distinguen "tag soltado" de "persona caida" -> la
-   confirmacion de respiracion CSI en la habitacion asignada sigue siendo
-   el filtro que elimina ese FP [medido lote 25].
+   confirmacion de respiracion CSI en la habitacion asignada elimina ese FP
+   en SIM [lote 25], pero NO es filtro definitivo en real [medido real
+   lote 43]: detecta vacia 78% / persona 70% -> usarla como PRIORIZADOR
+   (confirmada / por verificar), nunca para suprimir alarmas.
 3. Barometro NUNCA como detector independiente (FP 10/12 en agacharse y
    sofa [sim]); solo como prior de altura en el Kalman.
 
