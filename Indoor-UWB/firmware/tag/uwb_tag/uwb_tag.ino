@@ -596,10 +596,23 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
 // Doc budget measured in host with ArduinoJson 6.21.5
 // (Indoor-UWB/tests/host/test_json_sizes.cpp).
 size_t getDataJson(char* out, size_t out_len) {
+  // Cache keyed by global_seq: the /ws loop serializes at 50 Hz but the fix
+  // only advances at the TDMA rate (~15 Hz), so ~70% of the serializations
+  // were byte-identical. StaticJsonDocument on the stack + serialize was the
+  // hottest alloc/CPU path in TaskWeb. Cache lives inside the mutex, so the
+  // async HTTP task and the WS loop can't tear it.
+  static char json_cache[1792];
+  static size_t json_cache_n = 0;
+  static uint32_t json_cache_seq = 0xFFFFFFFFUL;
   StaticJsonDocument<1792> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      if (global_seq == json_cache_seq && json_cache_n > 0 && json_cache_n < out_len) {
+        memcpy(out, json_cache, json_cache_n);
+        xSemaphoreGive(dataMutex);
+        return json_cache_n;
+      }
       JsonArray anchorsArray = doc.createNestedArray("anchors");
       for (int i = 0; i < NUM_ANCHORS; i++) {
         JsonObject anchorObject = anchorsArray.createNestedObject();
@@ -623,15 +636,21 @@ size_t getDataJson(char* out, size_t out_len) {
       doc["fix_valid"] = global_fix_valid;
       if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
       doc["z_clamped"] = global_z_clamped;
+      size_t n = serializeJson(doc, out, out_len);
+      // Cache update inside the mutex: a half-written cache could otherwise
+      // pass the seq check in the async HTTP task and serve torn JSON.
+      if (n > 0 && n < sizeof(json_cache)) {
+        memcpy(json_cache, out, n);
+        json_cache_n = n;
+        json_cache_seq = global_seq;
+      }
       xSemaphoreGive(dataMutex);
-  } else {
-      // Failed to take mutex, return empty object
-      strncpy(out, "{}", out_len - 1);
-      out[out_len - 1] = '\0';
-      return strlen(out);
+      return n;
   }
-
-  return serializeJson(doc, out, out_len);
+  // Failed to take mutex, return empty object
+  strncpy(out, "{}", out_len - 1);
+  out[out_len - 1] = '\0';
+  return strlen(out);
 }
 
 // Median Filter Function
@@ -1122,7 +1141,7 @@ void TaskComms(void *pvParameters) {
 
             // MQTT Publish
             if (client.connected()) {
-                StaticJsonDocument<1024> doc;
+                StaticJsonDocument<1280> doc; // +anchor_rssi: 1024 quedaba al limite (truncamiento silencioso)
                 doc["tag_id"] = TAG_ID;
                 doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
                 doc["seq"] = packet.seq;
@@ -1142,14 +1161,16 @@ void TaskComms(void *pvParameters) {
 
                 JsonObject anchorDistances = doc.createNestedObject("anchor_distances");
                 JsonObject anchorNlos = doc.createNestedObject("anchor_nlos");
+                JsonObject anchorRssi = doc.createNestedObject("anchor_rssi");
                 for (int i = 0; i < NUM_ANCHORS; i++) {
                     if (packet.anchor_resp[i]) {
                         anchorDistances[String(ID_PONG[i])] = packet.anchor_dist[i];
                         anchorNlos[String(ID_PONG[i])] = packet.anchor_nlos[i];
+                        anchorRssi[String(ID_PONG[i])] = packet.anchor_rssi[i]; // dBm; RSSI-driven analisis (NLOS, salud de ancla)
                     }
                 }
 
-                char buffer[1024];
+                char buffer[1280];
                 size_t n = serializeJson(doc, buffer);
                 client.publish(status_topic, buffer, n);
             }
