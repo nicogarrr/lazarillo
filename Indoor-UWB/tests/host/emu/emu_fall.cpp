@@ -41,6 +41,9 @@ struct World {
   }
 };
 
+// [lote 48e] ruido por enlace calibrado del CSV real (p_outlier sigma_m p_zero)
+static double g_noise[6][3]; static bool g_noise_on = false;
+
 #define NS tagA
 #define SUF A
 #define WLSQ_NEEDS_QUALITY 1
@@ -137,7 +140,14 @@ static void run(const char* name, uint64_t seed, TJ& traj, int n_anchors, int dr
   World w(seed, n_anchors, drop_idx);
   TR tag; tag.reset();
   tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.1;
-  w.ch.addNode(&tag.radio);
+  int tag_node = w.ch.addNode(&tag.radio);
+  if (g_noise_on)   // [lote 48e] aplica a ambas direcciones de cada enlace
+    for (int i = 0; i < (int)w.anchors.size() && i < 6; i++) {
+      for (int dir = 0; dir < 2; dir++) {
+        net::Link& L = dir ? w.ch.links[i][tag_node] : w.ch.links[tag_node][i];
+        L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2];
+      }
+    }
   double truth[3]; traj.pos(0, truth);
   double p[3];
   while (w.now_ms() < 45000) {
@@ -158,6 +168,12 @@ int main(int argc, char** argv) {
     if (f) { double v; while (fscanf(f, "%lf", &v) == 1) g_cadence_trace_ms.push_back((long)llround(v)); fclose(f);
              fprintf(stderr, "cadencia trace: %zu periodos\n", g_cadence_trace_ms.size()); }
     else fprintf(stderr, "AVISO: no se pudo abrir %s\n", argv[3]);
+  }
+  if (argc > 4) {                             // [lote 48e] ruido por enlace calibrado
+    FILE* f = fopen(argv[4], "r");
+    if (f) { int i = 0; while (i < 6 && fscanf(f, "%lf %lf %lf", &g_noise[i][0], &g_noise[i][1], &g_noise[i][2]) == 3) i++;
+             fclose(f); g_noise_on = (i == 6);
+             fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON (6 enlaces)" : "FORMATO MALO"); }
   }
   const char* pfx = na == 6 ? "" : "_a5";
   char nm[32];

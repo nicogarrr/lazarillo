@@ -1,0 +1,36 @@
+Detector de caidas a MAXIMA fidelidad del tunel [lote 48e]
+===========================================================
+Config "full": cadencia real trace-driven (lote 48c, traza del CSV
+csv_20251125_120726) + ruido por enlace 2-componentes calibrado del mismo CSV
+(lote 48b: nucleo ~2 cm + cola impulsiva 0.1-1.2% de 0.3-0.7 m + rangings
+fallidos 0-0.4%). Comando:
+  emu_fall 6 -1 traces/cadence_csv_20251125_120726.txt traces/link_noise_csv_20251125_120726.txt
+
+Hallazgo [medido emu full-fidelity]: con el ruido impulsivo real, la regla
+rapida vigente (vz<-0.65) daba 1 FP nuevo: lie 1/6 @2.17 s. NO era un pico
+aislado (mediana-3/5/7 no lo quitaban): era un vz aparente -0.66 SOSTENIDO por
+lag de kalman al inicio del descenso + recuperacion despues, en una trayectoria
+de tumbarse cuyo vz real es -0.38. El margen vz entre caidas (-0.76 peor) y
+ese FP (-0.66) era estructuralmente fino.
+
+Mitigacion [medido emu]: puerta de caida en z dentro de la ventana de 1 s:
+drop = z_inicio - z_fin > 0.55 m. Una caida real baja 0.65-0.77 m en la
+ventana; el FP de lie solo 0.48 m; sitfast/pick que cruzan vz quedan fuera o
+los rechazan las puertas z_post/quietud. Margenes: caidas 0.10 m, lie 0.07 m.
+
+Resultado con drop gate (drop>0.55, vz_th=-0.65 sin cambiar):
+  config   fall          slowfall       sleepfloor    lie   sitfast  pick
+  base     6/6 @0.71 s   6/6 @8.19 s    6/6 FP (doc)  0/6   0/6      0/6
+  trace    6/6 @0.72 s   6/6 @8.13 s    6/6 FP (doc)  0/6   0/6      0/6
+  full     6/6 @0.74 s   6/6 @8.15 s    6/6 FP (doc)  0/6   0/6      0/6
+  (droptag 6/6 FP con sospecha tag-en-suelo 6/6 en las 3, como antes)
+
+Conclusion: a maxima fidelidad disponible sin hardware, el detector queda
+6/6 caidas rapidas @0.74 s, 6/6 lentas @8.15 s, 0 FP en lie/sitfast/pick,
+FP documentado en sleepfloor (lote 36c) y droptag (heuristica tag-en-suelo).
+El tunel con ruido real ENCONTRO un FP que el ruido idealizado escondia:
+esto es exactamente para lo que sirve calibrar el tunel.
+
+Verificacion extra con perdida de ancla (emu_fall 5 2, sin traza/ruido):
+fall_a5 6/6 @0.69 s, slowfall_a5 6/6 @14.58 s (regla lenta), lie/sitfast/pick
+0/6 - la puerta drop tambien aguanta con una ancla menos.

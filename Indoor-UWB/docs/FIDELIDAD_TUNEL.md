@@ -202,3 +202,16 @@ con el x,y grabado. Resultados completos en
   dia engaña hasta en metros; la autocalibracion geometrica (lote 15) es
   prerequisito de validacion real. La cadena z no es validable con estos
   CSVs (no graban z).
+
+---
+
+## Lote 48e: detector de caidas a maxima fidelidad + FP encontrado y corregido [medido]
+
+Con cadencia real (48c) + ruido 2-componentes calibrado (48b) activos a la vez
+(config "full"), el ruido impulsivo real revelo un FP que el ruido idealizado
+escondia: lie 1/6 @2.17 s por vz aparente -0.66 sostenido (lag/recuperacion de
+kalman, no un pico; medianas de z no lo quitaban). Mitigacion medida: puerta
+drop>0.55 m en la ventana de vz (caidas 0.65-0.77, el FP 0.48). Resultado:
+fall 6/6 @0.74 s, slowfall 6/6 @8.15 s, lie/sitfast/pick 0/6 en las 3
+configuraciones, sin cambiar vz_th=-0.65. Detalle:
+tests/results/fall_full_fidelity.txt.

@@ -19,7 +19,13 @@ def detect_uwb(fixes, vz_th=-0.65, z_low=0.35, still_m=0.30, warmup=15):
         while j > 0 and f[i][0] - f[j-1][0] < 1.0: j -= 1
         if f[i][0] - f[j][0] < 0.7: continue
         vz = (f[i][3] - f[j][3]) / (f[i][0] - f[j][0])
-        if vz < vz_th:
+        # [lote 48e] puerta de caida en z dentro de la ventana: una caida real
+        # baja >=0.65 m en ~1 s; el FP estructural de 'lie' bajo ruido real
+        # (lag/recuperacion de kalman -> vz aparente -0.66 sostenido) solo baja
+        # 0.48 m. drop_th=0.55: margen caidas 0.10 m, margen lie 0.07 m
+        # [medido emu full-fidelity: fall 6/6 @0.70 s, lie/sitfast/pick 0/6].
+        drop = f[j][3] - f[i][3]
+        if vz < vz_th and drop > 0.55:
             post = [p for p in f if f[i][0] + 1.5 < p[0] < f[i][0] + 5]
             if len(post) < 3: continue
             zp = np.median([p[3] for p in post])
