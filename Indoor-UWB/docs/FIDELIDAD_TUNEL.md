@@ -109,18 +109,21 @@ hardware actual de Nico y se declara qué parámetros son de ESE hardware.
 ## Lote 48b: ruido por enlace calibrado del CSV real [medido]
 
 Analisis robusto (MAD sobre residuo tras detrend MA-21) de
-`csv_20251125_120726.csv` (1438 muestras, 7 anclas), script reproducible:
+`csv_20251125_120726.csv` (1438 muestras, 6 anclas), script reproducible:
 `tests/host/emu/calibrate_link_noise.py`:
 
 | ancla | sigma_core | p_outlier | mag. outlier | p_cero (ranging fallido) |
 |-------|-----------|-----------|--------------|--------------------------|
-| 1 | 1.3 cm | 0.3% | 0.65 m | 0.0% |
-| 2 | 1.4 cm | 0.1% | 0.45 m | 0.0% |
-| 3 | 1.7 cm | 0.3% | 0.39 m | 0.3% |
-| 4 | 2.5 cm | 1.2% | 0.69 m | 0.4% |
-| 5 | 1.9 cm | 0.7% | 0.39 m | 0.3% |
-| 6 | 1.8 cm | 0.1% | 0.31 m | 0.2% |
-| 7 | 1.7 cm | 0.3% | 0.37 m | 0.1% |
+| 1 | 1.4 cm | 0.1% | 0.45 m | 0.0% |
+| 2 | 1.7 cm | 0.3% | 0.39 m | 0.3% |
+| 3 | 2.5 cm | 1.2% | 0.69 m | 0.4% |
+| 4 | 1.9 cm | 0.7% | 0.39 m | 0.3% |
+| 5 | 1.8 cm | 0.1% | 0.31 m | 0.2% |
+| 6 | 1.7 cm | 0.3% | 0.37 m | 0.1% |
+
+(Tabla corregida en la v2 de este lote: la v1 contaba la columna y como
+"ancla 1" por un off-by-one de columnas; los valores de anclas 1-6 eran
+correctos pero iban desplazados una fila. La ancla peor es la 3, no la 4.)
 
 Conclusiones [medido]:
 1. El nucleo del ruido real es ~1.3-2.5 cm, mejor que el gaussiano de 5 cm del
@@ -129,7 +132,7 @@ Conclusiones [medido]:
    0.3-0.7 m) y los **rangings fallidos** (0-0.4%, el CSV graba 0). Mi lectura
    anterior de "std 13-75 cm" mezclaba esas colas con el nucleo; la
    descomposicion correcta es: nucleo ~2 cm + impulsos raros + ceros raros.
-3. Ancla 4 es la peor en las 3 metricas (2.5 cm, 1.2% outliers, 0.4% ceros):
+3. Ancla 3 es la peor en las 3 metricas (2.5 cm, 1.2% outliers, 0.4% ceros):
    candidata a peor ubicacion/obstruccion [hipotesis].
 
 Implementacion (net.h, default 0 = comportamiento identico al anterior):
