@@ -1,0 +1,66 @@
+# Arquitectura de fusion UWB + CSI + sensores (lote 32)
+
+Respuesta a: "como conectamos realmente UWB con CSI/WiFi y mas sensores si
+aportan mucho valor". Sin cambios de hardware ni compras: todo es diseno +
+medida en simulacion calibrada o datos reales ya descargados.
+
+## Arquitectura propuesta (3 capas)
+
+```
+CAPA TAG (en la persona)
+  DW3000 UWB  -> posicion 3D 15 Hz, TDMA (primario, sin entrenar)
+  IMU 100 Hz  -> impacto local: alarma candidata en ~0.5 s
+  BMP390 baro -> altura relativa: prior de z en el Kalman (-35% RMSE z)
+        |
+        v
+CAPA HABITACION (infraestructura)
+  anclas UWB  -> z-fall candidato ~1.0 s, asigna persona -> habitacion
+  CSI ESP32   -> presencia/respiracion en ESA habitacion:
+                 elimina el FP "tag soltado" (6/6 -> 0/6) [lote 25]
+  PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
+        |
+        v
+CAPA CONFIRMACION LENTA (<= 30 s)
+  CSI respiracion -> confirmacion definitiva de persona en el suelo
+```
+
+Regla de decision:
+1. Alarma candidata = IMU impacto (0.5 s) OR candidato-z UWB+baro (0.8-1.0 s).
+2. Ni IMU ni UWB distinguen "tag soltado" de "persona caida" -> la
+   confirmacion de respiracion CSI en la habitacion asignada sigue siendo
+   el filtro que elimina ese FP [medido lote 25].
+3. Barometro NUNCA como detector independiente (FP 10/12 en agacharse y
+   sofa [sim]); solo como prior de altura en el Kalman.
+
+## Tabla de valor por sensor
+
+| Sensor | Que aporta | Medida clave | Coste/consumo | Valor marginal | Evidencia |
+|---|---|---|---|---|---|
+| UWB DW3000 (tag+anclas) | posicion 3D, z, asigna persona->habitacion | caida TP 5/6 lat 1.0 s, 0 FP humanos | ya desplegado, ~46 h-4.8 dias bateria tag [medido lote 26] | BASE: unico sin entrenar que funciona cross-usuario | [medido emu firmware real lote 25; calibracion real CSV] |
+| CSI ESP32 | presencia + respiracion, ML caidas | FP tag-soltado 6/6->0/6; RF caídas LOSO 75.5% (WiFall) y 84.1% (CSI-Bench) | hardware ya presente | ELIMINA el unico punto ciego de UWB; ML necesita entrenar in-situ (no generaliza a usuario nuevo: respiracion LOSO ~50%) | [medido emu+sim lote 25; medido real lotes 22,24,31] |
+| IMU en tag (LSM6DS3) | impacto inmediato, funciona sin cobertura | latencia 0.55 s vs 1.03 s UWB; 0 FP en actividades diarias | ~1-2 EUR, <1 mA | ALTO: alarma 2x mas rapida + cobertura fuera de casa; NO distingue tag-soltado (FP 12/12) | [sim calibrado lote 32; literatura IMU cintura >95% [leido]] |
+| Barometro (BMP390) | altura relativa, prior de z | RMSE z 0.133->0.087 m (-35%); latencia UWB 1.03->0.80 s | ~1-2 EUR, ~3 uA | MEDIO: mejora z y latencia en toda la cadena; inutil solo (FP 10/12 sofa/agacharse) | [sim calibrado lote 32; sigma 0.06 m de datasheet [leido]] |
+| PIR | bit habitacion ocupada | (no medido) | ~1 EUR, uA | BAJO: redundante con presencia-CSI si ya hay CSI; util solo sin CSI | [hipotesis] |
+| mmWave (IWR6843) | nube de puntos, caida sin wearable | literatura >90% deteccion caida | ~25-40 EUR/habitacion, ~2 W | BAJO para nosotros: solo si una habitacion critica (bano) queda sin anclas ni tag | [leido; hipotesis de valor en nuestro caso] |
+
+## Que esta medido donde
+
+- [medido real] = datasets publicos descargados y evaluados aqui
+  (WiFall, NTU-Fi_HAR, UT_HAR, HumanID, CSI-Bench fall/breathing).
+- [medido emu] = emulador host con el firmware real del tag (lotes 25-26).
+- [sim calibrado lote 32] = tests/sim/sensor_fusion_value.py: simulacion
+  parametrica 1D cuya cadena UWB reproduce el baseline del lote 25
+  (latencia ~1.0 s, 0 FP humanos, tag-soltado detectado = punto ciego);
+  los deltas de baro/IMU se miden sobre ese baseline.
+- [leido] = datasheet o literatura, no medido por nosotros.
+- [hipotesis] = sin medida ni fuente directa.
+
+## Recomendacion concreta
+
+1. Anadir IMU al tag: es el sensor con mejor ratio valor/coste (alarma 2x
+   mas rapida, autonomo fuera de cobertura). [sim + leido]
+2. Anadir barometro al tag SOLO como prior del Kalman de z. [sim]
+3. CSI queda como confirmacion de respiracion (su rol probado), no como
+   detector primario de caidas (ML no transfiere cross-usuario sin
+   entrenar in-situ). [medido real]
+4. PIR y mmWave: descartados salvo hueco de cobertura concreto. [hipotesis]
