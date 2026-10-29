@@ -18,6 +18,7 @@ Fuentes de ruido/bias UWB: CSVs reales de Nico (bias por ancla ±0.10-0.45 m, σ
 | Paseo 1.2 m/s | CEP95 0.185 m, z RMSE 0.218 m | [medido emu] |
 | Config actual (6 anclas 0.8/1.8 paredes) | z RMSE 0.32-0.48 m; perder 1 ancla → z se desploma a 1.26 m (peor caso rejilla) | [medido emu] optimizacion_anclas.txt |
 | Pérdida de 1 ancla (cualquiera de las 6) | detector de caídas intacto: fall 6/6 (0.68-0.75 s), 0/18 FP, RMSE z 0.025 m en zona central | [medido emu] fall_anchor_loss.txt |
+| Casa con 2 residentes (TDMA 2×33 ms) | tag que cae TP 6/6 (0.68 s), tag que pasea 0/6 FP, 0 colisiones | [medido emu] fall_2residentes.txt |
 | Layout optimizado N=6 | z RMSE 0.13-0.19 m, fix 0.96-1.00, peor-1-ancla 0.31 m | [medido emu] |
 | Layout optimizado N=8 | z RMSE 0.05-0.18 m, peor-1-ancla 0.11 m (coordenadas en optimizacion_anclas.txt) | [medido emu] |
 | N=4 anclas | NO recomendable: fix 0.88 y perder 1 = sin fix | [medido emu] |
