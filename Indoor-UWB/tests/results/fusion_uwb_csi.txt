@@ -25,7 +25,17 @@ LADO CSI [SIMULADO, tunel CSI del repo, 20 realizaciones]:
   habitacion vacia (tag soltado):       falsa presencia 0/20
 FUSION (UWB candidato ~1 s + confirmacion respiracion CSI ~200 paquetes [medido
   real lote 37: CV5 techo 74% con 200, igual que 300; <=30 s es cota conservadora]):
-  sensibilidad 6/6 (100%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 ELIMINADO
+  sensibilidad 6/6 (100%) | FP humanos 0/18 | FP tag-soltado 6/6 -> 0/6 EN SIM
+CORRECCION CON DATOS REALES (lote 43, CSI-Bench breathing, 172 sesiones, W=200):
+  la confirmacion CSI NO es el filtro perfecto del sim (20/20, 0/20):
+  - habitacion vacia (tag soltado): correctamente "vacia" 78.3% -> ~22% de los
+    FP tag-soltado SOBREVIVIRIAN la confirmacion
+  - persona presente: confirmada 69.7% -> un "vacia" falso SUPRIMIRIA ~30% de
+    las alarmas REALES (modo de fallo peligroso)
+  DISENO: el CSI de respiracion NO debe suprimir alarmas; usarlo como
+  PRIORIZADOR (alarma confirmada vs alarma por verificar) o exigir N ventanas
+  consecutivas "vacias" antes de bajar prioridad. La supresion total solo
+  valdia en sim.
 ARQUITECTURA: UWB asigna persona->habitacion (posicion), CSI confirma vitales en
 esa habitacion; alarma rapida UWB (1 s), confirmacion definitiva CSI (<=30 s).
 LIMITACIONES HONESTAS: la separacion z_post tag/persona (~4-5 cm de margen)

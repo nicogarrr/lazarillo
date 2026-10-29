@@ -64,7 +64,7 @@ Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware 
 - Caída lenta (arrastre/desmayo, vz max -0.24 m/s): regla lenta z<0.35 m sostenido ≥5 s + quietud xy → TP 6/6, latencia 8.2 s (margen: tumbarse en sofá aguanta máx 3.1 s bajo 0.35 m). **FP conocido [medido emu]: dormir en suelo/colchón bajo da firma idéntica (6/6 FP) y el CSI no lo salva (respira) → la regla lenta requiere zonas inhibidas o alarma suave con escalado.**
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
 - Tag soltado: 6/6 FP ← único punto ciego.
-Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía) → FP tag-soltado 6/6 → 0/6.
+Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía → FP tag-soltado 6/6 → 0/6). **Con datos reales (lote 43, CSI-Bench): la confirmación acierta vacía 78% / persona 70% → usar como priorizador, NUNCA para suprimir alarmas.**
 Alarma rápida UWB (~1 s), confirmación definitiva CSI: ventana medida suficiente ~200 paquetes (≤30 s es cota conservadora) [medido real lote 37]. Pendiente: presencia-CSI-en-suelo con datos reales.
 
 ## 5. Autonomía y carga [calculado: aire UWB medido emu + corrientes [leído] Espressif/Qorvo] power_light_sleep.txt
