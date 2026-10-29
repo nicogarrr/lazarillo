@@ -21,6 +21,10 @@ constexpr float SOFT_LIMIT_DAMP = 0.1f;
 // despliegue como los soft limits; defaults = banda legacy de la sala.
 constexpr float FLOOR_FIX_Z_MIN = 0.0f;
 constexpr float FLOOR_FIX_Z_MAX = 2.5f;
+// Crecimiento de la covarianza de z por ciclo con z retenida (no medida):
+// la persona puede haberse movido; sin esto sigma_z decae a ~0.13 m sobre
+// un valor congelado [medido pipeline T12] y la fusion confia la z.
+constexpr float FLOOR_FIX_PZ_GROW = 0.005f;
 
 void applySoftLimits(float &x, float &y, float &z) {
   float xmin = anchorsPos[0][0], xmax = anchorsPos[0][0];
@@ -48,6 +52,13 @@ void applySoftLimits(float &x, float &y, float &z) {
 float selectKalmanZInput(float z_measured, bool &z_clamped) {
   if (z_measured < FLOOR_FIX_Z_MIN || z_measured > FLOOR_FIX_Z_MAX) { z_clamped = true; return kalman_z; }
   return z_measured;
+}
+
+// Con z retenida, kalmanFilterPosition3D recibe kalman_z como "medida" y su
+// paso de covarianza REDUCE p_z (p*(1-k)) como si hubieramos medido. Restaurar
+// la p_z previa y crecer despacio: z retenida = prediccion, no observacion.
+void floorFixRestorePz(float p_z_before) {
+  kalman_p_z = p_z_before + FLOOR_FIX_PZ_GROW;
 }
 // END HOST-TESTABLE
 // BEGIN HOST-TESTABLE
