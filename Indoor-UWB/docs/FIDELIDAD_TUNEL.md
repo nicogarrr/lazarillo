@@ -143,3 +143,38 @@ Verificado: `emu_tests` y escenarios S1-S7c identicos con defaults;
 con params de ancla 4 en un enlace de prueba: sigma_core intacto 4.9 cm,
 outliers 2.6% en deltas (≈2x p_outlier por trama, esperado), drops 0.37%
 ≈ p_zero 0.42% [medido emu].
+
+---
+
+## Lote 48c: cadencia real trace-driven [medido emu con trazas reales]
+
+La mayor brecha de fidelidad del punto 1 (timing de ciclo) queda cerrada para
+validacion: la traza de periodos entre ciclos se extrae de los deltas de
+host-timestamp de un CSV real (`extract_cadence.py`) y el harness la puede
+rejugar (`emu_fall 6 -1 host/emu/traces/cadence_<sesion>.txt`). Cuando la
+traza esta activa sustituye a la puerta TDMA ideal del tag-runner; por defecto
+(vacia) el comportamiento es identico al anterior [verificado: emu_tests OK,
+S1-S7c OK, baseline de fall identico].
+
+Distribucion real de la cadencia (3 sesiones): mediana 52-54 ms, p95 70-85 ms,
+p99 429-510 ms, max ~1000 ms. Bimodal: ciclo nominal ~54 ms + stalls raros de
+300-1000 ms. El TDMA ideal del emu era 66 ms fijos (15.2 Hz); el real es
+~18-19 Hz con jitter.
+
+Resultado [medido emu, tests/results/fall_cadence_trace.txt]: con las 3
+trazas reales el detector de caidas se mantiene: fall 6/6 @0.62-0.95 s,
+slowfall 6/6 @7.2-8.1 s, lie/pick/sitfast 0 FP. La cadencia real NO degrada
+la deteccion.
+
+Hallazgo accidental [medido emu]: durante la depuracion, una cadencia
+constante degradada de ~420 ms (2.4 Hz, mas lenta que el p99 real) rompio la
+regla lenta: lie 4/6 FP. Hipotesis: la regla "z<0.35 sostenida >=5 s" asume
+densidad de fixes; con fixes muy dispersos la ventana se vuelve inestable.
+Relevancia: si el fix rate cae de forma SOSTENIDA (perdida severa de anclas,
+no stalls de 1 ciclo), la regla lenta puede dar FP en personas tumbadas.
+Mitigacion candidata: exigir un minimo de fixes dentro de la ventana de 5 s.
+Pendiente decidir si vale la complejidad [hipotesis].
+
+Incidencia corregida: build_emu.sh no compilaba emu_fall/emu_fall2 (se
+compilaban a mano); un binario stale me dio una lectura falsa durante este
+lote. Ahora build_emu.sh los incluye.

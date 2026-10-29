@@ -153,6 +153,12 @@ static void run(const char* name, uint64_t seed, TJ& traj, int n_anchors, int dr
 int main(int argc, char** argv) {
   int na = argc > 1 ? atoi(argv[1]) : 6;      // anclas activas (5 = una caida)
   int di = argc > 2 ? atoi(argv[2]) : -1;     // indice de la ancla apagada
+  if (argc > 3) {                             // [lote 48c] traza de cadencia real (ms/ciclo)
+    FILE* f = fopen(argv[3], "r");
+    if (f) { double v; while (fscanf(f, "%lf", &v) == 1) g_cadence_trace_ms.push_back((long)llround(v)); fclose(f);
+             fprintf(stderr, "cadencia trace: %zu periodos\n", g_cadence_trace_ms.size()); }
+    else fprintf(stderr, "AVISO: no se pudo abrir %s\n", argv[3]);
+  }
   const char* pfx = na == 6 ? "" : "_a5";
   char nm[32];
   for (uint64_t s = 1; s <= 6; s++) {

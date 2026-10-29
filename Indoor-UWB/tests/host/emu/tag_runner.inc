@@ -15,6 +15,10 @@
 
 #ifndef ITAGNODE_DEFINED
 #define ITAGNODE_DEFINED
+// [lote 48c] traza de cadencia real compartida por el harness (una TU por harness)
+std::vector<long> g_cadence_trace_ms;
+size_t g_cadence_idx = 0;
+
 struct ITagNode { // interfaz para barridos multi-tag heterogeneos
   virtual ~ITagNode() {}
   virtual void cycle_if(World& w, double truth[3]) = 0;
@@ -53,6 +57,11 @@ struct TRUNNER : ITagNode {
   int tag_id = 1;
   double slot_offset_ms = 0;  // fase TDMA (SNTP alineado: 0 en ambos tags)
   long cycle_ms = -1, slot_ms = -1; // -1 = constantes del sketch (TDMA_NUM_TAGS=2)
+  // [lote 48c] traza de cadencia real (periodo entre ciclos, ms, del CSV via
+  // extract_cadence.py). Cuando la global no esta vacia sustituye a la puerta
+  // TDMA ideal: modela la cadencia end-to-end observada (slot+SPI+FreeRTOS+host).
+  bool cadence_started = false;
+  double last_cadence_run_ms = 0;
   bool lowPowerMode = false;
   int consecutive_timeouts = 0;
   float local_anchor_distance[NUM_ANCHORS] = {0};
@@ -150,10 +159,15 @@ struct TRUNNER : ITagNode {
     return d;
   }
 
-  // Un ciclo de ranging completo (todos los anclas) + fix. Refleja TaskUWB.
+// Un ciclo de ranging completo (todos los anclas) + fix. Refleja TaskUWB.
   template <typename WORLD>
   void run_cycle(WORLD& world, double truth[3]) {
-    { // un barrido por slot TDMA (guarda updateInterval del sketch)
+    if (!g_cadence_trace_ms.empty()) { // [lote 48c] cadencia trace-driven
+      if (!cadence_started) { cadence_started = true; last_cadence_run_ms = world.now_ms(); }
+      else if (world.now_ms() - last_cadence_run_ms < g_cadence_trace_ms[g_cadence_idx]) return;
+      last_cadence_run_ms = world.now_ms();
+      g_cadence_idx = (g_cadence_idx + 1) % g_cadence_trace_ms.size();
+    } else { // un barrido por slot TDMA (guarda updateInterval del sketch)
       long cyc = cycle_ms > 0 ? cycle_ms : (long)NS::TDMA_CYCLE_MS;
       long slot_idx = (long)((world.now_ms() + slot_offset_ms) / cyc);
       if (slot_idx == last_slot_idx) return;           // ya barri en este slot
@@ -174,7 +188,7 @@ struct TRUNNER : ITagNode {
           local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; continue;
         }
       }
-      if (!tdma_my_slot(world.now_ms())) break; // fin de slot: el sketch abandona el barrido
+      if (g_cadence_trace_ms.empty() && !tdma_my_slot(world.now_ms())) break; // fin de slot: el sketch abandona el barrido
       double d = exchange(world, ii);
       if (d < 0) { // timeout
         timeouts++;
