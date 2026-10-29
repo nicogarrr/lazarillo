@@ -2,6 +2,7 @@
 // fixes del firmware REAL. Trayectorias: caida, sentarse rapido, agacharse,
 // tumbarse, soltar el tag. Imprime fixes (t,x,y,z) para analisis en Python.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cmath>
 #include <vector>
@@ -18,13 +19,18 @@ struct World {
   net::Channel ch;
   std::vector<AnchorNode> anchors;
   double t_ms = 0;
-  World(uint64_t seed, int n_anchors) : ch(seed), anchors(n_anchors) {
-    for (int i = 0; i < n_anchors; i++) {
-      anchors[i].ID_PONG = i + 1;
-      anchors[i].radio.x = tagA::anchorsPos[i][0];
-      anchors[i].radio.y = tagA::anchorsPos[i][1];
-      anchors[i].radio.z = tagA::anchorsPos[i][2];
-      ch.addNode(&anchors[i].radio);
+  World(uint64_t seed, int n_anchors, int drop_idx = -1) : ch(seed) {
+    int total = drop_idx >= 0 ? n_anchors + 1 : n_anchors;
+    anchors.reserve(n_anchors);
+    for (int i = 0; i < total; i++) {
+      if (i == drop_idx) continue;  // esta ancla esta apagada
+      anchors.emplace_back();
+      auto& a = anchors.back();
+      a.ID_PONG = i + 1;
+      a.radio.x = tagA::anchorsPos[i][0];
+      a.radio.y = tagA::anchorsPos[i][1];
+      a.radio.z = tagA::anchorsPos[i][2];
+      ch.addNode(&a.radio);
     }
   }
   double now_ms() { return t_ms; }
@@ -127,8 +133,8 @@ struct TrajDropTag : Traj {
 };
 
 template <typename TR, typename TJ>
-static void run(const char* name, uint64_t seed, TJ& traj) {
-  World w(seed, 6);
+static void run(const char* name, uint64_t seed, TJ& traj, int n_anchors, int drop_idx) {
+  World w(seed, n_anchors, drop_idx);
   TR tag; tag.reset();
   tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.1;
   w.ch.addNode(&tag.radio);
@@ -144,15 +150,19 @@ static void run(const char* name, uint64_t seed, TJ& traj) {
     printf("%s %lu %.3f %.4f %.4f %.4f\n", name, (unsigned long)seed, f[3] / 1000.0, f[0], f[1], f[2]);
 }
 
-int main() {
+int main(int argc, char** argv) {
+  int na = argc > 1 ? atoi(argv[1]) : 6;      // anclas activas (5 = una caida)
+  int di = argc > 2 ? atoi(argv[2]) : -1;     // indice de la ancla apagada
+  const char* pfx = na == 6 ? "" : "_a5";
+  char nm[32];
   for (uint64_t s = 1; s <= 6; s++) {
-    TrajFall f((double)s);  run<TagRunner_A>("fall", s, f);
-    TrajSlowFall slf((double)s); run<TagRunner_A>("slowfall", s, slf);
-    TrajSleepFloor sl((double)s); run<TagRunner_A>("sleepfloor", s, sl);
-    TrajSitFast sf((double)s); run<TagRunner_A>("sitfast", s, sf);
-    TrajPick pk((double)s);   run<TagRunner_A>("pick", s, pk);
-    TrajLie li((double)s);    run<TagRunner_A>("lie", s, li);
-    TrajDropTag dt((double)s); run<TagRunner_A>("droptag", s, dt);
+    TrajFall f((double)s);  snprintf(nm, 32, "fall%s", pfx);       run<TagRunner_A>(nm, s, f, na, di);
+    TrajSlowFall slf((double)s); snprintf(nm, 32, "slowfall%s", pfx); run<TagRunner_A>(nm, s, slf, na, di);
+    TrajSleepFloor sl((double)s); snprintf(nm, 32, "sleepfloor%s", pfx); run<TagRunner_A>(nm, s, sl, na, di);
+    TrajSitFast sf((double)s); snprintf(nm, 32, "sitfast%s", pfx); run<TagRunner_A>(nm, s, sf, na, di);
+    TrajPick pk((double)s);   snprintf(nm, 32, "pick%s", pfx);     run<TagRunner_A>(nm, s, pk, na, di);
+    TrajLie li((double)s);    snprintf(nm, 32, "lie%s", pfx);      run<TagRunner_A>(nm, s, li, na, di);
+    TrajDropTag dt((double)s); snprintf(nm, 32, "droptag%s", pfx); run<TagRunner_A>(nm, s, dt, na, di);
   }
   return 0;
 }

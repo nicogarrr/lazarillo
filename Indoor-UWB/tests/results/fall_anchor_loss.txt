@@ -1,0 +1,18 @@
+ROBUSTEZ DEL DETECTOR DE CAIDAS ANTE PERDIDA DE 1 ANCLA (lote 38) [medido emu]
+Setup: emu_fall con firmware real, suite completa (7 escenarios x 6 semillas)
+repetida apagando CADA una de las 6 anclas por turno (./emu_fall 5 <idx>).
+
+Resultado identico para las 6 anclas caidas:
+  fall 6/6 TP (latencia 0.68-0.75 s) | slowfall 6/6 (regla lenta)
+  FP humanos 0/18 | sleepfloor 6/6 (FP documentado lote 36c)
+  droptag 6/6 con sospecha tag-en-suelo 6/6
+  RMSE z en fase estatica: 0.022-0.026 m (vs 0.020-0.024 con 6 anclas)
+
+CONCILIA con optimizacion_anclas.txt ("perder 1 ancla -> z se desploma a
+1.26 m"): aquella cifra es el PEOR CASO sobre toda la rejilla de la habitacion
+(alturas 0.2/1.2/1.8, 4 situaciones de movimiento, sigma con inflacion NLOS);
+aqui se mide la DETECCION sobre la trayectoria de caida en el nucleo de
+cobertura (centro de la habitacion), que es donde la geometria sobra. Ambas
+ciertas: la precision de borde se degrada, la deteccion de caidas en la zona
+cubierta no. Conclusion operativa: el despliegue de 6 anclas es redundante
+para deteccion de caidas en la zona central; no lo es para precision en bordes.
