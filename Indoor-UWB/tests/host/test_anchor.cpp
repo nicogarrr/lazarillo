@@ -62,6 +62,7 @@ int main() {
     CHECK(DW3000.last_t_replyB == 1000000 && DW3000.last_t_roundB == 1000000, "happy: sane timings");
     CHECK(curr_stage == 0, "happy: back to listening");
     CHECK(!ESP.restarted, "happy: no restart");
+    printPerformanceStats();  // con total_requests>0: cubre la rama de rate real
 
     // ---- Case 2: frame addressed to another anchor must not count ----
     fresh(1000);
@@ -132,6 +133,87 @@ int main() {
     // ---- Case 7: SPI configured at 8 MHz (same as the tag) ----
     fresh(1000);
     CHECK(SPI.frequency == 8000000, "spi: 8 MHz configured");
+
+    // ---- Case 9: error frame in stage 0 -> counted, back to listening ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, true});      // error frame addressed to us
+    loop();
+    CHECK(stats.error_frames == 1, "err0: counted as error");
+    CHECK(stats.total_requests == 0, "err0: not a request");
+    CHECK(curr_stage == 0, "err0: back to listening");
+
+    // ---- Case 10: RX error (status 2) in stage 0 -> timeout, listening ----
+    fresh(1000);
+    DW3000.inject({2, 0, 0, false});
+    loop();
+    CHECK(stats.timeouts == 1, "rxerr0: counted as timeout");
+    CHECK(curr_stage == 0, "rxerr0: back to listening");
+
+    // ---- Case 11: t_replyB out of range (timestamps absurdos) -> drop ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop();
+    DW3000.rx_timestamp = 2000000;         // rx AFTER tx: delta negativo
+    DW3000.tx_timestamp = 1000000;
+    loop();                                // stage 1 computes t_replyB -> reject
+    CHECK(curr_stage == 0, "badreply: dropped to listening");
+    CHECK(stats.error_frames == 1, "badreply: counted as error");
+    CHECK(!DW3000.sendRTInfo_called, "badreply: no RT info");
+
+    // ---- Case 12: error frame in stage 2 -> counted, listening ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();                        // into stage 2
+    DW3000.inject({1, 5, 3, true});        // error frame while awaiting final
+    loop();
+    CHECK(stats.error_frames == 1, "err2: counted as error");
+    CHECK(curr_stage == 0, "err2: back to listening");
+
+    // ---- Case 13: foreign frame in stage 2 -> cleanup via stage 4 ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();
+    DW3000.inject({1, 3, 3, false});       // final addressed to anchor 3
+    loop();                                // stage 2 -> setStage(4)
+    CHECK(curr_stage == 4, "foreign2: routed to cleanup");
+    loop();                                // stage 4 -> reset
+    CHECK(curr_stage == 0, "foreign2: cleaned back to listening");
+    CHECK(stats.error_frames == 0, "foreign2: not an error, just ignored");
+
+    // ---- Case 14: wrong stage in stage 2 -> counted, listening ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();
+    DW3000.inject({1, 5, 1, false});       // another POLL while awaiting final
+    loop();
+    CHECK(stats.error_frames == 1, "wrongst2: counted as error");
+    CHECK(curr_stage == 0, "wrongst2: back to listening");
+
+    // ---- Case 15: RX error (status 2) in stage 2 -> timeout, listening ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();
+    DW3000.inject({2, 0, 0, false});
+    loop();
+    CHECK(stats.timeouts == 1, "rxerr2: counted as timeout");
+    CHECK(curr_stage == 0, "rxerr2: back to listening");
+
+    // ---- Case 16: t_roundB out of range in stage 3 -> drop, no success ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false});
+    loop(); loop();                        // stage 1 OK (tx=2000000)
+    DW3000.inject({1, 5, 3, false});
+    DW3000.rx_timestamp = 500000;          // rx BEFORE tx: delta negativo
+    loop(); loop();                        // stage 3 computes t_roundB -> reject
+    CHECK(!DW3000.sendRTInfo_called, "badround: no RT info");
+    CHECK(stats.successful_responses == 0, "badround: no success");
+    CHECK(stats.error_frames == 1, "badround: counted as error");
+
+    // ---- Case 17: unknown stage recovers to listening ----
+    fresh(1000);
+    setStage(99);
+    loop();
+    CHECK(curr_stage == 0, "unknown: recovered to listening");
 
     // ---- Case 8: failed RTInfo TX must NOT count as success ----
     fresh(1000);
