@@ -294,6 +294,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }).catch(() => {});
 
+    // Encuadre del lienzo: rango de las anclas + margenes. Los legacy
+    // (-0.5/11.1/-0.5/7.85) son exactamente anchorsPos + estos margenes, asi
+    // que con la sala actual el encuadre es identico y un redeploy reencuadra
+    // solo cuando /config actualiza roomAnchors.
+    const VIZ_MARGIN_X = 0.5, VIZ_MARGIN_Y_MIN = 0.5, VIZ_MARGIN_Y_MAX = 1.5;
+    function vizBounds() {
+      const xs = roomAnchors.map(a => a.x), ys = roomAnchors.map(a => a.y);
+      return {
+        minX: Math.min(...xs) - VIZ_MARGIN_X, maxX: Math.max(...xs) + VIZ_MARGIN_X,
+        minY: Math.min(...ys) - VIZ_MARGIN_Y_MIN, maxY: Math.max(...ys) + VIZ_MARGIN_Y_MAX
+      };
+    }
+
     const socket = new WebSocket(`ws://${window.location.host}/ws`);
     socket.addEventListener('message', (evt) => {
       try {
@@ -358,7 +371,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
 
     function calculateTagPosition() {
-        const minX = -0.5, maxX = 11.1, minY = -0.5, maxY = 7.85;
+        const { minX, maxX, minY, maxY } = vizBounds();
         const scale = 40, margin = 15;
         const vizHeight = (maxY - minY) * scale + 2 * margin;
 
@@ -383,7 +396,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       if (!visualizationInitialized) {
         vizElements.container = viz;
         viz.innerHTML = ''; 
-        const minX = -0.5, maxX = 11.1, minY = -0.5, maxY = 7.85;
+        const { minX, maxX, minY, maxY } = vizBounds();
         const scale = 40, margin = 15;
         const vizWidth = (maxX - minX) * scale + 2 * margin;
         const vizHeight = (maxY - minY) * scale + 2 * margin;
