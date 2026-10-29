@@ -47,7 +47,12 @@ class UWBDataCollector:
         
         # Headers - all distances in meters (no conversion needed)
         self.RANGING_HEADER = "Tag_ID,Timestamp_ms,Anchor_ID,Raw_Distance_m,Filtered_Distance_m,Signal_Power_dBm,Anchor_Status"
-        self.POSITIONS_HEADER = "timestamp,tag_id,x,y,z,anchor_1_dist,anchor_2_dist,anchor_3_dist,anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp"
+        # Columnas originales primero (compatibilidad con replay/analyze); la
+        # telemetria del firmware (lote 4/5) se anade al final.
+        self.POSITIONS_HEADER = ("timestamp,tag_id,x,y,z,anchor_1_dist,anchor_2_dist,anchor_3_dist,"
+            "anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp,"
+            "sigma_x,sigma_y,sigma_z,fix_valid,fix_age_ms,z_clamped,seq,utc_s,"
+            "anchor_1_rssi,anchor_2_rssi,anchor_3_rssi,anchor_4_rssi,anchor_5_rssi,anchor_6_rssi")
         
         # File handles
         self.ranging_handle = None
@@ -245,7 +250,7 @@ class UWBDataCollector:
 
                 # Position statistics (informative)
                 with self.file_lock:
-                    if -10.0 <= x <= 10.0 and -5.0 <= y <= 15.0:  # Extended range
+                    if -1.0 <= x <= 11.6 and -1.0 <= y <= 7.35:  # room 10.60x6.35 + 1 m de margen
                         self.stats['positions_in_bounds'] += 1
                     else:
                         self.stats['positions_out_bounds'] += 1
@@ -262,6 +267,13 @@ class UWBDataCollector:
                     distance = ad.get(key, ad.get(str(i*10), 0.0))
                     anchor_distances[key] = distance
                 
+                # Telemetria opcional del firmware (ausente en firmwares antiguos)
+                sg = data.get('sigma_m', [])
+                sg = (sg + [None, None, None])[:3]
+                ar = data.get('anchor_rssi', {})
+                fix_age = data.get('fix_age_ms')  # puede ser null legitimo
+                utc_s = data.get('utc_s')
+
                 # Timestamp readable format
                 dt_timestamp = datetime.datetime.fromtimestamp(timestamp_system)
 
@@ -279,7 +291,17 @@ class UWBDataCollector:
                         anchor_distances.get('4', 0),
                         anchor_distances.get('5', 0),
                         anchor_distances.get('6', 0),
-                        device_timestamp
+                        device_timestamp,
+                        sg[0] if sg[0] is not None else '',
+                        sg[1] if sg[1] is not None else '',
+                        sg[2] if sg[2] is not None else '',
+                        data.get('fix_valid', ''),
+                        fix_age if fix_age is not None else '',
+                        data.get('z_clamped', ''),
+                        data.get('seq', ''),
+                        utc_s if utc_s is not None else '',
+                        ar.get('1', ''), ar.get('2', ''), ar.get('3', ''),
+                        ar.get('4', ''), ar.get('5', ''), ar.get('6', ''),
                     ]
                     with self.file_lock:
                         self.positions_handle.write(','.join(str(v) for v in row) + '\n')

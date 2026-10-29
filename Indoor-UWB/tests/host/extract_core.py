@@ -50,6 +50,12 @@ DECL_LINES = [
     r"const unsigned long RETRY_INTERVAL.*;",
 ]
 
+# Declaraciones opcionales (lote 4: backoff por ancla; ausentes en el snapshot BEFORE).
+DECL_LINES_OPT = [
+    r"const unsigned long RETRY_BASE_MS.*;",
+    r"unsigned long anchor_backoff_ms\[NUM_ANCHORS\].*;",
+]
+
 # #defines numericos simples (nombre -> obligatorio)
 DEFINES = {
     "NUM_ANCHORS": True,
@@ -119,6 +125,10 @@ def main() -> None:
         if not m:
             sys.exit(f"ERROR: no se encontro la declaracion /{pat}/")
         chunks.append(m.group(0).strip())
+    for pat in DECL_LINES_OPT:
+        m = re.search(r"^" + pat.replace(".*;", ".*;.*") + r"\s*$", src, re.MULTILINE)
+        if m:
+            chunks.append(m.group(0).strip())
     skip_missing = set(filter(None, os.environ.get("EXTRACT_SKIP_MISSING", "").split(",")))
     for fn in FUNCTIONS:
         if fn in skip_missing and not re.search(r"^[\w].*\b" + re.escape(fn) + r"\s*\(", src, re.MULTILINE):

@@ -13,3 +13,4 @@ for i in $(seq 1 12); do sed "s/namespace tag /namespace tagT$i /" generated/tag
 python3 host/emu/gen_anchor_node.py ../firmware/anchors/anchor/anchor.ino host/emu/anchor_node.h
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/test_emu.cpp -o generated/emu_tests
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/scenarios.cpp -o generated/emu_scenarios
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/multitag.cpp -o generated/emu_multitag

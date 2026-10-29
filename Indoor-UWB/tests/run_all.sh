@@ -43,3 +43,5 @@ bash host/emu/build_emu.sh
 ./generated/emu_tests | tee results/emulador_dw3000.txt || exit 1
 echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
 ./generated/emu_scenarios | tee results/emulador_escenarios.txt || exit 1
+
+python3 host/test_pipeline_py.py

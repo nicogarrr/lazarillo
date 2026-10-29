@@ -13,12 +13,41 @@
 #define _CAT(a,b) _CAT2(a,b)
 #define TRUNNER _CAT(TagRunner_, SUF)
 
+#ifndef ITAGNODE_DEFINED
+#define ITAGNODE_DEFINED
+struct ITagNode { // interfaz para barridos multi-tag heterogeneos
+  virtual ~ITagNode() {}
+  virtual void cycle_if(World& w, double truth[3]) = 0;
+  virtual net::EmuRadio* rad() = 0;
+  virtual void set_tdma(int id, long cyc, long slot, double off) = 0;
+  virtual void advance(double dt) = 0;
+  virtual double now() = 0;
+  virtual int n_fixes() = 0;
+  virtual int n_cycles() = 0;
+  virtual const std::vector<std::array<double,4>>& fxyz() = 0;
+  virtual void set_pos(double x, double y, double z) = 0;
+};
+#endif
+
 #ifndef ID_PONG_ARR_DEFINED
 #define ID_PONG_ARR_DEFINED
 static const int ID_PONG_ARR[6] = {1, 2, 3, 4, 5, 6}; // ID_PONG del sketch
 #endif
 
-struct TRUNNER {
+struct TRUNNER : ITagNode {
+  // ITagNode
+  void cycle_if(World& w, double truth[3]) override { run_cycle(w, truth); }
+  net::EmuRadio* rad() override { return &radio; }
+  void set_tdma(int id, long cyc, long slot, double off) override {
+    tag_id = id; cycle_ms = cyc; slot_ms = slot; slot_offset_ms = off;
+  }
+  void advance(double) override {} // el tiempo lo lleva el mundo (epoch compartido)
+  double now() override { return t_ms; }
+  int n_fixes() override { return fixes; }
+  int n_cycles() override { return cycles; }
+  const std::vector<std::array<double,4>>& fxyz() override { return fixes_xyz; }
+  void set_pos(double x, double y, double z) override { radio.x = x; radio.y = y; radio.z = z; }
+
   net::EmuRadio radio;
   double t_ms = 0;            // millis locales del tag (desde su boot)
   int tag_id = 1;
@@ -33,8 +62,10 @@ struct TRUNNER {
   unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
   bool anchor_is_active[NUM_ANCHORS];
   int anchor_fail_count[NUM_ANCHORS] = {0};
+  unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
   // metricas
   int cycles = 0, fixes = 0, timeouts = 0, skipped_slots = 0;
+  long deactivations = 0;
   double conv_ms = -1;        // arranque en frio: ms hasta |err|<0.3
   std::vector<std::array<double,4>> fixes_xyz; // x,y,z,t
   double last_fix_ms = -1e9;
@@ -42,7 +73,7 @@ struct TRUNNER {
 
   void reset() { // arranque en frio = boot del sketch
     for (int i = 0; i < NUM_ANCHORS; i++) {
-      anchor_is_active[i] = true; anchor_fail_count[i] = 0; anchor_inactive_ts[i] = 0;
+      anchor_is_active[i] = true; anchor_fail_count[i] = 0; anchor_inactive_ts[i] = 0; anchor_backoff_ms[i] = 0;
       NS::median_init[i] = false;
       for (int j = 0; j < NS::MEDIAN_WINDOW_SIZE; j++) NS::median_buffer[i][j] = 0;
       NS::kalman_dist[i][0] = 0; NS::kalman_dist[i][1] = 0;
@@ -50,7 +81,7 @@ struct TRUNNER {
     NS::kalman_x = 0; NS::kalman_y = 0; NS::kalman_z = 0;
     NS::kalman_p_x = 1; NS::kalman_p_y = 1; NS::kalman_p_z = 1;
     local_quality_fills();
-    cycles = fixes = timeouts = 0; conv_ms = -1; fixes_xyz.clear();
+    cycles = fixes = timeouts = 0; deactivations = 0; conv_ms = -1; fixes_xyz.clear();
   }
   void local_quality_fills() {
     for (int i = 0; i < NUM_ANCHORS; i++) { local_anchor_distance[i] = 0; local_pot_sig[i] = -120; local_quality[i] = 1.0f; local_responded[i] = false; }
@@ -58,10 +89,10 @@ struct TRUNNER {
 
   // --- citadas del sketch (funciones puras, no extraidas) ---
   static bool isPlausibleDistance(float d) { return d > 0.2f && d < 30.0f; } // uwb_tag.ino
-  bool tdma_my_slot() { // uwb_tag.ino tdmaIsMySlot sobre epoch compartido
+  bool tdma_my_slot(double now_ms) { // uwb_tag.ino tdmaIsMySlot sobre epoch compartido (mundo)
     unsigned long cyc = cycle_ms > 0 ? (unsigned long)cycle_ms : NS::TDMA_CYCLE_MS;
     unsigned long slot = slot_ms > 0 ? (unsigned long)slot_ms : NS::TDMA_SLOT_DURATION_MS;
-    unsigned long epoch = (unsigned long)(t_ms + slot_offset_ms);
+    unsigned long epoch = (unsigned long)(now_ms + slot_offset_ms);
     unsigned long tic = epoch % cyc;
     unsigned long start = (unsigned long)(tag_id - 1) * slot;
     return tic >= start && tic < start + slot;
@@ -86,7 +117,7 @@ struct TRUNNER {
     double t0 = world.now_ms();
     bool got = false;
     while (world.now_ms() - t0 < RESPONSE_TIMEOUT) {
-      world.step(0.1); t_ms += 0.1;
+      world.step(0.1); t_ms = world.now_ms();
       if (radio.receivedFrameSucc()) {
         radio.clearSystemStatus();
         if (radio.ds_getStage() == 2 && radio.getDestinationID() == ID_PONG_ARR[anchor_idx]
@@ -103,7 +134,7 @@ struct TRUNNER {
     // case 3
     t0 = world.now_ms(); got = false;
     while (world.now_ms() - t0 < RESPONSE_TIMEOUT) {
-      world.step(0.1); t_ms += 0.1;
+      world.step(0.1); t_ms = world.now_ms();
       if (radio.receivedFrameSucc()) {
         radio.clearSystemStatus();
         if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()) { got = true; break; }
@@ -124,28 +155,38 @@ struct TRUNNER {
   void run_cycle(WORLD& world, double truth[3]) {
     { // un barrido por slot TDMA (guarda updateInterval del sketch)
       long cyc = cycle_ms > 0 ? cycle_ms : (long)NS::TDMA_CYCLE_MS;
-      long slot_idx = (long)((t_ms + slot_offset_ms) / cyc);
-      if (slot_idx == last_slot_idx) { world.step(1.0); t_ms += 1.0; return; }
-      if (!tdma_my_slot()) { world.step(1.0); t_ms += 1.0; skipped_slots++; return; }
+      long slot_idx = (long)((world.now_ms() + slot_offset_ms) / cyc);
+      if (slot_idx == last_slot_idx) return;           // ya barri en este slot
+      if (!tdma_my_slot(world.now_ms())) { skipped_slots++; return; } // no es mi slot: el sketch espera
       last_slot_idx = slot_idx;
     }
     cycles++;
+    t_ms = world.now_ms();
     for (int k = 0; k < NUM_ANCHORS; k++) local_responded[k] = false;
     for (int ii = 0; ii < NUM_ANCHORS; ii++) {
       if (!anchor_is_active[ii]) {
-        if ((unsigned long)t_ms - anchor_inactive_ts[ii] < 2000) { // RETRY_INTERVAL
+#if LOOP_BATCH4
+        unsigned long retry_ms = anchor_backoff_ms[ii];
+#else
+        unsigned long retry_ms = 2000; // legado: penalizacion fija RETRY_INTERVAL
+#endif
+        if ((unsigned long)world.now_ms() - anchor_inactive_ts[ii] < retry_ms) {
           local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; continue;
         }
       }
-      if (!tdma_my_slot()) break; // fin de slot: el sketch abandona el barrido
+      if (!tdma_my_slot(world.now_ms())) break; // fin de slot: el sketch abandona el barrido
       double d = exchange(world, ii);
       if (d < 0) { // timeout
         timeouts++;
         anchor_fail_count[ii]++;
         consecutive_timeouts++;
-        if (anchor_fail_count[ii] >= 3) { // MAX_FAILURES
-          anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)t_ms;
-          anchor_fail_count[ii] = 0;
+        if (anchor_fail_count[ii] >= NS::MAX_FAILURES) {
+          anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms();
+          anchor_fail_count[ii] = 0; deactivations++;
+#if LOOP_BATCH4
+          anchor_backoff_ms[ii] = anchor_backoff_ms[ii]
+            ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
+#endif
         }
         local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
         continue;
@@ -154,6 +195,9 @@ struct TRUNNER {
       if (isPlausibleDistance((float)d)) {
         local_responded[ii] = true;
         anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+#if LOOP_BATCH4
+        anchor_backoff_ms[ii] = 0;
+#endif
         float fp = (float)radio.getFirstPathSignalStrength();
 #if WLSQ_NEEDS_QUALITY
         local_quality[ii] = rangingQuality_R3(local_pot_sig[ii], fp);
@@ -166,7 +210,11 @@ struct TRUNNER {
         local_responded[ii] = false;
         local_anchor_distance[ii] = 0;
         anchor_fail_count[ii]++;
-        if (anchor_fail_count[ii] >= 3) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)t_ms; anchor_fail_count[ii] = 0; }
+        if (anchor_fail_count[ii] >= NS::MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms(); anchor_fail_count[ii] = 0;
+#if LOOP_BATCH4
+          anchor_backoff_ms[ii] = anchor_backoff_ms[ii] ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
+#endif
+        }
       }
     }
     int responded_idx[NUM_ANCHORS]; int nresp = 0;
@@ -182,6 +230,10 @@ struct TRUNNER {
                                      local_anchor_distance, local_pot_sig);
 #endif
       if (ok) {
+#if WLSQ_NEEDS_QUALITY
+        NS::refineGaussNewton(responded_idx, nresp, &x, &y, &z,
+                              local_anchor_distance, local_pot_sig, local_quality, 1);
+#endif
         // smooth limits + kalman posicion + floor fix (TaskUWB)
         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
@@ -199,6 +251,7 @@ struct TRUNNER {
     }
   }
 };
+#undef LOOP_BATCH4_AUX
 #undef TRUNNER
 #undef _CAT2
 #undef _CAT
