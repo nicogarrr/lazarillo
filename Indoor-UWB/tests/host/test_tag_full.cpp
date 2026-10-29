@@ -87,7 +87,8 @@ int main() {
         a.distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
         a.rssi = -60.0f; a.fp = -63.0f; // LOS: small total-vs-firstpath margin
     }
-    WiFi.connected = true;
+    WiFi.connected = false; // boot with the router DOWN: bounded wait + health retry
+    int boot_begin0 = -1;
 
     setup();
 
@@ -101,16 +102,34 @@ int main() {
     }
 
     // start the two tasks as the MCU would
+    boot_begin0 = WiFi.begin_calls;
     std::thread t_uwb([]{ try { TaskUWB(nullptr); } catch (MockYield&) {} });
     std::thread t_com([]{ try { TaskComms(nullptr); } catch (MockYield&) {} });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // let Comms boot (WiFi ok -> fast)
+    pump(300); // Comms iterates its bounded boot wait with WiFi down
+    WiFi.connected = true; // router comes back; health loop must land it
+    pump(600);
+    CHECK(WiFi.begin_calls >= boot_begin0 + 1, "boot: WiFi down at power-on -> waited and re-associated");
 
     // ---- happy path: ~600 ms of air time -> converged fix over MQTT ----
     pump_until_seq(8, 1500);
     CHECK(global_seq >= 8, "happy: >=8 fixes published to queue");
+    // fix_valid is PER CYCLE ("this cycle produced a fresh WLSQ fix"): a sweep
+    // cut by the TDMA slot boundary publishes fix_valid=false with retained
+    // position (consumers must check fix_valid/fix_age_ms). So assert on the
+    // most recent FULL-FIX packet, not on whatever packet happened to be last.
     {
         StaticJsonDocument<3072> doc;
-        CHECK(last_mqtt_json(doc), "happy: MQTT payload parses");
+        bool got_valid = false;
+        for (int tries = 0; tries < 40 && !got_valid; tries++) {
+            for (auto it = client.published.rbegin(); it != client.published.rend(); ++it) {
+                StaticJsonDocument<3072> tmp;
+                if (deserializeJson(tmp, it->second) == DeserializationError::Ok && tmp["fix_valid"] == true) {
+                    doc = tmp; got_valid = true; break;
+                }
+            }
+            if (!got_valid) pump(50);
+        }
+        CHECK(got_valid, "happy: a fix_valid=true packet was published");
         CHECK(fabs((float)doc["position"]["x"] - TX) < 0.3f, "happy: x converged to truth");
         CHECK(fabs((float)doc["position"]["y"] - TY) < 0.3f, "happy: y converged to truth");
         CHECK(fabs((float)doc["position"]["z"] - TZ) < 0.3f, "happy: z converged to truth");
@@ -131,9 +150,16 @@ int main() {
         AsyncWebServerRequest req2; // second call must hit the seq cache
         for (auto& h : server.handlers) if (h.path == "/data") h.fn(&req2);
         CHECK(req2.body == req.body, "http: /data cache hit serves same bytes");
+        // /data reflects the LATEST consumed cycle; sample again (bounded)
+        // until a full-fix cycle lands, then assert on that document.
         StaticJsonDocument<3072> doc;
-        CHECK(deserializeJson(doc, req.body) == DeserializationError::Ok, "http: /data JSON parses (real getDataJson)");
-        CHECK(doc["fix_valid"] == true, "http: /data fix_valid true");
+        bool http_valid = false;
+        for (int tries = 0; tries < 20 && !http_valid; tries++) {
+            for (auto& h : server.handlers) if (h.path == "/data") h.fn(&req);
+            http_valid = deserializeJson(doc, req.body) == DeserializationError::Ok && doc["fix_valid"] == true;
+            if (!http_valid) pump(50);
+        }
+        CHECK(http_valid, "http: /data JSON parses (real getDataJson), fix_valid true on a full-fix cycle");
         CHECK(fabs((float)doc["position"]["x"] - TX) < 0.3f, "http: /data x matches truth");
     }
     {
@@ -205,6 +231,33 @@ int main() {
         CHECK(global_seq > seq0 && recent_fix_valid(10), "loss: recovery after anchors return");
     }
 
+    // ---- contended mutex: getDataJson must serve the "{}" fallback ----
+    {
+        mock_sem_fail = true;
+        AsyncWebServerRequest req;
+        for (auto& h : server.handlers) if (h.path == "/data") h.fn(&req);
+        mock_sem_fail = false;
+        CHECK(req.body == "{}", "mutex: /data fallback is empty JSON, not garbage");
+    }
+
+    // ---- absurd timestamps: deltaTs40 must drop the exchange, radio survives ----
+    {
+        DW3000.tag_ts_absurd = true;
+        pump(150);
+        DW3000.tag_ts_absurd = false;
+        pump(400);
+        CHECK(recent_fix_valid(10), "timestamps: absurd deltas dropped, fixes continue");
+    }
+
+    // ---- error frame ONLY on the RT report: stage-3 grace path ----
+    {
+        DW3000.tag_script[3].err_rtinfo = true;
+        pump(400);
+        CHECK(recent_fix_valid(10), "rtinfo-err: fix survives a poisoned report");
+        DW3000.tag_script[3].err_rtinfo = false;
+        pump(300);
+    }
+
     // ---- error frames + implausible distances: grace path, then failure ----
     {
         DW3000.tag_script[1].err = true;      // anchor 1 answers with error frames
@@ -213,7 +266,7 @@ int main() {
         CHECK(true, "noise: survived error frames + garbage distances");
         StaticJsonDocument<3072> doc;
         CHECK(last_mqtt_json(doc), "noise: still publishing");
-        CHECK(doc["fix_valid"] == true, "noise: fix survives with 4 clean anchors");
+        CHECK(recent_fix_valid(10), "noise: fix survives with 4 clean anchors");
         CHECK(doc["anchor_distances"].size() <= 5, "noise: garbage anchor excluded from JSON");
         DW3000.tag_script[1].err = false;
         for (int i = 0; i < NUM_ANCHORS; i++) {
@@ -227,10 +280,13 @@ int main() {
     {
         mock_clock_unsynced = true;
         pump(600); // several millis()-phase slot windows
-        StaticJsonDocument<3072> doc;
-        CHECK(last_mqtt_json(doc), "unsynced: still publishing");
-        CHECK(doc["utc_s"].isNull(), "unsynced: utc_s null on MQTT");
-        CHECK(doc["fix_valid"] == true, "unsynced: fixes continue on millis() slots");
+        bool saw_null_utc = false;
+        for (auto it = client.published.rbegin(); it != client.published.rend(); ++it) {
+            StaticJsonDocument<3072> doc;
+            if (deserializeJson(doc, it->second) == DeserializationError::Ok && doc["utc_s"].isNull()) { saw_null_utc = true; break; }
+        }
+        CHECK(saw_null_utc, "unsynced: utc_s null on MQTT");
+        CHECK(recent_fix_valid(15), "unsynced: fixes continue on millis() slots");
         mock_clock_unsynced = false;
         pump(200);
     }
@@ -250,6 +306,7 @@ int main() {
         int begin0 = WiFi.begin_calls;
         WiFi.connected = false;
         pump(11000); // health check period is 10 s
+
         CHECK(WiFi.begin_calls >= begin0 + 1, "wifi: reconnect attempted after drop");
         WiFi.connected = true;
         pump(1000);
