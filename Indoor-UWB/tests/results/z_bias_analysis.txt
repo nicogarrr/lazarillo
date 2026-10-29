@@ -1,0 +1,29 @@
+## A. CRLB sigma_z por geometria [teoria, sigma=10cm]
+
+           geometria | sigma_x sigma_y sigma_z
+      actual 0.8/1.8 |   0.058   0.061   0.387
+          todo a 2.2 |   0.058   0.061   0.194
+            A6 a 2.5 |   0.058   0.070   0.259
+  diversidad 0.1/2.5 |   0.059   0.064   0.167
+
+## B. Proyeccion de sesgo a posicion [teoria]
+
+      actual 0.8/1.8 | sesgo comun +10cm -> dz=-0.166 m | sesgo por anchor ±20cm -> RMS dz=0.455 m, RMS dxy=0.098 m
+          todo a 2.2 | sesgo comun +10cm -> dz=-0.453 m | sesgo por anchor ±20cm -> RMS dz=0.223 m, RMS dxy=0.098 m
+            A6 a 2.5 | sesgo comun +10cm -> dz=-0.402 m | sesgo por anchor ±20cm -> RMS dz=0.300 m, RMS dxy=0.104 m
+  diversidad 0.1/2.5 | sesgo comun +10cm -> dz=-0.038 m | sesgo por anchor ±20cm -> RMS dz=0.196 m, RMS dxy=0.100 m
+
+## C. Codigo real del firmware con sesgos inyectados [medido]
+
+sesgos por anchor usados (m): [-0.157 -0.082  0.201  0.091 -0.153  0.017]
+      geometria actual: sin sesgo RMSEz=0.158 | comun+15cm RMSEz=0.166 (bias z=-0.018) | por-anchor RMSEz=0.245 (bias z=+0.184) | NLOS15% RMSEz=0.213
+    diversidad 0.1/2.5: sin sesgo RMSEz=0.058 | comun+15cm RMSEz=0.060 (bias z=+0.002) | por-anchor RMSEz=0.095 (bias z=-0.074) | NLOS15% RMSEz=0.081
+
+## D. Sesgo por anchor estimado de los CSV reales [medido]
+
+uwb_positions_20251125_124316.csv: n=464 filas
+  sesgo diferencial por anchor (m): [-0.102 -0.099  0.192 -0.103  0.001  0.11 ]
+  residual RMS: sin sesgos 0.138 m -> con sesgos 0.056 m
+uwb_positions_20251125_120726.csv: n=480 filas
+  sesgo diferencial por anchor (m): [-0.096 -0.386  0.449 -0.039 -0.132  0.205]
+  residual RMS: sin sesgos 0.283 m -> con sesgos 0.102 m
