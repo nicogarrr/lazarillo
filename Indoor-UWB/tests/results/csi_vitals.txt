@@ -1,0 +1,68 @@
+=== VITALES RUVIEW: BARRIDO MAXIMO SOBRE EL TUNEL CSI (tests/csi_sim/csi_vitals_sweep.py) ===
+TODO ES [medido en SIMULADOR] salvo que se diga. SIMULADO != REAL: modelo
+OFDM 802.11n 52 subportadoras, humano = reflector puntual, SOLO ruido
+termico (sin ruido de fase, AGC ni jitter de paquetes del ESP32 real:
+el modelo es OPTIMISTA para senales de ~1 mm). Distancia: ganancia del
+camino humano ~ 1/d^2 con 0.10 a 2 m (= human_gain historico) [teoria].
+SNR 25 dB salvo dicho. 10 reps por celda. Atenuacion [teoria ITU-R P.2040]:
+pladur 3 dB (x2 = 6 dB), ladrillo 10 dB.
+
+RESPIRACION (8 mm @0.25 Hz): detecciones/10 y error de frecuencia
+  distancia    1 m        3 m        5 m        8 m
+  LOS          10 (0.000)  10 (0.000)  9 (0.006)  6 (0.033)
+  pladur       10 (0.000)  10 (0.000)  7 (0.007)  7 (0.036)
+  ladrillo     10 (0.000)   9 (0.000)  6 (0.033)  4 (0.062)
+  pladur x2    10          10           7 (0.021)   -
+  -> util hasta ~5 m LOS/pladur; ladrillo solo a quemarropa.
+
+PRESENCIA ESTATICA (sentado respirando):
+  LOS: 10/10 a 1-3 m; 1/10 a 5-8 m. pladur: 10/10 1 m, 3/10 3 m, 1/10 >=5 m.
+  ladrillo: 10/10 1 m, 1/10 >=3 m (confirma hallazgo lote 10: senal-limitado,
+  ni mas SNR ni mas tiempo lo arreglan). pladur x2 (6 dB): 10/10 a 1 m,
+  1/10 a 3 m -> la sensibilidad a la tabla de atenuacion es ALTA: una pared
+  pladur real de 6 dB deja la cobertura en la misma habitacion.
+
+CAIDAS (fidget + caida 0.6 s + respiracion en suelo):
+  LOS: 10/10 a 1 m (lat 2.96 s), 6/10 a 3 m, 0/10 >=5 m.
+  pladur: 9/10 a 1 m, 1/10 a 3 m. ladrillo: 8/10 a 1 m, 0/10 >=3 m.
+  Falsas alarmas (lote 10): 0 en 24 h de fidget.
+  -> caídas valen EN LA MISMA HABITACION, no a traves de paredes a distancia.
+
+PULSO (1.5 mm @1 Hz, banda 0.8-1.6 Hz): el sim lo detecta 10/10 incluso a
+  3 m SNR25 (err<0.02 Hz). PERO el modelo solo tiene ruido termico: en
+  ESP32-CSI real hay ruido de fase/AGC/jitter que este modelo no incluye.
+  [medido sim POSITIVO pero OPTIMISTA -> NO prometer sin hardware]
+
+CONTEO DE PERSONAS (ritmos ~uniforme 0.18-0.40 Hz):
+  1 persona: 10/10. 2 personas: 1/10 si los ritmos caen a <0.05 Hz (se
+  fusionan); el test original con ritmos separados daba 15/15. 3+: exacto
+  0/10 (el detector actual techa en 3 por diseno).
+  -> 1 vs >1 SOLO con ritmos suficientemente distintos; conteo exacto NO.
+
+SUENO (LOS 2 m): dormido (quietud + resp 0.22 Hz) vs despierto (fidget):
+  10/10 y 10/10 (separacion x4 en nivel de movimiento); respiracion
+  nocturna 10/10 con err<0.03 Hz. Fases de sueno (necesitan HRV): NO.
+
+TABLA POR MODULO RUVIEW:
+  MODULO                        VEREDICTO    EVIDENCIA
+  Presencia (misma habitacion)  COGER        medido sim 10/10 <=3 m LOS/pladur
+  Presencia tras pared          RECHAZADO    medido sim: senal-limitado (lote 10)
+  Caidas (misma habitacion)     COGER        medido sim 9-10/10 a 1 m, 0 FA
+  Caidas otra habitacion        RECHAZADO    medido sim 0/10 >=5 m o pared+3 m
+  Respiracion (ritmo)           COGER        medido sim err ~0.5 rpm <=5 m
+  Respiracion tras pared        DESCARTAR    medido sim: solo ladrillo a 1 m
+  Pulso                         DESCARTAR    medido sim positivo PERO modelo
+                                             optimista; sin medir en real
+  Deteccion dormido/despierto   COGER        medido sim 10/10 + resp nocturna
+  Fases de sueno                RECHAZADO    sin medir; requiere HRV (pulso)
+  Conteo 1 vs >1                DESCARTAR    medido sim: solo con ritmos
+                                             separados >0.05 Hz; inestable
+  Conteo exacto 3-5             RECHAZADO    medido sim 0/10 (techo 3)
+
+ALTERNATIVA mmWave [hipotesis + fuente verificada]: para pulso/HRV y
+vitales multi-persona hace falta radar mmWave: a 60 GHz lambda=5 mm y un
+latido (1 mm) mueve 0.4 longitudes de onda de fase vs 0.016 en WiFi 2.4 GHz
+[teoria]. TI tiene demo comercial de vitales con IWR6843 (respiracion +
+ritmo cardiaco): dev.ti.com (radar_toolbox, "Vital Signs With People
+Tracking User Guide"). Seria un sensor COMPLEMENTARIO al ESP32+DW3000,
+no un reemplazo: el UWB sigue dando la posicion.
