@@ -52,7 +52,8 @@ class UWBDataCollector:
         self.POSITIONS_HEADER = ("timestamp,tag_id,x,y,z,anchor_1_dist,anchor_2_dist,anchor_3_dist,"
             "anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp,"
             "sigma_x,sigma_y,sigma_z,fix_valid,fix_age_ms,z_clamped,seq,utc_s,"
-            "anchor_1_rssi,anchor_2_rssi,anchor_3_rssi,anchor_4_rssi,anchor_5_rssi,anchor_6_rssi")
+            "anchor_1_rssi,anchor_2_rssi,anchor_3_rssi,anchor_4_rssi,anchor_5_rssi,anchor_6_rssi,"
+            "anchor_1_fp,anchor_2_fp,anchor_3_fp,anchor_4_fp,anchor_5_fp,anchor_6_fp")
         
         # File handles
         self.ranging_handle = None
@@ -271,6 +272,7 @@ class UWBDataCollector:
                 sg = data.get('sigma_m', [])
                 sg = (sg + [None, None, None])[:3]
                 ar = data.get('anchor_rssi', {})
+                af = data.get('anchor_fp', {})
                 fix_age = data.get('fix_age_ms')  # puede ser null legitimo
                 utc_s = data.get('utc_s')
 
@@ -302,6 +304,8 @@ class UWBDataCollector:
                         utc_s if utc_s is not None else '',
                         ar.get('1', ''), ar.get('2', ''), ar.get('3', ''),
                         ar.get('4', ''), ar.get('5', ''), ar.get('6', ''),
+                        af.get('1', ''), af.get('2', ''), af.get('3', ''),
+                        af.get('4', ''), af.get('5', ''), af.get('6', ''),
                     ]
                     with self.file_lock:
                         self.positions_handle.write(','.join(str(v) for v in row) + '\n')

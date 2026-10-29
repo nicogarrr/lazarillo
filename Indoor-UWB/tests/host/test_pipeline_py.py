@@ -36,6 +36,7 @@ payload = {
     "position": {"x": 4.0, "y": 2.0, "z": 1.2},
     "anchor_distances": {"1": 3.1, "2": 4.2, "3": 2.5, "4": 5.0, "5": 6.1, "6": 1.9},
     "anchor_rssi": {"1": -45.5, "2": -60.2, "3": -50.0},
+    "anchor_fp": {"1": -50.5, "2": -66.2},
     "sigma_m": [0.05, 0.05, 0.2], "fix_valid": True, "fix_age_ms": 66,
     "z_clamped": False, "utc_s": None,
 }
@@ -49,6 +50,9 @@ d = dict(zip(hdr, row))
 check("sigma_z parseado", d.get("sigma_z") == "0.2")
 check("rssi A1 parseado", d.get("anchor_1_rssi") == "-45.5")
 check("rssi A4 ausente -> vacio", d.get("anchor_4_rssi") == "")
+check("fp A1 parseado", d.get("anchor_1_fp") == "-50.5")
+check("fp A3 ausente -> vacio", d.get("anchor_3_fp") == "")
+check("columnas fp presentes", all(f"anchor_{i}_fp" in hdr for i in range(1,7)))
 check("seq parseado", d.get("seq") == "77")
 check("utc_s null -> vacio", d.get("utc_s") == "")
 check("z_clamped parseado", d.get("z_clamped") == "False")

@@ -45,3 +45,4 @@ echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
 ./generated/emu_scenarios | tee results/emulador_escenarios.txt || exit 1
 
 python3 host/test_pipeline_py.py
+python3 host/test_analyze_performance.py

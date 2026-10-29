@@ -73,6 +73,7 @@ float global_tagPositionY = 0.0;
 float global_tagPositionZ = 0.0;
 bool global_fix_valid = false;
 bool global_anchor_nlos[NUM_ANCHORS] = {false};
+float global_anchor_fp[NUM_ANCHORS] = {0};
 uint32_t global_seq = 0;
 float global_sigma[3] = {0, 0, 0};
 // Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
@@ -88,6 +89,7 @@ struct TagDataPacket {
     float z;
     float anchor_dist[NUM_ANCHORS];
     float anchor_rssi[NUM_ANCHORS];
+    float anchor_fp[NUM_ANCHORS];   // first-path power dBm (para calibrar NLOS_MARGIN con capturas)
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     bool anchor_nlos[NUM_ANCHORS]; // first path much weaker than total power
     int last_anchor_id; // For legacy support if needed
@@ -615,10 +617,10 @@ size_t getDataJson(char* out, size_t out_len) {
   // were byte-identical. StaticJsonDocument on the stack + serialize was the
   // hottest alloc/CPU path in TaskWeb. Cache lives inside the mutex, so the
   // async HTTP task and the WS loop can't tear it.
-  static char json_cache[1792];
+  static char json_cache[2048];
   static size_t json_cache_n = 0;
   static uint32_t json_cache_seq = 0xFFFFFFFFUL;
-  StaticJsonDocument<1792> doc;
+  StaticJsonDocument<2048> doc;
   
   // Lock Mutex to read globals safely
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
@@ -633,6 +635,7 @@ size_t getDataJson(char* out, size_t out_len) {
         anchorObject["id"] = ID_PONG[i];
         anchorObject["dist"] = isnan(global_anchor_distance[i]) || isinf(global_anchor_distance[i]) ? 0.0 : (global_anchor_distance[i] * 100);
         anchorObject["rssi"] = isnan(global_pot_sig[i]) || isinf(global_pot_sig[i]) ? -100.0 : global_pot_sig[i];
+        anchorObject["fp"] = isnan(global_anchor_fp[i]) || isinf(global_anchor_fp[i]) ? -100.0 : global_anchor_fp[i];
         anchorObject["nlos"] = global_anchor_nlos[i];
       }
       JsonObject positionObject = doc.createNestedObject("position");
@@ -817,6 +820,7 @@ void TaskUWB(void *pvParameters) {
     
     float local_anchor_quality[NUM_ANCHORS] = {0};
     bool local_anchor_nlos[NUM_ANCHORS] = {false};
+    float local_anchor_fp[NUM_ANCHORS] = {0};
 
     // Ranging state variables
     int curr_stage = 0;
@@ -977,6 +981,7 @@ void TaskUWB(void *pvParameters) {
 
                                     // NLOS quality for the solver + telemetry
                                     float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
+                                    local_anchor_fp[ii] = fp_dbm;
                                     local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
                                     local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
 
@@ -1072,6 +1077,7 @@ void TaskUWB(void *pvParameters) {
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     packet.anchor_dist[i] = local_anchor_distance[i];
                     packet.anchor_rssi[i] = local_pot_sig[i];
+                    packet.anchor_fp[i] = local_anchor_fp[i];
                     packet.anchor_resp[i] = local_anchor_responded[i];
                     packet.anchor_nlos[i] = local_anchor_nlos[i];
                 }
@@ -1149,6 +1155,7 @@ void TaskComms(void *pvParameters) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
                     global_anchor_nlos[i] = packet.anchor_nlos[i];
+                    global_anchor_fp[i] = packet.anchor_fp[i];
                 }
                 xSemaphoreGive(dataMutex);
             }
@@ -1176,15 +1183,17 @@ void TaskComms(void *pvParameters) {
                 JsonObject anchorDistances = doc.createNestedObject("anchor_distances");
                 JsonObject anchorNlos = doc.createNestedObject("anchor_nlos");
                 JsonObject anchorRssi = doc.createNestedObject("anchor_rssi");
+                JsonObject anchorFp = doc.createNestedObject("anchor_fp");
                 for (int i = 0; i < NUM_ANCHORS; i++) {
                     if (packet.anchor_resp[i]) {
                         anchorDistances[String(ID_PONG[i])] = packet.anchor_dist[i];
                         anchorNlos[String(ID_PONG[i])] = packet.anchor_nlos[i];
                         anchorRssi[String(ID_PONG[i])] = packet.anchor_rssi[i]; // dBm; RSSI-driven analisis (NLOS, salud de ancla)
+                        anchorFp[String(ID_PONG[i])] = packet.anchor_fp[i]; // dBm primera via; margen total-fp alimenta la calibracion de NLOS_MARGIN_DB
                     }
                 }
 
-                char buffer[1280];
+                char buffer[1536];
                 size_t n = serializeJson(doc, buffer);
                 client.publish(status_topic, buffer, n);
             }
