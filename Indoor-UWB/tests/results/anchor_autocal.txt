@@ -1,0 +1,67 @@
+=== AUTOCALIBRACION DE ANCLAS POR RANGING ANCLA-ANCLA (tests/sim/anchor_autocal.py) ===
+[idea de Nico 7:42: colocar anclas sin medirlas, que se midan entre ellas
+y deduzcan su geometria y zonas]
+
+METODO [simulado]: distancias ancla-ancla (media de 20 rangings DS-TWR por
+par) -> MDS clasico (init) -> refinado Levenberg-Marquardt robusto (Huber,
+6 arranques) -> alineado Procrustes a la verdad para evaluar -> propagacion
+al tag con el WLSQ del firmware (peso 1/dd^2, dd=max(d,2), post-lote14).
+Ruido sigma=0.06 m [medido CSV]. Dos niveles de bias por ancla [medido CSV]:
+sin calibrar (+-0.10..0.45 m) y con calibracion de retardo de antena
+(procedimiento estandar DW3000, residual +-0.05 m).
+
+RESULTADO HABITACION (6 anclas, todo LOS) [medido en sim]:
+  config                                   RMSE anclas   tag CEP95
+  ideal sin bias                           0.002 m       0.122  (= geometria conocida)
+  antena calibrada (residual +-0.05)       0.056 m       0.144
+  sin calibrar antena (bias CSV real)      2.10 m        0.404  -> INSERVIBLE
+  referencia mano +-0.05 m                 0.050 m       0.197
+  referencia mano +-0.10 m                 0.100 m       0.327
+-> La autocalibracion CON antenas calibradas (0.056 m) GANA a medir a mano
+   con cinta (0.197/0.327 de CEP95 tag). SIN calibrar antenas es inservible:
+   el bias de ranging domina, no el ruido. Condicion: calibrar retardo de
+   antena de cada ancla primero (procedimiento conocido: distancia patron).
+   Estimar los biases a la vez que las posiciones NO funciona con 6 anclas
+   (sistema subdeterminado: RMSE 0.25-2.1 inestable).
+
+RESULTADO CASA (12 anclas, paredes pladur, pares tras pared con bias/15% drop):
+  ideal:  RMSE 0.915 m (peor que habitacion; los huecos por pared rompen MDS)
+  coplanar (todas z=2.2): RMSE_z 0.59 m -> la z NO es observable con
+  anclas a una sola altura + paredes.
+-> La autocalibracion GLOBAL de la casa a traves de paredes NO es fiable.
+   Recomendacion [opinion]: calibrar POR HABITACION (anclas en LOS entre
+   si, 4+ por habitacion para que sobre) y coser habitaciones con el tag
+   como testigo movil al cruzar puertas (SLAM-lite) o con 1-2 distancias
+   conocidas entre habitaciones. Trabajo futuro, no bloqueante.
+
+AMBIGUEDADES Y REFERENCIA MINIMA [teoria]:
+  Escala: NO ambigua (el ranging UWB ya es metrico - ventaja sobre audio/camara).
+  Quedan 6 dof (rotacion+traslacion) + reflexion especular. Referencia
+  minima: 1 ancla declarada origen + una 2a que define +X + una 3a que
+  define el plano (y>0 / convencion z-arriba). Solo ETIQUETAS, ninguna
+  distancia conocida. Minimo de anclas: 3 no colineales en 2D,
+  4 no coplanares en 3D; cada ancla extra promedia ruido.
+  z: con anclas a 1 sola altura la z relativa sale solo por el ruido;
+  hacen falta 2 alturas (p.ej. 2.2 m y 0.4 m como ya hace Nico) para
+  z robusta [medido: casa coplanar RMSE_z 0.59 m vs habitacion 2 alturas OK].
+
+ZONAS/HABITACIONES DESDE LA NUBE DE ANCLAS [hipotesis]:
+  Las paredes no aparecen en la geometria, pero SI en las estadisticas
+  por par: un par ancla-ancla que cruza pared muestra +0.25 m de exceso y
+  15%/pared de no-respuesta en el modelo. Un mapa de "pares con exceso"
+  delimita segmentos de pared entre anclas. Sin medir, pero exploratorio.
+
+INTEGRACION CON EL FIRMWARE [medido inspeccion de codigo]:
+  Hoy las anclas son SOLO respondedoras (maquina de estados stage0..4,
+  nunca emiten poll) -> NO pueden medirse entre si sin cambio.
+  Cambio necesario: modo iniciador en el sketch de ancla reutilizando el
+  DS-TWR del tag (poll/resp/final, ya host-testable) en una fase de
+  calibracion dedicada: cada ancla pollea a las demas en sub-slots.
+  Coste de aire: N(N-1)/2 pares x ~2 ms = 12 anclas -> ~130-260 ms por
+  ronda; 20 rondas para medias -> ~5 s, una vez al instalar (o nocturno).
+  No compite con el TDMA de tags si se hace fuera de horario o en slot
+  reservado. Transporte: el TAG ya tiene WiFi+MQTT+HTTP (el sketch de
+  ancla no); las anclas envian sus distancias por la trama REPORT UWB al
+  tag, el tag reenvia por MQTT al servidor, el solver (este script,
+  portable, numpy+scipy) corre fuera del dispositivo y las posiciones
+  vuelven al tag por el canal de config existente. Cero coste de hardware.
