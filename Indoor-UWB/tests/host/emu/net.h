@@ -35,6 +35,11 @@ struct Link {
   double p_drop_bad = 0.9;  // perdida dentro de la rafaga
   bool bad = false;
   bool off = false;         // enlace muerto (ancla apagada)
+  // Cola impulsiva + ceros calibrada de CSV real (lote 48b, default 0 = off):
+  // p_outlier: prob de error impulsivo de magnitud ~U(0.5,1.5)*outlier_sigma_m
+  // p_zero:    prob de ranging fallido (la trama se entrega pero mide 0 ->
+  //            en realidad el firmware no obtiene distancia: se trata como drop)
+  double p_outlier = 0.0, outlier_sigma_m = 0.5, p_zero = 0.0;
 };
 
 struct Frame {
@@ -175,6 +180,7 @@ class Channel {
       if (L.bad) { if (u(rng) > L.p_stay_bad) L.bad = false; }
       else if (u(rng) < L.p_enter_bad) L.bad = true;
       if (L.bad && u(rng) < L.p_drop_bad) { dropped_frames++; continue; }
+      if (L.p_zero > 0 && u(rng) < L.p_zero) { dropped_frames++; continue; } // ranging fallido (CSV: dist=0)
       double d = dist(s, *nodes[j]);
       double bias = L.bias_m + (L.nlos ? L.nlos_bias_m : 0.0);
       double tof = (d + bias) / C_M_S / DTU_S;
@@ -195,7 +201,15 @@ class Channel {
       Link& L = links[e.f.src][e.dst_node];
       std::normal_distribution<double> n(0.0, frame_sigma_dtu);
       r.cur = e.f;
-      r.t_rx_local = (double)r.localNow(e.t_arrival) + n(rng);
+      double err = n(rng);
+      if (L.p_outlier > 0) {   // cola impulsiva calibrada de CSV (lote 48b)
+        std::uniform_real_distribution<double> u(0.0, 1.0);
+        if (u(rng) < L.p_outlier) {
+          double mag = (0.5 + u(rng)) * L.outlier_sigma_m / C_M_S / DTU_S;
+          err += (u(rng) < 0.5 ? -mag : mag);
+        }
+      }
+      r.t_rx_local = (double)r.localNow(e.t_arrival) + err;
       r.has_frame = true;
       double d = dist(*nodes[e.f.src], r);
       r.rssi = -60.0 - 20.0 * log10(d > 0.1 ? d : 0.1) - (L.nlos ? 8.0 : 0.0);
