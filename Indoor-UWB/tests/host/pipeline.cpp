@@ -97,9 +97,8 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
       // Smooth Limits (verbatim del sketch via extract_core; se derivan de anchorsPos)
       applySoftLimits(x, y, z);
 
-      // Floor fix r4 (espejo del sketch): z fuera de banda NO se integra
-      float z_input = (z < FLOOR_FIX_Z_MIN || z > FLOOR_FIX_Z_MAX) ? kalman_z : z;
-      if (z_input != z) z_clamped = true;
+      // Floor fix r4 (verbatim del sketch via extract_core; ya no hay espejo a mano)
+      float z_input = selectKalmanZInput(z, z_clamped);
       kalmanFilterPosition3D(x, y, z_input);
 
       last_wlsq_time = now_ms;

@@ -219,6 +219,16 @@ void applySoftLimits(float &x, float &y, float &z) {
   if (z < SOFT_LIMIT_Z_MIN) z = SOFT_LIMIT_Z_MIN + (z - SOFT_LIMIT_Z_MIN) * SOFT_LIMIT_DAMP;
   else if (z > SOFT_LIMIT_Z_MAX) z = SOFT_LIMIT_Z_MAX + (z - SOFT_LIMIT_Z_MAX) * SOFT_LIMIT_DAMP;
 }
+
+// Floor fix r4 (politica C, fijada por A/B del reviewer en ronda 4): una z
+// fuera de [FLOOR_FIX_Z_MIN, FLOOR_FIX_Z_MAX] no es fisica en el despliegue
+// (geometria z degradada) y NO se integra al Kalman: se retiene la anterior
+// y se marca z_clamped. Funcion aparte para que los tests de host la usen
+// VERBATIM (un espejo a mano divergio del sketch en lote 35).
+float selectKalmanZInput(float z_measured, bool &z_clamped) {
+  if (z_measured < FLOOR_FIX_Z_MIN || z_measured > FLOOR_FIX_Z_MAX) { z_clamped = true; return kalman_z; }
+  return z_measured;
+}
 // END HOST-TESTABLE
 
 // HTML Content
@@ -1120,8 +1130,7 @@ void TaskUWB(void *pvParameters) {
                         // Ahora la z OOB no se integra: se mantiene la anterior y
                         // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
                         // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
-                        float z_input = (z < FLOOR_FIX_Z_MIN || z > FLOOR_FIX_Z_MAX) ? kalman_z : z;
-                        if (z_input != z) z_clamped = true; // z retenida, no medida
+                        float z_input = selectKalmanZInput(z, z_clamped); // z retenida, no medida
                         kalmanFilterPosition3D(x, y, z_input);
 
                         last_wlsq_time = millis();

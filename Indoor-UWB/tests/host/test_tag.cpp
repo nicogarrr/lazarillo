@@ -23,6 +23,8 @@ static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA
 const unsigned long TDMA_SLOT_DURATION_MS = 33;
 const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
 
+// Estado global que usan algunos helpers extraidos (en el sketch es global).
+float kalman_z = 0.0f;
 #include "tag_helpers.inc"
 
 static int failures = 0;
@@ -105,6 +107,18 @@ int main() {
     // ---- Floor fix r4: banda configurable con defaults legacy ----
     CHECK(FLOOR_FIX_Z_MIN == 0.0f && FLOOR_FIX_Z_MAX == 2.5f,
           "floorfix: banda por defecto [0, 2.5] (legacy)");
+    {
+        kalman_z = 1.2f;
+        bool clamped = false;
+        float in = selectKalmanZInput(1.4f, clamped);
+        CHECK(in == 1.4f && !clamped, "floorfix: z en banda pasa tal cual, sin clamp");
+        clamped = false;
+        in = selectKalmanZInput(2.75f, clamped);
+        CHECK(in == 1.2f && clamped, "floorfix: z OOB (2.75) -> retiene kalman_z + clamp");
+        clamped = false;
+        in = selectKalmanZInput(-0.3f, clamped);
+        CHECK(in == 1.2f && clamped, "floorfix: z OOB (-0.3) -> retiene kalman_z + clamp");
+    }
 
     // ---- Soft limits derivados de anchorsPos: comportamiento por defecto intacto ----
     {

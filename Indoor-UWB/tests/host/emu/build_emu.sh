@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."   # tests/
 mkdir -p generated
 python3 host/extract_core.py ../firmware/tag/uwb_tag/uwb_tag.ino generated/tagA_core_raw.cpp >/dev/null
-EXTRACT_SKIP_MISSING=refineGaussNewton,registerAnchorFailure,applySoftLimits python3 host/extract_core.py host/emu/firmware_pre_r3/uwb_tag.ino generated/tagB_core_raw.cpp >/dev/null
+EXTRACT_SKIP_MISSING=refineGaussNewton,registerAnchorFailure,applySoftLimits,selectKalmanZInput python3 host/extract_core.py host/emu/firmware_pre_r3/uwb_tag.ino generated/tagB_core_raw.cpp >/dev/null
 sed 's/namespace tag /namespace tagA /' generated/tagA_core_raw.cpp > generated/tagA_core.cpp
 sed 's/namespace tag /namespace tagB /' generated/tagB_core_raw.cpp > generated/tagB_core.cpp
 cp generated/tagA_core_raw.cpp generated/tag_core.cpp
