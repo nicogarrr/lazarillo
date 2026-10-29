@@ -1239,12 +1239,21 @@ void TaskComms(void *pvParameters) {
         esp_wifi_set_ps(WIFI_PS_NONE);
 #endif
         WiFi.begin(STA_SSID, STA_PASS);
-        while (WiFi.status() != WL_CONNECTED) {
-            vTaskDelay(pdMS_TO_TICKS(500));
-            Serial.print(".");
+        // Espera inicial acotada: si el router esta caido al arrancar, este
+        // while infinito dejaba el tag mudo para siempre (MQTT solo reintenta
+        // sobre un WiFi vivo). El lazo de salud del bucle reintenta la
+        // asociacion, aqui y tras cualquier caida posterior.
+        {
+            unsigned long wifi_t0 = millis();
+            while (WiFi.status() != WL_CONNECTED && millis() - wifi_t0 < 10000) {
+                vTaskDelay(pdMS_TO_TICKS(500));
+                Serial.print(".");
+            }
         }
-        Serial.println("\nWiFi Connected");
-        WiFi.setTxPower(WIFI_POWER_19_5dBm);
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.println("\nWiFi Connected");
+            WiFi.setTxPower(WIFI_POWER_19_5dBm);
+        }
     }
     // Wall-clock time: SNTP against the broker host (local network may have no
     // internet) with a public pool as fallback. Until synced, utc_s stays 0.
@@ -1336,6 +1345,21 @@ void TaskComms(void *pvParameters) {
                 char buffer[1536];
                 size_t n = serializeJson(doc, buffer);
                 client.publish(status_topic, buffer, n);
+            }
+        }
+
+        // 1b. WiFi health: tras una caida nada reconectaba - el reintento MQTT
+        // falla sobre un enlace muerto y el tag quedaba mudo hasta un ciclo de
+        // alimentacion. Desconectar y re-asociar cada 10 s hasta volver.
+        if (!USE_AP_MODE) {
+            static unsigned long lastWifiCheck = 0;
+            if (millis() - lastWifiCheck > 10000) {
+                lastWifiCheck = millis();
+                if (WiFi.status() != WL_CONNECTED) {
+                    Serial.println("[WiFi] caida; reasociando");
+                    WiFi.disconnect();
+                    WiFi.begin(STA_SSID, STA_PASS);
+                }
             }
         }
 
