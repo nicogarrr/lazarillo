@@ -104,8 +104,12 @@ Alarma rápida UWB (~1 s), confirmación definitiva CSI (≤30 s). Pendiente: pr
 | NTU-Fi-HumanID (SenseFi) | ESP32 | 14 personas, identificación | publico Drive | descargado | identificación persona (futuro) |
 | UT_HAR (SenseFi) | Intel 5300, 90 SC | 7 actividades (fall), 1 s | publico Drive | descargado, evaluado (lote 29) | referencia cruzada hardware |
 | Widar 3.0 (SenseFi) | Intel 5300 | 22 gestos | publico Drive | descargado | gestos (baja prioridad) |
-| CSI-Bench (NeurIPS 2025) | ESP32+otros | FallDetection + BREATHING clips largos | Kaggle, REQUIERE LOGIN | BLOQUEADO | respiración real (la pieza que falta) |
+| CSI-Bench (NeurIPS 2025) | ESP32+otros | FallDetection + BREATHING clips largos | Kaggle (descarga por ficheros, sin login) | descargado (1036 h5), evaluado (lote 31: caídas CV5 84%, LOSO 77%; respiración CV5 bal 74%, LOSO ~50%) | caídas+respiración reales; LOSO respiración colapsa -> solo in-situ |
 | FallDeFi | Intel 5300 | caídas | Mega.nz | no descargado | redundante (Intel) |
 
 Transferencia cruzada medida [medido real]: WiFall<->NTU-Fi (ambos ESP32, distinto
 entorno): sensibilidad caída 2-4% -> entrenar in-situ o adaptación de dominio.
+CSI-Bench<->WiFall (xfer_csibench.txt, mismas features RF que separan 85-86%
+intra-CV5 en cada dataset): balanced 0.37 / 0.48 cruzado, en torno al azar ->
+confirma que la transferencia entre datasets de caída CSI falla incluso con el
+mismo hardware; detector CSI = entrenar in-situ o adaptación de dominio.
