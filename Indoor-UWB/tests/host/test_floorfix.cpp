@@ -5,6 +5,19 @@
 // Escenario: de pie 5 s (z=1.2), caida y 35 s tumbado (z=0.25); durante
 // la fase tumbado el 25% de los fixes WLSQ llegan con z basura (-1.5 o 4.0),
 // que es lo que dispara el floor fix en la realidad (geometria z degradada).
+#include <cstdint>
+#include <sys/time.h>
+#include "DW3000.h" // mock (millis y demas shims host)
+#define TAG_ID 1
+#define NUM_ANCHORS 6
+const float anchorsPos[NUM_ANCHORS][3] = {
+  {0.0,  0.0,  1.8},
+  {0.0,  6.35, 0.8},
+  {4.0,  6.35, 1.8},
+  {10.6, 6.35, 0.8},
+  {10.6, 0.0,  1.8},
+  {5.5,  0.0,  0.8}
+};
 #include "tag_core.cpp"
 #include <random>
 #include <vector>
