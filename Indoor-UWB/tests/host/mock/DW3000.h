@@ -82,13 +82,13 @@ struct MockDW3000Class {
                 if (a.respond) tag_schedule(2, cur_anchor, a.err, 0);
             } else if (stage == 3) { // final -> RT info (dest 0 by library design)
                 TagAnchor& a = tag_script[cur_anchor];
-                if (a.respond) tag_schedule(4, 0, a.err, 0);
+                if (a.respond) tag_schedule(4, 0, a.err || a.err_rtinfo, 0);
             }
         }
         return send_ok;
     }
     bool ds_sendRTInfo(int a, int b) { sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b; return sendRTInfo_ok; }
-    unsigned long long readRXTimestamp() { if (tag_mode) { tag_ts += 100000; return (unsigned long long)tag_ts; } return (unsigned long long)rx_timestamp; }
+    unsigned long long readRXTimestamp() { if (tag_mode) { tag_ts += tag_ts_absurd ? -5000000 : 100000; return (unsigned long long)tag_ts; } return (unsigned long long)rx_timestamp; }
     unsigned long long readTXTimestamp() { if (tag_mode) { tag_ts += 100000; return (unsigned long long)tag_ts; } return (unsigned long long)tx_timestamp; }
     // tag-only API surface
     void setDestinationID_tagmode() {}
@@ -102,7 +102,7 @@ struct MockDW3000Class {
 
     // ---- tag-side scripting (full-sketch harness; anchor tests untouched) ----
     bool tag_mode = false;
-    struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; };
+    struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; bool err_rtinfo = false; };
     TagAnchor tag_script[9];       // indexed by anchor ID (1..NUM_ANCHORS)
     int tx_dest = -1;              // setDestinationID records here
     int cur_anchor = 0;            // anchor of the in-flight exchange
@@ -110,6 +110,7 @@ struct MockDW3000Class {
     unsigned long tag_resp_at = 0;
     int tag_resp_stage = 0, tag_resp_dest = 0; bool tag_resp_err = false;
     long long tag_ts = 0;          // monotonic timestamp source (tag mode)
+    bool tag_ts_absurd = false;    // next timestamps go backwards (deltaTs40 must drop the exchange)
     int polls[9] = {0}; int delivered = 0;
     void tag_schedule(int stage, int dest, bool err, unsigned long delay_ms) {
         tag_resp_pending = true; tag_resp_at = mock_millis + delay_ms;
