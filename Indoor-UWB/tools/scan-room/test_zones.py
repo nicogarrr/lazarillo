@@ -25,6 +25,11 @@ class Tests(unittest.TestCase):
         m=Monitor(self.plan);m.step(1,2,2)
         with self.assertRaises(ValueError):m.step(1,2,2)
     def test_nan(self):self.assertEqual(Monitor(self.plan).step(0,float('nan'),2)['zone'],'UNKNOWN')
+    def test_self_intersection(self):
+        self.plan['zones'][0]['polygon']=[[0,0],[4,4],[0,3],[4,0]]
+        with self.assertRaises(ValueError):validate(self.plan)
+    def test_bad_limit(self):
+        with self.assertRaises(ValueError):Monitor(self.plan,immobile_s=-1)
     def test_court(self):
         with open('fixtures/court.json') as f:p=json.load(f)
         self.assertTrue(Monitor(p).step(0,10,5)['sport_position_valid'])

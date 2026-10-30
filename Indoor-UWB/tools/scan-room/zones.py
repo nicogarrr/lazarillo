@@ -14,6 +14,14 @@ def validate(plan):
         ids.add(name)
         if not isinstance(p,list) or not 3<=len(p)<=100:raise ValueError('polygon3..100 vertices')
         if any(not isinstance(q,list) or len(q)!=2 or any(not finite(v) or abs(v)>500 for v in q) for q in p):raise ValueError('invalid point')
+        edges=list(zip(p,p[1:]+p[:1]))
+        def orient(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+        for i,(a,b) in enumerate(edges):
+            if math.dist(a,b)<1e-6:raise ValueError('duplicate vertices')
+            for j,(c,d) in enumerate(edges):
+                if j<=i or (j-i) in (1,len(edges)-1):continue
+                if orient(a,b,c)*orient(a,b,d)<=0 and orient(c,d,a)*orient(c,d,b)<=0 and max(min(a[0],b[0]),min(c[0],d[0]))<=min(max(a[0],b[0]),max(c[0],d[0])) and max(min(a[1],b[1]),min(c[1],d[1]))<=min(max(a[1],b[1]),max(c[1],d[1])):
+                    raise ValueError('self intersecting polygon')
         area=sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(p,p[1:]+p[:1]))
         if abs(area)<1e-6:raise ValueError('degenerate polygon')
     return plan
@@ -29,6 +37,7 @@ def inside(p,poly):
 
 class Monitor:
     def __init__(self,plan,immobile_s=60,radius_m=.25,max_gap_s=2):
+        if any(not finite(v) or v<=0 for v in (immobile_s,radius_m,max_gap_s)):raise ValueError('positive finite monitor limits required')
         self.plan=validate(plan);self.threshold=immobile_s;self.radius=radius_m;self.gap=max_gap_s
         self.last=None;self.zone=None;self.enter=None;self.origin=None;self.still=None
     def reset(self):self.zone=self.enter=self.origin=self.still=None
