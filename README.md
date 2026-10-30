@@ -16,25 +16,36 @@ Los historiales de origen se conservan. Desde la importación se han añadido co
 
 ## Estado de validación (2026-10-30)
 
-- El banco host, los tests de la web y `run_all.sh` pasan en la línea base `09a374c2` (PR #95). CI: [host-tests de esa revisión](https://github.com/nicogarrr/lazarillo/actions/runs/40937039865). Reproducción local con g++, Python, Node y ArduinoJson 6.21.5.
-- El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura.
-- Los escenarios de radio, caídas y fusión que ejecuta el emulador son **simulados**, incluso cuando el ruido o la cadencia proceden de CSV reales. No son sensibilidad clínica ni precisión de una instalación real.
-- Estas pruebas no compilan el firmware para ESP32 ni verifican SPI, coexistencia WiFi/UWB o el comportamiento eléctrico y temporal de las placas.
-- No hay una medida global de fidelidad del 95 % frente a hardware. La z y la fusión siguen necesitando verdad-terreno y capturas nuevas con geometría conocida.
+- Banco local hasta `6eb623bd` (PR #117): host, web y `run_all.sh` pasan. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
+- También se compilan y enlazan tag y anchor para ESP32 WROVER con core 2.0.17 y el script de toolchain fijada. Compilar no verifica SPI, coexistencia WiFi/UWB, radio ni comportamiento eléctrico y temporal de las placas.
+- GitHub Actions tiene trabajos pendientes a fecha de esta revisión. Estos resultados son del banco local, no una afirmación de CI remota verde. El workflow ejecuta host, web, replay completo, Rust y compilación ESP32.
+- El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura. La versión de filtros de las capturas históricas no está identificada.
+- Los escenarios de radio, caídas y fusión del emulador son simulados, incluso cuando el ruido o la cadencia proceden de CSV reales. No son sensibilidad clínica ni precisión de una instalación real. La exploración pública ShimFall tampoco valida el detector ni su transferencia a personas mayores.
+- No hay una medida global de fidelidad del 95 % frente a hardware. La z, RSSI absoluto y la fusión siguen necesitando verdad-terreno y capturas nuevas con geometría y revisión del chip conocidas.
+- El rediseño de interfaz está en revisión separada y no forma parte de esta línea base. No hay un sistema de alarma de caídas validado ni llamadas de emergencia.
 
 Detalles: [resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md), [límites del túnel](Indoor-UWB/docs/FIDELIDAD_TUNEL.md) y [banco de pruebas](Indoor-UWB/tests/README.md).
 
 ## Ejecutar las pruebas sin hardware
 
-Requisitos: git, bash, g++ con C++17, Python 3 con NumPy y Node.js. El banco host también necesita los headers de ArduinoJson 6.21.5. No hace falta inicializar los submódulos de RuView.
+Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hace falta inicializar los submódulos de RuView.
 
 ```bash
+python3 -m pip install numpy pandas scipy scikit-learn matplotlib
 git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git /tmp/lazarillo-arduinojson
 export ARDUINOJSON_SRC=/tmp/lazarillo-arduinojson/src
 cd Indoor-UWB/tests
 bash host/run_tests.sh
 bash host/webui/run_webui_tests.sh
 bash run_all.sh
+```
+
+Desde la raíz, pruebas adicionales y compilación sin conectar placas:
+
+```bash
+MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
+cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml
+bash Indoor-UWB/tests/build/setup_esp32_toolchain.sh
 ```
 
 Los scripts pueden regenerar salidas locales. No actualizar los golden para ocultar una regresión: primero explicar la diferencia y revisar el cambio de firmware.
