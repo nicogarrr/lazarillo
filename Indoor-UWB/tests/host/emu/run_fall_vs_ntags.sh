@@ -18,7 +18,11 @@ for N in "${NS[@]}"; do
   ./generated/emu_fall 6 -1 "$T/cad.txt" > "$T/fall_fixes.txt" 2>/dev/null
   [ -s "$T/fall_fixes.txt" ] || { echo "FAIL: emu_fall sin fixes para N=$N"; exit 3; }
   echo "== N=$N tags, periodo $P ms (~$(python3 -c "print(round(1000/$P,1))") Hz por tag)"
-  out=$(cd "$T" && python3 "$OLDPWD/host/emu/fall_detect.py" | grep -v "fix rate real")
+  # el barrido baja la cadencia a proposito: los umbrales de fall_detect
+  # (latencia, fix rate) se rompen por diseño a N alto; se imprimen pero no
+  # tumban el barrido. Los guards de arriba (binario, fixes, fila fall)
+  # siguen fail-closed.
+  out=$(cd "$T" && EMU_FALL_NO_CHECK=1 python3 "$OLDPWD/host/emu/fall_detect.py" | grep -v "fix rate real")
   echo "$out" | grep -q "fall " || { echo "FAIL: fall_detect sin fila fall para N=$N"; exit 4; }
   echo "$out"
 done
