@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* SYNTHETIC: exercise the production ping configuration with a fake AP. */
 #include "esp_netif.h"
 #include "ping/ping_sock.h"

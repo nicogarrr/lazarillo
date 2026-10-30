@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* Exercises the production identity boundary with synthetic IDF/PSA seams.
  * This verifies the complete six-byte MAC reaches PSA, not PSA's SHA-256
  * implementation or physical hardware. No replacement hash ships on device. */

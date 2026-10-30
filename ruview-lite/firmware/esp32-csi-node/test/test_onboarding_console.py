@@ -25,6 +25,7 @@ class OnboardingConsoleTests(unittest.TestCase):
             (root / "driver/usb_serial_jtag_vfs.h").write_text(
                 "#pragma once\nvoid usb_serial_jtag_vfs_use_driver(void);\n")
             (root / "probe.c").write_text(r'''
+#undef NDEBUG  /* assert() lleva efectos (prepare()): -DNDEBUG los anularia */
 #include <assert.h>
 #include <stdbool.h>
 #include "onboarding_console.h"

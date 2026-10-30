@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* SYNTHETIC host characterization: presence detection (production
  * edge_processing.c) on an empty room vs a breathing person, with and
  * without per-packet phase rotation (CFO-style, ESP32 phase is not

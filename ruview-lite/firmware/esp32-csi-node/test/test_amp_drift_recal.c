@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* test_amp_drift_recal.c — Lote 52 (OPT-IN, EDGE_AMP_RECAL_BAND_GATE=1):
  * drift recovery using the breathing-band discriminator.
  *
