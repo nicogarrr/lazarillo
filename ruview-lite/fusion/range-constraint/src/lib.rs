@@ -69,7 +69,7 @@ impl RangeConstraint {
     #[must_use]
     pub fn staleness_weight(&self, now_ns: u64, max_age_ns: u64) -> f64 {
         let age = now_ns.saturating_sub(self.at_ns);
-        if age <= max_age_ns { 1.0 } else if age <= 4 * max_age_ns { 0.5 } else { 0.0 }
+        if age <= max_age_ns { 1.0 } else if age <= max_age_ns.saturating_mul(4) { 0.5 } else { 0.0 }
     }
 
     /// Whether a candidate position is consistent with this constraint within
@@ -87,8 +87,18 @@ pub struct RefineResult {
     pub position: [f64; 3],
     /// RMS Mahalanobis residual over the *admitted* constraints after refining.
     pub rms_residual_sigma: f64,
-    /// Anchor ids gated out as inconsistent at the final estimate.
+    /// Anchor ids gated out as inconsistent: at the prior up front, and again
+    /// at the refined estimate (Lazarillo fix 4: upstream documented this
+    /// field as "at the final estimate" but only ever gated at the prior, so
+    /// a range consistent at the prior but contradicted by the converged
+    /// solution stayed admitted and silently biased it).
     pub rejected_anchors: Vec<u32>,
+    /// Anchor ids dropped as stale before refining (Lazarillo fix 2b
+    /// completion: `staleness_weight` existed but was never applied, so a
+    /// 5 s old range of a moving tag fused with full weight — exactly the
+    /// upstream defect fix 2a corrected for `signal_quality`). Empty unless
+    /// refining via [`RangeConstraintFusion::refine_with_staleness`].
+    pub stale_dropped: Vec<u32>,
     /// Number of gradient iterations performed.
     pub iterations: usize,
 }
@@ -119,35 +129,77 @@ impl Default for RangeConstraintFusion {
 impl RangeConstraintFusion {
     /// Refine `prior` (the CSI/CIR estimate) against the range constraints.
     /// Constraints inconsistent at the *prior* are gated out up front so a
-    /// gross outlier cannot drag the solution.
+    /// gross outlier cannot drag the solution; after convergence the admitted
+    /// set is re-gated at each refined estimate and the solution recomputed
+    /// without newly inconsistent ranges until the admitted set is stable (Lazarillo fix 4).
     #[must_use]
     pub fn refine(&self, prior: [f64; 3], constraints: &[RangeConstraint]) -> RefineResult {
-        // Admit constraints consistent at the prior; record the rest.
-        let mut admitted: Vec<&RangeConstraint> = Vec::new();
-        let mut rejected_anchors = Vec::new();
+        self.refine_impl(prior, constraints, None)
+    }
+
+    /// [`refine`](Self::refine) with the staleness model of fix 2b actually
+    /// applied: ranges older than 4x `max_age_ns` are dropped (reported in
+    /// `stale_dropped`), ranges older than `max_age_ns` fuse at half weight.
+    #[must_use]
+    pub fn refine_with_staleness(
+        &self,
+        prior: [f64; 3],
+        constraints: &[RangeConstraint],
+        now_ns: u64,
+        max_age_ns: u64,
+    ) -> RefineResult {
+        self.refine_impl(prior, constraints, Some((now_ns, max_age_ns)))
+    }
+
+    fn refine_impl(
+        &self,
+        prior: [f64; 3],
+        constraints: &[RangeConstraint],
+        staleness: Option<(u64, u64)>,
+    ) -> RefineResult {
+        // Staleness pre-filter (fix 2b): drop fully stale ranges, halve the
+        // weight of aged ones via an extra factor on top of 1/sigma^2.
+        let mut stale_dropped = Vec::new();
+        let mut live: Vec<(&RangeConstraint, f64)> = Vec::new();
         for c in constraints {
+            let sw = match staleness {
+                Some((now, max_age)) => c.staleness_weight(now, max_age),
+                None => 1.0,
+            };
+            if sw == 0.0 {
+                stale_dropped.push(c.anchor_id);
+            } else {
+                live.push((c, sw));
+            }
+        }
+
+        // Admit constraints consistent at the prior; record the rest.
+        let mut admitted: Vec<(&RangeConstraint, f64)> = Vec::new();
+        let mut rejected_anchors = Vec::new();
+        for (c, sw) in live {
             if c.is_consistent(prior, self.gate_sigma) {
-                admitted.push(c);
+                admitted.push((c, sw));
             } else {
                 rejected_anchors.push(c.anchor_id);
             }
         }
 
-        let mut p = prior;
-        let mut iterations = 0;
-        if !admitted.is_empty() {
+        let solve = |admitted: &[(&RangeConstraint, f64)], p0: [f64; 3]| -> ([f64; 3], usize) {
+            let mut p = p0;
+            let mut iterations = 0;
             for _ in 0..self.max_iters {
                 iterations += 1;
-                // Gradient of Σ w·(d - r)² w.r.t. p, with w = 1/σ². Normalising
-                // by the total weight (≈ the Hessian's dominant eigenvalue / 2)
-                // turns the descent into a Newton-like step that is invariant to
-                // the absolute weight scale — otherwise a small σ (large w) makes
-                // a plain gradient step overshoot and diverge.
+                // Gradient of sum w*(d - r)^2 w.r.t. p, with
+                // w = staleness/sigma^2. Normalising by the total weight
+                // (approx the Hessian's dominant eigenvalue / 2) turns the
+                // descent into a Newton-like step that is invariant to the
+                // absolute weight scale - otherwise a small sigma (large w)
+                // makes a plain gradient step overshoot and diverge.
                 let mut grad = [0.0f64; 3];
                 let mut sum_w = 0.0f64;
-                for c in &admitted {
+                for (c, sw) in admitted {
                     let d = c.predicted_range(p).max(1e-9);
-                    let w = 1.0 / c.effective_uncertainty().powi(2);
+                    let w = sw / c.effective_uncertainty().powi(2);
                     sum_w += w;
                     let coeff = 2.0 * w * (d - c.measured_range_m) / d;
                     for a in 0..3 {
@@ -165,17 +217,49 @@ impl RangeConstraintFusion {
                     break;
                 }
             }
+            (p, iterations)
+        };
+
+        let mut p = prior;
+        let mut iterations = 0;
+        if !admitted.is_empty() {
+            let (p1, it1) = solve(&admitted, p);
+            p = p1;
+            iterations += it1;
+            // Lazarillo fix 4: re-gate at the refined estimate. A range that
+            // looked fine at the prior but is contradicted by the converged
+            // solution is ejected and the solution recomputed until membership is stable.
+            loop {
+            let now_bad: Vec<u32> = admitted
+                .iter()
+                .filter(|(c, _)| !c.is_consistent(p, self.gate_sigma))
+                .map(|(c, _)| c.anchor_id)
+                .collect();
+            if now_bad.is_empty() { break; }
+            {
+                rejected_anchors.extend(now_bad);
+                admitted.retain(|(c, _)| !rejected_anchors.contains(&c.anchor_id));
+                if !admitted.is_empty() {
+                    let (p2, it2) = solve(&admitted, p);
+                    p = p2;
+                    iterations += it2;
+                } else {
+                    p = prior; // no surviving evidence: do not retain a rejected solution
+                    break;
+                }
+            }
+            }
         }
 
         // RMS Mahalanobis residual over admitted constraints at the solution.
         let rms_residual_sigma = if admitted.is_empty() {
             f64::INFINITY
         } else {
-            let ss: f64 = admitted.iter().map(|c| c.mahalanobis(p).powi(2)).sum();
+            let ss: f64 = admitted.iter().map(|(c, _)| c.mahalanobis(p).powi(2)).sum();
             (ss / admitted.len() as f64).sqrt()
         };
 
-        RefineResult { position: p, rms_residual_sigma, rejected_anchors, iterations }
+        RefineResult { position: p, rms_residual_sigma, rejected_anchors, stale_dropped, iterations }
     }
 
     /// Lazarillo fix 3a: refine when the CSI prior is weak. Upstream gated
@@ -211,6 +295,7 @@ impl RangeConstraintFusion {
                 position: [0.0; 3],
                 rms_residual_sigma: f64::INFINITY,
                 rejected_anchors: Vec::new(),
+                stale_dropped: Vec::new(),
                 iterations: 0,
             };
         }
@@ -244,6 +329,7 @@ impl RangeConstraintFusion {
             position: p,
             rms_residual_sigma: (ss / constraints.len() as f64).sqrt(),
             rejected_anchors: Vec::new(),
+            stale_dropped: Vec::new(),
             iterations,
         }
     }
@@ -254,12 +340,15 @@ impl RangeConstraintFusion {
     /// that is also within the gate, or `None` if none qualify.
     #[must_use]
     pub fn associate(&self, tracks: &[[f64; 3]], c: &RangeConstraint) -> Option<usize> {
+        // NaN-safe: a NaN coordinate in a track would panic partial_cmp's
+        // unwrap; total_cmp orders NaN above every number, so a NaN track
+        // simply never wins the minimum.
         tracks
             .iter()
             .enumerate()
             .map(|(i, &t)| (i, c.mahalanobis(t)))
             .filter(|(_, m)| *m <= self.gate_sigma)
-            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     }
 }
@@ -384,6 +473,83 @@ mod tests {
     fn lazarillo_tag_id_is_carried() {
         let c = RangeConstraint { tag_id: 7, ..rc(0, [0.0; 3], 1.0) };
         assert_eq!(c.tag_id, 7);
+    }
+
+    #[test]
+    fn huge_max_age_does_not_overflow() {
+        let c = rc(1, [0.0,0.0,0.0], 1.0);
+        assert_eq!(c.staleness_weight(u64::MAX, u64::MAX / 2), 0.5);
+    }
+
+    #[test]
+    fn lazarillo_stale_range_is_dropped_not_fused() {
+        // Truth at (2,2,0): two fresh exact ranges + one absurd range from a
+        // tag position measured 10 s ago (stale). Without fix 2b completion
+        // the stale range gated out at the prior or dragged the solution.
+        let truth = [2.0, 2.0, 0.0];
+        let anchors: [[f64; 3]; 2] = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
+        let now = 20_000_000_000u64;
+        let mut constraints: Vec<RangeConstraint> = anchors.iter().enumerate().map(|(i, &a)| {
+            let r = ((truth[0]-a[0]).powi(2)+(truth[1]-a[1]).powi(2)+(truth[2]-a[2]).powi(2)).sqrt();
+            RangeConstraint { uncertainty_m: 0.3, at_ns: now - 1_000_000_000, ..rc(i as u32, a, r) }
+        }).collect();
+        // Stale absurd range: 100 m, captured 10 s ago, max_age 2 s -> weight 0.
+        constraints.push(RangeConstraint { at_ns: now - 10_000_000_000, ..rc(9, [0.0, 4.0, 0.0], 100.0) });
+        let fusion = RangeConstraintFusion::default();
+        let res = fusion.refine_with_staleness([1.8, 1.8, 0.0], &constraints, now, 2_000_000_000);
+        assert_eq!(res.stale_dropped, vec![9], "stale range reported as dropped");
+        assert!(res.rejected_anchors.is_empty(), "stale range never reaches the gate");
+        let err = ((res.position[0]-truth[0]).powi(2)+(res.position[1]-truth[1]).powi(2)).sqrt();
+        assert!(err < 0.05, "solution not dragged by stale range, err={err}");
+    }
+
+    #[test]
+    fn lazarillo_aged_range_fuses_at_half_weight() {
+        // Two anchors disagree by 2 m on the x axis with equal sigma and
+        // quality; the aged one (weight 0.5) must lose to the fresh one.
+        let now = 20_000_000_000u64;
+        let fresh = RangeConstraint { at_ns: now, ..rc(0, [0.0, 0.0, 0.0], 3.0) };
+        let aged = RangeConstraint { at_ns: now - 3_000_000_000, ..rc(1, [4.0, 0.0, 0.0], 3.0) };
+        let fusion = RangeConstraintFusion { gate_sigma: 30.0, ..Default::default() };
+        let res = fusion.refine_with_staleness([1.5, 0.0, 0.0], &[fresh, aged], now, 2_000_000_000);
+        assert!(res.stale_dropped.is_empty());
+        // weights 1 : 0.5 -> solution splits 2:1 toward the fresh anchor's
+        // sphere (residuals equal-weighted): x_fresh_side residual 2*d = d_aged
+        let d_fresh = (fresh.predicted_range(res.position) - 3.0).abs();
+        let d_aged = (aged.predicted_range(res.position) - 3.0).abs();
+        assert!(d_aged > 1.5 * d_fresh, "fresh range dominates, d_fresh={d_fresh} d_aged={d_aged}");
+    }
+
+    #[test]
+    fn lazarillo_regate_at_final_ejects_prior_consistent_outlier() {
+        // Bogus anchor whose range is consistent at the prior (2.6 sigma)
+        // but contradicted by the converged solution (~3.3 sigma): fix 4 must
+        // eject it at the re-gate and re-solve, ending on the good anchors.
+        let truth = [2.0, 2.0, 0.0];
+        let good: [[f64; 3]; 3] = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]];
+        let mut constraints: Vec<RangeConstraint> = good.iter().enumerate().map(|(i, &a)| {
+            let r = ((truth[0]-a[0]).powi(2)+(truth[1]-a[1]).powi(2)+(truth[2]-a[2]).powi(2)).sqrt();
+            RangeConstraint { uncertainty_m: 0.1, ..rc(i as u32, a, r) }
+        }).collect();
+        // Bogus: anchor (2, 0.8, 0), range 0.05 m, sigma 0.3 -> sigma_eff 0.333.
+        // At prior (2, 1.7, 0): predicted 0.9, residual 0.85 -> 2.6 sigma, admitted.
+        // At truth (2, 2, 0): predicted 1.2, residual 1.15 -> 3.5 sigma, ejected.
+        // Its weight (9) is far below the good anchors' (81 each), so the
+        // converged solution stays near truth and the re-gate fires.
+        constraints.push(RangeConstraint { uncertainty_m: 0.3, ..rc(9, [2.0, 0.8, 0.0], 0.05) });
+        let fusion = RangeConstraintFusion::default();
+        let res = fusion.refine([2.0, 1.7, 0.0], &constraints);
+        assert!(res.rejected_anchors.contains(&9), "outlier ejected at the final re-gate");
+        let err = ((res.position[0]-truth[0]).powi(2)+(res.position[1]-truth[1]).powi(2)).sqrt();
+        assert!(err < 0.05, "re-solved on good anchors, err={err}");
+    }
+
+    #[test]
+    fn lazarillo_associate_nan_track_does_not_panic() {
+        let c = rc(0, [0.0, 0.0, 0.0], 3.0);
+        let fusion = RangeConstraintFusion::default();
+        let tracks = [[f64::NAN, 0.0, 0.0], [3.0, 0.0, 0.0]];
+        assert_eq!(fusion.associate(&tracks, &c), Some(1));
     }
 
     #[test]
