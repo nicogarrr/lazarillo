@@ -1,0 +1,24 @@
+=== PERDIDA ALEATORIA POR ETAPA [SIMULADO emulador; sesgos de enlace = SUPUESTO] ===
+Tag estatico (3.9,2.0,1.2), 6 anclas, 60 s. Etapas: 1=poll 2=respuesta 3=final 4=report.
+base: fix=1.00 n=900 rmse_xy=0.029 m
+stage 1 p=0.00     fix=1.00 n= 900 rmse_xy=0.029 rmse_z=0.161 cep95=0.040 interfix=66ms
+stage 1 p=0.05     fix=0.99 n= 887 rmse_xy=0.053 rmse_z=0.202 cep95=0.076 interfix=67ms
+stage 1 p=0.10     fix=0.95 n= 857 rmse_xy=0.088 rmse_z=0.229 cep95=0.084 interfix=69ms
+stage 1 p=0.20     fix=0.72 n= 647 rmse_xy=0.090 rmse_z=0.263 cep95=0.094 interfix=91ms
+stage 1 p=0.30     fix=0.47 n= 419 rmse_xy=0.107 rmse_z=0.291 cep95=0.104 interfix=141ms
+stage 2 p=0.00     fix=1.00 n= 900 rmse_xy=0.029 rmse_z=0.170 cep95=0.039 interfix=66ms
+stage 2 p=0.05     fix=0.99 n= 895 rmse_xy=0.052 rmse_z=0.192 cep95=0.069 interfix=66ms
+stage 2 p=0.10     fix=0.95 n= 857 rmse_xy=0.071 rmse_z=0.223 cep95=0.078 interfix=69ms
+stage 2 p=0.20     fix=0.76 n= 681 rmse_xy=0.108 rmse_z=0.274 cep95=0.107 interfix=86ms
+stage 2 p=0.30     fix=0.43 n= 378 rmse_xy=0.102 rmse_z=0.282 cep95=0.100 interfix=155ms
+stage 3 p=0.00     fix=1.00 n= 900 rmse_xy=0.030 rmse_z=0.164 cep95=0.043 interfix=66ms
+stage 3 p=0.05     fix=1.00 n= 896 rmse_xy=0.041 rmse_z=0.182 cep95=0.063 interfix=66ms
+stage 3 p=0.10     fix=0.95 n= 856 rmse_xy=0.066 rmse_z=0.226 cep95=0.077 interfix=69ms
+stage 3 p=0.20     fix=0.74 n= 660 rmse_xy=0.100 rmse_z=0.249 cep95=0.093 interfix=90ms
+stage 3 p=0.30     fix=0.43 n= 378 rmse_xy=0.103 rmse_z=0.289 cep95=0.105 interfix=154ms
+stage 4 p=0.00     fix=1.00 n= 900 rmse_xy=0.029 rmse_z=0.157 cep95=0.040 interfix=66ms
+stage 4 p=0.05     fix=0.99 n= 893 rmse_xy=0.043 rmse_z=0.197 cep95=0.063 interfix=67ms
+stage 4 p=0.10     fix=0.96 n= 860 rmse_xy=0.048 rmse_z=0.224 cep95=0.080 interfix=69ms
+stage 4 p=0.20     fix=0.74 n= 662 rmse_xy=0.099 rmse_z=0.279 cep95=0.093 interfix=90ms
+stage 4 p=0.30     fix=0.45 n= 396 rmse_xy=0.130 rmse_z=0.303 cep95=0.439 interfix=143ms
+STAGE LOSS: ALL PASS
