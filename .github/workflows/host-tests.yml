@@ -12,8 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4   # los submodulos son de RuView; no hacen falta
 
-      - name: numpy + pandas + scipy (simulation regressions)
-        run: python3 -m pip install --user numpy pandas scipy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python simulation and full replay dependencies
+        run: python3 -m pip install --user numpy pandas scipy scikit-learn matplotlib
 
       - name: ArduinoJson 6.21.5 (misma version que la instalada en placa)
         run: git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/arduinojson"
@@ -22,10 +25,16 @@ jobs:
         run: cd Indoor-UWB/tests && ARDUINOJSON_SRC="$RUNNER_TEMP/arduinojson/src" bash host/run_tests.sh
 
       - name: tests webui (invariantes + mediciones node)
-        run: cd Indoor-UWB/tests/host/webui && bash run_webui_tests.sh
+        run: cd Indoor-UWB/tests/host/webui && ARDUINOJSON_SRC="$RUNNER_TEMP/arduinojson/src" bash run_webui_tests.sh
 
       - name: banco completo (extraccion verbatim, selftest, Monte Carlo, CRLB, replay goldens, emulador)
         run: cd Indoor-UWB/tests && bash run_all.sh
+
+      - name: Full synthetic replay (no sensor or hardware validation)
+        run: MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
+
+      - name: Range constraint Rust regression tests
+        run: cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml
 
   # Xtensa compile/link only. No device behavior validated.
   esp32-compile:
