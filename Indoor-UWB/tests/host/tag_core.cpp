@@ -1,4 +1,4 @@
-// GENERADO por tests/host/extract_core.py desde /tmp/lazarillo/Indoor-UWB/firmware/tag/uwb_tag/uwb_tag.ino
+// GENERADO por tests/host/extract_core.py desde firmware/tag/uwb_tag/uwb_tag.ino
 // NO EDITAR A MANO: regenerar con run_all.sh.
 // Todo el codigo dentro de namespace tag es texto VERBATIM del sketch
 // (funciones completas + estado global + anchorsPos + constantes).

@@ -16,16 +16,20 @@ g++ -std=c++17 -Wall -Wextra -I mock test_tag.cpp -o /tmp/test_tag
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o /tmp/test_rtinfo
 g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o /tmp/test_lib_constants
 # Full-sketch harness: the WHOLE uwb_tag.ino (tasks included) against mocks.
-TAG_FULL_INC="/home/sandbox/Arduino/libraries/ArduinoJson/src"
-if [ -f "${ARDUINOJSON_SRC:-$TAG_FULL_INC}/ArduinoJson.h" ]; then
-  g++ -std=c++17 -Wall -Wextra -pthread -I mock -I "${ARDUINOJSON_SRC:-$TAG_FULL_INC}" -DSKETCH_FILE="$TAG_SKETCH" test_tag_full.cpp -o /tmp/test_tag_full
+# ArduinoJson: ARDUINOJSON_SRC (CI) o el sketchbook estandar de Arduino.
+JSON_INC="${ARDUINOJSON_SRC:-$HOME/Arduino/libraries/ArduinoJson/src}"
+if [ ! -f "$JSON_INC/ArduinoJson.h" ]; then
+  echo "AVISO: ArduinoJson no encontrado en $JSON_INC"
+  echo "       (exporta ARDUINOJSON_SRC=<ruta>/src); se omiten 'tag full sketch' y 'json sizes'"
+fi
+if [ -f "$JSON_INC/ArduinoJson.h" ]; then
+  g++ -std=c++17 -Wall -Wextra -pthread -I mock -I "$JSON_INC" -DSKETCH_FILE="$TAG_SKETCH" test_tag_full.cpp -o /tmp/test_tag_full
   RUN_TAG_FULL=1
 fi
 # Core completo extraido para el A/B del floor fix (lote 35) y test_webui (lote 37)
 python3 extract_core.py "$TAG_SKETCH" tag_core.cpp
 g++ -std=c++17 -Wall -Wextra -I mock test_floorfix.cpp -o /tmp/test_floorfix
 # JSON budget check with the on-device ArduinoJson version (if available locally)
-JSON_INC="${ARDUINOJSON_SRC:-/home/sandbox/Arduino/libraries/ArduinoJson/src}"
 if [ -f "$JSON_INC/ArduinoJson.h" ]; then
     g++ -std=c++17 -Wall -Wextra -I "$JSON_INC" test_json_sizes.cpp -o /tmp/test_json_sizes
     RUN_JSON=1
