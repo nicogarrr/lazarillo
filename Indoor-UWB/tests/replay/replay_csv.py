@@ -6,7 +6,9 @@ por el codigo extraido del sketch. Se comprueba:
   1. Invariantes: salida siempre finita y acotada (nada de NaN ni saltos).
   2. Determinismo: dos pasadas -> salida bit a bit identica.
   3. Regresion golden: sha256 de la salida contra replay/golden/<csv>.sha256
-     (si no existe, se crea; si difiere, FALLO: el comportamiento cambio).
+     (si difiere o NO EXISTE, FALLO: el comportamiento cambio o se perdio
+     la referencia; solo --update-golden crea/actualiza goldens, de forma
+     explicita y visible en el log).
   4. Plausibilidad: |x,y replay - x,y grabados| (mediana, tras warmup).
      Los CSV se grabaron con el firmware antiguo y sin z; diferencias
      moderadas son esperadas: es una metrica, no una asercion.
@@ -14,7 +16,9 @@ por el codigo extraido del sketch. Se comprueba:
 Limitacion: los CSV no graban RSSI; se usa el modelo determinista rssi(d),
 que solo afecta a los pesos del WLSQ.
 
-Uso: replay_csv.py <pipeline> <dir_csv|csv...> [--golden DIR]
+Uso: replay_csv.py <pipeline> <dir_csv|csv...> [--golden DIR] [--update-golden]
+
+Sin CSVs encontrados => FALLO (replaying nada no es un OK).
 """
 import argparse
 import csv
@@ -87,6 +91,8 @@ def main():
     ap.add_argument("pipeline")
     ap.add_argument("csvs", nargs="+")
     ap.add_argument("--golden", default=os.path.join(os.path.dirname(__file__), "golden"))
+    ap.add_argument("--update-golden", action="store_true",
+                    help="crea/actualiza los goldens (explicito; por defecto un golden ausente es FALLO)")
     args = ap.parse_args()
 
     paths = []
@@ -96,7 +102,11 @@ def main():
                             if f.startswith("uwb_positions") and f.endswith(".csv"))
         else:
             paths.append(c)
-    os.makedirs(args.golden, exist_ok=True)
+    if not paths:
+        sys.exit("FALLO: no se encontro ningun CSV uwb_positions*.csv en "
+                 + ", ".join(args.csvs) + " (replay de cero CSVs no es un OK)")
+    if args.update_golden:
+        os.makedirs(args.golden, exist_ok=True)
 
     n_fail = 0
     for path in paths:
@@ -108,12 +118,21 @@ def main():
         digest = hashlib.sha256(out1.encode()).hexdigest()[:16]
         golden_path = os.path.join(args.golden, name + ".sha256")
         if os.path.exists(golden_path):
-            golden_ok = open(golden_path).read().strip() == digest
-            golden_msg = "golden OK" if golden_ok else f"GOLDEN CAMBIO ({open(golden_path).read().strip()} -> {digest})"
-        else:
+            prev = open(golden_path).read().strip()
+            golden_ok = prev == digest
+            golden_msg = "golden OK" if golden_ok else f"GOLDEN CAMBIO ({prev} -> {digest})"
+            if not golden_ok and args.update_golden:
+                open(golden_path, "w").write(digest + "\n")
+                golden_ok = True
+                golden_msg = f"golden actualizado ({prev} -> {digest})"
+        elif args.update_golden:
             open(golden_path, "w").write(digest + "\n")
             golden_ok = True
             golden_msg = f"golden creado ({digest})"
+        else:
+            golden_ok = False
+            golden_msg = (f"GOLDEN AUSENTE ({golden_path}); "
+                          "regenera con --update-golden si el cambio es intencional")
 
         rows = [l for l in out1.strip().split("\n") if l != "RESET_OK"]
         finite = all(all(math.isfinite(float(v)) for v in r.split(",")[:3]) for r in rows)

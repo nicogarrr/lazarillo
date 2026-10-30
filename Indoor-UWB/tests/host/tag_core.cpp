@@ -5,6 +5,7 @@
 #include <cmath>
 #include <math.h>
 #include <cstdint>
+#include <cstring>
 
 namespace tag {
 using std::fabs; using std::pow; using std::sqrt;
@@ -368,18 +369,55 @@ void floorFixRestorePz(float p_z_before) {
   kalman_p_z = p_z_before + FLOOR_FIX_PZ_GROW;
 }
 
-// Reinicia el estado extraido a sus valores iniciales (los del boot del tag).
+// Reinicia TODO el estado extraido no-const a sus valores de boot.
+// GENERADO desde los inicializadores verbatim del propio sketch:
+// si el sketch cambia un valor inicial, reset_state() lo refleja solo.
 void reset_state() {
-  for (int i = 0; i < NUM_ANCHORS; i++) {
-    kalman_dist[i][0] = 0.0f; kalman_dist[i][1] = 0.0f;
-    median_idx[i] = 0; median_init[i] = false;
-    for (int j = 0; j < MEDIAN_WINDOW_SIZE; j++) median_buffer[i][j] = 0.0f;
+  {
+    const float kalman_dist__init[NUM_ANCHORS][2] = { {0} };
+    std::memcpy(kalman_dist, kalman_dist__init, sizeof kalman_dist);
   }
-  kalman_x = 0.0f; kalman_y = 0.0f; kalman_z = 0.0f;
-  kalman_p_x = 1.0f; kalman_p_y = 1.0f; kalman_p_z = 1.0f;
+  kalman_dist_q = 0.06;
+  kalman_dist_r = 0.06;
+  kalman_x = 0.0;
+  kalman_y = 0.0;
+  kalman_z = 0.0;
+  kalman_p_x = 1.0;
+  kalman_p_y = 1.0;
+  kalman_p_z = 1.0;
+  kalman_r = 0.05;
   last_wlsq_time = 0;
-  last_valid_position_3d[0] = 0.0f;
-  last_valid_position_3d[1] = 0.0f;
-  last_valid_position_3d[2] = 0.0f;
+  {
+    const float last_valid_position_3d__init[3] = {0.0, 0.0, 0.0};
+    std::memcpy(last_valid_position_3d, last_valid_position_3d__init, sizeof last_valid_position_3d);
+  }
+  {
+    const float median_buffer__init[NUM_ANCHORS][MEDIAN_WINDOW_SIZE] = {0};
+    std::memcpy(median_buffer, median_buffer__init, sizeof median_buffer);
+  }
+  {
+    const int median_idx__init[NUM_ANCHORS] = {0};
+    std::memcpy(median_idx, median_idx__init, sizeof median_idx);
+  }
+  {
+    const bool median_init__init[NUM_ANCHORS] = {false};
+    std::memcpy(median_init, median_init__init, sizeof median_init);
+  }
+  {
+    const bool anchor_is_active__init[NUM_ANCHORS] = {true, true, true, true, true, true};
+    std::memcpy(anchor_is_active, anchor_is_active__init, sizeof anchor_is_active);
+  }
+  {
+    const int anchor_fail_count__init[NUM_ANCHORS] = {0};
+    std::memcpy(anchor_fail_count, anchor_fail_count__init, sizeof anchor_fail_count);
+  }
+  {
+    const unsigned long anchor_inactive_ts__init[NUM_ANCHORS] = {0};
+    std::memcpy(anchor_inactive_ts, anchor_inactive_ts__init, sizeof anchor_inactive_ts);
+  }
+  {
+    const unsigned long anchor_backoff_ms__init[NUM_ANCHORS] = {0};
+    std::memcpy(anchor_backoff_ms, anchor_backoff_ms__init, sizeof anchor_backoff_ms);
+  }
 }
 }  // namespace tag

@@ -50,6 +50,11 @@ def residuals(csv_path, anchors):
                     d.append(0.0)
             if sum(1 for v in d if v > 0) >= 4:
                 rows.append(d)
+    # fail-closed: un CSV sin filas validas (fichero equivocado, esquema
+    # distinto) no puede "validar" nada; antes seguia y daba nan% con rc=0
+    if not rows:
+        raise SystemExit(f"FALLO: 0 filas validas en {csv_path} "
+                         "(CSV equivocado o sin columnas anchor_i_dist?)")
     rows = np.array(rows)
     cal = fit(csv_path, anchors)
     b = np.array(cal["bias_anchor"])
@@ -112,8 +117,10 @@ def main():
                 except (KeyError, ValueError):
                     d.append(0.0)
             if sum(1 for v in d if v > 0) >= 4:
-                rows_append = d
-                real_rows.append(rows_append)
+                real_rows.append(d)
+    if not real_rows:
+        raise SystemExit(f"FALLO: 0 filas validas en {csv_path} "
+                         "(CSV equivocado o sin columnas anchor_i_dist?)")
     real_rows = np.array(real_rows)
     syn_rows = synth_capture(anchors, cal, len(real_rows))
 

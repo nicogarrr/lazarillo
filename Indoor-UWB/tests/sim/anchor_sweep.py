@@ -120,6 +120,10 @@ def adapt_pipeline(here, workdir):
 def run_pipeline(binary, lines):
     p = subprocess.run([binary, "run"], input="\n".join(lines) + "\n",
                        capture_output=True, text=True)
+    # sin este chequeo, un crash del pipeline a mitad de salida dejaba
+    # datos TRUNCADOS y las metricas se computaban sobre ellos en silencio
+    if p.returncode != 0:
+        raise SystemExit(f"pipeline fallo (rc={p.returncode}): {p.stderr[:500]}")
     out = []
     for ln in p.stdout.strip().split("\n"):
         if ln != "RESET_OK":

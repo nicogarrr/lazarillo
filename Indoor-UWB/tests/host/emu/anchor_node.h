@@ -8,7 +8,6 @@ struct AnchorNode {
   net::EmuRadio radio;
   double t_ms = 0;             // reloj local del nodo (millis emulado)
   bool restarted = false;
-  int ID_PONG = 0;
   struct Ser {
     void printf(const char*, ...) {}
     void println(const char* = "") {}
@@ -16,20 +15,21 @@ struct AnchorNode {
   void on_restart() { restarted = true; }
   void advance_us(unsigned long us) { t_ms += us / 1000.0; }
 
-  // ===== estado global del sketch (miembros con el mismo nombre) =====
-  int rx_status = 0;
+  // ===== estado global del sketch (VERBATIM, extraido; miembros) =====
+  int rx_status = 0;  // = 0: zero-init de global en el sketch
+  int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
   int curr_stage = 0;
-  unsigned long stage_entered_ms = 0;
+  unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
   int t_roundB = 0;
   int t_replyB = 0;
   long long rx = 0;
   long long tx = 0;
   unsigned long lastSuccessfulActivityTime = 0;
   unsigned long lastDebugOutput = 0;
-  const unsigned long ANCHOR_RECOVER_TIMEOUT_MS = 30000;
-  const unsigned long DEBUG_INTERVAL_MS = 10000;
+  const unsigned long ANCHOR_RECOVER_TIMEOUT_MS = 30000; // re-arm the receiver after 30 s of silence
+  const unsigned long DEBUG_INTERVAL_MS = 10000; // Debug every 10 seconds
   const unsigned long STAGE_TIMEOUT_MS = 25;
-  const unsigned long RESPONSE_DELAY_US = 50;
+  const unsigned long RESPONSE_DELAY_US = 50; // Minimum delay between responses
   const int SILENCE_REARM_LIMIT = 3;
   int consecutive_silences = 0;
   struct AnchorStats {

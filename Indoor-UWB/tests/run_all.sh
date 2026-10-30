@@ -16,6 +16,9 @@ BIN=generated/pipeline
 echo "== 1/5 extraccion verbatim desde $SKETCH"
 python3 host/extract_core.py "$SKETCH" generated/tag_core.cpp
 
+echo "== 1b/5 regresiones de la extraccion (reset total, llaves, prototipos)"
+python3 host/test_extract_core.py
+
 echo "== 2/5 build host"
 g++ -O2 -std=c++17 -Igenerated host/pipeline.cpp -o "$BIN"
 
