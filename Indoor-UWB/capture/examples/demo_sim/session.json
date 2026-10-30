@@ -1,0 +1,92 @@
+{
+  "format_version": "lazarillo-capture/1",
+  "session_id": "demo_sim",
+  "started_at": "2026-10-31T00:00:00+01:00",
+  "operator": {
+    "declares_real_hardware": false,
+    "name": "sintetico"
+  },
+  "hardware": {
+    "board": "simulado",
+    "chip_revision": "simulado",
+    "firmware_sha": "simulado",
+    "filter_version": "simulado"
+  },
+  "frame": {
+    "id": "sala-sim",
+    "units": "m",
+    "description": "origen esquina SO, x este, y norte"
+  },
+  "anchors": [
+    {
+      "id": "1",
+      "xyz_m": [
+        0,
+        0,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    },
+    {
+      "id": "2",
+      "xyz_m": [
+        5,
+        0,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    },
+    {
+      "id": "3",
+      "xyz_m": [
+        5,
+        4,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    },
+    {
+      "id": "4",
+      "xyz_m": [
+        0,
+        4,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    },
+    {
+      "id": "5",
+      "xyz_m": [
+        2.5,
+        0,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    },
+    {
+      "id": "6",
+      "xyz_m": [
+        2.5,
+        4,
+        2.2
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02
+    }
+  ],
+  "tags": [
+    {
+      "id": "1"
+    }
+  ],
+  "scenario": "static",
+  "condition": "los",
+  "samples_origin": "simulator",
+  "room": "sala-sim",
+  "notes": "Sesion SIMULADA de ejemplo: muestras = verdad + offset fijo (+0.10,-0.05,0). No es una medicion."
+}
