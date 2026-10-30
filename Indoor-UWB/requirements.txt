@@ -1,21 +1,17 @@
-# TFG UWB - Indoor GPS System for Futsal
-# Essential dependencies for UWB data analysis and visualization
+# Python dependencies. See README for the distinct validation layers.
+# Core host/simulation bank (run_all.sh)
+numpy>=1.21.0
+pandas>=1.5.0
 
-# ===== CORE DATA PROCESSING =====
-pandas>=1.5.0          # Data manipulation and CSV handling
-numpy>=1.21.0           # Numerical computations and arrays
+# Full movement replay tests and calibration experiments (also run in CI)
+scipy>=1.9.0
+scikit-learn>=1.1.0
+matplotlib>=3.6.0
 
-# ===== MQTT CLIENT =====
-paho-mqtt>=1.6.0        # MQTT communication with UWB hardware
-
-# ===== VISUALIZATION =====
-matplotlib>=3.6.0       # Real-time plotting and animation
-
-# ===== MACHINE LEARNING =====
-scikit-learn>=1.1.0     # Gaussian Process Regression for trajectory prediction
-
-# ===== UTILITIES =====
+# Live MQTT collection and interactive analysis, not needed by stubbed host tests
+paho-mqtt>=1.6.0
 python-dateutil>=2.8.0
+numba>=0.56.0
 
-# ===== PERFORMANCE OPTIMIZATION =====
-numba>=0.56.0 
+# Individual CSI experiments can need additional packages (e.g. torch, h5py).
+# Check that script before installing or interpreting its results.

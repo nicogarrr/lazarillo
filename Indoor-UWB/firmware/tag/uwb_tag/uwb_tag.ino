@@ -1136,7 +1136,7 @@ void TaskUWB(void *pvParameters) {
                                 curr_stage = 1; timeoutStart = millis(); waitingForResponse = true;
                                 break;
                             case 1: // Wait for Response
-                                if (rx_status = DW3000.receivedFrameSucc()) {
+                                if ((rx_status = DW3000.receivedFrameSucc())) {
                                     DW3000.clearSystemStatus();
                                     if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
                                         curr_stage = 2; waitingForResponse = false;
@@ -1180,7 +1180,7 @@ void TaskUWB(void *pvParameters) {
                                 curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
                                 break;
                             case 3: // Wait for Report
-                                if (rx_status = DW3000.receivedFrameSucc()) {
+                                if ((rx_status = DW3000.receivedFrameSucc())) {
                                     DW3000.clearSystemStatus();
                                     if (isExpectedRangingFrame(rx_status, 4, -1)) {
                                         clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
