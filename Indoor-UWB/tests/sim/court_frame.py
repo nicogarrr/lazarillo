@@ -15,8 +15,7 @@ de puntos de control medidos:
     de lineas replanteadas y varias bases medidas.
 
 TODO ES SIMULADO: ninguna esquina ni linea de una pista real se ha medido
-aun. Las dimensiones por defecto (futsal 40x20 m) son [leido: reglamento
-futsal, rangos 38-42 x 18-22 m internacional] y NO estan verificadas contra
+aun. Las dimensiones por defecto (futsal 40x20 m) son [SUPUESTO geometric model, not verified against a rule source] y NO estan verificadas contra
 la pista real de Nico; son configurables.
 
 El ajuste es cerrado (minimos cuadrados lineales en a=s*cos, b=s*sin, tx,
@@ -25,7 +24,7 @@ diagnostico de calidad del replanteo, NO una medida de precision UWB.
 """
 import math
 
-# Dimensiones por defecto [leido reglamento futsal; NO medido en pista real]
+# Dimensiones por defecto [SUPUESTO; NO medido en pista real]
 FUTSAL_LENGTH_M = 40.0
 FUTSAL_WIDTH_M = 20.0
 PENALTY_MARK_M = 6.0
