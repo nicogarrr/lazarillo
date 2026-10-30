@@ -25,6 +25,52 @@ constexpr double C_M_S = 299792458.0;
 constexpr uint64_t TS_MASK = (1ULL << 40) - 1;
 constexpr double FRAME_AIRTIME_DTU = 250e-6 / DTU_S; // ~250 us por trama corta [hipotesis: DS-TWR frames ~150-300 us]
 
+// ---- Wander de reloj (lote fidelidad, carril 7). OFF por defecto (UWB_WANDER=0): ----
+// con OFF el emulador es bit-identico al anterior. Estructura del modelo segun
+// Navratil & Krska, "Evaluation and Simulation of UWB Transceiver Timebases",
+// Eng. Proc. 2025, 88(1), 40, https://doi.org/10.3390/engproc2025088040 (CC BY 4.0):
+// deriva con decaimiento exponencial (warm-up) nu(t)=(nu0-ninf)*exp(-t/tau)+ninf
+// + ruido RWFM (paseo aleatorio de la deriva). El paper NO da en el texto los
+// niveles de ruido (solo figuras); nu0=-2,ninf=2 ppm, tau=5 min es SU ejemplo.
+// Los niveles por defecto aqui son SUPUESTOS etiquetados, no medidos.
+// UWB_WANDER=1; UWB_WANDER_NU0_PPM (def 0) ; UWB_WANDER_NUINF_PPM (def 0);
+// UWB_WANDER_TAU_S (def 300); UWB_WANDER_T0_S (s ya transcurridos de warm-up, def 0);
+// UWB_WANDER_RW_PPM_SQRTS (sigma del paseo aleatorio de la deriva, ppm/sqrt(s), def 0.01 [SUPUESTO]);
+// UWB_WANDER_SEED (def 1). FWFM (ruido flicker) NO implementado.
+struct ClockWander {
+  bool on = false;
+  double nu0 = 0, ninf = 0, tau_s = 300, t0_s = 0, rw_sigma = 0.01;
+  double rw = 0, phase_dtu = 0, last_dtu = -1, cur_ppm = 0;
+  std::mt19937_64 g;
+  void init(int node_id) {
+    rw = phase_dtu = cur_ppm = 0; last_dtu = -1;
+    on = envi("UWB_WANDER", 0) != 0;
+    if (!on) return;
+    nu0 = envd("UWB_WANDER_NU0_PPM", 0.0); ninf = envd("UWB_WANDER_NUINF_PPM", 0.0);
+    tau_s = envd("UWB_WANDER_TAU_S", 300.0); t0_s = envd("UWB_WANDER_T0_S", 0.0);
+    rw_sigma = envd("UWB_WANDER_RW_PPM_SQRTS", 0.01);
+    if (!std::isfinite(nu0) || !std::isfinite(ninf) || !std::isfinite(tau_s)
+        || tau_s <= 0 || !std::isfinite(t0_s) || t0_s < 0
+        || !std::isfinite(rw_sigma) || rw_sigma < 0) {
+      std::fprintf(stderr, "invalid UWB_WANDER parameters\n"); std::exit(2);
+    }
+    g.seed(1000003ULL * (uint64_t)(envi("UWB_WANDER_SEED", 1)) + (uint64_t)node_id);
+    cur_ppm = ppm_det(0.0);
+  }
+  double ppm_det(double t_s) const { return (nu0 - ninf) * std::exp(-(t_s + t0_s) / tau_s) + ninf; }
+  void advance(double t_dtu) {
+    if (!on) return;
+    if (last_dtu < 0) { last_dtu = t_dtu; return; }
+    if (t_dtu <= last_dtu) return;
+    double dt_s = (t_dtu - last_dtu) * DTU_S;
+    std::normal_distribution<double> n(0.0, rw_sigma * std::sqrt(dt_s));
+    rw += n(g);
+    cur_ppm = ppm_det(t_dtu * DTU_S) + rw;
+    phase_dtu += cur_ppm * 1e-6 * (t_dtu - last_dtu);
+    last_dtu = t_dtu;
+  }
+};
+
 struct Link {
   double bias_m = 0.0;      // bias sistematico del enlace (calibracion)
   bool nlos = false;        // NLOS: atenua RSSI/FP y añade bias nlos
@@ -70,8 +116,11 @@ class EmuRadio {
   int dest_filter = 0;
   std::mt19937_64* rng = nullptr;
 
+  mutable ClockWander wander;   // OFF salvo UWB_WANDER=1
+  double effective_ppm() const { return clk_ppm + (wander.on ? wander.cur_ppm : 0.0); }
   uint64_t localNow(double t_global) const {
-    return (uint64_t)llround(t_global * (1.0 + clk_ppm * 1e-6) + clk_off) & TS_MASK;
+    wander.advance(t_global);
+    return (uint64_t)llround(t_global * (1.0 + clk_ppm * 1e-6) + clk_off + wander.phase_dtu) & TS_MASK;
   }
   // --- interfaz de la libreria DW3000 usada por los sketches ---
   void setDestinationID(int d) { dest_filter = d; }
@@ -107,7 +156,7 @@ class EmuRadio {
     static int F=envi("UWB_FORMULA",0);
     if(F==0) return last_peer_ppm;
     double noise=0; { static double nz=envd("UWB_OFFSET_NOISE_PPM",0.0); if(nz>0&&rng){ std::normal_distribution<double> n(0,nz); noise=n(*rng);} }
-    double ratio=(last_peer_ppm_f-clk_ppm+noise)*1e-6;          // offset del emisor visto por este nodo
+    double ratio=(last_peer_ppm_f-effective_ppm()+noise)*1e-6;          // offset del emisor visto por este nodo
     double s_=(F==1)?1.0:-1.0;
     return (int)llround(s_*ratio*1e6/(-0.5731e-3));              // unidades del registro como en DW3000Class::getClockOffset
   }
@@ -152,6 +201,7 @@ class Channel {
   int addNode(EmuRadio* r) {
     r->node_id = nodes.size(); r->ch = this; r->rng = &rng;
     { static double PM=envd("UWB_PPM_MAX",0.0); if(PM>0){ std::uniform_real_distribution<double> u(-PM/2,PM/2); r->clk_ppm=u(rng);} }
+    r->wander.init(r->node_id);
     nodes.push_back(r);
     for (auto& row : links) row.resize(nodes.size());
     links.resize(nodes.size());
@@ -216,7 +266,7 @@ class Channel {
       double d = dist(*nodes[e.f.src], r);
       r.rssi = -60.0 - 20.0 * log10(d > 0.1 ? d : 0.1) - (L.nlos ? 8.0 : 0.0);
       r.fp_rssi = r.rssi - (L.nlos ? 8.0 : 1.5); // NLOS: FP cae mas que el total
-      r.last_peer_ppm = (int)llround(nodes[e.f.src]->clk_ppm); r.last_peer_ppm_f = nodes[e.f.src]->clk_ppm;
+      r.last_peer_ppm = (int)llround(nodes[e.f.src]->effective_ppm()); r.last_peer_ppm_f = nodes[e.f.src]->effective_ppm();
     }
     now = t;
   }
