@@ -20,16 +20,15 @@ IMU+UWB guiada por incertidumbre. El codigo es la capa UWB de ese trabajo.
    escuchan los intercambios ajenos (`poll_rx_from_others_ts`) y cada nodo
    acaba con la matriz completa entre TODOS los nodos. Es exactamente la
    pieza que falta para las **anclas autocalibradas** de Nico: con las
-   distancias ancla-ancla medidas por radio, el autocalibrado deja de
-   depender de medir a mano. Ya existe simulacion propia
+   distancias ancla-ancla medidas por radio, el autocalibrado puede reducir medidas manuales, pero aún exige
+   escala, marco/gauge, calidad de rangos, bias y control independiente. Ya existe simulacion propia
    (`tests/sim/anchor_autocal.py`); esto indica el protocolo de aire para
    alimentarla. **Adoptar como idea; reimplementar en el firmware propio.**
 2. **SS-TWR secuencial con respuestas escalonadas**: el tag interroga a las
    anclas de una en una en la misma ronda y cada ancla responde con retardo
    fijo escalonado (580 us x indice) para no colisionar; ante error se emite
    un codigo de reset y se reinicia la ronda. Protocolo simple y
-   determinista para 4-6 anclas (suficiente para casa y para un equipo de
-   futbol sala). Compara con el barrido actual del firmware: medir ambos en
+   determinista para 4-6 anclas (capacidad de casa/equipo aún no validada por radio real). Compara con el barrido actual del firmware: medir ambos en
    el tunel de viento antes de tocar nada.
 3. **Correccion de deriva de reloj por offset leido del chip**
    (`dwt_readclockoffset` -> factor `(1 - offsetRatio)` sobre t_reply).
