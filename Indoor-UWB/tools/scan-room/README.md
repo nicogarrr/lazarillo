@@ -8,8 +8,14 @@ No backend or upload: PLY is read in the browser. Three.js0.180.0 is vendored
 under its MIT license. No CDN or account. Max30MB/500kpoints.
 
 1. Export a conventional mesh/point cloud PLY, NOT a Gaussian splat PLY.
+   The header is sniffed before parsing (ply_header.mjs): non-PLY files,
+   big-endian binaries, splats (f_dc/opacity/scale/rot properties) and
+   >500k vertices are rejected with an explicit reason. Header checks say
+   nothing about scan quality, units or drift.
 2. Choose Y/Z up and meters per input unit. Confirm a known distance externally.
    Defaults are assumptions, never measurements. Applying a transform resets walls.
+   Very small (<0.5 m) or large (>60 m) resulting spans only trigger a soft
+   scale warning; they prove nothing by themselves.
 3. Mark wall segments on floor plane. Leave door gaps. Export room-walls.json.
 4. `python3 geometry.py room-walls.json --ray 0 1 2 1` counts strict crossings.
    Tangency, endpoints and collinearity are ambiguous and not counted.
@@ -86,3 +92,21 @@ are synthetic, not regulatory. It clears anchor registration. Perimeter is
 COURT_BOUNDARY_NOT_RF_WALL in JSON and must NEVER be treated as an RF wall.
 Scan registration to this court still needs ground control and checks; button
 does not align the real scan, identify court corners or erase scan distortion.
+
+
+## Input robustness, mobile and review export (batch 2026-10-31)
+
+- Marking uses short tap/click only: a drag (>10px or >800ms) moves the view
+  and does NOT mark. Zoom and pan stay active while marking (only rotation is
+  disabled). Prototype thresholds, not measured with real users.
+- Mobile (<700px): viewer first, collapsible sections, full-width controls with
+  44px tap targets. Verified with headless screenshots at 390x844 and
+  1280x900, NOT on a physical phone or with real touch gestures.
+- "Exportar revision" writes scan-review-<date>.json: one local JSON with
+  walls, registered anchors, transform, quality check (when 6 anchors exist)
+  and the pending-verification list. HUMAN REVIEW ONLY; nothing leaves the
+  browser or feeds firmware, simulator or MQTT.
+- Tests: test_registration.mjs, test_ply_header.mjs (12 assertions on synthetic
+  headers), test_geometry.py, test_zones.py and test_browser.mjs (real headless
+  Chrome, synthetic PLYs) run in CI (host-tests.yml). No automated touch-gesture
+  tests and no large real-PLY regression yet.
