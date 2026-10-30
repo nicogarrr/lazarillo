@@ -6,7 +6,13 @@ Tres escenarios objetivo sobre el mismo montaje ESP32: hogar con Home Assistant,
 
 Los historiales de origen se conservan. Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
 
-## Integración en curso
+## Producto: entrada integrada offline
+
+Mapa de evidencia y brechas: [PRODUCTO_ESTADO.md](docs/PRODUCTO_ESTADO.md).
+Entrada única offline con una configuración:
+`python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --input Indoor-UWB/product/examples/demo.jsonl`.
+Conecta módulos existentes y produce HA simulado/reglas/baseline. No es aún
+servicio instalado ni publica alertas reales.
 
 CSI seleccionado, firmware y fusión están dentro de `Indoor-UWB/modules/csi`.
 `bash scripts/test_lazarillo.sh quick|full|esp32` es la entrada común. El adaptador

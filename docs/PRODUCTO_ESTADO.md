@@ -1,0 +1,63 @@
+# Lazarillo: state and path to one product
+
+State at consolidation PR171 (2026-10-31). One repo/product source tree,
+not a finished installation. No new hardware tested or bought; cost €0.
+
+## Evidence map
+
+| Module | Evidence | What is actually connected | Not proved / remaining |
+|---|---|---|---|
+| UWB firmware/DW3000 | MEDIDO host/sketch-mocks, historical CSV replay, ESP32 compile from earlier batches | MQTT status schema producer tested from real sketch | NO PROBADO hardware on current changes; SPI/radio timing, chip revision RSSI, installations |
+| CSI firmware/DSP | MEDIDO core host tests; SIMULADO discrimination; historical external data reports |32byte UDP edge packet parser; activity advisory | release artifacts missing; capture age/boot/auth absent; source evidence phase/amplitude UNKNOWN on packet; no person identity |
+| Scan-room | MEDIDO Chrome/local parsing incl real FARO Redwood file; registered anchors in demos SIMULADO | PLY→viewer/manual walls/anchor review JSON | not iPhone/Nico; scale/control/anchor antenna centers need survey; export is review-only |
+| Open3D | MEDIDO host tests on SIMULADO room and ICP; realRedwood candidate report | same geometry schema | candidate planes not walls/doors/RF calibration; manual confirmation |
+| Range fusion | MEDIDO Rust18+host consumer6; SIMULADO ranges | typed UWB and associated prior → actual Rust solver IPC | live status lacks per-range age/sigma and surveyed frame; live remains UWB_ONLY+CSI_ADVISORY |
+| GTSAM | SIMULADO moving_nlos1200seed1; MEDIDO host runtime | offline analysis only; z0.507→0.336, time0.66→39.39s | batch uses future, single scenario; not live filter or hardware gain |
+| Kalman | SIMULADO noise, MEDIDO C++11/17 | portable optional library, not default estimator | tune from physical IMU/range data; no new radio or IMU validation |
+| CIR/anchor-matrix | MEDIDO host; SIMULADO vectors/ranges; score weights SUPUESTO | callable standalone modules in quick bank | no CIR accessor/live radio matrix protocol; matrix still has gauge/scale/control and bias issues |
+| Home Assistant | SIMULADO broker/discovery, actual shared zones | UWB status→zones→HA simulated messages | no real HA/broker setup, ACL, credentials or installation tested |
+| Elder care | SIMULADO24tests/day routine; thresholds SUPUESTO | zones/dwell/immobility rules; UNKNOWN/no-data semantics | no medical validation, human workflow/contact/escalation not set |
+| IMU | CONTRATO+SIMULADO34tests | independent UWB baseline, IMUadvisory off by default | no sensor/driver; no alarm suppression; CSI room breathing not confirmed |
+| ESPHome | MEDIDO96host tests and author compile evidence | optional separate Apache2firmware | WGS84/local mapping, integration/hardware not tested; not second primary runtime |
+| RF backends | SIMULADO11IEEE/heavytail+5raytests, measured host time | isolated optional analysis env | not calibrated RF truth; never substitute models for device measurements |
+
+## One executable chain and configuration
+
+`python3 Indoor-UWB/product/lazarillo.py --config CONFIG --input REPLAY`
+
+`CONFIG` owns one metric frame, plan/zones, manual anchors, node-zone map,
+freshness, solver and disabled network/IMU. It directly calls the current
+consumer, shared zone bridge, simulated broker, eldercare and independent UWB
+baseline. This is the integrated OFFLINE baseline, not a second demo that
+reimplements those algorithms. Five end-to-end tests prove the calls exist.
+
+Scan → user-reviewed scale/frame/anchor geometry → configuration → strict UWB
+status and CSI advisory → position/zone → dwell/independent UWB baseline →
+HA simulated state and review output. No human receives an alert from this run.
+No automatic scan calibration, hidden defaults, cloud or tag-to-person guess.
+
+## Ordered product gaps
+
+1. Installer contract: accept/reject measured geometry, anchor IDs/centers,
+   frame/units, independent controls, scale residuals and config version.
+   Prevent review-only scan output from silently becoming firmware settings.
+2. One live service using the offline entry's validated pipeline, MQTT and UDP
+   adapters; record/replay parity, per-tag reboot/seq/freshness, expired/no-data
+   timers even without new messages, graceful reconnect/backpressure.
+3. Secure local deployment: broker identity/ACL/auth/TLS, UDP authentication or
+   trust restriction, no egress by default; versioned package, system service,
+   installation/rollback/release artifacts. CSI delivery must become green
+   honestly, not copying arbitrary firmware binaries/workflow names.
+4. Physical capture protocol before tuning: surveyed xyz/anchor config, ground
+   truth, LOS/NLOS and held-out people/rooms, chip revision, CSI per-node
+   coverage, clock/boot metadata and failure injection. Compile is not this.
+5. Actual HA commissioning and operator UI: config validation, rooms, review,
+   device health, empty data vs stillness, simulation marker always visible.
+6. Alarm policy and human handoff: independent baseline preserved, candidate
+   vs observed event, unknown identity/context, acknowledged escalations,
+   approved recipients/words/channel; safety/clinical review before claims.
+7. Only then tune optional IMU/CIR/Kalman/GTSAM and radio matrix against
+   held-out truth. No pile of alternatives should become competing defaults.
+
+UI118 remains explicitly gated. Test PASS means local evidence with stated
+scope, not global fidelity95%, release completeness or a medical guarantee.
