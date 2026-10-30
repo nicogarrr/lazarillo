@@ -117,7 +117,7 @@ bool DW3000Class::init() {
         write(0x0B, 0x08, 0x0100);
     }
 
-    int xtrim_value = readOTP(0x1E);
+    int xtrim_value = readOTP(0x1E) & 0x3F; // XTAL_TRIM son 6 bits (Qorvo API: & 0x3F); sin mascara write() escribiria mas bytes
 
     xtrim_value = xtrim_value == 0 ? 0x2E : xtrim_value; //if xtrim_value from OTP memory is 0, choose 0x2E as default value
 
@@ -583,7 +583,7 @@ void DW3000Class::setFrameLength(int frameLen) { // set Frame length in Bytes
     }
     int tmp_cfg = (curr_cfg & 0xFFFFFC00) | frameLen;
 
-    write(GEN_CFG_AES_LOW_REG, 0x24, tmp_cfg);
+    write(GEN_CFG_AES_LOW_REG, 0x24, tmp_cfg, 4); // RMW completo de TX_FCTRL: sin longitud, write() dimensiona por valor
 }
 
 /*
@@ -714,6 +714,7 @@ double DW3000Class::getSignalStrength() {
     int PAC_val = read(0x0C, 0x58) & 0xFFF;
     unsigned int DGC_decision = (read(0x03, 0x60) >> 28) & 0x7;
     double PRF_const = 121.7;
+    if (PAC_val == 0) return -120.0; // sin datos PAC: evita inf/NaN (mismo centinela que el tag)
 
     /*Serial.println("Signal Strength Data:");
     Serial.print("CIR Power: ");
@@ -738,6 +739,7 @@ double DW3000Class::getFirstPathSignalStrength() {
     int PAC_val = read(0x0C, 0x58) & 0xFFF;
     unsigned int DGC_decision = (read(0x03, 0x60) >> 28) & 0x7;
     double PRF_const = 121.7;
+    if (PAC_val == 0) return -120.0; // idem getSignalStrength
 
     return 10 * log10((pow(f1, 2) + pow(f2, 2) + pow(f3, 2)) / pow(PAC_val, 2)) + (6 * DGC_decision) - PRF_const;
 }

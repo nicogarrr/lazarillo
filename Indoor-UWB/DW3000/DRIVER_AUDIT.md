@@ -29,3 +29,24 @@ https://android.googlesource.com/kernel/google-modules/uwb/+/refs/heads/android-
 https://android.googlesource.com/kernel/google-modules/uwb/+/refs/heads/android-gs-bluejay-5.10-android13-qpr3-beta1/kernel/drivers/net/ieee802154/dw3000_core_reg.h
 
 Forum recipe (community, older revision): https://forum.qorvo.com/t/about-dw3000-rx-power/10994
+
+## Host-checked hardening (2026-10-30)
+
+- OTP crystal trim is masked to six bits. Qorvo-authored Linux driver reads
+  `otp->xtal_trim = val & DW3000_XTAL_TRIM_BIT_MASK`; register header defines
+  mask `0x3F`. This prevents an arbitrary upper OTP value widening the write.
+  No actual OTP value with high bits has been observed on these boards.
+- TX_FCTRL length RMW writes four bytes explicitly. The old size-by-value
+  overload could retain length bits8-9 after a long frame followed by a short
+  one. Current application frames are3/4/7/12bytes; this is latent hardening,
+  not a fix to an observed ranging failure.
+- PAC=0 returns the existing tag sentinel -120dBm instead of dividing by zero.
+  This is unavailable signal data, not a calibrated weak-power measurement.
+  Six historical CSV rows contain inf; PAC=0 as their cause remains a hypothesis.
+  Chip-revision-dependent absolute RSSI scaling remains deferred.
+
+Tests extract the actual functions and use byte-addressed simulated registers.
+Six mutations are detected. They do not validate electrical SPI or hardware.
+Sources already used in this audit:
+https://android.googlesource.com/kernel/google-modules/uwb/+/refs/heads/android-gs-bluejay-5.10-android13-qpr3-beta1/kernel/drivers/net/ieee802154/dw3000_core.c
+https://android.googlesource.com/kernel/google-modules/uwb/+/refs/heads/android-gs-bluejay-5.10-android13-qpr3-beta1/kernel/drivers/net/ieee802154/dw3000_core_reg.h
