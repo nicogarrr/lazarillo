@@ -36,6 +36,15 @@ jobs:
       - name: Range constraint Rust regression tests
         run: cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
 
+      - name: scan-room lab tests (registro, cabeceras PLY, geometria, zonas, Chrome headless)
+        run: |
+          cd Indoor-UWB/tools/scan-room
+          node test_registration.mjs
+          node test_ply_header.mjs
+          python3 test_geometry.py
+          python3 test_zones.py
+          node test_browser.mjs
+
   # INFORMATIVO, no bloquea (continue-on-error). Mide si el g++ del runner
   # reproduce bit a bit los resultados committed del emulador (emulador_*.txt).
   # Hasta ver varias ejecuciones estables NO se convierte en bloqueante: con
