@@ -24,4 +24,5 @@ for seed in 0 100 200 300; do
   done
 done
 python3 host/emu/bias_online_diag.py --inputs "$OUT/s*_*.txt" --out-tabla "$OUT/tabla.txt" --out-holdout "$OUT/holdout.txt"
+python3 host/emu/bias_online_diag.py --verify "$OUT/tabla.txt" "$OUT/holdout.txt"
 echo 'Diagnostic complete, NOT a scenario-suite PASS. Inspect scenario-status.txt.'

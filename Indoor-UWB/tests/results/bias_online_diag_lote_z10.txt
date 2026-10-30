@@ -104,3 +104,10 @@ El runner exige directorio nuevo, conserva logs y registra checks FAIL.
 
 Los5 procesos con fallos de umbral se reprodujeron byte-identicos
 en base sin instrumentacion, con solo el control de semilla necesario.
+
+Integridad posterior: el analizador exige minimos por escenario, cobertura
+por ancla y cond(HtH)<=200 (limites de este diagnostico, no ley fisica).
+Salidas nuevas solo son validas si --verify TABLA HOLDOUT comprueba el
+manifest de hashes publicado al final. Un fallo puede dejar archivos sin
+commit: ambos deben descartarse. Los informes versionados previos son
+artefactos revisados en Git, no archivos con este protocolo de publicacion.
