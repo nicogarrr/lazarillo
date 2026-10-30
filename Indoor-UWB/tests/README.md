@@ -34,11 +34,9 @@ Notas:
   requiere diagnóstico y revisión. No borrarlos ni regenerarlos solo para
   hacer pasar una ejecución.
 - Los CSV de julio-2025 tienen 5 anchors (A6 no respondía) y se tratan así.
-- `run_all.sh` omite dos tests Python si los módulos
-  `uwb_data_collector` y `analyze_performance` no son importables desde su
-  entorno. Los archivos sí están en el repo, pero la guarda no configura
-  sus rutas. Una salida verde no acredita esos módulos; comprobar los
-  avisos de omisión.
+- `run_all.sh` ejecuta los tests del collector y de `analyze_performance`.
+  NumPy y pandas son dependencias obligatorias. El collector usa un stub de
+  paho en sus tests: no necesita conexión a un broker.
 - Los tests host adicionales necesitan ArduinoJson 6.21.5 mediante
   `ARDUINOJSON_SRC`; la web necesita Node.js. Ver los comandos del
   [README raíz](../../README.md#ejecutar-las-pruebas-sin-hardware).
