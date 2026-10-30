@@ -64,3 +64,28 @@ El nodo ESP32 de este directorio + las anclas/tags UWB de `Indoor-UWB` confluyen
 en `fusion/range-constraint` (ADR-144 arreglado). La integración con la casa va
 por MQTT/Home Assistant. Ver `IDEAS.md` para lo descartado que merece
 reimplementarse mejor.
+
+## Host test prerequisites and current limits (2026-10-30)
+
+`firmware/esp32-csi-node/test/Makefile` accepts `CJSON_DIR` for an actual
+cJSON source checkout. The configuration-recovery target passed with
+cJSON1.7.19, commit `c859b25da02955fef659d658b8f324b5cde87be3`:
+
+```bash
+git clone --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git /tmp/lazarillo-cjson1719
+make -C ruview-lite/firmware/esp32-csi-node/test run_config_recovery CJSON_DIR=/tmp/lazarillo-cjson1719
+make -C ruview-lite/firmware/esp32-csi-node/test host_tests CJSON_DIR=/tmp/lazarillo-cjson1719
+```
+
+The last command is currently NOT green. The delivery contract has2 errors
+in4 tests: this reduced tree lacks both the historical
+`firmware/esp32-csi-node/release_bins/c6-onboarding/version.txt` snapshot
+(and its binaries/checksums), and `.github/workflows/firmware-ci.yml`.
+Those files exist in the imported `RuView/` tree, but checking them there
+would validate the upstream snapshot/workflow, not a lite release. Do not
+copy or fabricate release metadata merely to turn this test green.
+
+All other current host targets passed separately, including OTA health,
+configuration rules and HTTP/NVS recovery, on main b5eee5d1. These are host
+contracts/synthetic DSP tests, not an ESP32 CSI build, hardware capture,
+validated sensing accuracy or a downloadable lite firmware release.
