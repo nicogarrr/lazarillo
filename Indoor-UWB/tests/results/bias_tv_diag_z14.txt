@@ -1,0 +1,69 @@
+[SIMULADO] z14. Delta contra main 1cc7991a (after146). Sustituye z13, NO acumulativo con z13.
+Sin push/PR. Sin UI p5a/#118, sin correccion de bias en runtime. Stack local, 0 EUR.
+
+CONTRATO
+- Delta temporal = amp*sin(2*pi*t/P + 2*pi*ancla/6), con ancla estable del enlace.
+- Mismo delta en ambos sentidos. Bias estatico CSV preexistente sigue asimetrico.
+- Defaults amp=0: stdout completo de escenarios bit-identico al base (diff vacio).
+- net.h exporta el bias total de tag->ancla en el punto de inyeccion con precision
+  %.17g; muestras a lo sumo una por decima/ancla. El parser NO reproduce la formula.
+- La igualdad exacta se prueba en delta y tiempos de llegada reales de transmit(),
+  ambas direcciones, 6/7/12 nodos y tiempos 0, .125, 12.5, 30, 40, 111.125 s.
+- El sidecar contiene una direccion para no duplicar muestras. El delta reciproco
+  es igual; el total reciproco puede diferir por bias_m/NLOS ya existentes.
+
+PRUEBAS
+574/574 checks C++; 24/24 checks parser/CLI/verify; #144 30 tests OK.
+EMU TESTS: TODOS OK. UWB_TVBIAS_AMP_M=nan: rc=2.
+Patch dry-run OK en extract limpio after146. Aplicacion y pipeline completo en
+segundo extract limpio: 48 volcados x 3 escenarios, runner rc=0, --verify OK.
+48 celdas: amplitudes {0,.05,.1,.15} m x P={40,60,80}s x seeds={0,100,200,300}.
+Train={0,100}; test={200,300}. Perfil x1 repo (4 columnas).
+Cada emu_scenarios termina rc=1 bajo estres; runner acepta 0/1 y registra rc.
+El rc=1 no certifica TODOS los escenarios; los guards diagnosticos verifican las
+celdas usadas, sin convertir el umbral de estres preexistente en test verde.
+
+PUBLICACION
+Se reutilizan load/check_scenario/sensitivity/write_outputs/verify_outputs de #144.
+Tabla + holdout solo validos juntos, con manifest que cubra ambas rutas/hashes.
+El manifest usa rutas absolutas: al cambiar de directorio se deben regenerar las
+salidas con el comando de abajo; NO editar el manifest para fingir verificacion.
+
+COMANDOS (desde Indoor-UWB/tests)
+bash host/emu/run_bias_tv_tests.sh
+python3 host/emu/test_bias_online_diag.py
+bash host/emu/run_bias_tv_diag.sh /tmp/z14
+python3 host/emu/bias_tv_diag.py --verify /tmp/z14/tabla.txt /tmp/z14/holdout.txt
+
+RESULTADOS [SIMULADO], proxy RMSE z crudo, no reevaluacion del solver ni filtrado:
+amp .15 P60 S2: none .2150 / batch .3509 / causal .2192 m.
+amp .15 P60 S6: none .2459 / batch .3596 / causal .2419 m.
+amp .15 P40 S6: none .2218 / batch .2219 / causal .1803 m.
+Batch estatico puede empeorar con deriva; EWMA no gana universalmente.
+La tabla anterior z13 NO es comparable: cambiaron la definicion de deriva y el
+calculo correcto del proxy (se resta U+ b al error crudo, no se suma U+(R-b)).
+
+LIMITES
+- Correlacion y pendientes son descriptivas, NO prueba de identidad ni fidelidad
+  con hardware. Igualdad exacta de inyeccion se prueba en C++ por separado.
+- [SUPUESTO] deriva senoidal; amplitudes/periodos NO calibrados de CSV reales.
+- El parser interpola verdad exportada; rechaza huecos >.5s y cola >.25s. El total
+  estatico del sentido contrario no se exporta. No se prueba fidelidad real >=95%.
+- Verdad movil anterior estaba congelada en la posicion inicial; ahora el volcado
+  escribe radio.x/y/z vivo sin cambiar el parametro truth usado por convergencia.
+  Los fixes usan ranging tomado durante un ciclo, no una muestra instantanea.
+- Correccion linealizada solo offline. No se toca firmware ni compensacion runtime.
+- net.h/scenarios.cpp/tag_runner.inc son archivos compartidos: revisar colisiones.
+
+8 archivos: net.h, scenarios.cpp, tag_runner.inc, bias_tv_diag.py,
+test_bias_tv_truth.cpp, test_bias_tv_diag.py, run_bias_tv_diag.sh, run_bias_tv_tests.sh
+(en tests/host/emu/). No cambia bias_online_diag.py ni sus guards/protocolo.
+
+Revision integracion: tabla/holdout reproducidos byte-identicos en2corridas
+independientes; OFF stdout identico a148. Runner exige directorio nuevo y
+conserva logs completos por celda y causas de rc1; no es suitePASS.
+Sidecar comprueba errores de escritura. Pruebas conectadas al banco host.
+Los3resultados versionados se revisan en Git; para nuevos outputs ejecutar
+runner y --verify. La correccion truth movil invalida comparabilidad directa
+con diagnosticos offline anteriores que usaran posicion inicial congelada;
+no se afirma que esas cifras anteriores se hayan recalculado aqui.
