@@ -1,0 +1,33 @@
+{
+  "points": 200615,
+  "bounds": [
+    [
+      -5.694466590881348,
+      -7.476900100708008,
+      -26.40019989013672
+    ],
+    [
+      3.1789000034332275,
+      2.2629001140594482,
+      -23.122600555419922
+    ]
+  ],
+  "slice_points": 30853,
+  "line_support": 2540,
+  "tolerance_source_units": 0.025,
+  "span_source_units": 8.35245461873609,
+  "crossing_ray": [
+    [
+      -3.840077322252773,
+      2.3765402128021593
+    ],
+    [
+      -5.803726372296913,
+      1.9969583266948951
+    ]
+  ],
+  "blocked_count": 1,
+  "same_side_count": 0,
+  "metric_scale": "assumed1m/unit, not independently surveyed",
+  "wall": "candidate only; line support not semantic wall proof"
+}
