@@ -52,9 +52,17 @@ Las comprueba `tests/validate_contract.py`:
    [verificado firmware]
 6. **`evidence_path` es obligatorio** en `csi.observation`: la via de fase
    esta medida como rota en capturas ESP32 reales (fase incoherente paquete
-   a paquete, `ruview-lite/README.md`). Un mensaje que no declara su via de
+   a paquete, `Indoor-UWB/modules/csi/README.md`). Un mensaje que no declara su via de
    evidencia no entra en la fusion. [contrato nuevo, motivo medido]
-7. **El CSI nunca suprime alarmas.** `fusion.fall_alert.priority` solo admite
+7. **El cable CSI no trae boot_id ni tiempo de captura validado.** La
+   trama UDP ADR-018 (magic `0xC5110001`) lleva `node_id`, `seq`, rssi y el
+   payload I/Q; el paquete de vitales (`0xC5110002`) lleva ademas un
+   `timestamp_ms` que es uptime del nodo. El instante de recepcion lo asigna
+   el agregador host. Por eso `ts_ms` y `seq` son OPCIONALES en
+   `csi.observation`, y un reinicio del nodo reinicia `seq` sin senal: los
+   consumidores tratan las observaciones CSI como evidencia ordenada por
+   llegada, nunca como eventos fechados. [verificado wire ADR-018]
+8. **El CSI nunca suprime alarmas.** `fusion.fall_alert.priority` solo admite
    `confirmada` / `por_verificar` (regla de decision de
    `Indoor-UWB/docs/ARQUITECTURA_FUSION.md`: en real la confirmacion CSI es
    priorizadora, vacia 66-78% / persona 66-84% [medido real lotes 37/43]).
@@ -62,11 +70,21 @@ Las comprueba `tests/validate_contract.py`:
 
 ## Mapeo entre modulos
 
-### uwb.tag.status -> RangeConstraint (crate `ruview-lite/fusion/range-constraint`)
+### uwb.tag.status -> RangeConstraint (crate `Indoor-UWB/modules/csi/fusion/range-constraint`)
 
-| Campo RangeConstraint | Origen en uwb.tag.status | Estado |
+La frontera real de la fusion (`.../range-constraint/src/lazarillo.rs`,
+mergeado en #151) clavea cada observacion por `FrameKey{tag_id, boot_id,
+frame_id}`: identidad, boot y MARCO metrico replanteado. Exige ademas valores
+finitos, frescura (`max_age_ns`) y >= 4 rangos por refinamiento, y la
+ausencia de CSI nunca inhibe la salida de alarma. El IMU NO se acepta en la
+frontera hasta que exista un contrato propio probado de forma independiente
+(components.json: `OPTIONAL_DESIGN_ONLY_NO_DRIVER_NO_LIVE_FUSION`).
+
+| Campo RangeConstraint / FrameKey | Origen en uwb.tag.status | Estado |
 |---|---|---|
 | `tag_id` | `tag_id` | [verificado firmware] |
+| `boot_id` | `boot_id` | [verificado firmware] |
+| `frame_id` | registro de anclas/marco, FUERA del mensaje | [pendiente: registro de anclas del piloto] |
 | `anchor_id` | clave de `anchor_distances` | [verificado firmware] |
 | `measured_range_m` | `anchor_distances[aid]` (m) | [verificado firmware] |
 | `anchor_pos` | replanteo de anclas, FUERA del mensaje | [pendiente: registro de anclas del piloto] |
@@ -74,13 +92,17 @@ Las comprueba `tests/validate_contract.py`:
 | `signal_quality` | derivada de `anchor_nlos[aid]` y margen `anchor_rssi - anchor_fp` | [contrato nuevo: insumos verificados, formula del adaptador pendiente] |
 | `at_ns` | `timestamp_ms` x 1e6 (reloj uptime; con `boot_id` + `utc_s` cuando haya sync) | [verificado firmware] |
 
+Nota: la frontera exige >= 4 rangos por refinamiento; el mensaje aporta los
+rangos del ciclo (hasta 6 con la configuracion actual), y la frescura se
+decide en el adaptador con `max_age_ns`.
+
 `validate_contract.py` comprueba sobre el mensaje REAL que todos los insumos
 marcados [verificado firmware] estan presentes por ancla.
 
 ### edge_vitals_pkt_t -> csi.observation
 
 El nodo CSI emite por UDP un paquete binario de 32 bytes (magic
-`0xC5110002`, `ruview-lite/firmware/esp32-csi-node/main/edge_processing.h`)
+`0xC5110002`, `Indoor-UWB/modules/csi/firmware/esp32-csi-node/main/edge_processing.h`)
 [verificado wire]. El adaptador host lo convierte:
 
 | csi.observation | edge_vitals_pkt_t |
@@ -102,9 +124,12 @@ del piloto; hasta entonces el contrato se fija con ejemplos dorados.
 
 ### Regla de decision -> fusion.fall_alert
 
-Segun `Indoor-UWB/docs/ARQUITECTURA_FUSION.md`: candidato rapido
-(`imu_impact` ~0.5 s [sim lote 32] o `uwb_z_fast` 0.71 s [medido emu lote
-36]; `uwb_z_sustained` para caidas lentas, 8.2 s [medido emu lote 36b]),
+Segun `Indoor-UWB/docs/ARQUITECTURA_FUSION.md` y la frontera mergeada en
+#151: candidato rapido SOLO por UWB (`uwb_z_fast` 0.71 s [medido emu lote
+36]; `uwb_z_sustained` para caidas lentas, 8.2 s [medido emu lote 36b]).
+El IMU (~0.5 s [sim lote 32]) se audita como experimento separado y
+desactivado por defecto: NO es una ruta de alarmas de este contrato, y el
+baseline UWB no es suprimible por IMU ni por CSI,
 despues confirmacion CSI de respiracion en la habitacion asignada
 (~200 paquetes, <= 30 s cota conservadora [medido real lote 37]) que solo
 PRIORIZA. `csi_confirmation.state`: `pending` (escuchando), `confirmed`,

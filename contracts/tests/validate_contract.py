@@ -11,7 +11,7 @@ Tres clases de pruebas de contrato:
    schema; contracts/examples/invalid/*.json deben ser RECHAZADOS.
 3. Contrato entre modulos: desde un uwb.tag.status real se comprueba que
    estan TODOS los campos fuente que el adaptador de fusion necesita para
-   construir un RangeConstraint del crate ruview-lite/fusion/range-constraint
+   construir un RangeConstraint del crate Indoor-UWB/modules/csi/fusion/range-constraint
    (tag_id, ancla, distancia en m, calidad de enlace, sello temporal), y que
    los 4 mapas por ancla son consistentes entre si.
 
@@ -120,7 +120,7 @@ def main(real_dir):
               not validates(load_schema(schema_name), msg))
 
     # ---- 3. Contrato entre modulos: uwb.tag.status -> RangeConstraint ----
-    # El crate de fusion (ruview-lite/fusion/range-constraint) necesita por
+    # El crate de fusion (Indoor-UWB/modules/csi/fusion/range-constraint) necesita por
     # cada restriccion: tag_id, anchor_id, anchor_pos (replanteo, fuera del
     # mensaje), measured_range_m, uncertainty_m (calibracion, fuera del
     # mensaje), signal_quality y at_ns. El mensaje DEBE aportar: tag_id, la
