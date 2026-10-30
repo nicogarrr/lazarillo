@@ -9,6 +9,7 @@
 #include <array>
 #include <algorithm>
 #include "net.h"
+#include "link_noise_io.h"
 #include "anchor_node.h"
 // Reloj del harness: los cores extraidos usan millis() (backoff por ancla)
 static unsigned long g_now_ms = 0;
@@ -170,15 +171,8 @@ int main(int argc, char** argv) {
     else fprintf(stderr, "AVISO: no se pudo abrir %s\n", argv[3]);
   }
   if (argc > 4) {                             // [lote 48e] ruido por enlace calibrado
-    FILE* f = fopen(argv[4], "r");
-    if (f) { int i = 0; char line[256];
-             while (i < 6 && fgets(line, sizeof(line), f)) {
-               double a, b, c, d = 1.0;
-               if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
-               g_noise[i][0] = a; g_noise[i][1] = b; g_noise[i][2] = c; g_noise[i][3] = d; i++;
-             }
-             fclose(f); g_noise_on = (i == 6);
-             fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON (6 enlaces)" : "FORMATO MALO"); }
+    linknoise::load_or_die(argv[4], g_noise, "emu_fall");   // estricto
+    g_noise_on = true; fprintf(stderr, "ruido calibrado: ON (6 enlaces)\n");
   }
   const char* pfx = na == 6 ? "" : "_a5";
   char nm[32];

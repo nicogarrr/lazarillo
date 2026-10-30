@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <string>
 #include "net.h"
+#include "link_noise_io.h"
 #include "anchor_node.h"
 
 // Reloj del harness: los cores extraidos usan millis() (p.ej. registerAnchorFailure)
@@ -190,18 +191,8 @@ static bool load_link_noise(World& w, int tag_node) {
     state = 0;
     const char* p = getenv("UWB_LINK_NOISE");
     if (p) {
-      FILE* f = fopen(p, "r");
-      if (f) {
-        int i = 0; char line[256];
-        while (i < 6 && fgets(line, sizeof(line), f)) {
-          double a, b, c, d = 1.0;
-          if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
-          nz[i][0] = a; nz[i][1] = b; nz[i][2] = c; nz[i][3] = d; i++;
-        }
-        fclose(f);
-        if (i == 6) { state = 1; fprintf(stderr, "[UWB_LINK_NOISE] ruido calibrado ON (%s)\n", p); }
-        else fprintf(stderr, "[UWB_LINK_NOISE] FORMATO MALO (%d lineas), ignorado\n", i);
-      } else fprintf(stderr, "[UWB_LINK_NOISE] no se puede abrir %s, ignorado\n", p);
+      linknoise::load_or_die(p, nz, "UWB_LINK_NOISE");   // estricto: aborta si es invalido
+      state = 1; fprintf(stderr, "[UWB_LINK_NOISE] ruido calibrado ON (%s)\n", p);
     }
   }
   if (state != 1) return false;

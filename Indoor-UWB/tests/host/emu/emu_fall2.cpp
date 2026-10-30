@@ -10,6 +10,7 @@
 #include <array>
 #include <algorithm>
 #include "net.h"
+#include "link_noise_io.h"
 #include "anchor_node.h"
 // Reloj del harness: los cores extraidos usan millis() (backoff por ancla)
 static unsigned long g_now_ms = 0;
@@ -87,15 +88,8 @@ static double g_noise[6][4]; static bool g_noise_on = false;  // [3]=frac_pos (o
 
 int main(int argc, char** argv) {
   if (argc > 1) {
-    FILE* f = fopen(argv[1], "r");
-    if (f) { int i = 0; char line[256];
-             while (i < 6 && fgets(line, sizeof(line), f)) {
-               double a, b, c, d = 1.0;
-               if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
-               g_noise[i][0] = a; g_noise[i][1] = b; g_noise[i][2] = c; g_noise[i][3] = d; i++;
-             }
-             fclose(f); g_noise_on = (i == 6);
-             fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON" : "FORMATO MALO"); }
+    linknoise::load_or_die(argv[1], g_noise, "emu_fall2");   // estricto
+    g_noise_on = true; fprintf(stderr, "ruido calibrado: ON\n");
   }
   for (uint64_t s = 1; s <= 6; s++) {
     World w(s, 6);

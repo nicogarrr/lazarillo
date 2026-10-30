@@ -23,8 +23,14 @@ link_noise_csv_20251125_120726.txt
   3 col | [calibrado] p_out,sigma,p_cero de CSV 120726; SIN frac_pos: el cargador asume 1.0 (SUPUESTO todo-positivo, ya no 50/50)
   sha256 d754e9c94e1f8c6d22be10439e79ca209f3e1136f126394a382334c794c0b5cf
 
-Signos: x1 contiene frac_pos=0.294 en A3 en un ajuste de UN CSV.
-El trace3col omite esa columna y usa1.0 por defecto: supuesto, no signo calibrado.
-No se estiman conteos ni intervalos de confianza desde probabilidades redondeadas.
+Conteos exactos del CSV120726 (misma definicion del calibrador):
+A1: 2 outliers, 2 positivos; IC95 binomial [0.158,1.000]
+A2: 5 outliers, 5 positivos; IC95 binomial [0.478,1.000]
+A3: 17 outliers, 5 positivos; IC95 binomial [0.103,0.560]
+A4: 10 outliers, 10 positivos; IC95 binomial [0.692,1.000]
+A5: 1 outliers, 1 positivos; IC95 binomial [0.025,1.000]
+A6: 5 outliers, 5 positivos; IC95 binomial [0.478,1.000]
+IC binomial descriptivo bajo supuesto de eventos independientes; correlacion temporal no corregida.
+Un CSV no valida transferencia ni fidelidad. 3col frac_pos=1 y x10 positivo son supuestos.
 
 INTEGRIDAD: OK

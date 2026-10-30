@@ -124,6 +124,53 @@ def problems():
     return bad
 
 
+def exact_sign_counts(csv_path=CSV):
+    """Conteo EXACTO de outliers por ancla desde el CSV, con la misma definicion
+    que calibrate_link_noise.py (detrend MA-21, |r| > max(5*1.4826*MAD, 0.30 m),
+    solo muestras con dist > 0.01). Devuelve [(n_out, n_pos) por ancla]; None si
+    la ancla tiene < 50 muestras utiles."""
+    import csv
+    import numpy as np
+    rows = list(csv.reader(open(csv_path)))
+    hdr = rows[0]
+    ac = [i for i, h in enumerate(hdr) if 'anchor' in h.lower() and 'dist' in h.lower()]
+    data = [r for r in rows[1:] if len(r) == len(hdr)]
+    res = []
+    for c in ac:
+        v = np.array([float(r[c]) for r in data]); v = v[v > 0.01]
+        if len(v) < 50:
+            res.append(None); continue
+        ma = np.convolve(v, np.ones(21) / 21, 'same'); r = v - ma; r[:21] = 0; r[-21:] = 0
+        sc = 1.4826 * np.median(np.abs(r - np.median(r)))
+        big = np.abs(r) > max(5 * sc, 0.30)
+        res.append((int(big.sum()), int((r[big] > 0).sum())))
+    return res
+
+
+def clopper_pearson(k, n, alpha=0.05):
+    """IC exacto binomial (biseccion, solo stdlib); se calcula, no se escribe a mano."""
+    from math import comb
+    def cdf(kk, p): return sum(comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(kk + 1))
+    lo = hi = None
+    if k == 0: lo = 0.0
+    else:
+        a, b = 0.0, 1.0
+        for _ in range(60):
+            m = (a + b) / 2
+            if 1 - cdf(k - 1, m) > alpha / 2: b = m
+            else: a = m
+        lo = a
+    if k == n: hi = 1.0
+    else:
+        a, b = 0.0, 1.0
+        for _ in range(60):
+            m = (a + b) / 2
+            if cdf(k, m) > alpha / 2: a = m
+            else: b = m
+        hi = a
+    return lo, hi
+
+
 def report():
     print("INVENTARIO DE TRACES. CSV historicos y perfiles derivados; sin hardware nuevo.")
     print("Version del filtro historico desconocida. Los hashes fijan artefactos, no validan fidelidad.\n")
@@ -132,9 +179,16 @@ def report():
         path = os.path.join(TR,f)
         digest = sha(path) if os.path.isfile(path) else 'AUSENTE'
         print(f"{f}\n  {KIND[f][0]} | {KIND[f][1]}\n  sha256 {digest}")
-    print("\nSignos: x1 contiene frac_pos=0.294 en A3 en un ajuste de UN CSV.")
-    print("El trace3col omite esa columna y usa1.0 por defecto: supuesto, no signo calibrado.")
-    print("No se estiman conteos ni intervalos de confianza desde probabilidades redondeadas.")
+    if not b:
+        cnt = exact_sign_counts()
+        print("\nConteos exactos del CSV120726 (misma definicion del calibrador):")
+        for i,c in enumerate(cnt,1):
+            if c is None: continue
+            n,k=c
+            ci=clopper_pearson(k,n) if n else (float('nan'),float('nan'))
+            print(f"A{i}: {n} outliers, {k} positivos; IC95 binomial [{ci[0]:.3f},{ci[1]:.3f}]")
+        print("IC binomial descriptivo bajo supuesto de eventos independientes; correlacion temporal no corregida.")
+        print("Un CSV no valida transferencia ni fidelidad. 3col frac_pos=1 y x10 positivo son supuestos.")
     print("\nINTEGRIDAD:", "OK" if not b else "PROBLEMAS")
     for problem in b:
         print(" -",problem)

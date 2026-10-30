@@ -56,6 +56,8 @@ echo "  PYTHONPATH=sim python3 sim/evaluate_alternatives.py $BIN --sketch $SKETC
 echo "--- Emulador DW3000: unitarios E1-E6 ---"
 bash host/emu/build_emu.sh
 bash host/emu/run_wander_tests.sh
+bash host/emu/run_link_noise_io_tests.sh
+python3 host/emu/test_trace_inventory.py
 ./generated/test_outlier_sign
 ./generated/emu_tests | tee results/emulador_dw3000.txt || exit 1
 echo "--- Perdida por etapa DS-TWR [SIMULADO] ---"
