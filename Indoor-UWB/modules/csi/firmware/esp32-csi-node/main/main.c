@@ -624,7 +624,9 @@ void app_main(void)
     }
 
     /* ADR-063: Initialize mmWave sensor (auto-detect on UART). */
-    esp_err_t mmwave_ret = mmwave_sensor_init(-1, -1);  /* -1 = use default GPIO pins */
+    esp_err_t mmwave_ret = ESP_ERR_NOT_SUPPORTED;
+#ifdef CONFIG_LAZARILLO_MMWAVE_ENABLE
+    mmwave_ret = mmwave_sensor_init(-1, -1);  /* -1 = use default GPIO pins */
     if (mmwave_ret == ESP_OK) {
         mmwave_state_t mw;
         if (mmwave_sensor_get_state(&mw)) {
@@ -635,9 +637,11 @@ void app_main(void)
         ESP_LOGI(TAG, "No mmWave sensor detected (CSI-only mode)");
     }
 
+#endif
+
     /* ADR-066: Initialize swarm bridge to Cognitum Seed (if configured). */
     esp_err_t swarm_ret = ESP_ERR_INVALID_ARG;
-#ifndef CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT
+#if defined(CONFIG_LAZARILLO_SWARM_ENABLE) && !defined(CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT)
     if (g_nvs_config.seed_url[0] != '\0') {
         swarm_config_t swarm_cfg = {
             .heartbeat_sec = g_nvs_config.swarm_heartbeat_sec,
