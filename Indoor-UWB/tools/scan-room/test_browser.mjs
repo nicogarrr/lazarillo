@@ -14,4 +14,8 @@ check((await ev('document.getElementById("status").textContent')).includes('3 pu
 await ev('document.getElementById("scale").value=-1;document.getElementById("apply").click()');check((await ev('document.getElementById("status").textContent')).includes('ERROR'),'invalid scale rejected');
 await ev('document.getElementById("demo").click(); window.__export=null; URL.createObjectURL=(b)=>{window.__blob=b;return "blob:test"}; HTMLAnchorElement.prototype.click=function(){};document.getElementById("export").click()');
 const data=JSON.parse(await ev('window.__blob.text()'));check(data.units==='m'&&data.walls.length===4&&data.label.includes('SUPUESTO'),'wall JSON export');
-}catch(e){console.error(e);fails++;}finally{ws?.close();chrome.kill();server.kill();await Promise.all([new Promise(r=>chrome.once('exit',r)),new Promise(r=>server.once('exit',r))]);rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});}process.exit(fails?1:0);
+}catch(e){console.error(e);fails++;}finally{ws?.close();chrome.kill();server.kill();await Promise.all([new Promise(r=>chrome.once('exit',r)),new Promise(r=>server.once('exit',r))]);let removed=false;for(let i=0;i<20&&!removed;i++){try{rmSync(dir,{recursive:true,force:true});removed=true;}catch{await sleep(500);}}
+// Limpieza NO es asercion: los nietos de Chrome (crashpad/renderer) pueden
+// seguir escribiendo tras el exit del proceso principal (ENOTEMPTY visto en
+// runner 2026-10-30). Se reintenta ~10 s y si persiste solo se avisa.
+if(!removed)console.warn('AVISO: no se pudo borrar '+dir+'; la limpieza no es parte del test');}process.exit(fails?1:0);
