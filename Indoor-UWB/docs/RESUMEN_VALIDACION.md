@@ -20,8 +20,8 @@ Fuentes actuales dentro del repositorio:
 | Colisiones | `tests/results/crosstalk_collision_corrected.txt` y `emulador_multitag.txt` | Airtime corregido; offsets pueden causar starvation. No recomendación de despliegue |
 | Sesgo online | `tests/results/bias_online_diag*.txt` | LS batch no es online; EWMA puede perjudicar estático; proxy z no es precisión corregida |
 | Holdout | `tests/results/holdout_validation.txt`, `holdout_replay_validation.txt`, `holdout_burst_validation.txt` | Brechas por métrica; replay condicionado a trayectoria del test; filtros históricos desconocidos |
-| CSI | Tests de amplitud/banda y `ruview-lite/README.md` | Resultados sintéticos; no sustituyen presencia publicada ni justifican suprimir alarmas |
-| Entrega CSI lite | `ruview-lite/README.md` | cJSON1.7.19 permite config_recovery; faltan snapshot y workflow propios. Suite completa no verde |
+| CSI | Tests de amplitud/banda y `Indoor-UWB/modules/csi/README.md` | Resultados sintéticos; no sustituyen presencia publicada ni justifican suprimir alarmas |
+| Entrega CSI lite | `Indoor-UWB/modules/csi/README.md` | cJSON1.7.19 permite config_recovery; faltan snapshot y workflow propios. Suite completa no verde |
 | Capturas futuras | `docs/PROTOCOLO_CAPTURAS.md` | Protocolo/verificador de formato, no captura realizada ni prueba de exactitud |
 
 La fidelidad global no está medida como95%. El error relativo de desviación

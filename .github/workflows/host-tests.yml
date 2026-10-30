@@ -34,7 +34,7 @@ jobs:
         run: MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
 
       - name: Range constraint Rust regression tests
-        run: cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml
+        run: cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
 
   # INFORMATIVO, no bloquea (continue-on-error). Mide si el g++ del runner
   # reproduce bit a bit los resultados committed del emulador (emulador_*.txt).
@@ -84,7 +84,7 @@ jobs:
           git clone --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git "$RUNNER_TEMP/cjson"
           test "$(git -C "$RUNNER_TEMP/cjson" rev-parse HEAD)" = c859b25da02955fef659d658b8f324b5cde87be3
       - name: targets host DSP/config (todos menos delivery_contract)
-        working-directory: ruview-lite/firmware/esp32-csi-node/test
+        working-directory: Indoor-UWB/modules/csi/firmware/esp32-csi-node/test
         env:
           CJSON_DIR: ${{ runner.temp }}/cjson
         run: |
@@ -99,5 +99,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: contrato de entrega (sin ESP-IDF)
-        working-directory: ruview-lite/firmware/esp32-csi-node/test
+        working-directory: Indoor-UWB/modules/csi/firmware/esp32-csi-node/test
         run: make run_delivery_contract

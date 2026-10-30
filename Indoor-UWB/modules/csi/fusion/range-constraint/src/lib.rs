@@ -564,3 +564,5 @@ mod tests {
         assert_eq!(fusion.associate(&far, &c), None);
     }
 }
+
+pub mod lazarillo;
