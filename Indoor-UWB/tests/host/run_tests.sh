@@ -3,6 +3,7 @@
 # Usage: ./run_tests.sh            -> test the sketches as they are in the repo
 #        SKETCH=<path-to-anchor.ino> ./run_tests.sh   -> test another anchor copy
 set -euo pipefail
+bash "$(dirname "$0")/run_driver_tests.sh"
 cd "$(dirname "$0")"
 # directorio propio por ejecucion: /tmp/test_* fijos colisionan cuando
 # varios carriles corren el banco en paralelo en la misma maquina

@@ -591,8 +591,12 @@ void DW3000Class::setFrameLength(int frameLen) { // set Frame length in Bytes
  @param data Can be anything between 0 and 0xFFFF
 */
 void DW3000Class::setTXAntennaDelay(int delay) {
+    delay &= 0xFFFF;
     antenna_delay = delay;
-    write(0x01, 0x04, delay);
+    // TX_ANTD is 16 bit: write 2 bytes explicitly. write() without a length
+    // sizes the transfer from the value, so delay < 0x100 used to write ONE
+    // byte and leave a stale high byte (a calibrated 0x0040 became 0x3F40).
+    write(0x01, 0x04, delay, 2);
 }
 
 /*
@@ -606,7 +610,9 @@ void DW3000Class::setTXAntennaDelay(int delay) {
  routine once measured on the bench.
 */
 void DW3000Class::setRXAntennaDelay(int delay) {
-    write(0x0E, 0x00, delay);
+    // RXANTD is 16 bit (CIA_CONF bits 15:0). Explicit 2-byte write, same
+    // reason as setTXAntennaDelay: sizing from the value left stale bytes.
+    write(0x0E, 0x00, delay & 0xFFFF, 2);
 }
 
 /*
@@ -891,7 +897,11 @@ uint32_t DW3000Class::read(int base, int sub) {
  @return The result of the read operation
 */
 uint8_t DW3000Class::read8bit(int base, int sub) {
-    return (uint8_t)(read(base, sub) >> 24);
+    // read() assembles the received octets little-endian (first octet = bits
+    // 7:0, see sendBytes), so the byte AT `sub` is the LOW byte. The old
+    // `>> 24` returned the byte at sub+3, and setBit() then wrote it back to
+    // sub (read-modify-write of the wrong byte).
+    return (uint8_t)(read(base, sub) & 0xFF);
 }
 
 
@@ -1354,7 +1364,7 @@ uint32_t DW3000Class::readOrWriteFullAddress(uint32_t base, uint32_t sub, uint32
             payload[header_size + i] = (data >> i * 8) & 0xFF;
         }
 
-        res = (uint32_t)sendBytes(payload, 2 + payload_bytes, 0);  // "2 +" because the first 2 bytes are the header part
+        res = (uint32_t)sendBytes(payload, header_size + payload_bytes, 0); // header is 1 byte when sub==0: "2 +" clocked out a stray byte past the array
         return res;
     }
 }
