@@ -334,6 +334,11 @@ class UWBHexagonReplaySystem:
                 raise ValueError(f"Missing columns: {missing_cols}")
             
             self.original_df, _ci = drop_unmeasured_rows(self.original_df)
+            if _ci['seq_invalid_meta'] or _ci['tag_invalid']:
+                print(f"Invalid metadata dropped: {_ci['tag_invalid']} bad tag_id, {_ci['seq_invalid_meta']} bad boot_id/seq (non-integer, negative or beyond uint32)")
+            if _ci['seq_dup_or_reordered'] or _ci['seq_old_boot'] or _ci['seq_lost'] or _ci['reboots']:
+                print(f"seq/boot_id: {_ci['seq_dup_or_reordered']} duplicate/reordered and {_ci['seq_old_boot']} delayed-old-boot rows dropped; "
+                      f"{_ci['seq_lost']} messages lost (seq gaps, shown as ESTIMATED motion); {_ci['reboots']} reboot(s)")
             if _ci['fix_invalid'] or _ci['non_finite_xy'] or _ci['bad_timestamp'] or _ci['reordered']:
                 print(f"Cleaned rows: {_ci['fix_invalid']} fix_valid=false, {_ci['non_finite_xy']} non-finite x/y, "
                       f"{_ci['bad_timestamp']} bad timestamp, reordered={_ci['reordered']} (kept {_ci['kept']}/{_ci['total']})")
