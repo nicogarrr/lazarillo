@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lazarillo/fusion/fall_alert/1",
+  "title": "fusion.fall_alert v1 - salida de la fusion UWB+CSI",
+  "description": "Evento de alarma de caida que emite la capa de fusion segun la regla de decision de Indoor-UWB/docs/ARQUITECTURA_FUSION.md: candidato rapido (IMU o UWB z) + priorizacion CSI (confirmada/por_verificar; el CSI NUNCA suprime una alarma).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "alert_id", "tag_id", "room_id", "candidate_source", "t_candidate_utc_s", "priority", "csi_confirmation", "position"],
+  "properties": {
+    "schema": {"const": "lazarillo/fusion/fall_alert/1"},
+    "alert_id": {"type": "string", "minLength": 1},
+    "tag_id": {"type": ["integer", "null"], "minimum": 0},
+    "room_id": {"type": ["string", "null"], "description": "Habitacion asignada por el UWB (persona->habitacion)."},
+    "candidate_source": {"enum": ["imu_impact", "uwb_z_fast", "uwb_z_sustained"]},
+    "t_candidate_utc_s": {"type": ["number", "null"], "description": "null si el reloj del origen no estaba sincronizado."},
+    "priority": {"enum": ["confirmada", "por_verificar"], "description": "confirmada = CSI confirmo respiracion/presencia en la habitacion asignada; por_verificar = sin confirmacion CSI. Nunca se suprime la alarma por ausencia de CSI."},
+    "csi_confirmation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "node_id", "breathing_bpm", "window_s"],
+      "properties": {
+        "state": {"enum": ["pending", "confirmed", "not_detected", "unavailable", "timeout"]},
+        "node_id": {"type": ["integer", "null"], "minimum": 0, "maximum": 255},
+        "breathing_bpm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "window_s": {"type": ["number", "null"], "exclusiveMinimum": 0}
+      }
+    },
+    "position": {
+      "anyOf": [
+        {"type": "object", "additionalProperties": false, "required": ["x", "y", "z"],
+         "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}},
+        {"type": "null"}
+      ],
+      "description": "Ultima posicion UWB conocida del tag (m); null si no hay."
+    },
+    "notes": {"type": "string"}
+  }
+}

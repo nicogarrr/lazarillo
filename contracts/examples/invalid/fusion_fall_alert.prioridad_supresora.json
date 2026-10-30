@@ -1,0 +1,16 @@
+{
+  "schema": "lazarillo/fusion/fall_alert/1",
+  "alert_id": "tag1-x",
+  "tag_id": 1,
+  "room_id": "dormitorio",
+  "candidate_source": "uwb_z_fast",
+  "t_candidate_utc_s": 1761868807.4,
+  "priority": "descartada_csi",
+  "csi_confirmation": {
+    "state": "not_detected",
+    "node_id": 3,
+    "breathing_bpm": null,
+    "window_s": 30.0
+  },
+  "position": {"x": 3.02, "y": 1.98, "z": 0.31}
+}

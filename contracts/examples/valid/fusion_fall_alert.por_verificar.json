@@ -1,0 +1,16 @@
+{
+  "schema": "lazarillo/fusion/fall_alert/1",
+  "alert_id": "tag2-2026-10-31T00:12:41Z-seq77",
+  "tag_id": 2,
+  "room_id": "bano",
+  "candidate_source": "imu_impact",
+  "t_candidate_utc_s": 1761869561.0,
+  "priority": "por_verificar",
+  "csi_confirmation": {
+    "state": "timeout",
+    "node_id": null,
+    "breathing_bpm": null,
+    "window_s": 30.0
+  },
+  "position": null
+}
