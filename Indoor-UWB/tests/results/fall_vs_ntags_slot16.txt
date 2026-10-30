@@ -1,0 +1,45 @@
+== N=2 tags, periodo 32 ms (~31.2 Hz por tag)
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.37 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.57 s
+lie        0/6 FP
+pick       0/6 FP
+sitfast    0/6 FP
+sleepfloor 6/6 FP latencia media 8.03 s (solo regla lenta: 6, lat 8.03 s)
+slowfall   6/6 TP latencia media 7.99 s (solo regla lenta: 6, lat 7.99 s)
+== N=4 tags, periodo 64 ms (~15.6 Hz por tag)
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.43 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.67 s
+lie        0/6 FP
+pick       0/6 FP
+sitfast    0/6 FP
+sleepfloor 6/6 FP latencia media 8.16 s (solo regla lenta: 6, lat 8.16 s)
+slowfall   6/6 TP latencia media 8.10 s (solo regla lenta: 6, lat 8.10 s)
+== N=6 tags, periodo 96 ms (~10.4 Hz por tag)
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.54 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.80 s
+lie        0/6 FP
+pick       0/6 FP
+sitfast    0/6 FP
+sleepfloor 6/6 FP latencia media 8.24 s (solo regla lenta: 6, lat 8.24 s)
+slowfall   6/6 TP latencia media 8.21 s (solo regla lenta: 6, lat 8.21 s)
+== N=8 tags, periodo 128 ms (~7.8 Hz por tag)
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.57 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.83 s
+lie        0/6 FP
+pick       0/6 FP
+sitfast    0/6 FP
+sleepfloor 6/6 FP latencia media 8.30 s (solo regla lenta: 6, lat 8.30 s)
+slowfall   6/6 TP latencia media 8.32 s (solo regla lenta: 6, lat 8.32 s)
+== N=12 tags, periodo 192 ms (~5.2 Hz por tag)
+escenario  TP/FP  detalles
+droptag    6/6 FP latencia media 0.79 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 1.08 s
+lie        1/6 FP latencia media 24.65 s (solo regla lenta: 1, lat 24.65 s)
+pick       0/6 FP
+sitfast    0/6 FP
+sleepfloor 6/6 FP latencia media 8.55 s (solo regla lenta: 6, lat 8.55 s)
+slowfall   6/6 TP latencia media 8.58 s (solo regla lenta: 6, lat 8.58 s)

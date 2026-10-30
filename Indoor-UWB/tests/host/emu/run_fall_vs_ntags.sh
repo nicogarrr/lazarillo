@@ -4,16 +4,19 @@
 # N tags: periodo constante = N * 33 ms (ranura del sketch). Hipotesis de despliegue NO implementada en
 # el sketch (hoy TDMA_NUM_TAGS=2). Supuestos: un barrido por periodo, periodo exacto sin jitter, sin ruido
 # de enlace calibrado, un solo tag en el aire (no modela colisiones: eso es emu_multitag).
+# SLOT_MS (defecto 33, entero 1..200) cambia la ranura por tag: periodo = N*SLOT_MS.
 # Necesita generated/emu_fall (build_emu.sh). Uso: bash host/emu/run_fall_vs_ntags.sh [N...]   (defecto 2 4 6 8 12)
 # Sale != 0 si falta el binario o fall_detect.py no imprime resultados.
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # tests/
 [ -x generated/emu_fall ] || { echo "FAIL: falta generated/emu_fall (ejecuta host/emu/build_emu.sh)"; exit 2; }
+SLOT="${SLOT_MS:-33}"
+[[ "$SLOT" =~ ^[1-9][0-9]*$ ]] && [ "$SLOT" -le 200 ] || { echo "FAIL: SLOT_MS debe ser entero 1..200"; exit 2; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 NS=("$@"); [ ${#NS[@]} -gt 0 ] || NS=(2 4 6 8 12)
 for N in "${NS[@]}"; do
   [[ "$N" =~ ^[1-9][0-9]*$ ]] && [ "$N" -le 64 ] || { echo "FAIL: N debe ser entero 1..64"; exit 2; }
-  P=$((N*33))
+  P=$((N*SLOT))
   python3 -c "print('\n'.join(['$P']*1400))" > "$T/cad.txt"
   ./generated/emu_fall 6 -1 "$T/cad.txt" > "$T/fall_fixes.txt" 2>/dev/null
   [ -s "$T/fall_fixes.txt" ] || { echo "FAIL: emu_fall sin fixes para N=$N"; exit 3; }

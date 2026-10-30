@@ -9,6 +9,7 @@ Reproducir: bash Indoor-UWB/tests/host/emu/build_emu.sh &&
 bash Indoor-UWB/tests/host/emu/run_fall_vs_ntags.sh
 
 Actualizado tras separar RX RMARKER y fin de airtime en net.h.
+Regenerado sobre main 8af5843 (net.h corregido por #124); la version previa tenia cifras de antes de #124.
 
 == N=2 tags, periodo 66 ms (~15.2 Hz por tag)
 escenario  TP/FP  detalles
