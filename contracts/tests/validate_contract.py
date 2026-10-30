@@ -69,6 +69,13 @@ def schema_for_example(fname):
     return None
 
 def main(real_dir):
+    # Actual host UDP adapter producer, not only golden JSON.
+    import struct
+    sys.path.insert(0,os.path.join(os.path.dirname(ROOT),'Indoor-UWB','modules','fusion'))
+    from consumer import Consumer
+    c=Consumer({},'',{'1':'room'})
+    c.ingest_udp(struct.pack('<IBBH IbB2sffII',0xC5110002,1,1,1200,700000,-50,1,b'\x00\x00',.1,3.,100,0),'127.0.0.1',{'1':'127.0.0.1'},90)
+    check('actual CSI UDP adapter validates, unknown confirmation not fabricated',validates(load_schema('csi-observation.schema.json'),c.observations['1']) and c.observations['1']['presence_confirmed'] is None)
     status_schema = load_schema("uwb-tag-status.schema.json")
     ws_schema = load_schema("uwb-tag-ws.schema.json")
 

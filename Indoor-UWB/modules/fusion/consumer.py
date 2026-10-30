@@ -7,7 +7,7 @@ from pathlib import Path
 class Consumer:
     def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000):
         self.anchors=anchors; self.solver=solver; self.zone_nodes=zone_nodes
-        self.max_age_ms=max_age_ms; self.last={}; self.csi={}
+        self.max_age_ms=max_age_ms; self.last={}; self.csi={};self.observations={}
     def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None):
         # Actual packed LE edge_vitals_pkt_t,32bytes. No invented device boot ID.
         if len(packet)!=32:raise ValueError('UDP length')
@@ -22,6 +22,7 @@ class Consumer:
         self.last[key]=ts
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
         self.csi[node]=(now,bool(flags&1))
+        self.observations[node]={'schema':'lazarillo/csi/observation/1','node_id':int(node),'room_id':self.zone_nodes[node],'ts_ms':ts,'presence':bool(flags&1),'presence_confirmed':None,'fall':bool(flags&2),'motion':bool(flags&4),'breathing_bpm':br/100 if br else None,'heartrate_bpm':hr/10000 if hr else None,'rssi_dbm':rssi,'n_persons':count,'presence_score':presence,'motion_energy':motion,'evidence_path':'unknown'}
     def ingest(self,topic,payload,received_ms=None):
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
         d=json.loads(payload) if isinstance(payload,(str,bytes)) else payload
