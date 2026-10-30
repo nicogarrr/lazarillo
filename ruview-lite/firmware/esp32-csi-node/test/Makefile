@@ -254,6 +254,14 @@ test_amp_drift_recal: test_amp_drift_recal.c $(MAIN_DIR)/edge_processing.c $(MAI
 run_amp_drift_recal: test_amp_drift_recal
 	./test_amp_drift_recal
 
+# Synthetic hard negatives; no animal/human classifier validation.
+test_amp_hard_negatives: test_amp_hard_negatives.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_amp_hard_negatives.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_amp_hard_negatives
+run_amp_hard_negatives: test_amp_hard_negatives
+	./test_amp_hard_negatives
+
 # --- Weak-path mock through the QEMU injection path (lote 53) ---
 # Host-side, SYNTHETIC. Drives the weak-path mock generator through the
 # PUBLIC API the QEMU timer callback uses (edge_enqueue_csi -> SPSC ring ->
@@ -272,7 +280,7 @@ test_self_ping: test_self_ping.c $(MAIN_DIR)/csi_collector.c $(STUBS_SRC)
 run_self_ping: test_self_ping
 	./test_self_ping
 
-host_tests_core: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_amp_auto_recal run_amp_band_confirm run_amp_drift_recal run_amp_qemu_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
+host_tests_core: run_amp_hard_negatives run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_amp_auto_recal run_amp_band_confirm run_amp_drift_recal run_amp_qemu_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
             run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_ota_health \
             run_config_rules run_config_recovery
 	@echo "Core host tests passed (DSP/config/onboarding/OTA; delivery NOT checked)"
@@ -314,7 +322,7 @@ run_nvs: fuzz_nvs
 run_all: run_serialize run_edge run_nvs
 
 clean:
-	rm -f fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
+	rm -f test_amp_hard_negatives fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
 		test_thermal test_csi_sanitize test_c6_antenna test_serial_onboarding \
 		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_self_ping test_config_recovery \
 		test_amp_presence test_mock_weak_path test_amp_auto_recal test_amp_band_confirm test_amp_drift_recal test_amp_qemu_path
