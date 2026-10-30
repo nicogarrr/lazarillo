@@ -25,6 +25,10 @@ python3 -c "import serial" 2>/dev/null || { echo "ERROR: falta pyserial (python3
 # Versiones fijas. OJO: la libreria "ESPAsyncWebServer" del indice (3.1.0) NO
 # vale: el sketch usa req->send(code,type,const uint8_t*,len), que solo existe
 # en "ESP Async WebServer" (ESP32Async) reciente.
+# lib update-index defensivo: con un indice de librerias parcial (p.ej. cache
+# de actions/cache restaurado a medias) `lib install` falla con "not found"
+# (reproducido 2026-10-31); con indice fresco no cambia nada.
+"$CLI" lib update-index >/dev/null
 "$CLI" lib install "ArduinoJson@6.21.5" "PubSubClient@2.8.0" "Async TCP@3.5.0" "ESP Async WebServer@3.12.1" >/dev/null
 
 B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
