@@ -137,6 +137,7 @@ static inline uint8_t edge_evidence_person_count(bool presence, uint8_t active_c
 /* ---- Calibration ---- */
 #define EDGE_CALIB_FRAMES     1200  /**< Frames for adaptive calibration (~60s at 20 Hz). */
 #define EDGE_CALIB_SIGMA_MULT 3.0f  /**< Threshold = mean + 3*sigma of ambient. */
+#define EDGE_AMP_CALIB_SIGMA_MULT 5.0f  /**< Amplitude presence: mean + 5*sigma (2 s window correlates noise bumps). */
 
 /* ---- Fall detection ---- */
 #define EDGE_FALL_COOLDOWN_MS 5000  /**< Minimum ms between fall alerts (debounce). */
@@ -299,6 +300,12 @@ esp_err_t edge_processing_init(const edge_config_t *cfg);
  * @param channel   WiFi channel number.
  * @return true if enqueued, false if ring buffer is full (frame dropped).
  */
+/** Lote 48: amplitude-variance presence metric (parallel to phase one).
+ * See edge_processing.c step 3b/9b. */
+float edge_get_amp_motion(void);
+bool edge_get_presence_amp(void);
+float edge_get_amp_threshold(void);
+
 bool edge_enqueue_csi(const uint8_t *iq_data, uint16_t iq_len,
                       int8_t rssi, uint8_t channel);
 

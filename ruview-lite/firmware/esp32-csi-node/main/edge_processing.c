@@ -379,6 +379,24 @@ static float    s_motion_energy;
 static float    s_presence_score;
 static bool     s_presence_detected;
 static uint8_t  s_presence_below_count;  /**< Consecutive frames below low thresh (issue #996). */
+
+/* Lote 48: amplitude-variance presence metric (parallel to the phase one).
+ * Physics: a weak human path between static clutter modulates the SUM's
+ * amplitude at first order (interference), while the sum's phase moves at
+ * most ~asin(g_human/g_total). The phase chain above was measured blind to
+ * breathing/fidget/walking on a faithful scene model (host test
+ * test_phase_noise_presence.c); this metric follows the repo simulator,
+ * which separates empty/person 20/20 vs 0/20 on the same scenes.
+ * s_amp_mean[] = running mean amplitude per subcarrier (normalisation);
+ * s_amp_history = ring of per-frame mean normalised amplitude. */
+static edge_welford_t s_subcarrier_amp[EDGE_MAX_SUBCARRIERS];
+static float    s_amp_history[EDGE_PHASE_HISTORY_LEN];
+static float    s_amp_motion;
+static bool     s_presence_detected_amp;
+static uint8_t  s_amp_below_count;
+static float    s_calib_amp_sum;
+static float    s_calib_amp_sum_sq;
+static float    s_adaptive_threshold_amp;
 static bool     s_fall_detected;
 static int8_t   s_latest_rssi;
 static uint32_t s_frame_count;
@@ -553,6 +571,24 @@ static void calibration_update(float motion)
         s_adaptive_threshold = mean + EDGE_CALIB_SIGMA_MULT * sigma;
         if (s_adaptive_threshold < 0.01f) {
             s_adaptive_threshold = 0.01f;
+        }
+
+        /* Lote 48: amplitude metric threshold on the same window. The floor
+         * is small: normalised-amplitude variance of an empty room sits at
+         * the quantisation/thermal-noise level (~1e-5-1e-4 in host tests). */
+        float n_a = (float)(s_calib_count >= 100 ? s_calib_count - 100 : s_calib_count);
+        if (n_a < 1.0f) n_a = 1.0f;
+        float mean_a = s_calib_amp_sum / n_a;
+        float var_a = (s_calib_amp_sum_sq / n_a) - (mean_a * mean_a);
+        float sigma_a = (var_a > 0.0f) ? sqrtf(var_a) : 0.0f;
+        /* Multiplier 5 sigma, not the phase chain's 3: with a 2 s sliding
+         * window one noisy frame inflates ~2 s of consecutive amp_motion
+         * values, so a single chi^2-tail exceedance becomes a ~2 s false
+         * presence (measured host: 83/400 eval frames on empty at 3 sigma,
+         * 0/400 at 5 sigma). Breathing sits far above noise either way. */
+        s_adaptive_threshold_amp = mean_a + EDGE_AMP_CALIB_SIGMA_MULT * sigma_a;
+        if (s_adaptive_threshold_amp < 1e-6f) {
+            s_adaptive_threshold_amp = 1e-6f;
         }
 
         s_calibrated = true;
@@ -1130,6 +1166,17 @@ static void process_frame(const edge_ring_slot_t *slot)
         welford_update(&s_subcarrier_var[sc], (double)phases[sc]);
     }
 
+    /* --- Step 3b (lote 48): normalised amplitude per frame --- */
+    float amp_norm_sum = 0.0f;
+    for (uint16_t sc = 0; sc < n_subcarriers; sc++) {
+        float i_val = (float)(int8_t)slot->iq_data[sc * 2];
+        float q_val = (float)(int8_t)slot->iq_data[sc * 2 + 1];
+        float amp = sqrtf(i_val * i_val + q_val * q_val);
+        welford_update(&s_subcarrier_amp[sc], (double)amp);
+        amp_norm_sum += amp / ((float)s_subcarrier_amp[sc].mean + 1e-6f);
+    }
+    float amp_norm = amp_norm_sum / (float)n_subcarriers;
+
     /* --- Step 4: Top-K selection (every 100 frames to amortize cost) --- */
     if ((s_frame_count % 100) == 1 || s_top_k_count == 0) {
         update_top_k(n_subcarriers);
@@ -1142,6 +1189,7 @@ static void process_frame(const edge_ring_slot_t *slot)
 
     /* Store in phase history ring buffer. */
     s_phase_history[s_history_idx] = primary_phase;
+    s_amp_history[s_history_idx] = amp_norm;
     s_history_idx = (s_history_idx + 1) % EDGE_PHASE_HISTORY_LEN;
     if (s_history_len < EDGE_PHASE_HISTORY_LEN) s_history_len++;
 
@@ -1212,6 +1260,42 @@ static void process_frame(const edge_ring_slot_t *slot)
     s_presence_detected = presence_flag_update(s_presence_detected,
                                                s_presence_score, threshold,
                                                &s_presence_below_count);
+
+    /* --- Step 9b (lote 48): amplitude motion energy + presence ---
+     * Window in SECONDS, not frames: breathing at 0.25 Hz (4 s period)
+     * needs >= ~2 s of window or the variance collapses at the sine
+     * extremes and the flag flaps with the breath cycle (measured host:
+     * 67% eval-frame coverage with 20 frames at 50 Hz, >95% with 2 s). */
+    uint16_t amp_window = (uint16_t)(2.0f * s_sample_rate_hz);
+    if (amp_window < 10) amp_window = 10;
+    if (amp_window > EDGE_PHASE_HISTORY_LEN) amp_window = EDGE_PHASE_HISTORY_LEN;
+    if (s_history_len >= 10) {
+        float sum = 0.0f, sum2 = 0.0f;
+        uint16_t window = (s_history_len < amp_window) ? s_history_len : amp_window;
+        for (uint16_t i = 0; i < window; i++) {
+            uint16_t ri = (s_history_idx + EDGE_PHASE_HISTORY_LEN
+                           - window + i) % EDGE_PHASE_HISTORY_LEN;
+            float v = s_amp_history[ri];
+            sum += v;
+            sum2 += v * v;
+        }
+        float mean = sum / (float)window;
+        s_amp_motion = (sum2 / (float)window) - (mean * mean);
+        if (s_amp_motion < 0.0f) s_amp_motion = 0.0f;
+    }
+    if (!s_calibrated && s_cfg.presence_thresh == 0.0f && s_frame_count >= 100) {
+        /* same calibration window as the phase chain (ambient, empty room);
+         * skip the first 100 frames: the per-subcarrier amplitude means are
+         * still converging and their transient would inflate the threshold */
+        s_calib_amp_sum += s_amp_motion;
+        s_calib_amp_sum_sq += s_amp_motion * s_amp_motion;
+    }
+    if (s_calibrated) {
+        s_presence_detected_amp = presence_flag_update(s_presence_detected_amp,
+                                                       s_amp_motion,
+                                                       s_adaptive_threshold_amp,
+                                                       &s_amp_below_count);
+    }
 
     /* --- Step 10: Fall detection (phase acceleration + debounce, issue #263) --- */
     if (s_history_len >= 3) {
@@ -1395,6 +1479,21 @@ void edge_get_variances(float *out_variances, uint16_t n_subcarriers)
     }
 }
 
+float edge_get_amp_motion(void)
+{
+    return s_amp_motion;
+}
+
+bool edge_get_presence_amp(void)
+{
+    return s_presence_detected_amp;
+}
+
+float edge_get_amp_threshold(void)
+{
+    return s_adaptive_threshold_amp;
+}
+
 esp_err_t edge_processing_init(const edge_config_t *cfg)
 {
     if (cfg == NULL) {
@@ -1424,6 +1523,14 @@ esp_err_t edge_processing_init(const edge_config_t *cfg)
     s_presence_score = 0.0f;
     s_presence_detected = false;
     s_presence_below_count = 0;
+    memset(s_subcarrier_amp, 0, sizeof(s_subcarrier_amp));
+    memset(s_amp_history, 0, sizeof(s_amp_history));
+    s_amp_motion = 0.0f;
+    s_presence_detected_amp = false;
+    s_amp_below_count = 0;
+    s_calib_amp_sum = 0.0f;
+    s_calib_amp_sum_sq = 0.0f;
+    s_adaptive_threshold_amp = 0.0f;
     s_fall_detected = false;
     s_latest_rssi = 0;
     s_frame_count = 0;

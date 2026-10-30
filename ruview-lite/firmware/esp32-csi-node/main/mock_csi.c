@@ -191,6 +191,51 @@ static int8_t clamp_i8(int32_t val)
  * @param has_person   Whether a person is present.
  * @param lambda       Wavelength in meters.
  */
+/* Lote 48: physically faithful "weak path" model. The default generator
+ * adds the breathing swing DIRECTLY to the subcarrier phase (0.3 rad) and a
+ * 50% amplitude bump: 3-8x more optimistic than the repo's own simulator
+ * (csi_channel.py), where the person is a weak reflector (gain ratio 0.064
+ * at 2.5 m) between static clutter. With MOCK_WEAK_PATH_MODEL=1 the frame
+ * is the SUM of 3 static paths + one weak human path whose displacement
+ * modulates only its own phase, so the sum responds at first order in
+ * g_h/g_total. Use it to avoid tuning against the optimistic model. */
+#ifndef MOCK_WEAK_PATH_MODEL
+#define MOCK_WEAK_PATH_MODEL 0
+#endif
+
+#if MOCK_WEAK_PATH_MODEL
+static void generate_person_iq(uint8_t *iq_buf, float person_x,
+                                float breathing, bool has_person,
+                                float lambda)
+{
+    const float fc = 2.437e9f, df = 312.5e3f;
+    const float g[3] = {A_BASE, A_BASE * 0.375f, A_BASE * 0.2f};
+    const float tau[3] = {0.0f, 5e-9f, 11e-9f};
+    float tau_h = person_x / 3e8f;               /* walking moves the path */
+    float g_h = A_BASE * 0.064f;                 /* weak reflector (sim) */
+    float d = has_person ? 0.007f * sinf(breathing) : 0.0f;
+    for (int k = 0; k < MOCK_N_SUBCARRIERS; k++) {
+        float fk = fc + ((float)k - MOCK_N_SUBCARRIERS / 2.0f) * df;
+        float re = 0.0f, im = 0.0f;
+        for (int p = 0; p < 3; p++) {
+            float ph = -2.0f * (float)M_PI * fk * tau[p];
+            re += g[p] * cosf(ph); im += g[p] * sinf(ph);
+        }
+        if (has_person) {
+            float ph = -2.0f * (float)M_PI * fk * tau_h
+                       - 4.0f * (float)M_PI * d / lambda;
+            re += g_h * cosf(ph); im += g_h * sinf(ph);
+        }
+        re += NOISE_AMP * lfsr_float();
+        im += NOISE_AMP * lfsr_float();
+        float phase_off = PHASE_NOISE_AMP * lfsr_float();
+        float re2 = re * cosf(phase_off) - im * sinf(phase_off);
+        float im2 = re * sinf(phase_off) + im * cosf(phase_off);
+        iq_buf[k * 2]     = (uint8_t)clamp_i8((int32_t)re2);
+        iq_buf[k * 2 + 1] = (uint8_t)clamp_i8((int32_t)im2);
+    }
+}
+#else
 static void generate_person_iq(uint8_t *iq_buf, float person_x,
                                 float breathing, bool has_person,
                                 float lambda)
@@ -224,6 +269,7 @@ static void generate_person_iq(uint8_t *iq_buf, float person_x,
         iq_buf[k * 2 + 1] = (uint8_t)clamp_i8((int32_t)q_f);
     }
 }
+#endif /* MOCK_WEAK_PATH_MODEL */
 
 /* ---- Scenario generators ---- */
 
