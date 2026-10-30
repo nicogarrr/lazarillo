@@ -35,3 +35,10 @@ Autocalibracion ROOM6 con bias real sin calibrar (mismo banco que
 `anchor_autocal.py`): equivalente al pipeline existente (RMSE ancla
 ~2.10 m en ambos; tag CEP95 0.23 vs 0.187 LM / 0.41 LM+bias). Se incluye
 como alternativa; no aporta ganancia medida ahi.
+
+Independent merge audit: GTSAM4.2 + numpy1.26.4 in isolated environment:
+synthetic smoothing z0.358<0.676, CEP950.211, ideal autocal RMSE0.010m.
+This smaller test is not an independent reproduction of the1200-cycle table.
+Install requirements-optional.txt in a separate environment, never downgrade
+main test requirements(numpy2). Tests skipped by missing dependencies do not
+count as validation.
