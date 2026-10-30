@@ -297,13 +297,32 @@ int main() {
 
   printf("--- S1 estatico (arranque en frio incluido), 30 s, sesgos CSV reales ---\n");
   const double csv_bias[6] = {0.12, -0.08, 0.15, -0.05, -0.13, 0.09};
+  // [lote z10] offset de semilla SOLO diagnostico (holdout); def 0 = bit-identico.
+  // Parseo estricto acotado (0..100000); valor invalido = error, no silencio.
+  auto scen_soff = []() -> uint64_t {
+    static uint64_t v = []() -> uint64_t {
+      const char* t = getenv("UWB_SCEN_SEED_OFF");
+      if (!t || !*t) return 0;
+      uint64_t x = 0;
+      for (const char* q = t; *q; ++q) {
+        if (*q < '0' || *q > '9' || x > (100000 - (uint64_t)(*q - '0')) / 10) {
+          fprintf(stderr, "FAIL: UWB_SCEN_SEED_OFF invalido (0..100000): %s\n", t);
+          exit(2);
+        }
+        x = x * 10 + (uint64_t)(*q - '0');
+      }
+      return x;
+    }();
+    return v;
+  };
   auto bias_impair = [&](World& w, double) {
     for (int i = 0; i < 6; i++) w.ch.links[w.ch.nodes.size()-1][i].bias_m = csv_bias[i];
   };
   TrajStatic st(3.9, 2.0, 1.2);
   { World* pw = nullptr; (void)pw; }
   auto run_static = [&](auto tag_t, const char* nm, int after) {
-    World w(101, 6);
+    diag_scen(nm);  // [lote z10]
+    World w(101 + scen_soff(), 6);
     decltype(tag_t) tag; tag.reset();
     tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.2;
     w.ch.addNode(&tag.radio);
@@ -331,7 +350,8 @@ int main() {
   TrajWalk walk(1.2);
   auto run_mov = [&](auto tag_proto, const char* nm, int after, Traj& tr, double dur, uint64_t seed,
                      void (*impair)(World&, double)) {
-    World w(seed, 6);
+    diag_scen(nm);  // [lote z10]
+    World w(seed + scen_soff(), 6);
     decltype(tag_proto) tag; tag.reset();
     w.ch.addNode(&tag.radio);
     double truth[3]; tr.pos(0, truth);

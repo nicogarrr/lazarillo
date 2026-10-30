@@ -1,0 +1,26 @@
+Holdout [SIM, generado por bias_online_diag.py]
+== Semillas: batch entrenado en {0,100}, evaluado en {200,300}
+esc            ruido | z sin corr z in-sample  z HOLDOUT    empeora?
+S1 estatico    x1    |     -0.311       -0.291       -0.281 no
+S1 estatico    x10   |     -0.305       -0.267       -0.255 no
+S1 estatico    casa  |     -0.250       -0.276       -0.249 no
+S2 paseo       x1    |     -0.245       -0.149       -0.150 no
+S2 paseo       x10   |     -0.222       -0.091       -0.100 no
+S2 paseo       casa  |     -0.232       -0.174       -0.167 no
+S3 futsal      x1    |     -0.208       -0.137       -0.133 no
+S3 futsal      x10   |     -0.174       -0.055       -0.050 no
+S3 futsal      casa  |     -0.177       -0.147       -0.152 no
+S6 drift       x1    |     -0.240       -0.157       -0.167 no
+S6 drift       x10   |     -0.223       -0.097       -0.109 no
+S6 drift       casa  |     -0.220       -0.172       -0.178 no
+
+== Escenario: batch entrenado en una trayectoria, aplicado a otra (sem 0)
+  train S2 paseo     -> test S3 futsal    x1   : z -0.212 -> -0.129 mejora
+  train S3 futsal    -> test S2 paseo     x1   : z -0.246 -> -0.150 mejora
+  train S6 drift     -> test S2 paseo     x1   : z -0.246 -> -0.165 mejora
+  train S2 paseo     -> test S3 futsal    x10  : z -0.184 -> -0.072 mejora
+  train S3 futsal    -> test S2 paseo     x10  : z -0.223 -> -0.070 mejora
+  train S6 drift     -> test S2 paseo     x10  : z -0.223 -> -0.129 mejora
+  train S2 paseo     -> test S3 futsal    casa : z -0.168 -> -0.135 mejora
+  train S3 futsal    -> test S2 paseo     casa : z -0.224 -> -0.171 mejora
+  train S6 drift     -> test S2 paseo     casa : z -0.224 -> -0.180 mejora

@@ -30,6 +30,34 @@ int g_check_report_sender = 0;
 struct XtStats { long reports = 0, wrong_anchor = 0, wrong_tag = 0, wrong_plausible_big = 0, rejected_by_check = 0; double worst_err_m = 0; };
 XtStats g_xt;
 
+
+// [lote z10] Diagnostico AISLADO de estimabilidad online de sesgos por
+// ancla: solo emulador, no toca firmware ni defaults y no aplica ninguna
+// correccion en runtime. UWB_BIAS_DIAG=<fichero> vuelca por fix: t,
+// posicion cruda del solver, verdad y distancias medidas por ancla
+// respondida. Def off = cero coste y comportamiento bit-identico.
+static FILE* g_bias_diag = nullptr;
+static int g_bias_diag_init = 0;
+static bool g_bias_diag_anchors = false;   // cabecera ANCHOR una vez por fichero
+static FILE* bias_diag_file() {
+  if (!g_bias_diag_init) {
+    g_bias_diag_init = 1;
+    const char* dp = getenv("UWB_BIAS_DIAG");
+    if (dp) {
+      g_bias_diag = fopen(dp, "w");   // trunca: no acumula entre corridas
+      if (!g_bias_diag) {             // fail-closed: diagnostico sin datos no vale
+        fprintf(stderr, "FAIL: UWB_BIAS_DIAG no se puede abrir: %s\n", dp);
+        exit(2);
+      }
+    }
+  }
+  return g_bias_diag;
+}
+static void diag_scen(const char* name) {
+  FILE* f = bias_diag_file();
+  if (f) { fprintf(f, "SCEN %s\n", name); fflush(f); }
+}
+
 struct ITagNode { // interfaz para barridos multi-tag heterogeneos
   virtual ~ITagNode() {}
   virtual void cycle_if(World& w, double truth[3]) = 0;
@@ -335,6 +363,20 @@ struct TRUNNER : ITagNode {
                               local_anchor_distance, local_pot_sig, local_quality, 1);
 #endif
       if (ok) {
+        { FILE* f = bias_diag_file();   // [lote z10] volcado diagnostico
+          if (f) {
+            if (!g_bias_diag_anchors) { g_bias_diag_anchors = true;
+              for (int i = 0; i < NUM_ANCHORS; i++)
+                fprintf(f, "ANCHOR %d %.4f %.4f %.4f\n", i,
+                        (double)NS::anchorsPos[i][0], (double)NS::anchorsPos[i][1],
+                        (double)NS::anchorsPos[i][2]); }
+            fprintf(f, "FIX %ld %.4f %.4f %.4f %.4f %.4f %.4f", (long)t_ms,
+                    (double)x, (double)y, (double)z, truth[0], truth[1], truth[2]);
+            for (int k = 0; k < nresp; k++)
+              fprintf(f, " %d:%.4f", responded_idx[k],
+                      (double)local_anchor_distance[responded_idx[k]]);
+            fprintf(f, "\n");
+          } }
         // smooth limits + kalman posicion + floor fix (TaskUWB)
         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
