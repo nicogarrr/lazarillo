@@ -84,6 +84,7 @@ class UWBDataCollector:
             'stale_fixes': 0,         # fix_valid == False (posicion retenida, no medida)
             'z_clamped': 0,
             'invalid_payloads': 0,    # JSON roto o posicion no finita/nula: NO se escribe fila
+            'bad_units': 0,           # payload con units != 'm' (subconjunto de invalid_payloads): NO se escribe fila
             'lost_msgs': 0,           # huecos de seq dentro del mismo boot_id
             'dup_or_reordered': 0,    # seq <= ultimo visto en el mismo boot_id
             'delayed_old_boot': 0,    # mensaje retrasado de un boot_id ya retirado (sin cambio de estado)
@@ -267,8 +268,8 @@ class UWBDataCollector:
         if not all(isnum(v) for v in vals):
             return None
         tag_id = data.get('tag_id', 0)
-        if not isinstance(tag_id, int) or isinstance(tag_id, bool):
-            return None
+        if not isinstance(tag_id, int) or isinstance(tag_id, bool) or not (-2**31 <= tag_id < 2**31):
+            return None   # mismo rango int32 que acepta el replay
         out = {'tag_id': tag_id, 'x': float(vals[0]), 'y': float(vals[1]), 'z': float(vals[2])}
         for k in ('fix_valid', 'z_clamped'):
             if k in data:
@@ -311,6 +312,12 @@ class UWBDataCollector:
                 data = json.loads(payload)
             except ValueError:
                 data = None
+            if isinstance(data, dict) and 'units' in data and data['units'] != 'm':
+                # El CSV y el replay asumen METROS; cm/mm escritos como m darian posiciones x100.
+                with self.file_lock:
+                    self.stats['bad_units'] += 1
+                    self.stats['invalid_payloads'] += 1
+                return
             v = self._validate_position(data)
             if v is None:
                 with self.file_lock:

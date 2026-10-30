@@ -162,6 +162,45 @@ c6.process_position_data(msg(11, boot=8), 1700000000.0)
 check("mensaje legacy entre paquetes con boot no corrompe secuencia", c6.stats['lost_msgs'] == 0 and c6.stats['dup_or_reordered'] == 0)
 c3.cleanup(); c3.cleanup()
 
+# --- units / extremo a extremo collector -> clean_rows (reinicio, duplicado, retrasado) ---
+c7 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+def m7(sq, bt, x=1.0, **kw):
+    d = {"tag_id": 1, "timestamp_ms": sq * 66, "seq": sq, "boot_id": bt, "units": "m", "fix_valid": True,
+         "position": {"x": x, "y": 2.0, "z": 1.0}, "anchor_distances": {"1": 3.0}}
+    d.update(kw); return json.dumps(d)
+n0 = sum(1 for _ in open(c7.positions_file))
+c7.process_position_data(m7(1, 5, units="cm"), 1700000000.0)
+c7.process_position_data(m7(2, 5, units="mm"), 1700000000.0)
+c7.process_position_data(m7(3, 5, units=None), 1700000000.0)
+check("units != 'm' (cm/mm/null) rechazado, sin fila y contado", sum(1 for _ in open(c7.positions_file)) == n0 and c7.stats['bad_units'] == 3 and c7.stats['invalid_payloads'] == 3 and c7.stats['positions_valid'] == 0)
+c7.process_position_data(json.dumps({"tag_id": 1, "seq": 1, "boot_id": 5, "position": {"x": 1, "y": 1, "z": 1}}), 1700000000.0)
+check("sin campo units (firmware antiguo) sigue aceptado", c7.stats['positions_valid'] == 1)
+# secuencia: A:1,2,2(dup),4(pierde 3),3(reordenado) -> reinicio B:1,2 -> A:5(retrasado) -> B:3
+seqs = [(1, 5), (2, 5), (2, 5), (4, 5), (3, 5), (1, 9), (2, 9), (5, 5), (3, 9)]
+c8 = col.UWBDataCollector(output_dir=os.path.join(tmp, "e2e"), mqtt_server="127.0.0.1")
+for k, (sq, bt) in enumerate(seqs):
+    c8.process_position_data(m7(sq, bt, x=float(k)), 1700000000.0 + k * 0.066)
+st8 = c8.stats
+check("collector: dup=2 (dup+reordenado), perdidos=1, reinicios=1, retrasado=1", (st8['dup_or_reordered'], st8['lost_msgs'], st8['reboots'], st8['delayed_old_boot']) == (2, 1, 1, 1))
+import pandas as pd
+sys.path.insert(0, os.path.join(ROOT, "replay"))
+from clean_rows import drop_unmeasured_rows
+o8, i8 = drop_unmeasured_rows(pd.read_csv(c8.positions_file))
+check("collector y replay: sin metadata invalida en este CSV", i8['seq_invalid_meta'] == 0 and i8['tag_invalid'] == 0)
+check("replay aplica el MISMO contrato que el collector (mismos contadores)", (i8['seq_dup_or_reordered'], i8['seq_lost'], i8['reboots'], i8['seq_old_boot']) == (2, 1, 1, 1))
+check("replay conserva solo filas nuevas: x=0,1,3,5,6,8 (sin dup/reordenado/retrasado)", list(o8['x']) == [0.0, 1.0, 3.0, 5.0, 6.0, 8.0])
+c9 = col.UWBDataCollector(output_dir=os.path.join(tmp, "meta"), mqtt_server="127.0.0.1")
+for label, kw in (("tag_id null", {"tag_id": None}), ("tag_id texto", {"tag_id": "1"}), ("tag_id fraccional", {"tag_id": 1.5}),
+                  ("tag_id bool", {"tag_id": True}), ("tag_id >= 2^31", {"tag_id": 2**31}),
+                  ("boot_id 5.9", {"boot_id": 5.9}), ("boot_id negativo", {"boot_id": -1}), ("boot_id 2^32", {"boot_id": 2**32}),
+                  ("boot_id texto", {"boot_id": "5"}), ("seq 1.5", {"seq": 1.5})):
+    before = c9.stats['positions_valid']
+    c9.process_position_data(m7(1, 5, **kw), 1700000000.0)
+    check("collector rechaza metadata invalida: " + label, c9.stats['positions_valid'] == before)
+check("collector: 10 invalidos contados, ninguna fila ni estado de seq", c9.stats['invalid_payloads'] == 10 and c9._seq_state == {} and sum(1 for _ in open(c9.positions_file)) == 1)
+c9.cleanup()
+c8.cleanup()
+
 # --- precision_analysis: filtrado z_clamped ---
 import pandas as pd
 csv_path = os.path.join(tmp, "synth.csv")

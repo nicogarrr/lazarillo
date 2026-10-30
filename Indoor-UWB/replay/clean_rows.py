@@ -34,11 +34,85 @@ def parse_fix_valid(series):
     return np.array(out, dtype=object)
 
 
+def _strict_int(series, lo, hi):
+    """-> (valor float, presente, valido). presente = no vacio/NaN. valido = presente, numerico,
+    finito, ENTERO (5.0 vale, 5.9 no) y en [lo, hi]. Nunca trunca ni redondea."""
+    raw = pd.Series(series).reset_index(drop=True)
+    blank = (raw.isna() | (raw.astype(str).str.strip() == "")).to_numpy()
+    num = pd.to_numeric(raw, errors="coerce").to_numpy(dtype=float)
+    ok = np.isfinite(num)
+    ok[ok] = (num[ok] == np.floor(num[ok])) & (num[ok] >= lo) & (num[ok] <= hi)
+    return num, ~blank, ok & ~blank
+
+
+def classify_seq(df):
+    """Contrato tag_id/boot_id/seq del collector, aplicado al CSV EN ORDEN DE FICHERO (llegada).
+    Devuelve (mascara_conservar, info).
+    Politica de metadata INVALIDA (explicita): una fila con tag_id vacio/no entero/fuera de int32,
+    o con boot_id o seq PRESENTES pero no enteros uint32 (5.9, -1, 2^32, texto), se DESCARTA y se
+    cuenta (tag_invalid / seq_invalid_meta). No se trunca ni se redondea nunca.
+    Metadata AUSENTE no es invalida: columnas inexistentes o celdas vacias (firmware antiguo) ->
+    la fila se conserva sin afirmar nada de perdidas ni reinicios.
+    Por tag_id y boot_id: seq debe avanzar (mod 2^32); repetido o hacia atras = duplicado/
+    reordenado (descartado: un mensaje tardio pintaria un salto hacia atras); boot_id ya retirado =
+    mensaje retrasado de un arranque anterior (descartado); boot_id nuevo = reinicio (aceptado)."""
+    n = len(df)
+    keep = np.ones(n, dtype=bool)
+    info = {"seq_dup_or_reordered": 0, "seq_old_boot": 0, "seq_lost": 0, "reboots": 0,
+            "seq_invalid_meta": 0, "tag_invalid": 0}
+    if "tag_id" in df.columns:
+        tag, _, tok = _strict_int(df["tag_id"], -2**31, 2**31 - 1)
+        keep &= tok
+        info["tag_invalid"] = int((~tok).sum())
+    else:
+        tag = np.zeros(n)
+    if "seq" not in df.columns or "boot_id" not in df.columns:
+        return keep, info
+    seq, spres, sok = _strict_int(df["seq"], 0, 2**32 - 1)
+    boot, bpres, bok = _strict_int(df["boot_id"], 0, 2**32 - 1)
+    bad = keep & ((spres & ~sok) | (bpres & ~bok))
+    keep &= ~bad
+    info["seq_invalid_meta"] = int(bad.sum())
+    state = {}
+    for i in range(n):
+        if not (keep[i] and sok[i] and bok[i]):
+            continue   # invalida ya descartada; ausente (legacy) conservada sin afirmar nada
+        sq, bt, tg = int(seq[i]), int(boot[i]), int(tag[i])
+        st = state.get(tg)
+        if st is None:
+            state[tg] = {"boot": bt, "seq": sq, "retired": set()}
+            continue
+        if bt != st["boot"]:
+            if bt in st["retired"]:
+                keep[i] = False
+                info["seq_old_boot"] += 1
+                continue
+            st["retired"].add(st["boot"])
+            st["boot"], st["seq"] = bt, sq
+            info["reboots"] += 1
+            continue
+        d = (sq - st["seq"]) % 2**32
+        if d == 0 or d >= 2**31:
+            keep[i] = False
+            info["seq_dup_or_reordered"] += 1
+            continue
+        info["seq_lost"] += d - 1
+        st["seq"] = sq
+    return keep, info
+
+
 def drop_unmeasured_rows(df):
     """Devuelve (df_limpio, info). Columnas x,y,z se fuerzan a numerico."""
     info = {"total": len(df), "bad_timestamp": 0, "fix_invalid": 0, "fix_unknown": 0,
-            "non_finite_xy": 0, "z_non_finite": 0, "reordered": False, "kept": 0}
+            "non_finite_xy": 0, "z_non_finite": 0, "reordered": False, "kept": 0,
+            "seq_dup_or_reordered": 0, "seq_old_boot": 0, "seq_lost": 0, "reboots": 0,
+            "seq_invalid_meta": 0, "tag_invalid": 0}
     df = df.copy()
+    sk, si = classify_seq(df)   # ANTES de ordenar: seq se evalua en orden de llegada
+    info.update(si)
+    df = df[sk].copy()
+    if "tag_id" in df.columns:
+        df["tag_id"] = pd.to_numeric(df["tag_id"], errors="raise").astype("int64") if len(df) else df["tag_id"]  # ya validado entero
     for c in ("x", "y", "z"):
         if c in df.columns:
             df[c] = pd.to_numeric(df[c], errors="coerce")
