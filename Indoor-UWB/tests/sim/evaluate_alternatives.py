@@ -196,12 +196,29 @@ def run_firmware(binary, cycles):
                               + [f"{v:.2f}" for v in s] + [str(v) for v in r]))
     p = subprocess.run([binary, "run"], input="\n".join(lines)+"\n",
                        capture_output=True, text=True)
+    # fail-closed: si el binario falla o devuelve basura, la comparativa no vale
+    if p.returncode != 0:
+        raise SystemExit(f"evaluate_alternatives: pipeline rc={p.returncode}: "
+                         f"{p.stderr.strip() or 'sin stderr'}")
     out = []
+    n_cycles = 0
     for ln in p.stdout.strip().split("\n"):
-        if ln == "RESET_OK":
+        if ln in ("RESET_OK", "BIAS_OK"):
             continue
         f = ln.split(",")
-        out.append([float(f[0]), float(f[1]), float(f[2])])
+        if len(f) != 9:
+            raise SystemExit(f"evaluate_alternatives: linea de salida inesperada "
+                             f"({len(f)} campos, se esperaban 9): {ln!r}")
+        n_cycles += 1
+        # fix_valid=0: el firmware RETIENE la ultima posicion (fallback 2 s);
+        # contarla como fix nuevo inflaria A frente a B-F (que emiten NaN)
+        if int(f[3]):
+            out.append([float(f[0]), float(f[1]), float(f[2])])
+        else:
+            out.append([np.nan] * 3)
+    if n_cycles != len(cycles):
+        raise SystemExit(f"evaluate_alternatives: pipeline devolvio {n_cycles} "
+                         f"ciclos, se alimentaron {len(cycles)}")
     return out
 
 
