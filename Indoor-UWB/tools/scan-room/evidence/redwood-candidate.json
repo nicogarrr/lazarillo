@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "units": "m",
+  "label": "REAL FARO scan, NOT Nico/iPhone; candidate geometric plane, NOT confirmed wall or RF",
+  "source_sha256": "bb9db0ff6ea68c3e79c5f7897a48b4680f193f515b88377f9707c4c99964aa9c",
+  "walls": [
+    [
+      [
+        -4.029291727823549,
+        -1.9135731246559489
+      ],
+      [
+        -5.614511966726137,
+        6.287071664153004
+      ]
+    ]
+  ],
+  "transform": {
+    "up": "Z",
+    "meters_per_unit": 1,
+    "floor_input": -25.95
+  }
+}

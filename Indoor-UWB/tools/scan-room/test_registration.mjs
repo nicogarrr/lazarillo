@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import {scaleFromBaseline,anchor,checkedAnchors} from './registration.mjs';
+assert.equal(scaleFromBaseline([0,0],[2,0],4),2);
+assert.throws(()=>scaleFromBaseline([0,0],[0,0],4));
+assert.throws(()=>scaleFromBaseline([0,0],[2,0],NaN));
+assert.deepEqual(anchor(1,[2,3],1.5),{id:1,x:2,y:3,z:1.5,evidence:'MANUAL_INPUT_UNVERIFIED'});
+assert.throws(()=>anchor(7,[1,2],1));assert.throws(()=>anchor(1,[1,2],-1));
+assert.throws(()=>checkedAnchors([anchor(1,[1,2],1)]));
+assert.equal(checkedAnchors([6,5,4,3,2,1].map(i=>anchor(i,[i,0],1)))[0].id,1);
+assert.throws(()=>checkedAnchors([1,1,2,3,4,5].map(i=>anchor(i,[i,0],1))));
+console.log('9 registration assertions PASS (synthetic only)');
+const {quality}=await import('./registration.mjs');
+assert.ok(quality([1,2,3,4,5,6].map(i=>anchor(i,[i,0],1))).warnings.some(x=>x.includes('colineal')));
+assert.equal(quality([[0,0,0],[4,0,2],[4,4,1],[0,4,2],[2,0,1],[2,4,0]].map((p,i)=>anchor(i+1,p.slice(0,2),p[2]))).warnings.length,0);
+console.log('2 geometry-quality assertions PASS (heuristics, not accuracy)');
