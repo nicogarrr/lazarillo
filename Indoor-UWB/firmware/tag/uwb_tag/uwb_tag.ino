@@ -85,6 +85,8 @@ float global_tagPositionZ = 0.0;
 bool global_fix_valid = false;
 bool global_anchor_nlos[NUM_ANCHORS] = {false};
 float global_anchor_fp[NUM_ANCHORS] = {0};
+bool global_anchor_resp[NUM_ANCHORS] = {false};  // this cycle's anchor answered (dist/rssi stale otherwise)
+uint32_t mqtt_json_overflow = 0;                 // status docs dropped because StaticJsonDocument overflowed
 uint32_t global_seq = 0;
 float global_sigma[3] = {0, 0, 0};
 // Random per-boot id so receivers can tell a reboot (seq reset) from packet loss.
@@ -258,7 +260,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     .anchor { display: flex; justify-content: space-between; margin-bottom: 10px; }
     button { background: #4CAF50; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; }
     .status { color: #666; font-style: italic; }
-    #visualization { height: 400px; width: 100%; max-width: 600px; position: relative; border: 1px solid #ccc; background: #fafafa; margin: 0 auto; }
+    #viz-wrap { width: 100%; overflow: hidden; }
+    #visualization { transform-origin: 0 0; height: 400px; width: 100%; max-width: 600px; position: relative; border: 1px solid #ccc; background: #fafafa; margin: 0 auto; }
     .anchor-point { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: blue; color: white; display: flex; justify-content: center; align-items: center; transform: translate(-50%, -50%); }
     .distance-circle { position: absolute; width: 200px; height: 200px; border-radius: 50%; border: 1px dashed rgba(0,0,0,0.3); transform: translate(-50%, -50%); transform-origin: center; will-change: transform; }
     .tag-point { 
@@ -269,6 +272,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
          rAF write and added ~100 ms of visible lag (double low-pass). */
       animation: pulse 1.5s infinite; will-change: transform;
     }
+    .tag-point.stale { opacity: 0.3; background: gray; animation: none; box-shadow: none; }
     @keyframes pulse {
       0% { box-shadow: 0 0 0 0 rgba(255,0,0,0.7); }
       70% { box-shadow: 0 0 0 10px rgba(255,0,0,0); }
@@ -285,7 +289,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     </div>
     <div class="card">
       <h2>Visualization</h2>
-      <div id="visualization"></div>
+      <div id="viz-wrap"><div id="visualization"></div></div>
       <div style="margin-top: 10px;">
         <p>Estimated position: <span id="tag-position">Calculating...</span></p>
       </div>
@@ -377,6 +381,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     }
     requestAnimationFrame(animateTag);
 
+    // Narrow screens (phone): the plan has a fixed pixel size (scale 40 px/m), so scale the
+    // whole drawing down to the card width instead of letting it overflow. Never upscales.
+    function fitViz() {
+      const wrap = document.getElementById('viz-wrap'), v = document.getElementById('visualization');
+      if (!wrap || !v || !v.style.width) return;
+      const vw = parseFloat(v.style.width) + 2, vh = parseFloat(v.style.height) + 2;  // +2: border
+      const s = Math.min(1, wrap.clientWidth / vw);
+      v.style.transform = s < 1 ? `scale(${s})` : '';
+      v.style.margin = s < 1 ? '0' : '';
+      wrap.style.height = (vh * s) + 'px';
+    }
+    window.addEventListener('resize', fitViz);
+
     function fetchData() {
       fetch('/data').then(response => response.json()).then(data => {
           window.currentTagPositionFromESP = data.position;
@@ -386,7 +403,15 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       });
     }
     
+    // dist arrives in cm (units.dist). No answer this cycle (resp=false) or null -> "--"
+    const STALE_FIX_MS = 500;
+    function anchorOk(a) { return a.resp !== false && a.dist !== null && a.dist !== undefined; }
+    function fmtDist(a) { return anchorOk(a) ? (a.dist / 100).toFixed(2) : '--'; }
+    function fmtRssi(a) { return anchorOk(a) && a.rssi !== null ? a.rssi.toFixed(1) : '--'; }
+    function isStaleFix(d) { return d.fix_valid === false || d.fix_age_ms === null || d.fix_age_ms === undefined || d.fix_age_ms > STALE_FIX_MS; }
     function updateUI(data) {
+      window.currentFixStale = isStaleFix(data);
+      if (vizElements.tagPoint) vizElements.tagPoint.classList.toggle('stale', window.currentFixStale);
       anchors = data.anchors;
       const anchorsContainer = document.getElementById('anchors-container');
       anchors.forEach((anchor, i) => {
@@ -395,12 +420,12 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           anchorDiv = document.createElement('div');
           anchorDiv.className = 'anchor';
           anchorDiv.id = `anchor-list-item-${anchor.id}`;
-          anchorDiv.innerHTML = `<div><strong>Anchor ${anchor.id}</strong><p>Distance: <span class="anchor-dist">${(anchor.dist / 100).toFixed(2)}</span> m</p></div><div><p>Signal: <span class="anchor-rssi">${anchor.rssi.toFixed(1)}</span> dBm</p></div>`;
+          anchorDiv.innerHTML = `<div><strong>Anchor ${anchor.id}</strong><p>Distance: <span class="anchor-dist">${fmtDist(anchor)}</span> m</p></div><div><p>Signal: <span class="anchor-rssi">${fmtRssi(anchor)}</span> dBm</p></div>`;
           anchorsContainer.appendChild(anchorDiv);
           anchorListItems[anchor.id] = anchorDiv;
         } else {
-          anchorDiv.querySelector('.anchor-dist').textContent = (anchor.dist / 100).toFixed(2);
-          anchorDiv.querySelector('.anchor-rssi').textContent = anchor.rssi.toFixed(1);
+          anchorDiv.querySelector('.anchor-dist').textContent = fmtDist(anchor);
+          anchorDiv.querySelector('.anchor-rssi').textContent = fmtRssi(anchor);
         }
       });
       calculateTagPosition();
@@ -415,6 +440,11 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         if (!window.currentTagPositionFromESP) return;
         let esp_x = window.currentTagPositionFromESP.x;
         let esp_y = window.currentTagPositionFromESP.y;
+        // null = no fix yet / non-finite: keep the last drawn point, never jump to (0,0)
+        if (esp_x === null || esp_y === null || esp_x === undefined || esp_y === undefined) {
+          document.getElementById('tag-position').textContent = 'sin fix';
+          return;
+        }
 
         try {
           const boundedX = Math.max(minX, Math.min(maxX, esp_x));
@@ -439,6 +469,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         const vizHeight = (maxY - minY) * scale + 2 * margin;
         viz.style.width = vizWidth + 'px';
         viz.style.height = vizHeight + 'px';
+        fitViz();
         
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("width", vizWidth);
@@ -493,7 +524,9 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
         if (currentAnchorsToRender && currentAnchorsToRender.length > 0) {
             currentAnchorsToRender.forEach((anchorData) => {
                 const circle = vizElements.distanceCircles[anchorData.id];
-                if (circle) {
+                if (circle && !anchorOk(anchorData)) {
+                    circle.style.transform = 'translate(-50%, -50%) scale(0)';  // no answer: hide, not a stale radius
+                } else if (circle) {
                     // transform-only update: no layout reflow per message
                     const radius = (anchorData.dist / 100) * scale;
                     circle.style.transform = `translate(-50%, -50%) scale(${radius / 100})`;
@@ -757,15 +790,19 @@ size_t getDataJson(char* out, size_t out_len) {
       for (int i = 0; i < NUM_ANCHORS; i++) {
         JsonObject anchorObject = anchorsArray.createNestedObject();
         anchorObject["id"] = ID_PONG[i];
-        anchorObject["dist"] = isnan(global_anchor_distance[i]) || isinf(global_anchor_distance[i]) ? 0.0 : (global_anchor_distance[i] * 100);
-        anchorObject["rssi"] = isnan(global_pot_sig[i]) || isinf(global_pot_sig[i]) ? -100.0 : global_pot_sig[i];
+        anchorObject["resp"] = global_anchor_resp[i];
+        // non-finite -> null (never an invented 0 m / -100 dBm); UI shows "--"
+        if ((!isnan(global_anchor_distance[i]) && !isinf(global_anchor_distance[i]))) anchorObject["dist"] = global_anchor_distance[i] * 100; else anchorObject["dist"] = nullptr;
+        if ((!isnan(global_pot_sig[i]) && !isinf(global_pot_sig[i]))) anchorObject["rssi"] = global_pot_sig[i]; else anchorObject["rssi"] = nullptr;
         anchorObject["fp"] = isnan(global_anchor_fp[i]) || isinf(global_anchor_fp[i]) ? -100.0 : global_anchor_fp[i];
         anchorObject["nlos"] = global_anchor_nlos[i];
       }
       JsonObject positionObject = doc.createNestedObject("position");
-      positionObject["x"] = isnan(global_tagPositionX) || isinf(global_tagPositionX) ? 0.0 : global_tagPositionX;
-      positionObject["y"] = isnan(global_tagPositionY) || isinf(global_tagPositionY) ? 0.0 : global_tagPositionY;
-      positionObject["z"] = isnan(global_tagPositionZ) || isinf(global_tagPositionZ) ? 0.0 : global_tagPositionZ;
+      // null (not 0.0) when non-finite or before the first fix: 0,0 would draw a false origin
+      const bool have_fix_ever = global_fix_age_ms != 0xFFFFFFFFUL;
+      if (have_fix_ever && (!isnan(global_tagPositionX) && !isinf(global_tagPositionX))) positionObject["x"] = global_tagPositionX; else positionObject["x"] = nullptr;
+      if (have_fix_ever && (!isnan(global_tagPositionY) && !isinf(global_tagPositionY))) positionObject["y"] = global_tagPositionY; else positionObject["y"] = nullptr;
+      if (have_fix_ever && (!isnan(global_tagPositionZ) && !isinf(global_tagPositionZ))) positionObject["z"] = global_tagPositionZ; else positionObject["z"] = nullptr;
       // /data and /ws: position in m, anchor dist in cm (legacy, kept for the web UI).
       // MQTT is all metres. Units are now explicit so nobody has to guess.
       JsonObject units = doc.createNestedObject("units");
@@ -777,6 +814,12 @@ size_t getDataJson(char* out, size_t out_len) {
       doc["fix_valid"] = global_fix_valid;
       if (global_fix_age_ms == 0xFFFFFFFFUL) doc["fix_age_ms"] = nullptr; else doc["fix_age_ms"] = global_fix_age_ms;
       doc["z_clamped"] = global_z_clamped;
+      if (doc.overflowed()) {  // fields were dropped: say so instead of serving a partial doc
+        xSemaphoreGive(dataMutex);
+        strncpy(out, "{\"error\":\"json_overflow\"}", out_len - 1);
+        out[out_len - 1] = '\0';
+        return strlen(out);
+      }
       size_t n = serializeJson(doc, out, out_len);
       // Cache update inside the mutex: a half-written cache could otherwise
       // pass the seq check in the async HTTP task and serve torn JSON.
@@ -1337,6 +1380,7 @@ void TaskComms(void *pvParameters) {
                 global_z_clamped = packet.z_clamped;
                 for(int i=0; i<NUM_ANCHORS; i++) {
                     global_anchor_distance[i] = packet.anchor_dist[i];
+                    global_anchor_resp[i] = packet.anchor_resp[i];
                     global_pot_sig[i] = packet.anchor_rssi[i];
                     global_anchor_nlos[i] = packet.anchor_nlos[i];
                     global_anchor_fp[i] = packet.anchor_fp[i];
@@ -1346,7 +1390,9 @@ void TaskComms(void *pvParameters) {
 
             // MQTT Publish
             if (client.connected()) {
-                StaticJsonDocument<1280> doc; // +anchor_rssi: 1024 quedaba al limite (truncamiento silencioso)
+                // Capacity follows ArduinoJson slot size (host 64-bit vs ESP32 32-bit).
+                // 17 top-level fields, 3 sigma values, xyz, 4 maps of 6 dynamic keys.
+                StaticJsonDocument<JSON_OBJECT_SIZE(17) + JSON_ARRAY_SIZE(3) + JSON_OBJECT_SIZE(3) + 4 * JSON_OBJECT_SIZE(NUM_ANCHORS) + 128> doc;
                 doc["tag_id"] = TAG_ID;
                 doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
                 doc["seq"] = packet.seq;
@@ -1378,8 +1424,17 @@ void TaskComms(void *pvParameters) {
                 }
 
                 char buffer[1536];
-                size_t n = serializeJson(doc, buffer);
-                client.publish(status_topic, buffer, n);
+                if (doc.overflowed()) {  // never publish a doc with silently dropped fields
+                    mqtt_json_overflow++;
+                    Serial.printf("[MQTT] doc overflow, dropped seq=%lu (total %lu)\n", (unsigned long)packet.seq, (unsigned long)mqtt_json_overflow);
+                } else {
+                    if (measureJson(doc) >= sizeof(buffer)) {
+                        mqtt_json_overflow++; // JSON text would truncate even if the pool fits
+                    } else {
+                        size_t n = serializeJson(doc, buffer, sizeof(buffer));
+                        client.publish(status_topic, buffer, n);
+                    }
+                }
             }
         }
 

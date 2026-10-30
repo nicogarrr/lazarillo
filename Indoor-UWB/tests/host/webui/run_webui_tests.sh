@@ -4,7 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 SKETCH="${SKETCH:-../../../firmware/tag/uwb_tag/uwb_tag.ino}"
 python3 test_webui.py "$SKETCH"
+python3 test_ws_json.py "$SKETCH"
 if command -v node >/dev/null; then
+  node test_ui_behavior.mjs "$SKETCH"
+  if command -v google-chrome >/dev/null; then
+    node test_browser.mjs "$SKETCH"
+    MOBILE=1 VW=390 VH=844 node test_browser.mjs "$SKETCH"
+  fi
   if command -v google-chrome >/dev/null; then
     echo "== medicion navegador real (headless) =="
     # medicion no bloqueante (depende del timing del navegador), pero un
