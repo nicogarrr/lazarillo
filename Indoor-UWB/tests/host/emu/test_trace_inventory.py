@@ -45,4 +45,10 @@ class T(unittest.TestCase):
             p = os.path.join(d, "link_noise_bias_diag_x1_4col.txt"); L = open(p).read().splitlines(); open(p, "w").write("\n".join(L[:5]) + "\n")
         b = self._tamper(f); self.assertTrue(any("6" in x and "lineas" in x for x in b))
 
+    def test_exact_counts_match_calibrator(self):
+        c = ti.exact_sign_counts()
+        self.assertEqual(c, [(2, 2), (5, 5), (17, 5), (10, 10), (1, 1), (5, 5)])
+        lo, hi = ti.clopper_pearson(28, 40); self.assertTrue(0.5 < lo < 0.56 and 0.8 < hi < 0.85)
+        self.assertEqual(ti.clopper_pearson(0, 5)[0], 0.0); self.assertEqual(ti.clopper_pearson(5, 5)[1], 1.0)
+
 if __name__ == "__main__": unittest.main()
