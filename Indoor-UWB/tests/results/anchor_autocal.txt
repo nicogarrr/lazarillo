@@ -75,3 +75,64 @@ RMSE mapa global (Procrustes, 16 anclas): 0.015 m [vs MDS global con paredes ~1.
   hab NW: tag CEP95 aislado (anclas propias) = 0.140
   hab NE: tag CEP95 aislado (anclas propias) = 0.139
   tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.156 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+
+TAG CAIDO EN EL SUELO (lote 18f) [medido en sim]:
+  Caso mayores: persona caida = tag a z=0.15 m, por debajo de casi todas
+  las anclas. CEP95 horizontal (x,y) con el mapa cosido, rejilla casa,
+  3 muestras/punto, 7 configuraciones (12/16 anclas, static/walk):
+  0.117-0.170 m, IGUAL que de pie a z=1.2 (0.114-0.181 m). Identificacion
+  de habitacion: 100% (288/288) tanto de pie como caido (seed 5). La
+  altura baja no degrada el fix (x,y) ni la habitacion con anclajes a
+  0.4-2.4 m. Limite: solo (x,y) y habitacion; el error en z a ras de
+  suelo y la deteccion de caida (IMU/fusion) son otros carriles.
+
+FIDELIDAD DEL SIM VS CAPTURAS REALES (lote 19) [CSV real: uwb_ranging_*.csv]:
+  - Ruido blanco por ranging (dif. sucesivas): mediana 0.069 m -> el
+    sigma=0.06 m del sim es fiel.
+  - Outliers |r|>max(0.25,4sig): mediana 10.5% ~ p_nlos=0.10 del sim. OK.
+  - No-respuesta (d=0): ~0% en estas capturas (sim 2% = conservador). OK.
+  - RSSI: intercepto real -66.4 dB por serie (dispersion entre series ~3
+    dB), pendiente libre -14.5 dB/dec y dispersion 3.6 dB; el sim usaba
+    -78 dB, -20 dB/dec y sigma 1.0 dB -> demasiado pesimista, empinado y
+    DEMASIADO LIMPIO. (El firmware NO usa referencia absoluta: su NLOS es
+    margen total-primera via, relativo; solo afecta a referencias Python.)
+  - NO VERIFICADO: las capturas no tienen tramos estaticos largos (>=50
+    muestras consecutivas), no se pudo separar deriva lenta real del
+    movimiento del tag. Una captura estatica de 5 min lo resuelve.
+  Estres con deriva lenta (lote 19b) [SIMULADO, hipotesis NO VERIFICADA]:
+  con deriva lenta de sigma=0.2 m/ancla (tau~0.04 s) no cancelada por el
+  promediado de 50 rangings en 0.3 s, la costura degrada con gracia:
+  mapa 0.19 m / CEP95 0.28-0.34 m. Mitigacion medida: promediar cada
+  medicion >=2 s -> mapa 0.07-0.09 / CEP95 0.16-0.17; 5 s -> 0.05-0.06.
+  Con deriva 0.1 m y 0.3 s: mapa 0.09-0.11 / CEP95 0.18-0.20. Protocolo
+  recomendado: medir cada par y cada testigo durante >=2 s.
+  rssi_sigma por defecto (lote 19c) [medido CSV + sim]: RangeSim pasa a
+  rssi_sigma=3.6 dB por defecto (rssi_sigma=1.0 reproduce el banco
+  historico). Tolerancia del banco: evaluate_alternatives solo varian las
+  filas D/D2 (pesos RSSI obsoletos, CEP95 +0.002-0.007); la fila A
+  (firmware real via pipeline) no cambia; z_bias_analysis solo vuelca s a
+  CSV; crlb.py usa rssi_model determinista. NEAR6R con dispersion real:
+  CEP95 0.757/0.771/0.761/0.795 (seeds 42/7/123/202, media 0.771) vs
+  NEAR6 0.744/0.774/0.785/0.786 (media 0.772) -> EMPATE: con la
+  dispersion real la ventaja de NEAR6R a puerta -6 dB se desvanece (la
+  puerta deja pasar ~29% de anclas tras pared y rechaza ~5% de buenas).
+  Barrido de puerta (lote 19d) [SIMULADO, --rssi-gate]: con 4 seeds
+  (42/7/123/202) y dispersion real 3.6 dB:
+  gate     CEP95 por seed            media
+  -4 dB    0.769/0.784/-/-           (peor que NEAR6)
+  -6 dB    0.757/0.771/0.761/0.795   0.771
+  -8 dB    0.760/0.759/0.758/0.795   0.768
+  -10 dB   0.756/0.722/0.764/0.747   0.747   <- unica que gana a NEAR6
+  NEAR6    0.744/0.774/0.785/0.786   0.772
+  Puerta -10 dB (solo descarta pared clara, ~0.3% falsos rechazos con
+  scatter 3.6 dB) gana a NEAR6 en 3 de 4 seeds (-0.025 CEP95 de media,
+  -3.2%). -6 dB era demasiado sensible al ruido RSSI real.
+  Regimen NLOS-ALTO (lote 19e) [SIMULADO, proxy p_nlos=0.30 p_out=0.03,
+  convencion de anchor_optimize; 4 seeds]:
+  NEAR6 0.857/0.845/0.835/0.872 (media 0.852); gate -6: 0.842/0.868/
+  0.825/0.861 (0.849); gate -10: 0.845/0.853/0.835/0.842 (0.844).
+  En NLOS-alto las tres quedan dentro del ruido (gate -10 marginalmente
+  mejor, -0.9%). CRITERIO FINAL: -10 dB nunca peor que -6 ni NEAR6 en
+  ningun regimen medido y gana en la casa LOS; ventaja modesta.
+  Recomendacion: defecto -10 dB si se adopta NEAR6R; si la simplicidad
+  manda, NEAR6 solo pierde ~3% en LOS.

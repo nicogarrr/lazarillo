@@ -78,6 +78,10 @@ def main():
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--seconds", type=float, default=300.0)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--rssi-gate", type=float, default=-6.0,
+                    help="puerta residual NEAR6R en dB (defecto -6; 1 pared ~ -8)")
+    ap.add_argument("--nlos-alto", action="store_true",
+                    help="regimen NLOS alto [proxy, convencion de anchor_optimize]: p_nlos=0.30, p_out=0.03")
     ap.add_argument("--stitched-map", action="store_true",
                     help="el firmware usa el mapa AUTOCALIBRADO (costura lote 18) "
                          "en vez de la verdad; el mundo fisico sigue siendo el real")
@@ -117,8 +121,10 @@ def main():
                     adsrc, "-o", binary], check=True)
 
     rng = np.random.default_rng(a.seed)
-    sim = RangeSim(ANCHORS, sigma_los=CAL["sigma_los"], p_nlos=CAL["p_nlos"],
-                   p_out=CAL["p_out"], p_drop=CAL["p_drop"], seed=a.seed)
+    sim = RangeSim(ANCHORS, sigma_los=CAL["sigma_los"],
+                   p_nlos=0.30 if a.nlos_alto else CAL["p_nlos"],
+                   p_out=0.03 if a.nlos_alto else CAL["p_out"],
+                   p_drop=CAL["p_drop"], seed=a.seed)
     cycles = int(a.seconds * 1000 / DT_MS)
     strategies = ("ALL", "ALL_D1", "NEAR6", "NEAR6_D1",
                   "NEAR6S", "NEAR6S_D1", "NEAR6R", "NEAR6R_D1")
@@ -130,7 +136,7 @@ def main():
     PROBE_EVERY = 30   # cada ~1 s el tag roaming pollea TODAS (descubrimiento)
     K_SUB = 6
     RSSI_GATE = -85.0     # NEAR6S [doc]: puerta absoluta en dB
-    RSSI_RES_GATE = -6.0  # NEAR6R [propuesta]: exceso de atenuacion vs d (1 pared = -8 dB)
+    RSSI_RES_GATE = a.rssi_gate  # NEAR6R [propuesta]: exceso de atenuacion vs d (1 pared ~ -8 dB)
     for c in range(cycles):
         t = c * DT_MS / 1000.0
         now_ms = c * DT_MS
