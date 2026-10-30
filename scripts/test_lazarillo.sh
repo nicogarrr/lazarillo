@@ -12,6 +12,7 @@ case "${1:-quick}" in
     LAZARILLO_SOLVER="$PWD/Indoor-UWB/modules/csi/fusion/range-constraint/target/debug/lazarillo_refine" python3 -m unittest discover -s Indoor-UWB/modules/fusion -p 'test_*.py'
     ;;
   full)
+    bash contracts/tests/run_contract_tests.sh
     bash scripts/test_lazarillo.sh quick
     bash Indoor-UWB/tests/host/run_tests.sh
     bash Indoor-UWB/tests/run_all.sh
