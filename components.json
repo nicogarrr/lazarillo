@@ -24,14 +24,20 @@
       "license": "Three.js vendored MIT; Redwood data attribution in evidence/SOURCE.md"
     },
     {
+      "path": "Indoor-UWB/mqtt",
+      "role": "Home Assistant / MQTT integration layer (topics, discovery, zones, simulated broker)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
       "path": "Indoor-UWB/modules/esphome-uwb",
-      "role": "optional ESPHome firmware path: DW3000 anchor/tag with Home Assistant integration and antenna-delay calibration",
+      "role": "optional separate ESPHome firmware, not primary runtime",
       "origin": "https://github.com/realzoulou/esphome-uwb-dw3000",
       "import": "221aeb72859e19a0989b0b59a4d05788cb93f106",
-      "license": "Apache-2.0; LICENSE and NOTICE retained; bundled DW3000 driver is Decawave Apache-2.0"
+      "license": "Apache-2.0; LICENSE and NOTICE retained"
     }
   ],
   "hardware_validation": false,
   "imu": "OPTIONAL_DESIGN_ONLY_NO_DRIVER_NO_LIVE_FUSION",
-  "legacy_pending": "RuView removal deferred until selection audit and tests complete"
+  "upstream_provenance": "Indoor-UWB/modules/csi/provenance; full source recoverable in git history"
 }

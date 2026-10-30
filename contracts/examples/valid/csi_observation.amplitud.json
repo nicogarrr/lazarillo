@@ -1,0 +1,17 @@
+{
+  "schema": "lazarillo/csi/observation/1",
+  "node_id": 3,
+  "room_id": "dormitorio",
+  "ts_ms": 412350,
+  "presence": true,
+  "presence_confirmed": true,
+  "fall": false,
+  "motion": false,
+  "breathing_bpm": 14.5,
+  "heartrate_bpm": null,
+  "rssi_dbm": -58.0,
+  "n_persons": 1,
+  "presence_score": 6.2,
+  "motion_energy": 0.7,
+  "evidence_path": "amplitude"
+}
