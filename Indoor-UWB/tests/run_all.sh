@@ -18,6 +18,7 @@ python3 host/extract_core.py "$SKETCH" generated/tag_core.cpp
 
 echo "== 1b/5 regresiones de la extraccion (reset total, llaves, prototipos)"
 python3 host/test_extract_core.py
+bash host/test_bench_guards.sh
 python3 sim/test_calibrate_from_csv.py
 python3 sim/test_anchor_autocal.py
 
@@ -41,7 +42,10 @@ if [ -d "$ROOT/uwb_data" ]; then
   REPLAY_RC=$?
   set -e
 else
-  echo "(sin uwb_data/; se omite)"
+  # antes se omitia en silencio: un checkout sin uwb_data dejaba el paso 5/5
+  # (replay de CSVs reales) en verde sin haber corrido nada
+  echo "run_all: FALLO: falta $ROOT/uwb_data (checkout incompleto?; el replay de CSVs reales es parte del banco)"
+  REPLAY_RC=1
 fi
 
 echo

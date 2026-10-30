@@ -5,3 +5,7 @@ __pycache__/
 # Extracted verbatim for timestamp-chain host tests
 host/deltats40.inc
 host/ds_real.inc
+
+# Generated from current sketch by host/run_tests.sh
+host/tag_core.cpp
+host/tag_helpers.inc

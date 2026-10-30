@@ -10,7 +10,7 @@ BUILDDIR=$(mktemp -d "${TMPDIR:-/tmp}/uwb_host_tests.XXXXXX")
 trap 'rm -rf "$BUILDDIR"' EXIT
 HOST=$(cd ../..; pwd)
 ANCHOR_SKETCH="${SKETCH:-$HOST/firmware/anchors/anchor/anchor.ino}"
-TAG_SKETCH="$HOST/firmware/tag/uwb_tag/uwb_tag.ino"
+TAG_SKETCH="${TAG_SKETCH:-$HOST/firmware/tag/uwb_tag/uwb_tag.ino}"
 
 n_begin=$(grep -c "BEGIN HOST-TESTABLE" "$TAG_SKETCH" || true)
 n_end=$(grep -c "END HOST-TESTABLE" "$TAG_SKETCH" || true)
