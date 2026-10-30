@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Tests sinteticos de la fusion IMU(opcional)+UWB+inmovilidad/estancia.
+"""Tests sinteticos de la fusion IMU(experimental)+UWB (PR #171).
 
-[SIMULADO PARAMETRICO]: las trayectorias z y las ventanas IMU son modelos
-propios, NO grabaciones. No se afirma sensibilidad ni precision real: se
-prueba la MAQUINA DE ESTADOS del contrato (candidato/confirmacion/cancela/
-degrada) y que el camino sin IMU reproduce el baseline UWB-only del repo
-(mismos umbrales que tests/host/emu/fall_detect.py). Semillas fijas.
+INVARIANTE AUDITADO: el baseline UWB es independiente y NO suprimible por
+el IMU. Los tests de cancelacion prueban que NINGUNA entrada IMU
+(movimiento, impacto, perdida, basura, bias, enable_imu) elimina, altera
+o acelera un candidato/estado del baseline: con la misma entrada UWB, el
+baseline produce EXACTAMENTE la misma trayectoria de estados con y sin
+IMU.
+
+[SIMULADO PARAMETRICO]: trayectorias z y ventanas IMU son modelos propios,
+NO grabaciones. No se afirma sensibilidad ni precision real. Semillas fijas.
 Ejecutar:  python3 tests/imu/test_imu_fusion.py   (stdlib only)
 """
 import os
@@ -15,7 +19,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "modules"))
 from imu.fusion_imu_uwb import (  # noqa: E402
-    FusionIMUUWB, NORMAL, CANDIDATE, CONFIRMED, CANCELED)
+    FusionIMUUWB, NORMAL, CANDIDATE, CONFIRMED,
+    ADV_NONE, ADV_CANDIDATE, ADV_CANCELED, FALL_NOT_INFERRED)
 from imu.imu_contract import (  # noqa: E402
     MODO_UWB_ONLY, MODO_IMU_OK, MODO_IMU_PERDIDO, MODO_IMU_BIAS, G_NOMINAL)
 
@@ -54,7 +59,7 @@ def features(t, seq, still, mean_m=G_NOMINAL, sd_m=0.4, impact=None,
         "acc": {"mean_m": mean_m, "sd_m": sd_m,
                 "max_m": mean_m + 3 * sd_m, "min_m": mean_m - 3 * sd_m},
         "still": still, "free_fall_ms": ff_ms, "impact_m_s2": impact,
-        "temp_c": 30.0, "_t": t,
+        "temp_c": 30.0,
     }
 
 
@@ -64,35 +69,37 @@ def impacto(t, seq, peak=42.0, ffb=180, boot=1):
         "boot_id": boot, "utc_s": 0, "utc_ms": 0,
         "units": {"acc": "m/s2", "gyro": "rad/s"},
         "event": "impact_candidate", "peak_m_s2": peak,
-        "free_fall_ms_before": ffb, "_t": t,
+        "free_fall_ms_before": ffb,
     }
 
 
 class Escenario(object):
-    """Conductor deterministico: alimenta status UWB a 15 Hz y mensajes IMU
-    a 1 Hz a la fusion, en orden temporal. Ruido fijo por semilla."""
+    """Conductor deterministico: status UWB a 15 Hz y mensajes IMU a 1 Hz,
+    en orden temporal. Ruido fijo por semilla."""
 
-    def __init__(self, kind, seed=1234, con_imu=True, room="salon"):
-        self.f = FusionIMUUWB(room_resolver=lambda x, y, z: room)
-        if not con_imu:
-            self.f.monitor.note_capability(False)
+    def __init__(self, kind, seed=1234, enable_imu=False, room="salon"):
+        self.f = FusionIMUUWB(room_resolver=lambda x, y, z: room,
+                              enable_imu=enable_imu)
         self.kind = kind
         self.rng = random.Random(seed)
         self.decisiones = []
         self.seq = 0
 
-    def run(self, t_end=30.0, imu_plan=None, imu_gap=None):
-        """imu_plan: dict t_redondeada -> payload IMU extra (p.ej. impacto).
-        imu_gap: (t_ini, t_fin) en los que NO se envian features."""
+    def run(self, t_end=30.0, imu_plan=None, imu_gap=None,
+            imu_still_override=None):
         t = 0.0
         imu_plan = imu_plan or {}
+        # Eventos a su instante exacto (no al tick entero de 1 Hz de
+        # features): un imu_event es el camino rapido y llega cuando ocurre.
+        pendientes = sorted(imu_plan.items())
         while t <= t_end:
-            # features IMU a 1 Hz
             if abs(t - round(t)) < 1e-9:
                 tr = int(round(t))
                 if imu_gap is None or not (imu_gap[0] <= t < imu_gap[1]):
                     dt_ev = t - T_EVENTO
-                    if self.kind in ("caida", "tag_soltado") and dt_ev >= 0.6:
+                    if imu_still_override is not None and dt_ev >= 0:
+                        still, sd = imu_still_override
+                    elif self.kind in ("caida", "tag_soltado") and dt_ev >= 0.6:
                         still, sd = True, 0.5
                     elif self.kind == "sentarse" and dt_ev >= 1.5:
                         still, sd = True, 0.5
@@ -101,12 +108,12 @@ class Escenario(object):
                     self.seq += 1
                     self.f.monitor.ingest_payload(
                         features(t, self.seq, still, sd_m=sd), t)
-                if tr in imu_plan:
-                    self.seq += 1
-                    p = dict(imu_plan[tr])
-                    p["seq"] = self.seq
-                    self.f.monitor.ingest_payload(p, t)
-            # status UWB a 15 Hz
+            while pendientes and pendientes[0][0] <= t + 1e-9:
+                _, p = pendientes.pop(0)
+                self.seq += 1
+                p = dict(p)
+                p["seq"] = self.seq
+                self.f.monitor.ingest_payload(p, t)
             z = z_trayectoria(self.kind, t) + self.rng.gauss(0, 0.02)
             x = 2.0 + self.rng.gauss(0, 0.03 if self._quieto(t) else 0.15)
             y = 3.0 + self.rng.gauss(0, 0.03 if self._quieto(t) else 0.15)
@@ -126,127 +133,158 @@ class Escenario(object):
         ant = [d for (tt, d) in self.decisiones if tt <= t]
         return ant[-1] if ant else None
 
+    def trayectoria_baseline(self):
+        """Solo la trayectoria de estados del carril baseline."""
+        return [d["baseline"]["state"] for (_, d) in self.decisiones]
+
 
 class TestFusionEscenarios(unittest.TestCase):
-    def test_caida_con_imu_confirma_rapido(self):
-        e = Escenario("caida").run(imu_plan={
-            int(T_EVENTO) + 1: impacto(T_EVENTO + 0.5, 0)})
+    def test_caida_sin_imu_baseline_confirma(self):
+        e = Escenario("caida", enable_imu=False).run()
         d = e.estado_en(30)
         self.assertEqual(d["state"], CONFIRMED)
-        self.assertEqual(d["mode"], MODO_IMU_OK)
-        self.assertIn("imu_impact", d["sources"])
+        self.assertEqual(d["baseline"]["state"], CONFIRMED)
+        self.assertFalse(d["imu"]["enabled"])
+        self.assertEqual(d["imu"]["fall"], FALL_NOT_INFERRED)
+        self.assertEqual(d["imu"]["mode"], MODO_UWB_ONLY)
         self.assertEqual(d["room_id"], "salon")
         self.assertFalse(d["tag_suspect"])
-        # El candidato IMU se abre antes de la confirmacion por quietud.
-        t_cand = min(tt for tt, dd in e.decisiones if dd["state"] != NORMAL)
-        self.assertLessEqual(t_cand, T_EVENTO + 2.0)
-
-    def test_caida_sin_imu_igual_que_baseline_uwb(self):
-        # Sin IMU: modo uwb_only, y el candidato lo abre la regla UWB (vz).
-        e = Escenario("caida", con_imu=False).run()
-        d = e.estado_en(30)
-        self.assertEqual(d["mode"], MODO_UWB_ONLY)
-        self.assertEqual(d["state"], CONFIRMED)
-        self.assertEqual(d["sources"], ["uwb_vz"])
-        # Baseline: el candidato se abre despues del inicio del evento y
-        # antes de que cierre la ventana posterior. En el firmware real el
-        # Kalman anade lag [medido emu ~0.71 s]; aqui z es cruda, asi que
-        # la cota inferior es solo "tras el inicio". No es una medida de
-        # latencia real, es la maquina de estados.
-        t_cand = min(tt for tt, dd in e.decisiones if dd["state"] != NORMAL)
+        t_cand = min(tt for tt, dd in e.decisiones
+                     if dd["baseline"]["state"] != NORMAL)
         self.assertGreater(t_cand, T_EVENTO)
         self.assertLessEqual(t_cand, T_EVENTO + 3.0)
 
-    def test_imu_acorta_el_camino(self):
-        # Con IMU el candidato llega antes o igual que sin el (misma caida,
-        # misma semilla). NO afirma cuanto: eso necesita hardware [SIM].
-        con = Escenario("caida", seed=7).run(
-            imu_plan={int(T_EVENTO) + 1: impacto(T_EVENTO + 0.5, 0)})
-        sin = Escenario("caida", seed=7, con_imu=False).run()
-        t_con = min(tt for tt, d in con.decisiones if d["state"] != NORMAL)
-        t_sin = min(tt for tt, d in sin.decisiones if d["state"] != NORMAL)
-        self.assertLessEqual(t_con, t_sin)
-
     def test_tag_soltado_prioriza_no_suprime(self):
-        e = Escenario("tag_soltado").run(imu_plan={
-            int(T_EVENTO) + 1: impacto(T_EVENTO + 0.4, 0, peak=95.0)})
+        e = Escenario("tag_soltado").run()
         d = e.estado_en(30)
-        self.assertEqual(d["state"], CONFIRMED)
+        self.assertEqual(d["baseline"]["state"], CONFIRMED)
         self.assertTrue(d["tag_suspect"])  # z_post < 0.10 m => baja prioridad
 
     def test_sentarse_no_dispara(self):
-        # sentarse rapido: vz max ~-0.52 en el baseline [medido emu] -> no
-        # abre candidato UWB; sin evento IMU no hay candidato alguno.
         e = Escenario("sentarse").run()
-        self.assertEqual(e.estado_en(30)["state"], NORMAL)
-        self.assertEqual(e.f.stats["candidates_uwb"], 0)
-        self.assertEqual(e.f.stats["candidates_imu"], 0)
+        self.assertEqual(e.estado_en(30)["baseline"]["state"], NORMAL)
+        self.assertEqual(e.f.baseline.stats["candidates"], 0)
 
-    def test_movimiento_tras_impacto_cancela(self):
-        # Deporte: impacto y luego movimiento continuado (still=False).
-        e = Escenario("caida").run(imu_plan={
-            int(T_EVENTO) + 1: impacto(T_EVENTO + 0.5, 0)})
-        # Rehacer con still=False forzado tras el evento:
-        f = FusionIMUUWB()
-        t = 0.0
-        f.monitor.ingest_payload(impacto(T_EVENTO + 0.5, 1), T_EVENTO + 0.5)
-        d = f.tick(T_EVENTO + 0.5)
-        self.assertEqual(d["state"], CANDIDATE)
-        for i in range(1, 6):
-            f.monitor.ingest_payload(
-                features(T_EVENTO + 0.5 + i, 1 + i, still=False, sd_m=4.0),
-                T_EVENTO + 0.5 + i)
-            d = f.tick(T_EVENTO + 0.5 + i)
-        self.assertEqual(d["state"], NORMAL)  # cancelado: se levanto/deporte
-        self.assertEqual(f.stats["canceled"], 1)
+    # ---- INVARIANTE: el IMU no suprime ni altera el baseline -------------
 
-    def test_imu_perdido_a_mitad_degrada_a_uwb(self):
-        # Features hasta justo despues del impacto; luego silencio IMU.
-        # El candidato IMU abierto debe poder confirmar por puertas UWB.
-        e = Escenario("caida").run(
-            imu_plan={int(T_EVENTO) + 1: impacto(T_EVENTO + 0.5, 0)},
+    def test_invariante_baseline_identico_con_y_sin_imu(self):
+        """Misma semilla, misma entrada UWB: la trayectoria de estados del
+        baseline debe ser IDENTICA con IMU activado (con impacto y con
+        movimiento que cancela el advisory) y sin IMU."""
+        plan = {T_EVENTO + 0.5: impacto(T_EVENTO + 0.5, 0)}
+        sin = Escenario("caida", seed=99, enable_imu=False).run()
+        con = Escenario("caida", seed=99, enable_imu=True).run(imu_plan=plan)
+        con_mov = Escenario("caida", seed=99, enable_imu=True).run(
+            imu_plan=plan, imu_still_override=(False, 4.0))
+        self.assertEqual(sin.trayectoria_baseline(),
+                         con.trayectoria_baseline())
+        self.assertEqual(sin.trayectoria_baseline(),
+                         con_mov.trayectoria_baseline())
+        # Y ambos llegan a confirmed_down: la cancelacion del advisory no
+        # se lleva al baseline por delante.
+        self.assertEqual(con.estado_en(30)["baseline"]["state"], CONFIRMED)
+        self.assertEqual(con_mov.estado_en(30)["baseline"]["state"], CONFIRMED)
+
+    def test_cancelacion_advisory_no_toca_candidato_baseline(self):
+        """Candidato baseline ABIERTO y luego movimiento IMU: el advisory se
+        cancela, el candidato del baseline sigue abierto y confirma por sus
+        puertas UWB."""
+        e = Escenario("caida", seed=7, enable_imu=True).run(
+            imu_plan={T_EVENTO + 0.5: impacto(T_EVENTO + 0.5, 0)},
+            imu_still_override=(False, 4.0))
+        # Hubo candidato baseline en algun momento:
+        self.assertTrue(any(d["baseline"]["state"] == CANDIDATE
+                            for (_, d) in e.decisiones))
+        # El advisory se cancelo por el movimiento:
+        self.assertEqual(e.estado_en(30)["imu"]["advisory"], ADV_CANCELED)
+        # Pero el baseline confirma igualmente (sus puertas UWB mandan):
+        d = e.estado_en(30)
+        self.assertEqual(d["baseline"]["state"], CONFIRMED)
+        self.assertEqual(d["state"], CONFIRMED)
+        # Y el advisory NUNCA infirio una caida:
+        self.assertTrue(all(dd["imu"]["fall"] == FALL_NOT_INFERRED
+                            for (_, dd) in e.decisiones))
+
+    def test_movimiento_imu_solo_no_abre_ni_cierra_baseline(self):
+        """Sin caida UWB: ruido IMU (impacto + movimiento) no crea ni destruye
+        nada en el baseline."""
+        e = Escenario("sentarse", seed=5, enable_imu=True).run(
+            imu_plan={T_EVENTO: impacto(T_EVENTO, 0)},
+            imu_still_override=(False, 4.0))
+        self.assertEqual(e.estado_en(30)["baseline"]["state"], NORMAL)
+        self.assertEqual(e.f.baseline.stats["candidates"], 0)
+
+    # ---- Carril advisory -------------------------------------------------
+
+    def test_advisory_acompana_sin_reemplazar_al_baseline(self):
+        # Con IMU habilitado, el advisory aparece (impacto) Y el baseline
+        # abre su propio candidato de forma independiente. NO se afirma
+        # orden ni latencia: en este mundo sintetico la z es cruda (sin el
+        # lag del Kalman del firmware [medido emu ~0.71 s]), asi que que el
+        # advisory llegue "antes" no es demostrable sin hardware.
+        e = Escenario("caida", seed=7, enable_imu=True).run(
+            imu_plan={T_EVENTO + 0.5: impacto(T_EVENTO + 0.5, 0)})
+        t_adv = min(tt for tt, d in e.decisiones
+                    if d["imu"]["advisory"] == ADV_CANDIDATE)
+        t_base = min(tt for tt, d in e.decisiones
+                     if d["baseline"]["state"] != NORMAL)
+        self.assertGreaterEqual(t_adv, T_EVENTO)
+        self.assertLessEqual(t_adv, t_base + 1.0)  # misma ventana de evento
+        self.assertEqual(e.estado_en(30)["baseline"]["state"], CONFIRMED)
+
+    def test_desactivado_por_defecto_ignora_mensajes(self):
+        """enable_imu por defecto (False): llegan impactos y features, y la
+        decision es IDENTICA a no tener IMU: advisory none, NOT_INFERRED."""
+        e = Escenario("caida", seed=42).run(  # enable_imu no se pasa
+            imu_plan={T_EVENTO + 0.5: impacto(T_EVENTO + 0.5, 0)})
+        d = e.estado_en(30)
+        self.assertFalse(d["imu"]["enabled"])
+        self.assertEqual(d["imu"]["advisory"], ADV_NONE)
+        self.assertEqual(d["imu"]["fall"], FALL_NOT_INFERRED)
+        self.assertEqual(d["baseline"]["state"], CONFIRMED)
+        ref = Escenario("caida", seed=42, enable_imu=False).run()
+        self.assertEqual(e.trayectoria_baseline(), ref.trayectoria_baseline())
+
+    def test_imu_perdido_no_afecta_al_baseline(self):
+        e = Escenario("caida", seed=11, enable_imu=True).run(
+            imu_plan={T_EVENTO + 0.5: impacto(T_EVENTO + 0.5, 0)},
             imu_gap=(T_EVENTO + 2.0, 100.0))
         d = e.estado_en(30)
-        self.assertEqual(d["mode"], MODO_IMU_PERDIDO)
-        self.assertEqual(d["state"], CONFIRMED)
+        self.assertEqual(d["imu"]["mode"], MODO_IMU_PERDIDO)
+        self.assertEqual(d["baseline"]["state"], CONFIRMED)
+        ref = Escenario("caida", seed=11, enable_imu=False).run()
+        self.assertEqual(e.trayectoria_baseline(), ref.trayectoria_baseline())
 
-    def test_deriva_bias_no_mata_impacto(self):
-        f = FusionIMUUWB()
+    def test_deriva_bias_no_mata_impacto_ni_toca_baseline(self):
+        f = FusionIMUUWB(enable_imu=True)
         t = 0.0
-        # 12 ventanas quietas con deriva de bias -> bias_suspect
         for i in range(12):
             f.monitor.ingest_payload(features(
                 t, i + 1, still=True, mean_m=G_NOMINAL + 0.5 * i), t)
             t += 1.0
         self.assertEqual(f.monitor.mode(t), MODO_IMU_BIAS)
-        # Impacto sin caida libre previa (el bias impide medirla): entra
-        # igualmente por el pico.
         f.monitor.ingest_payload(impacto(t, 100, peak=40.0, ffb=0), t)
         d = f.tick(t)
-        self.assertEqual(d["state"], CANDIDATE)
-        self.assertTrue(d["bias_suspect"])
-        # La quietud (varianza) sigue confirmando aun con bias.
-        for i in range(3):
-            t += 1.0
-            f.monitor.ingest_payload(features(
-                t, 101 + i, still=True, mean_m=G_NOMINAL + 5.5), t)
-            d = f.tick(t)
-        self.assertEqual(d["state"], CONFIRMED)
+        self.assertEqual(d["imu"]["advisory"], ADV_CANDIDATE)
+        self.assertTrue(d["imu"]["bias_suspect"])
+        self.assertEqual(d["imu"]["fall"], FALL_NOT_INFERRED)
+        self.assertEqual(d["baseline"]["state"], NORMAL)  # intocable
 
-    def test_basura_nunca_abre_candidato(self):
-        f = FusionIMUUWB()
+    def test_basura_nunca_cambia_estado(self):
+        f = FusionIMUUWB(enable_imu=True)
         t = 25.0
         for i, basura in enumerate(["{roto", '{"type":"x"}', "[1,2]",
                                      '{"type":"imu_event"}', "null"]):
             ok, why = f.monitor.ingest_payload(basura, t + i)
             self.assertFalse(ok)
         d = f.tick(t + 5)
-        self.assertEqual(d["state"], NORMAL)
-        self.assertEqual(f.monitor.invalid_payloads, 5)
+        self.assertEqual(d["baseline"]["state"], NORMAL)
+        self.assertEqual(d["imu"]["advisory"], ADV_NONE)
+        self.assertEqual(d["imu"]["invalid_payloads"], 5)
 
     def test_decision_serializable_json(self):
         import json
-        e = Escenario("caida").run(imu_plan={
+        e = Escenario("caida", enable_imu=True).run(imu_plan={
             int(T_EVENTO) + 1: impacto(T_EVENTO + 0.5, 0)})
         json.dumps(e.estado_en(30))  # no debe lanzar
 

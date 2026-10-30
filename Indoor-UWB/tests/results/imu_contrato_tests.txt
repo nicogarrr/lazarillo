@@ -1,0 +1,49 @@
+test_ausencia_total_es_uwb_only (__main__.TestMonitor) ... ok
+test_deriva_bias_marca_y_recupera (__main__.TestMonitor) ... ok
+test_eventos_recientes_acotados_por_edad (__main__.TestMonitor) ... ok
+test_features_frescas_dan_imu_ok (__main__.TestMonitor) ... ok
+test_invalidos_nunca_cambian_estado (__main__.TestMonitor) ... ok
+test_movimiento_no_alimenta_bias (__main__.TestMonitor) ... ok
+test_perdida_por_timeout (__main__.TestMonitor) ... ok
+test_reboot_no_es_perdida (__main__.TestMonitor) ... ok
+test_bool_no_es_numero (__main__.TestValidador) ... ok
+test_campos_desconocidos_se_ignoran (__main__.TestValidador) ... ok
+test_evento_bien_formado (__main__.TestValidador) ... ok
+test_features_bien_formado (__main__.TestValidador) ... ok
+test_features_desde_str_json (__main__.TestValidador) ... ok
+test_free_fall_mayor_que_ventana (__main__.TestValidador) ... ok
+test_giroscopo_opcional (__main__.TestValidador) ... ok
+test_impact_null_legitimo (__main__.TestValidador) ... ok
+test_json_roto_y_tipos (__main__.TestValidador) ... ok
+test_no_finitos_se_rechazan (__main__.TestValidador) ... ok
+test_null_donde_no_se_admite (__main__.TestValidador) ... ok
+test_units_incorrectas_se_rechazan (__main__.TestValidador) ... ok
+test_utc_sincronizado (__main__.TestValidador) ... ok
+test_version_desconocida_se_rechaza (__main__.TestValidador) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.001s
+
+OK
+
+test_advisory_acompana_sin_reemplazar_al_baseline (__main__.TestFusionEscenarios) ... ok
+test_basura_nunca_cambia_estado (__main__.TestFusionEscenarios) ... ok
+test_caida_sin_imu_baseline_confirma (__main__.TestFusionEscenarios) ... ok
+test_cancelacion_advisory_no_toca_candidato_baseline (__main__.TestFusionEscenarios)
+Candidato baseline ABIERTO y luego movimiento IMU: el advisory se ... ok
+test_decision_serializable_json (__main__.TestFusionEscenarios) ... ok
+test_deriva_bias_no_mata_impacto_ni_toca_baseline (__main__.TestFusionEscenarios) ... ok
+test_desactivado_por_defecto_ignora_mensajes (__main__.TestFusionEscenarios)
+enable_imu por defecto (False): llegan impactos y features, y la ... ok
+test_imu_perdido_no_afecta_al_baseline (__main__.TestFusionEscenarios) ... ok
+test_invariante_baseline_identico_con_y_sin_imu (__main__.TestFusionEscenarios)
+Misma semilla, misma entrada UWB: la trayectoria de estados del ... ok
+test_movimiento_imu_solo_no_abre_ni_cierra_baseline (__main__.TestFusionEscenarios)
+Sin caida UWB: ruido IMU (impacto + movimiento) no crea ni destruye ... ok
+test_sentarse_no_dispara (__main__.TestFusionEscenarios) ... ok
+test_tag_soltado_prioriza_no_suprime (__main__.TestFusionEscenarios) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.080s
+
+OK

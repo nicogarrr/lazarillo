@@ -1,30 +1,32 @@
 #!/usr/bin/env python3
-"""Fusion IMU (opcional) + posicion UWB + inmovilidad/estancia (Lazarillo).
+"""Fusion IMU (opcional, experimental) + baseline UWB independiente.
 
-Capa de decision del contrato IMU: combina
-  1. candidatos UWB (misma regla que tests/host/emu/fall_detect.py:
-     vz < -0.65 m/s en 1 s con caida en z > 0.55 m [medido emu lote 36/48e]),
-  2. eventos/estado IMU (impacto, quietud) via ImuMonitor del contrato,
-  3. posicion UWB (estancia: habitacion asignada para la confirmacion CSI;
-     inmovilidad: quietud xy / flag still).
+AUDIT INVARIANT (PR #171): el baseline UWB es INDEPENDIENTE y NO SUPRIMIBLE
+por el IMU. Dos carriles con escritura unidireccional:
 
-MODOS (degradacion limpia, el IMU es opcional):
-  - uwb_only / imu_lost: decision IDENTICA al detector UWB-only de
-    fall_detect.py (baseline). La ausencia de IMU nunca es un error.
-  - imu_ok: impacto IMU abre candidato al instante; la quietud IMU (still
-    1.5 s [sim lote 32: regla candidata de imu_fall_rules_sim.py])
-    confirma; el movimiento IMU cancela (deporte, se levanto, lo manipulan).
-  - imu_bias_suspect: se ignora la caida libre previa y se acepta el pico
-    de impacto solo; la quietud sigue usable (la varianza no la desplaza
-    un bias constante).
+  CARRIL BASELINE (siempre activo, autoridad de la decision):
+    Porta la regla vigente del repo (tests/host/emu/fall_detect.py):
+    vz < -0.65 m/s en 1 s con caida en z > 0.55 m [medido emu lotes 36/48e],
+    confirmacion por z posterior < 0.35 m y quietud xy < 0.30 m [medido emu].
+    NINGUNA entrada IMU (impacto, movimiento, perdida, basura, bias) toca
+    el estado de este carril. Sin IMU el sistema es EXACTAMENTE este carril.
 
-NADA de esto afirma precision real: los escenarios de los tests son
-[SIMULADO PARAMETRICO] y los umbrales vienen del banco del repo
-[medido emu] / [sim calibrado], como se cita en cada constante.
+  CARRIL IMU (experimental, DESACTIVADO por defecto: enable_imu=False):
+    Solo aporta pistas de prioridad (advisory): un impacto temprano o
+    quietud/movimiento tras el. NUNCA emite veredicto de caida:
+    `imu.fall` es siempre "NOT_INFERRED" (la arquitectura aprobada reserva
+    la alarma al baseline UWB + priorizacion CSI; ver docs/ARQUITECTURA_FUSION.md).
+    El movimiento IMU cancela SOLO su propio advisory; jamas un candidato
+    del baseline. Con enable_imu=False el carril es inerte aunque lleguen
+    mensajes IMU.
 
-Estancia: la capa CSI (modules/csi) confirma respiracion EN la habitacion
-del tag; para eso la decision lleva `room_id` (via room_resolver inyectado)
-y la edad del fix usado, para que el CSI decida si la asignacion es fresca.
+CSI: la presencia/priorizacion CSI es ADVISORY (prioriza, nunca suprime
+[medido real lotes 37/43]). Este modulo NO implementa ni afirma
+"respiracion confirmada por habitacion": `room_id` es solo una pista
+(hint) con la edad del fix, para que quien consuma decida.
+
+Nada aqui afirma precision real: [CONTRATO] + [SIMULADO PARAMETRICO];
+umbrales citados del banco del repo. Stdlib only (stack 0 EUR).
 """
 import math
 
@@ -40,70 +42,45 @@ STILL_XY_M = 0.30    # m, excursion xy en la ventana posterior
 POST_WIN_S = (1.5, 5.0)
 WARMUP_S = 15.0      # igual que el baseline: ignorar el arranque
 
-# --- Umbrales IMU [sim calibrado lote 32: regla candidata]
-IMPACT_TH_MS2 = 22.0        # pico |a| minimo del evento (bias: el unico criterio)
-STILL_CONFIRM_S = 1.5       # quietud IMU para confirmar
-STILL_SD_TH_MS2 = 2.0       # sd(|a|) "quieto" (referencia; still ya viene del tag)
-EVENT_MAX_AGE_S = 5.0       # un impacto mas viejo no abre candidato nuevo
+# --- Umbrales del advisory IMU [sim calibrado lote 32]
+IMPACT_TH_MS2 = 22.0        # pico |a| minimo del evento
+EVENT_MAX_AGE_S = 5.0       # un impacto mas viejo no abre advisory nuevo
 
 # --- Heuristico tag suelto [medido emu lote 37b]: z_post < 0.10 m =>
-# "probable tag suelto", baja prioridad. NUNCA suprime: solo prioriza.
+# baja prioridad. NUNCA suprime.
 Z_TAG_SUELTO = 0.10
 
-# Estados de la decision
+# Estados del baseline (autoridad)
 NORMAL = "normal"
 CANDIDATE = "candidate"
 CONFIRMED = "confirmed_down"
-CANCELED = "canceled"
+
+# Valores del advisory IMU (NUNCA un veredicto de caida)
+ADV_NONE = "none"
+ADV_CANDIDATE = "candidate_advisory"
+ADV_CANCELED = "canceled"
+FALL_NOT_INFERRED = "NOT_INFERRED"
 
 
-class FusionIMUUWB(object):
-    """Una instancia por tag. Se alimenta de status UWB y de un ImuMonitor
-    (que a su vez recibe los mensajes del topic IMU ya parseados).
-
-    Uso:
-        f = FusionIMUUWB(room_resolver=lambda x, y, z: "salon")
-        mon = ImuMonitor()
-        ... mon.ingest_payload(payload, t)  # del topic uwb/tag/1/imu
-        d = f.update_uwb(status, t)         # del topic uwb/tag/1/status
-        d = f.tick(t)                       # decision actual
-    """
+class _UwbBaseline(object):
+    """Carril baseline UWB-only. Autonomo: ninguna entrada IMU puede
+    escribir aqui (invariante auditado por test_imu_fusion.py)."""
 
     def __init__(self, room_resolver=None):
-        self.monitor = ImuMonitor()
         self.room_resolver = room_resolver
         self.z_hist = []          # (t_s, x, y, z) de fixes frescos
-        self._processed_events = set()  # t de eventos IMU ya consumidos
         self.state = NORMAL
-        self.candidate = None     # dict con t, sources, pos, room...
-        self.last_decision = None
-        self.stats = {
-            "candidates_uwb": 0,
-            "candidates_imu": 0,
-            "confirmed": 0,
-            "canceled": 0,
-        }
+        self.candidate = None     # dict t_open, pos, room, tag_suspect
+        self.stats = {"candidates": 0, "confirmed": 0, "canceled": 0}
 
-    # -- entrada UWB ------------------------------------------------------
-    def update_uwb(self, status, now_s):
-        """status: dict ya validado al estilo del collector (position x/y/z,
-        fix_valid, fix_age_ms). Devuelve la decision tras integrarlo."""
-        pos = status.get("position") or {}
-        x, y, z = pos.get("x"), pos.get("y"), pos.get("z")
-        fix_valid = status.get("fix_valid", True)
-        nums = [v for v in (x, y, z)
-                if isinstance(v, (int, float)) and not isinstance(v, bool)
-                and math.isfinite(v)]
-        if fix_valid and len(nums) == 3:
-            self.z_hist.append((now_s, float(x), float(y), float(z)))
-            # acotar historial a lo que miran las ventanas (12 s sobra)
-            cutoff = now_s - 12.0
-            self.z_hist = [p for p in self.z_hist if p[0] >= cutoff]
-            self._maybe_uwb_candidate(now_s)
-        return self.tick(now_s)
+    def update(self, x, y, z, now_s):
+        self.z_hist.append((now_s, x, y, z))
+        cutoff = now_s - 12.0
+        self.z_hist = [p for p in self.z_hist if p[0] >= cutoff]
+        self._maybe_candidate(now_s)
+        self._evolve(now_s)
 
-    # -- deteccion UWB (baseline del repo) ---------------------------------
-    def _maybe_uwb_candidate(self, now_s):
+    def _maybe_candidate(self, now_s):
         if self.state != NORMAL:
             return
         f = [p for p in self.z_hist if p[0] > WARMUP_S]
@@ -118,136 +95,133 @@ class FusionIMUUWB(object):
         vz = (f[i][3] - f[j][3]) / (f[i][0] - f[j][0])
         drop = f[j][3] - f[i][3]
         if vz < VZ_TH and drop > DROP_TH:
-            self._open_candidate(now_s, "uwb_vz")
-            self.stats["candidates_uwb"] += 1
-
-    # -- apertura/cierre de candidatos --------------------------------------
-    def _open_candidate(self, now_s, source):
-        pos = self.z_hist[-1] if self.z_hist else None
-        room = None
-        if pos is not None and self.room_resolver is not None:
-            room = self.room_resolver(pos[1], pos[2], pos[3])
-        if self.state == NORMAL:
+            pos = f[i]
+            room = None
+            if self.room_resolver is not None:
+                room = self.room_resolver(pos[1], pos[2], pos[3])
             self.state = CANDIDATE
-            self.candidate = {
-                "t_open": now_s,
-                "sources": [source],
-                "pos": pos,
-                "room_id": room,
-                "room_fix_age_s": 0.0 if pos is not None else None,
-                "tag_suspect": False,
-                "still_since": None,
-                "confirmed_at": None,
-            }
-        elif source not in self.candidate["sources"]:
-            self.candidate["sources"].append(source)
+            self.candidate = {"t_open": now_s, "pos": pos, "room_id": room,
+                              "tag_suspect": False}
+            self.stats["candidates"] += 1
 
-    def _close(self, now_s, new_state):
-        if self.state == CANDIDATE:
-            if new_state == CONFIRMED:
-                self.stats["confirmed"] += 1
-                self.candidate["confirmed_at"] = now_s
-            elif new_state == CANCELED:
-                self.stats["canceled"] += 1
-                self.state = NORMAL
-                self.candidate = None
-                return
-        self.state = new_state
-
-    # -- decision -----------------------------------------------------------
-    def tick(self, now_s):
-        """Avanza la maquina de estados con lo que hay ahora. Devuelve el
-        dict de decision (siempre JSON-serializable)."""
-        mon = self.monitor
-        mode = mon.mode(now_s)
-        imu_present = mode in (MODO_IMU_OK, MODO_IMU_BIAS)
-
-        # 1) Eventos de impacto recientes abren candidato (salvo uwb_only).
-        #    Cada evento se consume UNA vez: sin esto, tras cancelar por
-        #    movimiento, el mismo impacto (aun "reciente") reabriria el
-        #    candidato en cada tick durante EVENT_MAX_AGE_S.
-        if mode != MODO_UWB_ONLY:
-            for t_ev, peak, ffb in mon.recent_events(now_s, EVENT_MAX_AGE_S):
-                if peak < IMPACT_TH_MS2 or t_ev in self._processed_events:
-                    continue
-                # En bias_suspect la caida libre previa no es fiable:
-                # entra SOLO el pico (ffb se ignora como puerta).
-                if self.state == NORMAL:
-                    self._open_candidate(t_ev, "imu_impact")
-                    self.stats["candidates_imu"] += 1
-                    self._processed_events.add(t_ev)
-                    break
-                if self.state == CANDIDATE                         and "imu_impact" not in self.candidate["sources"]:
-                    self.candidate["sources"].append("imu_impact")
-                    self._processed_events.add(t_ev)
-                    break
-
-        # 2) Evolucion del candidato.
+    def _evolve(self, now_s):
         if self.state == CANDIDATE and self.candidate is not None:
             c = self.candidate
-            if imu_present:
-                # Quietud IMU: still sostenido STILL_CONFIRM_S confirma.
-                if mon.last_still:
-                    if c["still_since"] is None:
-                        c["still_since"] = now_s
-                    elif now_s - c["still_since"] >= STILL_CONFIRM_S:
-                        self._aplicar_heuristico_tag_suelto(now_s)
-                        self._close(now_s, CONFIRMED)
-                else:
-                    # Movimiento tras el impacto: se levanto / deporte /
-                    # manipulacion del tag. Cancela si aun no confirmo.
-                    if now_s - c["t_open"] < STILL_CONFIRM_S + POST_WIN_S[1]:
-                        self._close(now_s, CANCELED)
-            else:
-                # Sin IMU: puertas UWB del baseline (z baja + quietud xy).
-                post = [p for p in self.z_hist
-                        if c["t_open"] + POST_WIN_S[0] < p[0]
-                        < c["t_open"] + POST_WIN_S[1]]
-                if len(post) >= 3:
-                    zp = sorted(p[3] for p in post)[len(post) // 2]
-                    dx = max(p[1] for p in post) - min(p[1] for p in post)
-                    dy = max(p[2] for p in post) - min(p[2] for p in post)
-                    if zp < Z_LOW and dx < STILL_XY_M and dy < STILL_XY_M:
-                        if zp < Z_TAG_SUELTO:
-                            c["tag_suspect"] = True
-                        self._close(now_s, CONFIRMED)
-                    elif now_s > c["t_open"] + POST_WIN_S[1]:
-                        self._close(now_s, CANCELED)
-                elif now_s > c["t_open"] + POST_WIN_S[1] + 2.0:
-                    # Ni siquiera hay fixes para juzgar: no acumular.
-                    self._close(now_s, CANCELED)
-
-        # 3) Salir de confirmed: movimiento IMU sostenido o z recuperada.
-        if self.state == CONFIRMED:
-            if imu_present and mon.last_still is False:
-                pass  # un solo flag en movimiento no basta; ver tests
+            post = [p for p in self.z_hist
+                    if c["t_open"] + POST_WIN_S[0] < p[0]
+                    < c["t_open"] + POST_WIN_S[1]]
+            if len(post) >= 3:
+                zp = sorted(p[3] for p in post)[len(post) // 2]
+                dx = max(p[1] for p in post) - min(p[1] for p in post)
+                dy = max(p[2] for p in post) - min(p[2] for p in post)
+                if zp < Z_LOW and dx < STILL_XY_M and dy < STILL_XY_M:
+                    if zp < Z_TAG_SUELTO:
+                        c["tag_suspect"] = True
+                    self.state = CONFIRMED
+                    self.stats["confirmed"] += 1
+                elif now_s > c["t_open"] + POST_WIN_S[1]:
+                    self.state = NORMAL
+                    self.candidate = None
+                    self.stats["canceled"] += 1
+            elif now_s > c["t_open"] + POST_WIN_S[1] + 2.0:
+                # Ni siquiera hay fixes para juzgar: no acumular.
+                self.state = NORMAL
+                self.candidate = None
+                self.stats["canceled"] += 1
+        elif self.state == CONFIRMED:
+            # z recuperada: la persona se levanto.
             if self.z_hist and self.z_hist[-1][3] > Z_LOW + 0.4:
                 self.state = NORMAL
                 self.candidate = None
 
-        decision = {
-            "state": self.state,
-            "mode": mode,
-            "sources": list(self.candidate["sources"])
-                       if self.candidate else [],
-            "room_id": self.candidate.get("room_id")
-                       if self.candidate else None,
-            "room_fix_age_s": self.candidate.get("room_fix_age_s")
-                              if self.candidate else None,
-            "tag_suspect": self.candidate.get("tag_suspect")
-                           if self.candidate else False,
-            "bias_suspect": mon.bias_suspect,
-            "imu_lost_msgs": mon.lost_msgs,
-            "imu_reboots": mon.reboots,
+
+class FusionIMUUWB(object):
+    """Una instancia por tag. Entradas: status UWB y mensajes del topic IMU
+    (via self.monitor). Salida: decision JSON-serializable en `tick`.
+
+    La autoridad de la decision es SIEMPRE el baseline UWB. El carril IMU
+    (experimental, desactivado por defecto) solo anade `imu.advisory` de
+    prioridad; `imu.fall` es NOT_INFERRED en toda decision.
+
+        f = FusionIMUUWB(room_resolver=..., enable_imu=False)  # default
+        f.monitor.ingest_payload(payload, t)   # topic uwb/tag/1/imu
+        d = f.update_uwb(status, t)            # topic uwb/tag/1/status
+    """
+
+    def __init__(self, room_resolver=None, enable_imu=False):
+        self.baseline = _UwbBaseline(room_resolver)
+        self.monitor = ImuMonitor()
+        self.enable_imu = bool(enable_imu)
+        self._advisory = ADV_NONE
+        self._advisory_t = None
+        self._processed_events = set()  # cada evento se consume UNA vez
+
+    # -- entrada UWB: SOLO alimenta el baseline -----------------------------
+    def update_uwb(self, status, now_s):
+        pos = status.get("position") or {}
+        x, y, z = pos.get("x"), pos.get("y"), pos.get("z")
+        fix_valid = status.get("fix_valid", True)
+        nums = [v for v in (x, y, z)
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+                and math.isfinite(v)]
+        if fix_valid and len(nums) == 3:
+            self.baseline.update(float(x), float(y), float(z), now_s)
+        return self.tick(now_s)
+
+    # -- carril advisory IMU (experimental) ----------------------------------
+    def _tick_advisory(self, now_s):
+        """Lee el monitor y actualiza SOLO el advisory. Escribe nada en el
+        baseline. Con enable_imu=False es inerte aunque lleguen mensajes."""
+        if not self.enable_imu:
+            return
+        mode = self.monitor.mode(now_s)
+        if mode == MODO_UWB_ONLY:
+            return
+        # Un impacto reciente abre advisory (en bias solo cuenta el pico).
+        for t_ev, peak, ffb in self.monitor.recent_events(now_s,
+                                                          EVENT_MAX_AGE_S):
+            if peak < IMPACT_TH_MS2 or t_ev in self._processed_events:
+                continue
+            self._processed_events.add(t_ev)
+            self._advisory = ADV_CANDIDATE
+            self._advisory_t = t_ev
+            break
+        # Movimiento tras el advisory: cancela el ADVISORY (nunca el
+        # baseline; este sigue su propio curso con sus puertas UWB).
+        if self._advisory == ADV_CANDIDATE \
+                and self.monitor.last_still is False:
+            self._advisory = ADV_CANCELED
+
+    # -- decision -------------------------------------------------------------
+    def tick(self, now_s):
+        self._tick_advisory(now_s)
+        b = self.baseline
+        c = b.candidate
+        mode = self.monitor.mode(now_s) if self.enable_imu else MODO_UWB_ONLY
+        return {
+            # Autoridad: el baseline UWB, inafectable por el IMU.
+            "state": b.state,
+            "baseline": {
+                "state": b.state,
+                "t_open": c["t_open"] if c else None,
+                "tag_suspect": c["tag_suspect"] if c else False,
+            },
+            # Pista de estancia (hint con edad del fix; NO es una
+            # confirmacion CSI de nada: la presencia CSI es advisory).
+            "room_id": c.get("room_id") if c else None,
+            "room_fix_age_s": 0.0 if c else None,
+            "tag_suspect": c["tag_suspect"] if c else False,
+            # Carril IMU experimental: advisory de prioridad, nunca veredicto.
+            "imu": {
+                "enabled": self.enable_imu,
+                "fall": FALL_NOT_INFERRED,
+                "mode": mode,
+                "advisory": self._advisory,
+                "advisory_t": self._advisory_t,
+                "bias_suspect": self.monitor.bias_suspect,
+                "lost_msgs": self.monitor.lost_msgs,
+                "reboots": self.monitor.reboots,
+                "invalid_payloads": self.monitor.invalid_payloads,
+            },
             "t": now_s,
         }
-        self.last_decision = decision
-        return decision
-
-    def _aplicar_heuristico_tag_suelto(self, now_s):
-        post = [p for p in self.z_hist
-                if self.candidate["t_open"] + POST_WIN_S[0] < p[0]]
-        if post:
-            zp = sorted(p[3] for p in post)[len(post) // 2]
-            if zp < Z_TAG_SUELTO:
-                self.candidate["tag_suspect"] = True
