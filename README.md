@@ -16,12 +16,16 @@ Los historiales de origen se conservan. Desde la importación se han añadido co
 
 ## Estado de validación (2026-10-30)
 
-- Banco local hasta `6eb623bd` (PR #117): host, web y `run_all.sh` pasan. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
+- Banco local hasta `af9606c7` (PR #134): host, web y `run_all.sh` pasan. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
 - También se compilan y enlazan tag y anchor para ESP32 WROVER con core 2.0.17 y el script de toolchain fijada. Compilar no verifica SPI, coexistencia WiFi/UWB, radio ni comportamiento eléctrico y temporal de las placas.
 - GitHub Actions tiene trabajos pendientes a fecha de esta revisión. Estos resultados son del banco local, no una afirmación de CI remota verde. El workflow ejecuta host, web, replay completo, Rust y compilación ESP32.
 - El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura. La versión de filtros de las capturas históricas no está identificada.
 - Los escenarios de radio, caídas y fusión del emulador son simulados, incluso cuando el ruido o la cadencia proceden de CSV reales. No son sensibilidad clínica ni precisión de una instalación real. La exploración pública ShimFall tampoco valida el detector ni su transferencia a personas mayores.
 - No hay una medida global de fidelidad del 95 % frente a hardware. La z, RSSI absoluto y la fusión siguen necesitando verdad-terreno y capturas nuevas con geometría y revisión del chip conocidas.
+- El emulador separa RMARKER de entrega al final del airtime. Los informes de cadencia muestran también los checks que fallan a tasas bajas; no prueban colisiones multitag ni capacidad de una ranura de 16 ms.
+- La sensibilidad a 30 semillas del detector vigente está en `Indoor-UWB/tests/results/fall_current_30seed_stress.txt`: slowfall 25/30 en el perfil hipotético S8, cola hasta 23.31 s; incluso fall alcanza 13.95 s en una semilla. S8 no es una captura de vivienda. No se han aplicado FDE, cambio del gate RSSI ni regla intermedia al firmware.
+- CSI: la recuperación de amplitud tras calibrar con ocupación se compara ON/OFF en sintético (400/400 frente a 0/400). La confirmación de banda y amplitud son diagnósticos, no sustituyen la presencia publicada ni validan caídas. La suite CSI completa sigue bloqueada por `release_bins/c6-onboarding/version.txt` y la cabecera cJSON de config_recovery; los targets individuales no equivalen a una suite completa verde.
+- El driver incluye sentinel para PAC=0, máscara XTAL de 6 bits y escritura explícita de TX_FCTRL. La escala absoluta de RSSI dependiente de revisión del chip sigue pendiente de verificación con hardware.
 - El rediseño de interfaz está en revisión separada y no forma parte de esta línea base. No hay un sistema de alarma de caídas validado ni llamadas de emergencia.
 
 Detalles: [resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md), [límites del túnel](Indoor-UWB/docs/FIDELIDAD_TUNEL.md) y [banco de pruebas](Indoor-UWB/tests/README.md).
@@ -31,7 +35,7 @@ Detalles: [resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md), [lím
 Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hace falta inicializar los submódulos de RuView.
 
 ```bash
-python3 -m pip install numpy pandas scipy scikit-learn matplotlib
+python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
 git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git /tmp/lazarillo-arduinojson
 export ARDUINOJSON_SRC=/tmp/lazarillo-arduinojson/src
 cd Indoor-UWB/tests
