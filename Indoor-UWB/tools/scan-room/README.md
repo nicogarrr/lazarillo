@@ -72,3 +72,17 @@ baselines, and separate anchor heights. A single baseline cannot correct drift
 across a large court. iPhone scan accuracy/coverage remains untested. Do not infer
 anchor coordinates from appearance alone. Anchor IDs/antenna centers require
 physical identification or markers and independent measurements.
+
+## Tanda: top view, quality, court
+Top view is an interactive perspective camera looking down, not a surveyed
+orthophoto. Floor picking remains explicit. Quality checks use heuristic
+minimum pair separation0.1m, XY triangle area0.05m² and height diversity0.2m.
+They flag coincident/collinear/weak-height arrangements; absence of warnings
+is NOT good GDOP, precision or coverage proof. Needs solver-based evaluation
+and independent physical measurements. Export includes quality warnings.
+
+Court button creates a rectangle with user-declared dimensions, defaults20x10
+are synthetic, not regulatory. It clears anchor registration. Perimeter is
+COURT_BOUNDARY_NOT_RF_WALL in JSON and must NEVER be treated as an RF wall.
+Scan registration to this court still needs ground control and checks; button
+does not align the real scan, identify court corners or erase scan distortion.
