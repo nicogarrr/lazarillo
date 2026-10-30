@@ -19,7 +19,7 @@ from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import WhiteKernel, Matern
 import warnings
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from clean_rows import drop_unmeasured_rows, gap_report
+from clean_rows import drop_unmeasured_rows, gap_report, kalman_filter_series, lerp_between
 
 class KalmanPositionFilter:
     """
@@ -424,7 +424,10 @@ class UWBHexagonReplaySystem:
         end_ms = timestamps_ms[-1]
         full_timeline = np.arange(start_ms, end_ms + fluid_step_ms, fluid_step_ms)
         
-        positions = self.original_df[['x', 'y']].values
+        positions = self.original_df[['x', 'y']].values.astype(float)
+        if self.use_kalman_filter and self.kalman_filter is not None:
+            # una vez por muestra medida, con dt real (no por frame de salida)
+            positions = kalman_filter_series(self.kalman_filter, positions, timestamps_ms)
         interpolated_positions = []
         
         for target_ms in full_timeline:
@@ -437,12 +440,9 @@ class UWBHexagonReplaySystem:
                 closest_idx = idx
             
             if abs(timestamps_ms[closest_idx] - target_ms) <= self.interpolation_threshold:
-                pos = positions[closest_idx]
-                
-                if self.use_kalman_filter and self.kalman_filter is not None:
-                    dt = self.animation_step_ms / 1000.0
-                    pos = self.kalman_filter.process(pos, dt)
-                
+                # lineal entre las dos muestras vecinas: sin escalones a la tasa de muestreo
+                lp = lerp_between(timestamps_ms, positions, target_ms, 2 * self.interpolation_threshold)
+                pos = lp if lp is not None else positions[closest_idx]
                 interpolated_positions.append(pos)
                 
             else:
@@ -1168,13 +1168,9 @@ class UWBHexagonReplaySystem:
                     measurement_noise=0.1
                 )
                 
-                # Reapply Kalman to existing positions
-                dt = self.animation_step_ms / 1000.0
-                for i in range(len(self.df)):
-                    pos = [self.df.iloc[i]['x'], self.df.iloc[i]['y']]
-                    filtered_pos = self.kalman_filter.process(pos, dt)
-                    self.df.iloc[i, self.df.columns.get_loc('x')] = filtered_pos[0]
-                    self.df.iloc[i, self.df.columns.get_loc('y')] = filtered_pos[1]
+                # El filtro se aplica una vez por muestra medida dentro del pipeline:
+                # rehacer el pipeline completo (antes se re-filtraba el df ya filtrado).
+                self.apply_advanced_filtering()
         else:
             # If Kalman is deactivated, we need original data - full reload
             self.apply_advanced_filtering()
