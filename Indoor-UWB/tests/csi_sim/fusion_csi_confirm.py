@@ -243,5 +243,144 @@ for hz in (50, 20, 10):
         else:
             check(f"J vacia {hz} pkt/s: confirmada <=10%", disc <= 0.1 * N, f"{disc}/{N}")
 
+print("== K. Negativos duros de la confirmacion amplitud/banda (lote 54) ==")
+# SOLO SIM. Espejo del test de firmware test_amp_hard_negatives.c (misma
+# fisica debil, mismo ruido relativo). Negativos mas duros que el ventilador
+# de G/J: mascota (ritmo justo encima de la banda 0.15-0.45 Hz), rafagas de
+# paseo, persona estatica FUERA del trayecto y cambios de geometria. Como en
+# J: "confirmada" = presencia(amplitud) AND snr_banda > 5. En la fusion el
+# CSI solo PRIORIZA: estos checks acotan falsas confirmaciones, nada se
+# suprime. Sin validar con datos reales (misma salvedad que la seccion J).
+def pet_path(rate_hz, depth_mm, dist=1.5, seed=0):
+    # Mascota: reflector pequeno con respiracion mas rapida y superficial
+    # que la humana (gato ~0.5 Hz / perrito ~0.7 Hz vs banda humana 0.15-0.45).
+    r = np.random.default_rng(seed)
+    g = 0.10 * (2.0 / dist) ** 2 if dist > 2 else 0.10
+    return Path(g, dist / 3e8, disp_fn=breathing_disp(rate_hz, depth_mm, rng=r))
+
+def offpath_person_path(seed=0):
+    # Persona estatica respirando 7 mm a 0.25 Hz pero FUERA del trayecto
+    # del enlace: acoplo debil (x0.16 de ganancia, equivalente ~5 m LOS).
+    r = np.random.default_rng(seed)
+    return Path(0.10 * 0.16, 5.0 / 3e8, disp_fn=breathing_disp(0.25, 7.0, rng=r))
+
+def walk_bursts_disp(seed=0, speed=0.3, on_s=3.0, cycle_s=10.0, jitter=False):
+    # Rafagas: ~3 s caminando cada ~10 s, quieto donde paro el resto.
+    # jitter=True: duraciones de ciclo aleatorias 7-14 s (mascota real no
+    # patrulla con periodo exacto); jitter=False: periodo exacto (caso
+    # patologico: los ARMONICOS del ciclo de 0.1 Hz caen en 0.2/0.3/0.4 Hz,
+    # dentro de la banda respiratoria).
+    r = np.random.default_rng(seed)
+    ph = r.uniform(0, 2 * np.pi)
+    if not jitter:
+        def f(t):
+            c = t % cycle_s
+            if c < on_s:
+                return speed * c + 0.030 * np.sin(2 * np.pi * 1.8 * c + ph)
+            return speed * on_s
+        return f
+    starts = []
+    t0 = 0.0
+    while t0 < 60.0:
+        starts.append(t0)
+        t0 += r.uniform(7.0, 14.0)
+    def g(t):
+        base = 0.0
+        for st in starts:
+            if t < st:
+                break
+            if t < st + on_s:
+                c = t - st
+                return base + speed * c + 0.030 * np.sin(2 * np.pi * 1.8 * c + ph)
+            base += speed * on_s
+        return base
+    return g
+
+def burst_path(seed=0, dist=1.5, jitter=False):
+    return Path(0.10, dist / 3e8, disp_fn=walk_bursts_disp(seed, jitter=jitter))
+
+def run_k(tag, paths_fn, pkt_hz=50, snr_db=25, n=N, seed0=100):
+    pres = disc = 0
+    snrs = []
+    for s in range(n):
+        ch = CSIChannel(base_paths() + paths_fn(s), snr_db=snr_db, seed=seed0 + s, pkt_hz=pkt_hz)
+        ts, H = ch.record(30)
+        det, _ = detect_presence(ts, H, pkt_hz=pkt_hz)
+        pres += bool(det.any())
+        f0, snr = breathing_rate(ts, H, pkt_hz=pkt_hz)
+        snrs.append(snr)
+        disc += bool(det.any()) and snr > THR_BR
+    print(f"[SIM] K {tag}: presencia {pres}/{n} | confirmada {disc}/{n} | "
+          f"snr_banda min={min(snrs):.1f} med={sorted(snrs)[n//2]:.1f} max={max(snrs):.1f}")
+    return pres, disc, snrs
+
+# K1: regresion, la persona en trayecto sigue confirmada (presencia publicada intacta)
+p, d, _ = run_k("persona 2.5 m 7mm (regresion)", lambda s: [human_path(2.5, seed=s)])
+check("K1 persona confirmada >=90%", d >= 0.9 * N, f"{d}/{N}")
+# K2: gato 0.5 Hz 2.5 mm (un vecino Goertzel por encima del borde 0.45 Hz)
+p, d, sn = run_k("gato 0.5 Hz 2.5 mm", lambda s: [pet_path(0.50, 2.5, seed=s)], seed0=600)
+check("K2 gato: confirmada <=25% (declarado, sin validar en real)", d <= 0.25 * N, f"{d}/{N}")
+# K3: perrito 0.7 Hz 2 mm
+p, d, sn = run_k("perrito 0.7 Hz 2 mm", lambda s: [pet_path(0.70, 2.0, seed=s)], seed0=700)
+check("K3 perrito: confirmada <=25%", d <= 0.25 * N, f"{d}/{N}")
+# K4: rafagas de paseo IRREGULARES (mascota): movimiento real sin
+# periodicidad respiratoria; la confirmacion no debe dispararse.
+p, d, sn = run_k("rafagas paseo irregulares 0.3 m/s", lambda s: [burst_path(seed=s, jitter=True)], seed0=800)
+check("K4 rafagas irregulares: confirmada <=25%", d <= 0.25 * N, f"{d}/{N}")
+# K4b: rafagas con periodo EXACTO de 10 s (caso patologico). HALLAZGO
+# [medido en sim, declarado]: los armonicos del ciclo de 0.1 Hz caen dentro
+# de la banda (0.2/0.3/0.4 Hz) y la confirmacion SI puede disparar (~8/20).
+# Limite del discriminante espectral, misma categoria de salvedad que el
+# ventilador de la seccion G/J: requiere datos reales antes de fiar nada.
+p, d, sn = run_k("rafagas periodo exacto 10 s (patologico)", lambda s: [burst_path(seed=s, jitter=False)], seed0=850)
+check("K4b rafagas exactas: falsa confirmacion posible (declarado)", d >= 0.25 * N, f"{d}/{N}")
+# K5: persona estatica fuera del trayecto: no debe confirmar a quien el
+# enlace no ve (coherente con la seccion C: muere a partir de 4 m LOS).
+p, d, sn = run_k("persona fuera del trayecto (x0.16)", lambda s: [offpath_person_path(seed=s)], seed0=900)
+check("K5 fuera del trayecto: confirmada <=10%", d <= 0.1 * N, f"{d}/{N}")
+
+# K6/K7: cambio de geometria a mitad del registro (mueble/puerta: cambia un
+# camino estatico de ganancia y retardo en t=15 s). Se concatenan dos
+# segmentos de 15 s con la MISMA semilla base por realizacion.
+def record_geo(paths_before, paths_after, seconds=30, pkt_hz=50, seed=0, snr_db=25):
+    half = seconds // 2
+    ch1 = CSIChannel(paths_before, snr_db=snr_db, seed=seed, pkt_hz=pkt_hz)
+    ts1, H1 = ch1.record(half)
+    ch2 = CSIChannel(paths_after, snr_db=snr_db, seed=seed + 5000, pkt_hz=pkt_hz)
+    ts2, H2 = ch2.record(half)
+    return np.concatenate([ts1, ts2 + half]), np.vstack([H1, H2])
+
+def geo_paths(step=False):
+    p = base_paths()
+    if step:
+        p[1] = Path(0.52, 7e-9)   # el camino de 0.4/5ns pasa a 0.52/7ns
+    return p
+
+pres = disc = 0
+for s in range(N):
+    ts, H = record_geo(geo_paths(False), geo_paths(True), seed=200 + s)
+    det, _ = detect_presence(ts, H, pkt_hz=50)
+    pres += bool(det.any())
+    f0, snr = breathing_rate(ts, H, pkt_hz=50)
+    disc += bool(det.any()) and snr > THR_BR
+print(f"[SIM] K6 salto de geometria, habitacion vacia: presencia {pres}/{N} | confirmada {disc}/{N}")
+check("K6 salto geometria vacia: confirmada <=10%", disc <= 0.1 * N, f"{disc}/{N}")
+
+pres = disc = 0
+for s in range(N):
+    hp = [human_path(2.5, seed=s)]
+    ts, H = record_geo(geo_paths(False) + hp, geo_paths(True) + hp, seed=100 + s)
+    det, _ = detect_presence(ts, H, pkt_hz=50)
+    pres += bool(det.any())
+    f0, snr = breathing_rate(ts, H, pkt_hz=50)
+    disc += bool(det.any()) and snr > THR_BR
+print(f"[SIM] K7 salto de geometria CON persona (30 s, salto en t=15): presencia {pres}/{N} | confirmada {disc}/{N}")
+# HALLAZGO [medido en sim, declarado]: la FFT sobre los 30 s completos ve el
+# salto como energia de banda ancha; la confirmacion puede caer transitoria-
+# mente. En firmware (ventana deslizante de 25.6 s) el enmascaramiento dura
+# un flush del anillo y luego RECUPERA (test N6). Aqui se fija lo medido.
+check("K7 salto geometria + persona: presencia >=90%", pres >= 0.9 * N, f"{pres}/{N}")
+check("K7 salto geometria + persona: confirmacion degradada (declarado)", disc <= 0.5 * N, f"{disc}/{N}")
+
 print(f"\n{len(fails)} fallos")
 raise SystemExit(1 if fails else 0)

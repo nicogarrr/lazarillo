@@ -366,3 +366,78 @@ assertion; no algorithm thresholds changed. Band gate stays0. New confirmed
 getter is diagnostic; published phase-based presence remains unchanged.
 Specific new tests, weak-path public ring test and58 Python checks reproduced.
 Still synthetic, no CSI hardware or real person validation.
+
+LOTE 54 (2026-10-30, carril 6): NEGATIVOS DUROS DE LA CONFIRMACION
+AMPLITUD/BANDA (mascota, fuera del trayecto, cambios de geometria)
+=================================================================
+Orden del piloto 2026-10-30 19:27: negativos mas duros que el ventilador
+del lote 51 (ventilador, mascota/reflector, persona estatica fuera del
+trayecto, cambios de geometria), con la presencia publicada intacta y la
+compuerta de banda del lote 52 en 0. TODO SINTETICO (etiquetado): misma
+fisica debil y mismo ruido relativo que los lotes 49-53; sin hardware ni
+datos reales nuevos. No se toca logica ni umbrales del firmware ni el
+default EDGE_AMP_RECAL_BAND_GATE=0: solo tests nuevos.
+
+1. FIRMWARE (test/test_amp_hard_negatives.c, SINTETICO; 50 pkt/s,
+   calibracion 1300 + warmup 1500 + eval, como lote 51):
+   - N0 persona 7 mm 0.25 Hz (regresion): presence 400/400, confirmed
+     400/400, band_snr=115.3 -> presencia publicada INTACTA.
+   - N1 gato 0.5 Hz 2.5 mm (un vecino Goertzel por encima del borde
+     0.45 Hz: el caso mascota mas duro): presence 400/400 (el movimiento
+     es real y se detecta), confirmed 0/400, band_snr=0.47.
+   - N2 perrito 0.7 Hz 2 mm: presence 400/400, confirmed 0/400, snr=0.01.
+   - N3 rafagas de paseo 0.3 m/s (3 s cada 10 s): presence 199/400 (solo
+     durante las rafagas), confirmed 0/400, snr=0.51.
+   - N4 persona estatica FUERA del trayecto (ganancia x0.16, equivalente
+     ~5 m LOS): presence 0/400, confirmed 0/400. band_snr=4.67, JUSTO por
+     debajo del umbral 5.0: margen fino a este nivel de ruido, declarado
+     (coherente con el alcance que muere a 4 m del lote 25).
+   - N5 salto de geometria SIN persona (un camino de clutter cambia
+     ganancia y retardo, mueble/puerta): presencia transitoria 137/400 en
+     el salto (movimiento real), confirmed 0/400, y la recalibracion
+     automatica absorbe el nuevo piso: presencia 0/400 en la ultima
+     ventana (tramo 32-40 s post-salto).
+   - N6 salto de geometria CON persona: presence 400/400 en TODA la
+     escena. HALLAZGO (medido, declarado): el transitorio de banda ancha
+     del salto ENMASCARA la confirmacion durante ~un flush del anillo de
+     banda (25.6 s): confirmed 39/400 en la primera ventana post-salto y
+     400/400 una vez purgado el anillo (ventana a 56-64 s). Impacto
+     acotado: la confirmacion solo PRIORIZA en la fusion (nunca suprime),
+     asi que el enmascaramiento degrada priorizacion ~26 s, no la alarma.
+
+2. SIM (fusion_csi_confirm.py, nueva seccion K; 20 realizaciones por
+   escena, semillas fijas; "confirmada" = presencia AND snr_banda > 5,
+   como la seccion J):
+   - K1 persona 2.5 m 7 mm: 20/20 confirmada (regresion intacta).
+   - K2 gato 0.5 Hz: presencia 0/20 (la metrica Python de amplitud ni
+     siquiera dispara con 2.5 mm a 0.5 Hz; la del firmware SI dispara:
+     distinta sensibilidad, ambas confirmadas 0/20 y 0/400), confirmada
+     0/20.
+   - K3 perrito 0.7 Hz: 0/20 confirmada.
+   - K4 rafagas IRREGULARES (ciclo 7-14 s aleatorio): confirmada 1/20.
+   - K4b rafagas con periodo EXACTO de 10 s (caso patologico, HALLAZGO
+     declarado): los armonicos del ciclo de 0.1 Hz caen en 0.2/0.3/0.4 Hz,
+     DENTRO de la banda respiratoria, y la confirmacion SI puede disparar
+     (5/20). Limite del discriminante espectral: una actividad con periodo
+     regular de ~10 s (robot aspirador, rutina) es el negativo que rompe
+     la banda; misma categoria de salvedad que el ventilador (G/J):
+     requiere datos reales antes de fiarle el veredicto.
+   - K5 persona fuera del trayecto: presencia 0/20, confirmada 0/20.
+   - K6 salto de geometria en vacio: confirmada 0/20.
+   - K7 salto de geometria CON persona (FFT sobre 30 s con salto en
+     t=15): presencia 20/20 intacta, confirmada 7/20 (degradada por el
+     transitorio, coherente con el enmascaramiento N6 de firmware).
+
+3. REGRESION: host_tests al completo como en la base (55 ok + suites
+   PASS; el delivery contract mantiene los 2 errores PREEXISTENTES del
+   arbol reducido declarados en el README: falta release_bins/c6-
+   onboarding y .github/workflows/firmware-ci.yml; identicos en la base
+   sin mis cambios). fusion_csi_confirm.py: 67 checks OK, 0 fallos
+   (58 previos + 9 nuevos de la seccion K). test_csi_scenarios.py: 0
+   fallos. csi_channel.py SIN tocar.
+
+LIMITES: todo SINTETICO con el tunel CSI del repo; la separacion
+mascota/persona y el caso patologico K4b NO estan validados con datos
+reales (la validacion real de presencia CSI sigue abierta, ver lote 53).
+En la fusion el CSI solo PRIORIZA: ninguno de estos resultados autoriza
+a suprimir alarmas UWB.
