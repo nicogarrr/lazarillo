@@ -77,3 +77,28 @@ def gap_report(ts_ms, threshold_ms=100.0):
     return {"n_gaps": int(len(g)), "gap_total_ms": float(g.sum()) if len(g) else 0.0,
             "gap_max_ms": float(g.max()) if len(g) else 0.0,
             "span_ms": float(np.sum(d)) if len(d) else 0.0}
+
+
+def kalman_filter_series(kf, positions, ts_ms, dt_min=0.001, dt_max=1.0):
+    """Filtra UNA vez por muestra medida con el dt REAL entre muestras.
+    (Antes se filtraba en cada frame de salida, 60 fps, con dt fijo de 20 ms: la misma
+    medida se aplicaba ~4 veces y la velocidad estimada no correspondia al tiempo real.)"""
+    pos = np.asarray(positions, dtype=float)
+    out = np.empty_like(pos)
+    for i in range(len(pos)):
+        dt = 0.02 if i == 0 else float(np.clip((ts_ms[i] - ts_ms[i - 1]) / 1000.0, dt_min, dt_max))
+        out[i] = np.asarray(kf.process(pos[i], dt), dtype=float)[:2]
+    return out
+
+
+def lerp_between(ts_ms, pos, target_ms, max_gap_ms):
+    """Interpolacion lineal entre las dos muestras que rodean target_ms (sin escalones a
+    la tasa de muestreo). None si no hay muestra a ambos lados o el hueco supera max_gap_ms."""
+    i = int(np.searchsorted(ts_ms, target_ms))
+    if i <= 0 or i >= len(ts_ms):
+        return None
+    t0, t1 = ts_ms[i - 1], ts_ms[i]
+    if t1 - t0 > max_gap_ms or t1 <= t0:
+        return None
+    a = (target_ms - t0) / (t1 - t0)
+    return pos[i - 1] * (1 - a) + pos[i] * a
