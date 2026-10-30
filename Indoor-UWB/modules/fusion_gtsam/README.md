@@ -42,3 +42,10 @@ This smaller test is not an independent reproduction of the1200-cycle table.
 Install requirements-optional.txt in a separate environment, never downgrade
 main test requirements(numpy2). Tests skipped by missing dependencies do not
 count as validation.
+
+Independent1200cycle reproduction (moving_nlos seed1,warmup200), current repo
+`evaluate_alternatives` generator/EKF/metrics: GN z0.650 CEP950.326 0.62s;
+EKF z0.507 CEP950.235 0.66s; GTSAM z0.336 CEP950.209 39.39s.
+Measured host runtime, simulated ranges. z improves33.7%, CEP9511.1%, cost59.7x.
+See evidence/reproduccion-piloto1200.json. This does not prove hardware accuracy
+or generalization beyond this scenario/seed; batch uses future samples.
