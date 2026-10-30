@@ -35,7 +35,8 @@ ROOMS16 = {"SW": [0,1,2,3], "SE": [4,5,6,7], "NW": [8,9,10,11], "NE": [12,13,14,
 SIGMA = 0.06            # [medido CSV] ruido de ranging tras quitar bias
 BIAS_ANCHOR = [0.10,-0.45,0.22,-0.18,0.31,0.05, -0.12,0.28,-0.35,0.15,-0.08,0.40][:12]  # [medido CSV] orden de magnitud +-0.10..0.45
 
-def pair_dists(A, sigma=SIGMA, biases=None, seed=1, wall_fn=None, reps=20):
+def pair_dists(A, sigma=SIGMA, biases=None, seed=1, wall_fn=None, reps=20,
+               slow=0.0):
     """Distancias ancla-ancla con ruido+bias (reps mediciones medias por par)."""
     rng = np.random.default_rng(seed); n=len(A)
     A=np.array(A,float); D=np.zeros((n,n)); M=np.zeros((n,n),bool); W=np.zeros((n,n))
@@ -47,6 +48,8 @@ def pair_dists(A, sigma=SIGMA, biases=None, seed=1, wall_fn=None, reps=20):
             d = np.linalg.norm(A[i]-A[j])
             b = (biases[i]+biases[j]) if biases is not None else 0.0
             meas = d + b + w*(0.25) + rng.normal(0, sigma, reps).mean()  # media de reps -> sigma/sqrt(reps)
+            if slow > 0:
+                meas += rng.normal(0, slow)  # deriva lenta: NO se promedia con reps
             D[i,j]=D[j,i]=meas; M[i,j]=M[j,i]=True; W[i,j]=W[j,i]=1.0/(1.0+w)  # pared -> menos confianza
     return D,M,W
 
@@ -238,14 +241,15 @@ def alternating_demo(name, A, wall_fn=None, hand=0.10, rounds=3, seed=5):
 # espejo, y el espejo lo resuelve la propia costura. SIMULADO: ruido por par
 # sigma/sqrt(20), antenas calibradas antes (APS014/ALADIn, lotes 16-17).
 
-def room_autocal_2d(A_room, sigma=SIGMA, reps=20, seed=1, z_known=None):
+def room_autocal_2d(A_room, sigma=SIGMA, reps=20, seed=1, z_known=None,
+                    slow=0.0):
     """x,y de las anclas de UNA habitacion por ranging ancla-ancla, z conocida.
 
     z_known: alturas medidas a cinta (con su error); por defecto las exactas.
     Devuelve (n,3) en marco local (rotacion/espejo arbitrarios)."""
     A = np.array(A_room, float); n = len(A)
     z_use = np.asarray(z_known, float) if z_known is not None else A[:, 2]
-    D, M, W = pair_dists(A, sigma, None, seed=seed)
+    D, M, W = pair_dists(A, sigma, None, seed=seed, slow=slow)
     dz = z_use[:, None] - z_use[None, :]              # z conocida (cinta)
     Dxy = np.sqrt(np.clip(D**2 - dz**2, 0, None))
     P2 = mds_init(Dxy, M, dim=2)
@@ -298,7 +302,8 @@ def apply_sim(P, R, t, dz):
     return out
 
 def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
-                anchors=None, rooms=None, witness_mode="static"):
+                anchors=None, rooms=None, witness_mode="static",
+                slow_wander=0.0, meas_T=0.3):
     """Casa 4 habitaciones: autocal 2D por habitacion + costura por testigo.
 
     El tag se para en witness_per_door puntos de cada puerta (LOS con ambas
@@ -316,12 +321,17 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
     doors = [("SW", "SE", (6, 2), "y"), ("SW", "NW", (2, 4), "x"),
              ("SE", "NE", (10, 4), "x"), ("NW", "NE", (6, 6), "y")]
     rng = np.random.default_rng(seed)
+    # deriva lenta [lote 19b, NO VERIFICADA en CSV]: OU por ancla con
+    # tau~0.04 s; promediar durante meas_T segundos deja sigma*sqrt(2*tau/T)
+    if not np.isfinite(meas_T) or meas_T <= 0 or not np.isfinite(slow_wander) or slow_wander < 0:
+        raise ValueError("meas_T must be positive and slow_wander nonnegative")
+    slow = slow_wander * np.sqrt(min(1.0, 2 * 0.04 / meas_T))
     local = {}
     for k, (name, idx) in enumerate(rooms.items()):
         zk = (A[idx][:, 2] + rng.normal(0, z_tape_sigma, len(idx))
               if z_tape_sigma > 0 else None)
         local[name] = room_autocal_2d(A[idx], reps=reps, seed=seed + k,
-                                      z_known=zk)
+                                      z_known=zk, slow=slow)
     # testigos: correspondencias marco_a <-> marco_b por puerta.
     # CRITICO [medido]: los testigos NO pueden ser colineales (3 puntos en la
     # linea de la puerta amplifican el ruido perpendicular en la rotacion:
@@ -350,7 +360,8 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
             for (ox, oy) in sample_offsets:
                 p = np.array([dx + ox, dy + oy, 1.2])
                 dm = np.linalg.norm(A[idx] - p, axis=1) \
-                    + rng.normal(0, SIGMA / np.sqrt(effective_reps), len(idx))
+                    + rng.normal(0, SIGMA / np.sqrt(effective_reps), len(idx)) \
+                    + rng.normal(0, slow, len(idx))
                 pts.append(trilat_3d(local[room], dm))
             W[room] = np.array(pts)
         corresp[frozenset((ra, rb))] = W
@@ -465,20 +476,32 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
     # mapa cosido (con 3 anclas/habitacion el firmware no puede fijar: exige
     # 4; en roaming el tag usa las vecinas de ambas habitaciones)
     gx = np.linspace(1.0, 11.0, 7); gy = np.linspace(1.0, 7.0, 5)
-    errs = []
     rng2 = np.random.default_rng(seed + 100)
-    for px in gx:
-        for py in gy:
-            p = np.array([px, py, 1.2])
-            d = np.linalg.norm(A - p, axis=1)
-            near = np.argsort(d)[:6]
-            dm = d[near] + rng2.normal(0, SIGMA, 6)
-            est = trilat_3d(A_all[near], dm, p + rng2.normal(0, 0.3, 3))
-            errs.append(np.linalg.norm(est[:2] - p[:2]))
-    print(f"  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): "
-          f"{np.percentile(errs, 95):.3f} m  "
-          f"[ref cinta +-0.05: 0.155, +-0.10: 0.245]")
-    return rmse_map, float(np.percentile(errs, 95)), A_all
+    cep95_out = None
+    for z_tag, label in ((1.2, "de pie/llevado"),
+                         (0.15, "CAIDO en el suelo")):
+        # [lote 18f] caso mayores: persona caida = tag a ~0.15 m del suelo,
+        # POR DEBAJO de casi todas las anclas (mala geometria vertical)
+        errs = []
+        for px in gx:
+            for py in gy:
+                for _ in range(3):
+                    p = np.array([px, py, z_tag])
+                    d = np.linalg.norm(A - p, axis=1)
+                    near = np.argsort(d)[:6]
+                    dm = d[near] + rng2.normal(0, SIGMA, 6)
+                    est = trilat_3d(A_all[near], dm, p + rng2.normal(0, 0.3, 3))
+                    errs.append(np.linalg.norm(est[:2] - p[:2]))
+        cep = float(np.percentile(errs, 95))
+        if z_tag == 1.2:
+            cep95_out = cep
+            print(f"  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): "
+                  f"{cep:.3f} m  "
+                  f"[ref cinta +-0.05: 0.155, +-0.10: 0.245]")
+        else:
+            print(f"  tag CEP95 {label} (z=0.15): {cep:.3f} m  "
+                  f"[caso mayores: deteccion/confirmacion de caida]")
+    return rmse_map, cep95_out, A_all
 
 
 if __name__ == "__main__":
@@ -496,3 +519,6 @@ if __name__ == "__main__":
 
         for s in (5, 11):
             stitch_demo(seed=s, witness_mode="walk")
+        # lote 19b: estres con deriva lenta hipotetica (NO VERIFICADA en CSV)
+        stitch_demo(seed=5, slow_wander=0.2, meas_T=0.3)
+        stitch_demo(seed=5, slow_wander=0.2, meas_T=2.0)

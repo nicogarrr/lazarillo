@@ -40,7 +40,7 @@ class RangeSim:
                  nlos_bias=(0.10, 0.50), sigma_nlos=0.15, p_drop=0.0,
                  dead=frozenset(), seed=1,
                  bias_anchor=None, p_out=0.0, clock_drift=False,
-                 k_el=0.0, body=None):
+                 k_el=0.0, body=None, rssi_sigma=3.6):
         self.anchors = anchors
         self.sigma_los = sigma_los
         self.p_nlos = p_nlos
@@ -55,6 +55,13 @@ class RangeSim:
         self._drift = 0.0
         self.k_el = k_el          # m de sesgo por radian de elevacion
         self.body = body          # (x, y, radio_m) o None; se mueve con set_body()
+        # dispersion RSSI por muestra [medido CSV uwb_ranging_*, lote 19:
+        # sigma residual 3.6 dB tras quitar tendencia -20log10(d)].
+        # El valor anterior del repo era 1.0 dB (demasiado limpio); pasar
+        # rssi_sigma=1.0 reproduce el banco historico.
+        if not math.isfinite(rssi_sigma) or rssi_sigma < 0:
+            raise ValueError("rssi_sigma must be finite and nonnegative")
+        self.rssi_sigma = rssi_sigma
 
     def set_body(self, xy):
         self.body = (xy[0], xy[1], 0.35) if xy else None
@@ -105,7 +112,7 @@ class RangeSim:
             meas = true_d + bias + self.rng.gauss(0.0, sigma)
             if self.p_out > 0 and self.rng.random() < self.p_out:
                 meas += self.rng.choice([-1, 1]) * self.rng.uniform(0.5, 2.0)
-            rssi = rssi_model(max(meas, 0.1)) + self.rng.gauss(0.0, 1.0)
+            rssi = rssi_model(max(meas, 0.1)) + self.rng.gauss(0.0, self.rssi_sigma)
             if nlos:
                 rssi -= 5.0
             if body:
