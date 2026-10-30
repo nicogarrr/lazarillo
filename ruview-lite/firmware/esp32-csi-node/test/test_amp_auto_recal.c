@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* test_amp_auto_recal.c — Lote 50: automatic amplitude-threshold recalibration.
  *
  * Scenes are SYNTHETIC (labelled, not hardware): same weak-path interference

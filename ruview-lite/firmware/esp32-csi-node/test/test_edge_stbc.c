@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* SYNTHETIC: execute the production DSP, including STBC frames. */
 #define _USE_MATH_DEFINES
 #ifndef M_PI

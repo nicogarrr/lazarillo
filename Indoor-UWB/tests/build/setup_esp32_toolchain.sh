@@ -35,7 +35,15 @@ export ARDUINO_DIRECTORIES_DOWNLOADS="$TOOLCHAIN_DIR/dl"
 export ARDUINO_CLI="$TOOLCHAIN_DIR/bin/arduino-cli"
 export ESP32_CORE="${ESP32_CORE:-2.0.17}"
 
-python3 -c "import serial" 2>/dev/null || python3 -m pip install --user pyserial
+# pyserial lo necesita el esptool del core (usa el python3 del PATH). Dentro de
+# un venv, `pip install --user` falla ("User site-packages are not visible").
+if ! python3 -c "import serial" 2>/dev/null; then
+  if python3 -c "import sys; sys.exit(0 if sys.prefix != sys.base_prefix else 1)"; then
+    python3 -m pip install pyserial
+  else
+    python3 -m pip install --user pyserial
+  fi
+fi
 "$ARDUINO_CLI" version
 [ -z "${SETUP_ONLY:-}" ] || { "$ARDUINO_CLI" config dump >/dev/null; echo "Toolchain lista en $TOOLCHAIN_DIR (ejecuta compile_esp32.sh con las mismas variables)"; }
 [ -n "${SETUP_ONLY:-}" ] || bash "$HERE/compile_esp32.sh"

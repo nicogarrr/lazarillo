@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* SYNTHETIC: run the real HTTP handler and boot recovery against write-through
  * NVS fault injection. No device, credentials or RF data are used. */
 #include "config_test_sdk.h"

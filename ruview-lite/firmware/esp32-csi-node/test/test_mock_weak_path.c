@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* test_mock_weak_path.c — End-to-end: weak-path mock frames -> production DSP.
  *
  * mock_csi.c (ADR-061) ships two frame models under MOCK_WEAK_PATH_MODEL:

@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* test_amp_band_confirm.c — Lote 51: breathing-band discriminator (firmware).
  *
  * Scenes are SYNTHETIC (labelled, not hardware): same weak-path interference

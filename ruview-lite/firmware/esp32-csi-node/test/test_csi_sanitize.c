@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /** Deterministic host test for ESP-IDF first_word_invalid sanitation. */
 
 #include "esp_stubs.h"

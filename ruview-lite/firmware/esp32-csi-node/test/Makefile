@@ -272,10 +272,13 @@ test_self_ping: test_self_ping.c $(MAIN_DIR)/csi_collector.c $(STUBS_SRC)
 run_self_ping: test_self_ping
 	./test_self_ping
 
-host_tests: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_amp_auto_recal run_amp_band_confirm run_amp_drift_recal run_amp_qemu_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
-            run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_delivery_contract run_ota_health \
+host_tests_core: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_amp_auto_recal run_amp_band_confirm run_amp_drift_recal run_amp_qemu_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
+            run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_ota_health \
             run_config_rules run_config_recovery
-	@echo "Host tests passed (firmware contracts, DSP, configuration recovery, onboarding and OTA health)"
+	@echo "Core host tests passed (DSP/config/onboarding/OTA; delivery NOT checked)"
+
+host_tests: host_tests_core run_delivery_contract
+	@echo "Host tests passed including delivery contracts"
 
 # --- Serialize fuzzer ---
 # Tests csi_serialize_frame() with random wifi_csi_info_t inputs.

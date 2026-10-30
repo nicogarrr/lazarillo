@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* Lote 48: host test for the amplitude-variance presence metric
  * (edge_get_presence_amp), on the SAME physically faithful synthetic scenes
  * where the phase-variance chain was measured blind

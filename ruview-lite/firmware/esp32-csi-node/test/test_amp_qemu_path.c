@@ -1,3 +1,7 @@
+/* Los checks de este test usan assert(): con -DNDEBUG se compilarian fuera (y las
+   llamadas con efectos dentro de assert tambien). Se fuerzan siempre activos. */
+#undef NDEBUG
+
 /* test_amp_qemu_path.c — Lote 53: weak-path mock through the QEMU
  * injection path: edge_enqueue_csi() -> SPSC ring -> ring_pop() ->
  * process_frame(), exactly the route the mock timer callback takes on the

@@ -89,3 +89,10 @@ All other current host targets passed separately, including OTA health,
 configuration rules and HTTP/NVS recovery, on main b5eee5d1. These are host
 contracts/synthetic DSP tests, not an ESP32 CSI build, hardware capture,
 validated sensing accuracy or a downloadable lite firmware release.
+
+`make host_tests_core CJSON_DIR=/path/to/cJSON` runs only DSP, configuration,
+onboarding and OTA host checks. It deliberately does NOT check delivery.
+`make host_tests` still requires the delivery contract too. CI separates a
+blocking core job from an informational delivery job until the lite release
+artifacts exist; the latter failure is not a successful release. Assert-based
+host tests keep assertions active even when a compiler injects NDEBUG.
