@@ -1,0 +1,12 @@
+# EJEMPLO DE DISEÑO generado por security/mqtt_acl.py. NO PROBADO contra un broker real.
+# Antes de usarlo: validar en la maquina destino (mosquitto -c ... -v) con autorizacion de Nico.
+# El password_file se crea en la máquina destino con `mosquitto_passwd -c/-b` (herramienta externa, no ejecutada aquí). Las contraseñas se generan con security/auth.py (mint_token) y NUNCA se escriben en el repo. Ver docs/SEGURIDAD.md.
+# Lazarillo - broker MQTT local (GENERADO por security/mqtt_acl.py; DISEÑO NO PROBADO)
+listener 8883 127.0.0.1
+allow_anonymous false
+password_file /etc/lazarillo/mosquitto/passwords
+acl_file /etc/lazarillo/mosquitto/acl
+cafile /etc/lazarillo/tls/ca.crt
+certfile /etc/lazarillo/tls/server.crt
+keyfile /etc/lazarillo/tls/server.key
+tls_version tlsv1.3
