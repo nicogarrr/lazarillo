@@ -16,8 +16,8 @@
 ## C. Codigo real del firmware con sesgos inyectados [medido]
 
 sesgos por anchor usados (m): [-0.157 -0.082  0.201  0.091 -0.153  0.017]
-      geometria actual: sin sesgo RMSEz=0.165 | comun+15cm RMSEz=0.446 (bias z=-0.129) | por-anchor RMSEz=0.264 (bias z=+0.179) | NLOS15% RMSEz=0.276
-    diversidad 0.1/2.5: sin sesgo RMSEz=0.071 | comun+15cm RMSEz=0.107 (bias z=-0.044) | por-anchor RMSEz=0.104 (bias z=-0.075) | NLOS15% RMSEz=0.105
+      geometria actual: sin sesgo RMSEz=0.164 | comun+15cm RMSEz=0.446 (bias z=-0.129) | por-anchor RMSEz=0.264 (bias z=+0.179) | NLOS15% RMSEz=0.276
+    diversidad 0.1/2.5: sin sesgo RMSEz=0.070 | comun+15cm RMSEz=0.106 (bias z=-0.044) | por-anchor RMSEz=0.103 (bias z=-0.075) | NLOS15% RMSEz=0.105
 
 ## D. Sesgo por anchor estimado de los CSV reales [medido]
 

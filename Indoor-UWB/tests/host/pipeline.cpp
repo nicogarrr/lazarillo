@@ -6,6 +6,8 @@
 //
 // Protocolo de `run` (una linea por ciclo de ranging, CSV sin cabecera):
 //   RESET                           -> reinicia todo el estado (como un boot)
+//   BIAS,b0..b5                     -> override de ANCHOR_BIAS_M en runtime
+//                                      (harness; el sketch lo lleva compilado)
 //   dt_ms,d0..d5,s0..s5,r0..r5      -> 19 campos: delta ms desde el ciclo
 //                                      anterior, distancias (m), RSSI (dBm),
 //                                      respondio (0/1) por anchor 1..6
@@ -15,7 +17,8 @@
 // Lo que sigue es el "pegamento" que en el sketch esta inline en TaskUWB y no
 // se puede extraer como funcion. Esta portado linea a linea y CITADO:
 //   - dynamic anchor skipping: TaskUWB, bucle de anchors
-//     (comprobacion de anchor_is_active / MAX_FAILURES / RETRY_INTERVAL)
+//     (comprobacion de anchor_is_active / MAX_FAILURES / backoff por ancla
+//      anchor_backoff_ms: 250 ms x2 hasta RETRY_INTERVAL)
 //   - process_cycle(): TaskUWB, desde "End Anchor Loop" hasta packet
 //     (responding_anchors, WLSQ, smooth limits, kalman posicion, floor fix,
 //      fallback de 2 s, sigma). Referencia: main tras #8/#9.
@@ -53,6 +56,7 @@ static void reset_skip_state() {
     anchor_is_active[i] = true;
     anchor_fail_count[i] = 0;
     anchor_inactive_ts[i] = 0;
+    anchor_backoff_ms[i] = 0;
   }
 }
 
@@ -76,6 +80,14 @@ struct CycleOut {
 // ---------- process_cycle: port del bloque de TaskUWB posterior al ranging ----------
 static float g_quality[NUM_ANCHORS];  // 1.0 = plena confianza (el sim no modela fp_dbm)
 
+// Override en runtime de ANCHOR_BIAS_M (linea BIAS del protocolo run): el
+// binario lleva los sesgos compilados del sketch; para la bateria de
+// calibracion (E9) se corrige igual que el sketch pero sin recompilar.
+// El sketch resta el sesgo dentro de kalmanFilterDistance, tras la mediana;
+// al ser constante por ancla es identico restarlo antes de la mediana
+// (nota en el propio sketch), y eso es lo que hace el harness.
+static float g_bias_override[NUM_ANCHORS] = {0};
+
 static CycleOut process_cycle(const float* dist, const float* rssi, const bool* responded,
                               unsigned long now_ms) {
   for (int k = 0; k < NUM_ANCHORS; k++) g_quality[k] = 1.0f;
@@ -90,10 +102,12 @@ static CycleOut process_cycle(const float* dist, const float* rssi, const bool* 
   bool z_clamped = false;
   if (responding_anchors >= 4) {
     float x, y, z;
+    // Port del cambio del sketch: fallo de GN => fix saltado (no se conserva
+    // el punto WLSQ; ver comentario en TaskUWB).
     if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z,
-                              (float*)dist, (float*)rssi, g_quality)) {
-      refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
-                        (float*)dist, (float*)rssi, g_quality, 1);
+                              (float*)dist, (float*)rssi, g_quality)
+        && refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z,
+                             (float*)dist, (float*)rssi, g_quality, 1)) {
       // Smooth Limits (verbatim del sketch via extract_core; se derivan de anchorsPos)
       applySoftLimits(x, y, z);
 
@@ -136,7 +150,7 @@ static CycleOut run_cycle(const float* raw_dist, const float* raw_rssi, const in
   for (int ii = 0; ii < NUM_ANCHORS; ii++) {
     responded[ii] = false;
     // Dynamic Skipping Check
-    if (!anchor_is_active[ii] && (long)(now_ms - anchor_inactive_ts[ii]) < (long)RETRY_INTERVAL) {
+    if (!anchor_is_active[ii] && (long)(now_ms - anchor_inactive_ts[ii]) < (long)anchor_backoff_ms[ii]) {
       dist[ii] = 0; rssi[ii] = -120.0f;
       continue;
     }
@@ -144,8 +158,9 @@ static CycleOut run_cycle(const float* raw_dist, const float* raw_rssi, const in
       // Exito de ranging plausible: el sketch resetea fails y reactiva
       anchor_is_active[ii] = true;
       anchor_fail_count[ii] = 0;
+      anchor_backoff_ms[ii] = 0;
       responded[ii] = true;
-      float median_dist = calculateMedian(raw_dist[ii], ii);
+      float median_dist = calculateMedian(raw_dist[ii] - g_bias_override[ii], ii);
       dist[ii] = kalmanFilterDistance(median_dist, ii);
       rssi[ii] = raw_rssi[ii];
     } else {
@@ -486,7 +501,16 @@ int run_mode() {
   reset_state(); reset_skip_state();
   while (std::getline(std::cin, line)) {
     if (line.empty()) continue;
-    if (line == "RESET") { reset_state(); reset_skip_state(); now = 0; printf("RESET_OK\n"); continue; }
+    if (line == "RESET") { reset_state(); reset_skip_state(); now = 0;
+      for (int i = 0; i < NUM_ANCHORS; i++) g_bias_override[i] = 0.0f;
+      printf("RESET_OK\n"); continue; }
+    if (line.rfind("BIAS,", 0) == 0) {
+      int n = sscanf(line.c_str(), "BIAS,%f,%f,%f,%f,%f,%f",
+                     &g_bias_override[0], &g_bias_override[1], &g_bias_override[2],
+                     &g_bias_override[3], &g_bias_override[4], &g_bias_override[5]);
+      if (n != NUM_ANCHORS) { fprintf(stderr, "BIAS malformada: %s\n", line.c_str()); return 2; }
+      printf("BIAS_OK\n"); continue;
+    }
     float vals[12]; int resp[6]; unsigned long dt;
     int n = sscanf(line.c_str(), "%lu,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%d,%d,%d,%d,%d,%d",
                    &dt, &vals[0], &vals[1], &vals[2], &vals[3], &vals[4], &vals[5],
