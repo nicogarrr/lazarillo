@@ -9,6 +9,7 @@
 #include <vector>
 #include <array>
 #include <algorithm>
+#include <string>
 #include "net.h"
 #include "anchor_node.h"
 
@@ -115,6 +116,40 @@ static void print_m(const char* name, Metrics& m) {
          m.conv_s, m.latency_ms, m.tx, m.corr, m.drop);
 }
 
+// ---- umbrales de regresion (carril 8): el emulador es fail-closed ----
+// Referencias medidas en main sobre el firmware AFTER (determinista: semillas
+// fijas); margenes ~2x para absorber ruido de ultimo bit entre maquinas.
+// Un cambio legitimo del firmware que los rompa obliga a actualizarlos AQUI
+// de forma explicita, no a relajarlos.
+struct Check { std::string name; bool ok; double val; double thr; const char* op; };
+static std::vector<Check> g_checks;
+static void check_max(const std::string& name, double val, double thr) {
+  g_checks.push_back({name, val <= thr, val, thr, "<="});
+}
+static void check_min(const std::string& name, double val, double thr) {
+  g_checks.push_back({name, val >= thr, val, thr, ">="});
+}
+static void checks_std(const char* tag, const Metrics& m, double fix_min,
+                       double rx, double ry, double rz, double cep) {
+  std::string t = tag;
+  check_min(t + " fix_rate", m.fix_rate, fix_min);
+  check_max(t + " RMSE x", m.rmse_x, rx);
+  check_max(t + " RMSE y", m.rmse_y, ry);
+  check_max(t + " RMSE z", m.rmse_z, rz);
+  check_max(t + " CEP95", m.cep95, cep);
+}
+static int dump_checks() {
+  printf("\n== UMBRALES DE REGRESION (AFTER = firmware actual) ==\n");
+  int fails = 0;
+  for (auto& c : g_checks) {
+    if (!c.ok) fails++;
+    printf("%s %s [%.3f %s %.3f]\n", c.ok ? "OK  " : "FAIL", c.name.c_str(), c.val, c.op, c.thr);
+  }
+  if (fails) printf("EMULADOR ESCENARIOS: %d umbrales ROTOS\n", fails);
+  else printf("EMULADOR ESCENARIOS: %d umbrales OK\n", (int)g_checks.size());
+  return fails;
+}
+
 // Trayectorias -------------------------------------------------------------
 struct Traj { virtual void pos(double t_s, double out[3]) = 0; virtual ~Traj() {} };
 struct TrajStatic : Traj {
@@ -144,6 +179,41 @@ struct TrajFutsal : Traj {
   }
 };
 
+// [lote z2] ruido por enlace calibrado de CSV real, gated por env UWB_LINK_NOISE.
+// Fichero: 6 lineas "p_outlier sigma_outlier_m p_zero frac_pos" (frac_pos
+// opcional, def 1.0 = NLOS positivo), generable con:
+//   python3 host/emu/calibrate_link_noise.py CSV --rows out.txt
+// Sin la env el emulador es bit-identico a antes.
+static bool load_link_noise(World& w, int tag_node) {
+  static int state = -1; static double nz[6][4];
+  if (state < 0) {
+    state = 0;
+    const char* p = getenv("UWB_LINK_NOISE");
+    if (p) {
+      FILE* f = fopen(p, "r");
+      if (f) {
+        int i = 0; char line[256];
+        while (i < 6 && fgets(line, sizeof(line), f)) {
+          double a, b, c, d = 1.0;
+          if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
+          nz[i][0] = a; nz[i][1] = b; nz[i][2] = c; nz[i][3] = d; i++;
+        }
+        fclose(f);
+        if (i == 6) { state = 1; fprintf(stderr, "[UWB_LINK_NOISE] ruido calibrado ON (%s)\n", p); }
+        else fprintf(stderr, "[UWB_LINK_NOISE] FORMATO MALO (%d lineas), ignorado\n", i);
+      } else fprintf(stderr, "[UWB_LINK_NOISE] no se puede abrir %s, ignorado\n", p);
+    }
+  }
+  if (state != 1) return false;
+  for (int i = 0; i < 6; i++)
+    for (int dir = 0; dir < 2; dir++) {
+      net::Link& L = dir ? w.ch.links[i][tag_node] : w.ch.links[tag_node][i];
+      L.p_outlier = nz[i][0]; L.outlier_sigma_m = nz[i][1]; L.p_zero = nz[i][2];
+      L.outlier_p_pos = nz[i][3];
+    }
+  return true;
+}
+
 // Escenario generico 1-tag BEFORE/AFTER ------------------------------------
 template <typename TR>
 static Metrics run_1tag(const char* name, uint64_t seed, Traj& traj, double dur_s,
@@ -153,6 +223,7 @@ static Metrics run_1tag(const char* name, uint64_t seed, Traj& traj, double dur_
   TR tag; tag.reset();
   tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.2;
   w.ch.addNode(&tag.radio);
+  load_link_noise(w, (int)w.ch.nodes.size() - 1);
   double truth[3]; traj.pos(0, truth);
   if (truth_eval) memcpy(truth, truth_eval, sizeof(truth));
   double p[3];
@@ -238,6 +309,7 @@ int main() {
     w.ch.addNode(&tag.radio);
     double truth[3] = {3.9, 2.0, 1.2};
     for (int i = 0; i < 6; i++) w.ch.links[6][i].bias_m = csv_bias[i];
+    load_link_noise(w, 6);
     while (w.now_ms() < 30000) {
       tag.run_cycle(w, truth);
       w.step(0.5);
@@ -252,7 +324,8 @@ int main() {
     return m;
   };
   run_static(TagRunner_B{}, "S1 estatico BEFORE", 0);
-  run_static(TagRunner_A{}, "S1 estatico AFTER", 1);
+  Metrics mS1 = run_static(TagRunner_A{}, "S1 estatico AFTER", 1);
+  checks_std("S1", mS1, 0.99, 0.06, 0.03, 0.32, 0.09);  // medido f36c5cad: 1.00 / .028,.011,.158 / .041
 
   printf("\n--- S2 paseo ~1.2 m/s, 90 s, sesgos CSV ---\n");
   TrajWalk walk(1.2);
@@ -263,6 +336,7 @@ int main() {
     w.ch.addNode(&tag.radio);
     double truth[3]; tr.pos(0, truth);
     for (int i = 0; i < 6; i++) w.ch.links[6][i].bias_m = csv_bias[i];
+    load_link_noise(w, 6);
     while (w.now_ms() < dur * 1000) {
       double p[3]; tr.pos(w.now_ms() / 1000.0, p);
       tag.radio.x = p[0]; tag.radio.y = p[1]; tag.radio.z = p[2];
@@ -291,44 +365,58 @@ int main() {
     if (g_blackout) {
       double rec = -1;
       for (auto& f : tag.fixes_xyz) if (f[3] > 30000) { rec = (f[3] - 30000) / 1000.0; break; }
+      m.recov_s = rec;
       printf("   -> recuperacion tras apagon: %.2f s (deact=%ld tmo=%d)\n", rec, tag.deactivations, tag.timeouts);
     }
     print_m(nm, m);
     return m;
   };
   run_mov(TagRunner_B{}, "S2 paseo BEFORE", 0, walk, 90, 102, nullptr);
-  run_mov(TagRunner_A{}, "S2 paseo AFTER", 1, walk, 90, 102, nullptr);
+  Metrics mS2 = run_mov(TagRunner_A{}, "S2 paseo AFTER", 1, walk, 90, 102, nullptr);
+  checks_std("S2", mS2, 0.98, 0.19, 0.13, 0.29, 0.34);  // medido f36c5cad: 1.00 / .098,.070,.141 / .178
 
   printf("\n--- S3 futsal (sprints + cortes), 90 s ---\n");
   TrajFutsal fut;
   run_mov(TagRunner_B{}, "S3 futsal BEFORE", 0, fut, 90, 103, nullptr);
-  run_mov(TagRunner_A{}, "S3 futsal AFTER", 1, fut, 90, 103, nullptr);
+  Metrics mS3 = run_mov(TagRunner_A{}, "S3 futsal AFTER", 1, fut, 90, 103, nullptr);
+  checks_std("S3", mS3, 0.98, 0.94, 0.84, 0.37, 1.67);  // medido f36c5cad: 1.00 / .478,.432,.180 / .850
 
   printf("\n--- S4 NLOS repentino en A4/A5 (paso junto a pared), 60 s ---\n");
   run_mov(TagRunner_B{}, "S4 NLOS BEFORE", 0, walk, 60, 104, imp_nlos);
-  run_mov(TagRunner_A{}, "S4 NLOS AFTER", 1, walk, 60, 104, imp_nlos);
+  Metrics mS4 = run_mov(TagRunner_A{}, "S4 NLOS AFTER", 1, walk, 60, 104, imp_nlos);
+  checks_std("S4", mS4, 0.98, 0.25, 0.14, 0.40, 0.46);  // medido f36c5cad: 1.00 / .131,.075,.199 / .242
 
   printf("\n--- S5 ancla A3 caida a los 20 s, 60 s ---\n");
   run_mov(TagRunner_B{}, "S5 dead-anchor BEFORE", 0, walk, 60, 105, imp_dead);
-  run_mov(TagRunner_A{}, "S5 dead-anchor AFTER", 1, walk, 60, 105, imp_dead);
+  Metrics mS5 = run_mov(TagRunner_A{}, "S5 dead-anchor AFTER", 1, walk, 60, 105, imp_dead);
+  checks_std("S5", mS5, 0.98, 0.17, 0.15, 0.44, 0.34);  // medido f36c5cad: 1.00 / .091,.080,.219 / .179
 
   printf("\n--- S6 deriva de reloj por ancla [-12,+8,+80,-5,+15,-3] ppm, 60 s ---\n");
 
   run_mov(TagRunner_B{}, "S6 drift BEFORE", 0, walk, 60, 106, imp_drift);
-  run_mov(TagRunner_A{}, "S6 drift AFTER", 1, walk, 60, 106, imp_drift);
+  Metrics mS6 = run_mov(TagRunner_A{}, "S6 drift AFTER", 1, walk, 60, 106, imp_drift);
+  checks_std("S6", mS6, 0.98, 0.16, 0.13, 0.27, 0.33);  // medido f36c5cad: 1.00 / .086,.071,.135 / .177
 
   printf("\n--- S7 rafagas de perdida (Markov p_bad=0.05, stay 0.9), 60 s ---\n");
   run_mov(TagRunner_B{}, "S7 burst(0.05) BEFORE", 0, walk, 60, 107, imp_burst);
-  run_mov(TagRunner_A{}, "S7 burst(0.05) AFTER", 1, walk, 60, 107, imp_burst);
+  Metrics mS7 = run_mov(TagRunner_A{}, "S7 burst(0.05) AFTER", 1, walk, 60, 107, imp_burst);
+  // rafaga dura: solo fix_rate y CEP95 (el RMSE con pocos fixes es inestable)
+  check_min("S7 fix_rate", mS7.fix_rate, 0.15);         // medido f36c5cad: 0.23
+  check_max("S7 CEP95", mS7.cep95, 0.90);               // medido f36c5cad: 0.454
   run_mov(TagRunner_B{}, "S7b burst(0.01) BEFORE", 0, walk, 60, 108, imp_burst_mild);
-  run_mov(TagRunner_A{}, "S7b burst(0.01) AFTER", 1, walk, 60, 108, imp_burst_mild);
+  Metrics mS7b = run_mov(TagRunner_A{}, "S7b burst(0.01) AFTER", 1, walk, 60, 108, imp_burst_mild);
+  checks_std("S7b", mS7b, 0.85, 0.20, 0.18, 0.51, 0.35);  // medido f36c5cad: 0.96 / .104,.093,.253 / .189
 
   printf("\n--- S7c apagon total 10 s (t=20..30), 60 s: latencia de recuperacion ---\n");
   g_blackout = true;
   run_mov(TagRunner_B{}, "S7c blackout BEFORE", 0, walk, 60, 109, imp_blackout);
-  run_mov(TagRunner_A{}, "S7c blackout AFTER", 1, walk, 60, 109, imp_blackout);
+  Metrics mS7c = run_mov(TagRunner_A{}, "S7c blackout AFTER", 1, walk, 60, 109, imp_blackout);
+  checks_std("S7c", mS7c, 0.70, 0.28, 0.18, 0.27, 0.34);  // medido f36c5cad: 0.83 / .144,.094,.133 / .180
+  check_min("S7c recuperacion detectada", mS7c.recov_s, 0.0);
+  check_max("S7c recuperacion apagon (s)", mS7c.recov_s, 2.0);  // medido f36c5cad: 0.56
   g_blackout = false;
 
   printf("\n=== FIN ===\n");
-  return 0;
+  int bad = dump_checks();
+  return bad ? 1 : 0;
 }

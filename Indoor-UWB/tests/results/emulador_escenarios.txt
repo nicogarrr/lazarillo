@@ -2,39 +2,86 @@
 [BEFORE = main actual pre-lote-4 | AFTER = lote 4: backoff + Kalman adaptativo]
 
 --- S1 estatico (arranque en frio incluido), 30 s, sesgos CSV reales ---
-S1 estatico BEFORE                 fix=1.00 RMSE=(0.015,0.034,0.223) CEP95=0.050 zbias=-0.209 conv=0.1s lat=66ms tx=10920 col=0 drop=0
-S1 estatico AFTER                  fix=1.00 RMSE=(0.028,0.012,0.158) CEP95=0.043 zbias=-0.146 conv=0.0s lat=66ms tx=10920 col=0 drop=0
+S1 estatico BEFORE                 fix=1.00 RMSE=(0.015,0.035,0.224) CEP95=0.051 zbias=-0.211 conv=0.1s lat=66ms tx=10920 col=0 drop=0
+S1 estatico AFTER                  fix=1.00 RMSE=(0.028,0.011,0.157) CEP95=0.041 zbias=-0.146 conv=0.0s lat=66ms tx=10920 col=0 drop=0
 
 --- S2 paseo ~1.2 m/s, 90 s, sesgos CSV ---
-S2 paseo BEFORE                    fix=0.96 RMSE=(0.130,0.086,0.216) CEP95=0.246 zbias=-0.146 conv=3.4s lat=69ms tx=32736 col=0 drop=0
-S2 paseo AFTER                     fix=1.00 RMSE=(0.092,0.062,0.142) CEP95=0.166 zbias=-0.127 conv=0.1s lat=66ms tx=32736 col=0 drop=0
+S2 paseo BEFORE                    fix=0.96 RMSE=(0.132,0.088,0.215) CEP95=0.251 zbias=-0.147 conv=3.4s lat=69ms tx=32736 col=0 drop=0
+S2 paseo AFTER                     fix=1.00 RMSE=(0.099,0.071,0.141) CEP95=0.182 zbias=-0.127 conv=0.1s lat=66ms tx=32736 col=0 drop=0
 
 --- S3 futsal (sprints + cortes), 90 s ---
-S3 futsal BEFORE                   fix=1.00 RMSE=(0.629,0.564,0.223) CEP95=1.120 zbias=-0.119 conv=0.2s lat=66ms tx=32736 col=0 drop=0
-S3 futsal AFTER                    fix=1.00 RMSE=(0.468,0.420,0.182) CEP95=0.833 zbias=-0.127 conv=0.1s lat=66ms tx=32736 col=0 drop=0
+S3 futsal BEFORE                   fix=1.00 RMSE=(0.643,0.576,0.224) CEP95=1.146 zbias=-0.120 conv=0.2s lat=66ms tx=32736 col=0 drop=0
+S3 futsal AFTER                    fix=1.00 RMSE=(0.492,0.445,0.181) CEP95=0.875 zbias=-0.128 conv=0.1s lat=66ms tx=32736 col=0 drop=0
 
 --- S4 NLOS repentino en A4/A5 (paso junto a pared), 60 s ---
-S4 NLOS BEFORE                     fix=0.94 RMSE=(0.127,0.094,0.195) CEP95=0.244 zbias=-0.125 conv=3.5s lat=70ms tx=21840 col=0 drop=0
-S4 NLOS AFTER                      fix=1.00 RMSE=(0.125,0.067,0.199) CEP95=0.230 zbias=-0.160 conv=0.1s lat=66ms tx=21840 col=0 drop=0
+S4 NLOS BEFORE                     fix=0.95 RMSE=(0.129,0.096,0.195) CEP95=0.252 zbias=-0.125 conv=3.5s lat=70ms tx=21840 col=0 drop=0
+S4 NLOS AFTER                      fix=1.00 RMSE=(0.132,0.076,0.198) CEP95=0.244 zbias=-0.160 conv=0.1s lat=66ms tx=21840 col=0 drop=0
 
 --- S5 ancla A3 caida a los 20 s, 60 s ---
-S5 dead-anchor BEFORE              fix=0.94 RMSE=(0.129,0.097,0.210) CEP95=0.253 zbias=+0.113 conv=3.6s lat=70ms tx=19454 col=0 drop=6098
-S5 dead-anchor AFTER               fix=1.00 RMSE=(0.084,0.075,0.219) CEP95=0.167 zbias=+0.102 conv=0.1s lat=66ms tx=19458 col=0 drop=6102
+S5 dead-anchor BEFORE              fix=0.94 RMSE=(0.133,0.099,0.213) CEP95=0.258 zbias=+0.115 conv=3.6s lat=70ms tx=19454 col=0 drop=6098
+S5 dead-anchor AFTER               fix=1.00 RMSE=(0.092,0.081,0.219) CEP95=0.183 zbias=+0.102 conv=0.1s lat=66ms tx=19458 col=0 drop=6102
 
 --- S6 deriva de reloj por ancla [-12,+8,+80,-5,+15,-3] ppm, 60 s ---
-S6 drift BEFORE                    fix=0.95 RMSE=(0.120,0.090,0.184) CEP95=0.243 zbias=-0.131 conv=3.4s lat=70ms tx=21840 col=0 drop=0
-S6 drift AFTER                     fix=1.00 RMSE=(0.080,0.063,0.135) CEP95=0.165 zbias=-0.121 conv=0.1s lat=66ms tx=21840 col=0 drop=0
+S6 drift BEFORE                    fix=0.94 RMSE=(0.122,0.092,0.183) CEP95=0.246 zbias=-0.131 conv=3.5s lat=70ms tx=21840 col=0 drop=0
+S6 drift AFTER                     fix=1.00 RMSE=(0.087,0.072,0.135) CEP95=0.179 zbias=-0.122 conv=0.1s lat=66ms tx=21840 col=0 drop=0
 
 --- S7 rafagas de perdida (Markov p_bad=0.05, stay 0.9), 60 s ---
-S7 burst(0.05) BEFORE              fix=0.01 RMSE=(0.604,0.429,0.142) CEP95=0.599 zbias=-0.142 conv=0.3s lat=1644ms tx=4233 col=0 drop=4141
-S7 burst(0.05) AFTER               fix=0.23 RMSE=(0.190,0.172,0.444) CEP95=0.447 zbias=-0.028 conv=0.1s lat=294ms tx=11178 col=0 drop=10735
-S7b burst(0.01) BEFORE             fix=0.45 RMSE=(0.193,0.254,0.403) CEP95=0.499 zbias=-0.128 conv=-0.0s lat=146ms tx=13302 col=0 drop=2378
-S7b burst(0.01) AFTER              fix=0.96 RMSE=(0.097,0.086,0.254) CEP95=0.173 zbias=-0.120 conv=0.1s lat=69ms tx=19966 col=0 drop=3587
+S7 burst(0.05) BEFORE              fix=0.01 RMSE=(0.594,0.422,0.016) CEP95=0.568 zbias=+0.016 conv=0.3s lat=1644ms tx=4233 col=0 drop=4141
+S7 burst(0.05) AFTER               fix=0.23 RMSE=(0.198,0.175,0.440) CEP95=0.443 zbias=-0.030 conv=0.1s lat=294ms tx=11178 col=0 drop=10735
+S7b burst(0.01) BEFORE             fix=0.45 RMSE=(0.195,0.254,0.403) CEP95=0.578 zbias=-0.120 conv=-0.0s lat=146ms tx=13302 col=0 drop=2378
+S7b burst(0.01) AFTER              fix=0.96 RMSE=(0.106,0.095,0.255) CEP95=0.191 zbias=-0.121 conv=0.1s lat=69ms tx=19966 col=0 drop=3587
 
 --- S7c apagon total 10 s (t=20..30), 60 s: latencia de recuperacion ---
    -> recuperacion tras apagon: 0.63 s (deact=30 tmo=60)
-S7c blackout BEFORE                fix=0.77 RMSE=(0.183,0.116,0.174) CEP95=0.252 zbias=-0.102 conv=0.1s lat=86ms tx=18060 col=0 drop=360
-   -> recuperacion tras apagon: 0.56 s (deact=42 tmo=84)
-S7c blackout AFTER                 fix=0.83 RMSE=(0.140,0.088,0.133) CEP95=0.167 zbias=-0.116 conv=0.1s lat=80ms tx=18108 col=0 drop=504
+S7c blackout BEFORE                fix=0.77 RMSE=(0.184,0.117,0.176) CEP95=0.256 zbias=-0.103 conv=0.1s lat=86ms tx=18060 col=0 drop=360
+   -> recuperacion tras apagon: 0.57 s (deact=42 tmo=84)
+S7c blackout AFTER                 fix=0.83 RMSE=(0.145,0.096,0.133) CEP95=0.183 zbias=-0.116 conv=0.1s lat=80ms tx=18108 col=0 drop=504
 
 === FIN ===
+
+== UMBRALES DE REGRESION (AFTER = firmware actual) ==
+OK   S1 fix_rate [1.000 >= 0.990]
+OK   S1 RMSE x [0.028 <= 0.060]
+OK   S1 RMSE y [0.011 <= 0.030]
+OK   S1 RMSE z [0.157 <= 0.320]
+OK   S1 CEP95 [0.041 <= 0.090]
+OK   S2 fix_rate [1.000 >= 0.980]
+OK   S2 RMSE x [0.099 <= 0.190]
+OK   S2 RMSE y [0.071 <= 0.130]
+OK   S2 RMSE z [0.141 <= 0.290]
+OK   S2 CEP95 [0.182 <= 0.340]
+OK   S3 fix_rate [1.000 >= 0.980]
+OK   S3 RMSE x [0.492 <= 0.940]
+OK   S3 RMSE y [0.445 <= 0.840]
+OK   S3 RMSE z [0.181 <= 0.370]
+OK   S3 CEP95 [0.875 <= 1.670]
+OK   S4 fix_rate [1.000 >= 0.980]
+OK   S4 RMSE x [0.132 <= 0.250]
+OK   S4 RMSE y [0.076 <= 0.140]
+OK   S4 RMSE z [0.198 <= 0.400]
+OK   S4 CEP95 [0.244 <= 0.460]
+OK   S5 fix_rate [1.000 >= 0.980]
+OK   S5 RMSE x [0.092 <= 0.170]
+OK   S5 RMSE y [0.081 <= 0.150]
+OK   S5 RMSE z [0.219 <= 0.440]
+OK   S5 CEP95 [0.183 <= 0.340]
+OK   S6 fix_rate [1.000 >= 0.980]
+OK   S6 RMSE x [0.087 <= 0.160]
+OK   S6 RMSE y [0.072 <= 0.130]
+OK   S6 RMSE z [0.135 <= 0.270]
+OK   S6 CEP95 [0.179 <= 0.330]
+OK   S7 fix_rate [0.225 >= 0.150]
+OK   S7 CEP95 [0.443 <= 0.900]
+OK   S7b fix_rate [0.963 >= 0.850]
+OK   S7b RMSE x [0.106 <= 0.200]
+OK   S7b RMSE y [0.095 <= 0.180]
+OK   S7b RMSE z [0.255 <= 0.510]
+OK   S7b CEP95 [0.191 <= 0.350]
+OK   S7c fix_rate [0.825 >= 0.700]
+OK   S7c RMSE x [0.145 <= 0.280]
+OK   S7c RMSE y [0.096 <= 0.180]
+OK   S7c RMSE z [0.133 <= 0.270]
+OK   S7c CEP95 [0.183 <= 0.340]
+OK   S7c recuperacion detectada [0.567 >= 0.000]
+OK   S7c recuperacion apagon (s) [0.567 <= 2.000]
+EMULADOR ESCENARIOS: 44 umbrales OK

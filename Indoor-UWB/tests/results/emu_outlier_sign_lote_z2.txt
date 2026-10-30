@@ -1,0 +1,58 @@
+LOTE z2 - Signo de la cola impulsiva NLOS en el emulador (carril 1: z/filtros)
+=============================================================================
+
+DEFECTO DE FIDELIDAD [CSV REAL -> SIM]
+- net.h inyectaba los outliers de ranging con signo 50/50 (simetrico).
+- Medido en los CSV reales de 20251125 (detrend MA-21, |residuo|>max(5*sigma,0.30)):
+  120726: 25/30 outliers positivos (A1,A2,A4,A5,A6: 100%; A3: 29%)
+  124316: 4/4 positivos
+  Total: 29/34 positivos (85%; 100% fuera de A3). Fisica NLOS: el camino
+  reflejado es mas largo -> error positivo. El 50/50 del emulador no tenia
+  base en datos.
+- calibrate_link_noise.py no media el signo; ahora reporta frac_pos por ancla
+  y genera con --rows un fichero de 4 columnas (p_outlier sigma p_cero frac_pos)
+  consumible por emu_fall, emu_fall2 y UWB_LINK_NOISE en emu_scenarios.
+
+FIX (tests/host/emu/)
+- net.h: Link.outlier_p_pos (default 1.0 = fiel a los datos; 0.5 reproduce el
+  comportamiento anterior). Sin p_outlier>0 no cambia nada: los escenarios por
+  defecto quedan bit-identicos (verificado: S1 AFTER zbias -0.146 igual).
+- emu_fall.cpp / emu_fall2.cpp: aceptan 4a columna opcional (3 col -> frac 1.0).
+  OJO: con ficheros viejos de 3 columnas el signo pasa de 50/50 a positivo:
+  los baselines de caida con ruido calibrado cambian ligeramente (regenerar).
+- scenarios.cpp: loader gated por env UWB_LINK_NOISE (sin env: identico).
+- build_emu.sh compila el nuevo test_outlier_sign.
+
+VERIFICACION [SIM]
+- test_outlier_sign (2 radios, 1 enlace, p_outlier=0.5, 6000 tramas):
+  p_pos=1.0 -> frac_pos 0.998 (n=2901); p_pos=0.5 -> 0.494; p_pos=0.0 -> 0.001. PASS.
+  (Primera version del test fallo por wrap de 40 bit de localNow a los
+  ~1e12 DTU; avance por iteracion reducido a 1e6 DTU. Bug del test, no de net.h.)
+- emu_tests (suite del emulador): TODOS OK tras el cambio.
+
+IMPACTO EN Z (emu_scenarios, S1 estatico y S2 paseo, AFTER=firmware actual)
+- Con tasas REALES calibradas del CSV 120726 (p_outlier 0.07%-1.19%):
+  signo simetrico -> positivo mueve zbias +0.004..+0.007 m (S1 -0.135->-0.129,
+  S2 -0.123->-0.117). Pequeno: mediana-3 + Kalman absorben impulsos raros.
+- Con tasas x10 (entorno con mucho mas multipath que el laboratorio):
+  S1: zbias -0.142 -> -0.180, RMSE z 0.177 -> 0.225
+  S2: zbias -0.120 -> -0.187, RMSE z 0.184 -> 0.254
+  -> El emulador simetrico SUBESTIMABA el error de z en condiciones NLOS
+  duras; los errores positivos sistematicos tiran de z hacia abajo (tag mas
+  lejos de los anclas). Con el fix el sim muestra la vulnerabilidad real.
+
+NOTAS
+- [NO VERIFICADO] Los outliers del emulador llegan con RSSI/FP limpios: el
+  rechazo NLOS del firmware por RSSI no puede verlos. Los CSV no tienen RSSI,
+  asi que no se puede medir si los outliers reales traen firma RSSI. Si la
+  traen, el sim subestima la eficacia del rechazo; si no, es fiel.
+- Candidato siguiente (carril z): mitigacion solver-level del sesgo z bajo
+  outliers positivos simultaneos (screening leave-one-out con 6 anclas);
+  las puertas robustas ya probadas (Huber, gating 0.40 m) no ganaron nada
+  con las tasas reales (ver z_solver_lote_z1.txt).
+
+REBASE AIRTIME: el test espera fin de trama antes de leer RX, pero el timestamp
+sigue siendo frente de onda. Resultados 0.998/0.494/0.001 reproducidos.
+Default 1.0 positivo es una hipótesis NLOS conservadora, no el 85% medido global;
+los ficheros calibrados de cuatro columnas conservan la fracción de cada enlace.
+Los informes nominales se regeneran por el cambio previo del core y airtime.

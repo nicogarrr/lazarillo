@@ -83,12 +83,17 @@ struct TrajWalk2 {
 };
 
 // [lote 48f] ruido por enlace calibrado del CSV real (mismos params que 48e)
-static double g_noise[6][3]; static bool g_noise_on = false;
+static double g_noise[6][4]; static bool g_noise_on = false;  // [3]=frac_pos (opcional, def 1.0 = NLOS positivo)
 
 int main(int argc, char** argv) {
   if (argc > 1) {
     FILE* f = fopen(argv[1], "r");
-    if (f) { int i = 0; while (i < 6 && fscanf(f, "%lf %lf %lf", &g_noise[i][0], &g_noise[i][1], &g_noise[i][2]) == 3) i++;
+    if (f) { int i = 0; char line[256];
+             while (i < 6 && fgets(line, sizeof(line), f)) {
+               double a, b, c, d = 1.0;
+               if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
+               g_noise[i][0] = a; g_noise[i][1] = b; g_noise[i][2] = c; g_noise[i][3] = d; i++;
+             }
              fclose(f); g_noise_on = (i == 6);
              fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON" : "FORMATO MALO"); }
   }
@@ -107,7 +112,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < (int)w.anchors.size() && i < 6; i++)
           for (int dir = 0; dir < 2; dir++) {
             net::Link& L = dir ? w.ch.links[i][tn] : w.ch.links[tn][i];
-            L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2];
+            L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2]; L.outlier_p_pos = g_noise[i][3];
           }
       }
     TrajFall2 f1((double)s); TrajWalk2 w2((double)s);

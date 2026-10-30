@@ -42,7 +42,7 @@ struct World {
 };
 
 // [lote 48e] ruido por enlace calibrado del CSV real (p_outlier sigma_m p_zero)
-static double g_noise[6][3]; static bool g_noise_on = false;
+static double g_noise[6][4]; static bool g_noise_on = false;  // [3]=frac_pos (opcional, def 1.0 = NLOS positivo)
 
 #define NS tagA
 #define SUF A
@@ -145,7 +145,7 @@ static void run(const char* name, uint64_t seed, TJ& traj, int n_anchors, int dr
     for (int i = 0; i < (int)w.anchors.size() && i < 6; i++) {
       for (int dir = 0; dir < 2; dir++) {
         net::Link& L = dir ? w.ch.links[i][tag_node] : w.ch.links[tag_node][i];
-        L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2];
+        L.p_outlier = g_noise[i][0]; L.outlier_sigma_m = g_noise[i][1]; L.p_zero = g_noise[i][2]; L.outlier_p_pos = g_noise[i][3];
       }
     }
   double truth[3]; traj.pos(0, truth);
@@ -171,7 +171,12 @@ int main(int argc, char** argv) {
   }
   if (argc > 4) {                             // [lote 48e] ruido por enlace calibrado
     FILE* f = fopen(argv[4], "r");
-    if (f) { int i = 0; while (i < 6 && fscanf(f, "%lf %lf %lf", &g_noise[i][0], &g_noise[i][1], &g_noise[i][2]) == 3) i++;
+    if (f) { int i = 0; char line[256];
+             while (i < 6 && fgets(line, sizeof(line), f)) {
+               double a, b, c, d = 1.0;
+               if (sscanf(line, "%lf %lf %lf %lf", &a, &b, &c, &d) < 3) continue;
+               g_noise[i][0] = a; g_noise[i][1] = b; g_noise[i][2] = c; g_noise[i][3] = d; i++;
+             }
              fclose(f); g_noise_on = (i == 6);
              fprintf(stderr, "ruido calibrado: %s\n", g_noise_on ? "ON (6 enlaces)" : "FORMATO MALO"); }
   }
