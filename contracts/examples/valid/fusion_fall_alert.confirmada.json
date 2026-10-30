@@ -1,0 +1,17 @@
+{
+  "schema": "lazarillo/fusion/fall_alert/1",
+  "alert_id": "tag1-2026-10-31T00:00:07Z-seq421",
+  "tag_id": 1,
+  "room_id": "dormitorio",
+  "candidate_source": "uwb_z_fast",
+  "t_candidate_utc_s": 1761868807.4,
+  "priority": "confirmada",
+  "csi_confirmation": {
+    "state": "confirmed",
+    "node_id": 3,
+    "breathing_bpm": 14.5,
+    "window_s": 18.0
+  },
+  "position": {"x": 3.02, "y": 1.98, "z": 0.31},
+  "notes": "z_post 0.31 m >= 0.10 m: no es el patron de tag soltado."
+}

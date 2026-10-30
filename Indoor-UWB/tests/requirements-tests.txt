@@ -8,3 +8,5 @@ pandas==2.3.3
 scipy==1.15.3
 scikit-learn==1.7.2
 matplotlib==3.10.9
+# Contrato unico de datos UWB+CSI (contracts/tests/validate_contract.py)
+jsonschema==4.26.0

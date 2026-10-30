@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lazarillo/uwb/tag_ws/1",
+  "title": "uwb.tag.ws v1 - mensaje /ws y /data del tag UWB",
+  "description": "Documento servido por getDataJson() en el endpoint HTTP /data y empujado por el WebSocket /ws. Verificado contra el firmware y contra bytes reales del harness host. OJO unidades: position en m, dist de anclas en cm (legado de la web UI). El documento tambien puede ser {\"error\":\"json_overflow\"} o {\"error\":\"buffer_too_small\"}; nunca JSON parcial.",
+  "anyOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchors", "position", "units", "seq", "boot_id", "sigma_m", "fix_valid", "fix_age_ms", "z_clamped"],
+      "properties": {
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "resp", "dist", "rssi", "fp", "nlos"],
+            "properties": {
+              "id": {"type": "integer", "minimum": 0},
+              "resp": {"type": "boolean"},
+              "dist": {"type": ["number", "null"], "description": "cm; null = no finito."},
+              "rssi": {"type": ["number", "null"], "description": "dBm; null = no finito."},
+              "fp": {"type": "number", "description": "dBm; -100.0 = no finito (sustituto historico, no es una medida)."},
+              "nlos": {"type": "boolean"}
+            }
+          }
+        },
+        "position": {
+          "type": "object", "additionalProperties": false,
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": {"type": ["number", "null"]},
+            "y": {"type": ["number", "null"]},
+            "z": {"type": ["number", "null"]}
+          },
+          "description": "null = sin fix todavia o valor no finito; nunca un 0,0 falso."
+        },
+        "units": {
+          "type": "object", "additionalProperties": false,
+          "required": ["position", "dist"],
+          "properties": {"position": {"const": "m"}, "dist": {"const": "cm"}}
+        },
+        "seq": {"type": "integer", "minimum": 0},
+        "boot_id": {"type": "integer", "minimum": 0},
+        "sigma_m": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}], "minItems": 3, "maxItems": 3},
+        "fix_valid": {"type": "boolean"},
+        "fix_age_ms": {"type": ["integer", "null"], "minimum": 0},
+        "z_clamped": {"type": "boolean"}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {"error": {"enum": ["json_overflow", "buffer_too_small"]}}
+    }
+  ]
+}
