@@ -53,3 +53,22 @@ No Home Assistant integration is installed and no real scan is registered to
 these synthetic zones. Raw coordinates must be transformed/registered first.
 See evidence/three-use-preview.json for replay output. Polygons currently must
 be simple (no self intersections), manually checked; no automatic room inference.
+
+## Registration flow (manual prototype)
+1. Load PLY, explicitly select vertical axis and floor coordinate.
+2. Click two ground-plane points and enter their KNOWN HORIZONTAL distance.
+   This rescales coordinates and clears previous walls/anchors. It does NOT
+   fix scan drift, tilt or nonuniform distortion. Check a second measured span.
+3. For each of6anchors: select ID, enter measured antenna-center height above
+   floor, click its ground projection. Perspective picking is not a survey.
+4. Export6anchors. JSON sorted byID contains review-only anchorsPos. Nothing is
+   flashed, sent or saved into actual firmware. Orange marks are manual inputs;
+   blue/yellow objects remain demo and are NOT registered UWB data.
+5. Validate pairwise distances and an independent control point before any use.
+
+Court: few walls and long scan paths make wall-based registration weak. Use
+surveyed line intersections/corners and stable ground control, multiple measured
+baselines, and separate anchor heights. A single baseline cannot correct drift
+across a large court. iPhone scan accuracy/coverage remains untested. Do not infer
+anchor coordinates from appearance alone. Anchor IDs/antenna centers require
+physical identification or markers and independent measurements.
