@@ -2,30 +2,46 @@
 
 Lazarillo parte del TFG de localización UWB y de RuView para investigar localización indoor y sensado WiFi CSI. El objetivo del TFM es mejorar la altura z y estudiar autocalibración de anclas y fusión UWB + CSI. Son objetivos, no capacidades validadas en una instalación real.
 
+Tres escenarios objetivo sobre el mismo montaje ESP32: hogar con Home Assistant, personas mayores que viven solas y pista deportiva indoor (ver [arquitectura unificada](docs/ARQUITECTURA.md)).
+
 Los historiales de origen se conservan. Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
 
 ## Integración en curso
 
 CSI seleccionado, firmware y fusión están dentro de `Indoor-UWB/modules/csi`.
-`bash scripts/test_lazarillo.sh quick|full` es la entrada común. El adaptador
+`bash scripts/test_lazarillo.sh quick|full|esp32` es la entrada común. El adaptador
 Rust `lazarillo` conecta observaciones UWB tipadas al solver extraído con
 identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
 ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
-`RuView/` queda temporalmente hasta acabar auditoría de extracción y licencias.
+`RuView/` completo se ha retirado tras extraer y probar la selección; procedencia, licencias e inventario conservados en `Indoor-UWB/modules/csi/provenance`. No hay submódulos.
 
 ## Estructura
 
 | Directorio | Proyecto | Origen | Commit importado | Licencia |
 |---|---|---|---|---|
-| `RuView/` | RuView (WiFi DensePose / sensing vía CSI) | github.com/ruvnet/RuView (público) | `3686bc77` (main) | MIT — ver `RuView/LICENSE` y `RuView/NOTICE` |
 | `Indoor-UWB/` | Indoor UWB Tracking Platform (firmware + tools, TFG) | github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools- (privado) | `69aa3ffb` (main) | Ver aviso de licencias abajo |
 | `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `Indoor-UWB/modules/csi/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
 | `Indoor-UWB/tests/` | Banco host, simulación, emulador y replay | Desarrollo de Lazarillo | No aplica | Ver archivos y avisos de origen |
 | `Indoor-UWB/docs/` | Resultados, límites y arquitectura propuesta | Desarrollo de Lazarillo | No aplica | Documentación del proyecto |
 
-## Estado de validación (2026-10-30)
 
-- Banco local hasta `af9606c7` (PR #134): host, web y `run_all.sh` pasan. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [Arquitectura unificada](docs/ARQUITECTURA.md) | Cómo encajan UWB, CSI, fusión, escaneo de sala y los tres usos; qué está integrado y qué no |
+| [Mapa de módulos](docs/MAPA_MODULOS.md) | Cada directorio: qué es, procedencia, licencia y estado de validación |
+| [Procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md) | MIT/NOTICE de RuView, GPLv3 del driver DW3000, código propio, Radio-Vision y datasets |
+| [Guía de arranque](docs/GUIA_ARRANQUE.md) | De cero al banco de pruebas verde sin hardware; qué falta para las placas |
+| [Un repo, límites explícitos](docs/one-repo.md) | Fronteras de componentes, contrato de sensores y entrada común de pruebas (del piloto de integración) |
+| [Plan del TFM](docs/TFM-PLAN.md) | Pregunta de investigación, experimentos E1-E6 y decisiones abiertas |
+| [Resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Qué está medido, dónde y con qué límites |
+| [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |
+| [Banco de pruebas](Indoor-UWB/tests/README.md) | Cómo se prueba el firmware sin hardware |
+
+## Estado de validación (2026-10-31)
+
+- Banco local sobre integración hasta PR #160: host, web y `run_all.sh` pasan por tandas auditadas. Quick incluye contratos geométricos, MQTT simulado, Rust y vitals; contrato de mensajes del firmware compilado contra mocks y adaptador UDP real verificados. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
 - También se compilan y enlazan tag y anchor para ESP32 WROVER con core 2.0.17 y el script de toolchain fijada. Compilar no verifica SPI, coexistencia WiFi/UWB, radio ni comportamiento eléctrico y temporal de las placas.
 - GitHub Actions tiene trabajos pendientes a fecha de esta revisión. Estos resultados son del banco local, no una afirmación de CI remota verde. El workflow ejecuta host, web, replay completo, Rust y compilación ESP32.
 - El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura. La versión de filtros de las capturas históricas no está identificada.
@@ -39,9 +55,18 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 
 Detalles: [resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md), [límites del túnel](Indoor-UWB/docs/FIDELIDAD_TUNEL.md) y [banco de pruebas](Indoor-UWB/tests/README.md).
 
+## Consumidores y análisis
+
+`Indoor-UWB/modules/fusion/consumer.py` conecta JSON MQTT UWB y paquetes UDP CSI
+como advisory no autenticado, sin inferir identidad o suprimir alarmas. Red sólo
+opt-in, offline por defecto. Bridge HA simulado en `Indoor-UWB/mqtt/`, reglas
+eldercare simuladas en `Indoor-UWB/eldercare/`. Open3D opcional y GTSAM batch
+son herramientas offline, no drivers ni prueba de precisión en placa. GTSAM
+reprodujo z0.507→0.336 en moving_nlos1200seed1 con coste~60x, no generalización.
+
 ## Ejecutar las pruebas sin hardware
 
-Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hace falta inicializar los submódulos de RuView.
+Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hay submódulos ni segundo árbol de producto.
 
 ```bash
 python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
@@ -65,9 +90,11 @@ Los scripts pueden regenerar salidas locales. No actualizar los golden para ocul
 
 ## Licencias y atribución
 
-- **RuView** es de **ruvnet** y se distribuye bajo licencia **MIT**. Su `LICENSE` y `NOTICE` originales se conservan dentro de `RuView/`. La atribución al autor original se mantiene.
+- **RuView** es de **ruvnet** y se distribuye bajo licencia **MIT**. Su `LICENSE` y `NOTICE` originales se conservan en `Indoor-UWB/modules/csi/provenance/`. La atribución al autor original se mantiene.
 - **Indoor-UWB** contiene la librería **DW3000** (`Indoor-UWB/DW3000/`), que está bajo **GPLv3** (de su autor original). Eso significa que cualquier obra derivada del firmware que la use queda sujeta a GPLv3. El resto del código propio del TFG no tiene licencia explícita: trátalo como "todos los derechos reservados" del autor.
 - Al estar en directorios separados, cada subproyecto conserva sus propios términos; no se mezclan licencias.
+
+Detalle completo, incluidos Radio-Vision y los datasets públicos: [procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md).
 
 ## Alcance de la importación
 

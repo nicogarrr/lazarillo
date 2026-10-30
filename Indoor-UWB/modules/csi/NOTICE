@@ -18,3 +18,7 @@ Archivos copiados verbatim o con modificaciones menores:
 
 El resto (README.md, IDEAS.md, scripts/medicion/) es trabajo nuevo de
 Lazarillo sobre las mediciones propias.
+
+vendor/vitals: wifi-densepose-vitals0.3.2, rUv and WiFi-DensePose Contributors.
+MIT OR Apache-2.0 per upstream Cargo metadata. Source, README and authors kept;
+workspace dependency declarations expanded for standalone use in Lazarillo.

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "generator": "sim/scenario_bench.py",
+  "aviso": "SIMULADO (ver docstring); no es validacion en hardware",
+  "scenarios": {
+    "casa_ha": {
+      "desc": "domotica: paseo por 4 habitaciones, z=1.2",
+      "channel": "calibrado",
+      "channel_params": {
+        "sigma_los": 0.06,
+        "p_nlos": 0.1,
+        "p_out": 0.01,
+        "p_drop": 0.02
+      },
+      "seed": 101,
+      "seconds": 240,
+      "geom": "casa",
+      "metrics": {
+        "cycles": 7072,
+        "nan": 0,
+        "fix_rate": 0.9992,
+        "clamp_rate": 0.0033,
+        "rmse_x": 0.2215,
+        "rmse_y": 0.249,
+        "rmse_z": 0.291,
+        "rmse_xy": 0.3332,
+        "cep95_xy": 0.5405,
+        "p95_3d": 0.7119,
+        "max_3d": 1.4243,
+        "bias_z": 0.0255,
+        "tff_s": 0.0,
+        "reacq_p95_s": 0.0,
+        "lowz_absz_p95": null,
+        "fast_rmse_xy": null,
+        "fall_settle_s": null
+      }
+    },
+    "casa_nlos": {
+      "desc": "casa en NLOS alto con cuerpo cruzando [modelo]",
+      "channel": "nlos_alto",
+      "channel_params": {
+        "sigma_los": 0.06,
+        "p_nlos": 0.3,
+        "p_out": 0.03,
+        "p_drop": 0.05
+      },
+      "seed": 102,
+      "seconds": 240,
+      "geom": "casa",
+      "metrics": {
+        "cycles": 7072,
+        "nan": 0,
+        "fix_rate": 0.9973,
+        "clamp_rate": 0.0103,
+        "rmse_x": 0.273,
+        "rmse_y": 0.3082,
+        "rmse_z": 0.3931,
+        "rmse_xy": 0.4117,
+        "cep95_xy": 0.6602,
+        "p95_3d": 0.9349,
+        "max_3d": 1.4797,
+        "bias_z": 0.0195,
+        "tff_s": 0.0,
+        "reacq_p95_s": 0.0,
+        "lowz_absz_p95": null,
+        "fast_rmse_xy": null,
+        "fall_settle_s": null
+      }
+    },
+    "casa_ancianos": {
+      "desc": "rutina persona mayor + caida a los 200 s",
+      "channel": "calibrado",
+      "channel_params": {
+        "sigma_los": 0.06,
+        "p_nlos": 0.1,
+        "p_out": 0.01,
+        "p_drop": 0.02
+      },
+      "seed": 103,
+      "seconds": 300,
+      "geom": "casa",
+      "metrics": {
+        "cycles": 8890,
+        "nan": 0,
+        "fix_rate": 0.9988,
+        "clamp_rate": 0.0281,
+        "rmse_x": 0.1873,
+        "rmse_y": 0.2741,
+        "rmse_z": 0.2381,
+        "rmse_xy": 0.332,
+        "cep95_xy": 0.4997,
+        "p95_3d": 0.6479,
+        "max_3d": 6.6482,
+        "bias_z": 0.0307,
+        "tff_s": 0.0,
+        "reacq_p95_s": 0.0,
+        "lowz_absz_p95": 0.3776,
+        "fast_rmse_xy": null,
+        "fall_settle_s": 0.139
+      }
+    },
+    "pista": {
+      "desc": "futsal: sprints 4.5 m/s, z=1.2 (chaleco)",
+      "channel": "calibrado",
+      "channel_params": {
+        "sigma_los": 0.06,
+        "p_nlos": 0.1,
+        "p_out": 0.01,
+        "p_drop": 0.02
+      },
+      "seed": 104,
+      "seconds": 120,
+      "geom": "pista",
+      "metrics": {
+        "cycles": 3436,
+        "nan": 0,
+        "fix_rate": 0.9985,
+        "clamp_rate": 0.0006,
+        "rmse_x": 0.2853,
+        "rmse_y": 0.2787,
+        "rmse_z": 0.1661,
+        "rmse_xy": 0.3988,
+        "cep95_xy": 0.4939,
+        "p95_3d": 0.5542,
+        "max_3d": 1.3948,
+        "bias_z": -0.088,
+        "tff_s": 0.0,
+        "reacq_p95_s": 0.0,
+        "lowz_absz_p95": null,
+        "fast_rmse_xy": 0.3997,
+        "fall_settle_s": null
+      }
+    },
+    "pista_nlos": {
+      "desc": "futsal en NLOS alto con cuerpo cruzando [modelo]",
+      "channel": "nlos_alto",
+      "channel_params": {
+        "sigma_los": 0.06,
+        "p_nlos": 0.3,
+        "p_out": 0.03,
+        "p_drop": 0.05
+      },
+      "seed": 105,
+      "seconds": 120,
+      "geom": "pista",
+      "metrics": {
+        "cycles": 3436,
+        "nan": 0,
+        "fix_rate": 0.9834,
+        "clamp_rate": 0.0099,
+        "rmse_x": 0.3102,
+        "rmse_y": 0.2974,
+        "rmse_z": 0.4151,
+        "rmse_xy": 0.4297,
+        "cep95_xy": 0.6112,
+        "p95_3d": 0.915,
+        "max_3d": 1.4884,
+        "bias_z": -0.2957,
+        "tff_s": 0.0,
+        "reacq_p95_s": 0.0,
+        "lowz_absz_p95": null,
+        "fast_rmse_xy": 0.4308,
+        "fall_settle_s": null
+      }
+    }
+  }
+}
