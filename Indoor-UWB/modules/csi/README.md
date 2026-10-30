@@ -1,4 +1,5 @@
-# ruview-lite
+<!-- Module guide; root README is product entry. -->
+# CSI integrado en Indoor-UWB
 
 Núcleo útil de [RuView](https://github.com/ruvnet/RuView) para Lazarillo (TFM),
 verificado con mediciones propias el 29-oct-2026. No es un fork: es una
@@ -73,8 +74,8 @@ cJSON1.7.19, commit `c859b25da02955fef659d658b8f324b5cde87be3`:
 
 ```bash
 git clone --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git /tmp/lazarillo-cjson1719
-make -C ruview-lite/firmware/esp32-csi-node/test run_config_recovery CJSON_DIR=/tmp/lazarillo-cjson1719
-make -C ruview-lite/firmware/esp32-csi-node/test host_tests CJSON_DIR=/tmp/lazarillo-cjson1719
+make -C Indoor-UWB/modules/csi/firmware/esp32-csi-node/test run_config_recovery CJSON_DIR=/tmp/lazarillo-cjson1719
+make -C Indoor-UWB/modules/csi/firmware/esp32-csi-node/test host_tests CJSON_DIR=/tmp/lazarillo-cjson1719
 ```
 
 The last command is currently NOT green. The delivery contract has2 errors
@@ -96,3 +97,11 @@ onboarding and OTA host checks. It deliberately does NOT check delivery.
 blocking core job from an informational delivery job until the lite release
 artifacts exist; the latter failure is not a successful release. Assert-based
 host tests keep assertions active even when a compiler injects NDEBUG.
+
+## Integración Lazarillo
+
+Ubicación soportada: `Indoor-UWB/modules/csi`. Procedencia MIT/NOTICE intacta.
+`fusion/range-constraint/src/lazarillo.rs` conecta observaciones UWB a la
+implementación real del solver con controles de identidad, marco, antigüedad y
+valores numéricos. Los18tests del crate son sintéticos. No hay aún parser live,
+transporte serie UWB→CSI ni validación de persona, radio o anclas.

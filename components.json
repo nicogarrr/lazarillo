@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/nicogarrr/lazarillo",
+  "entrypoint": "scripts/test_lazarillo.sh",
+  "components": [
+    {
+      "path": "Indoor-UWB",
+      "role": "UWB firmware, simulator, replay",
+      "origin": "https://github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools-",
+      "import": "69aa3ffb",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/csi",
+      "role": "supported CSI selection and UWB constraint crate",
+      "origin": "https://github.com/ruvnet/RuView",
+      "import": "3686bc770f77eb6161d5379861dcd09d7d9a1e4b",
+      "license": "MIT; retain LICENSE and NOTICE"
+    },
+    {
+      "path": "Indoor-UWB/tools/scan-room",
+      "role": "isolated scan and manual registration lab",
+      "origin": "Lazarillo development",
+      "license": "Three.js vendored MIT; Redwood data attribution in evidence/SOURCE.md"
+    }
+  ],
+  "hardware_validation": false,
+  "imu": "OPTIONAL_DESIGN_ONLY_NO_DRIVER_NO_LIVE_FUSION",
+  "legacy_pending": "RuView removal deferred until selection audit and tests complete"
+}

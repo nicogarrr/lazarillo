@@ -4,13 +4,22 @@ Lazarillo parte del TFG de localización UWB y de RuView para investigar localiz
 
 Los historiales de origen se conservan. Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
 
+## Integración en curso
+
+CSI seleccionado, firmware y fusión están dentro de `Indoor-UWB/modules/csi`.
+`bash scripts/test_lazarillo.sh quick|full` es la entrada común. El adaptador
+Rust `lazarillo` conecta observaciones UWB tipadas al solver extraído con
+identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
+ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
+`RuView/` queda temporalmente hasta acabar auditoría de extracción y licencias.
+
 ## Estructura
 
 | Directorio | Proyecto | Origen | Commit importado | Licencia |
 |---|---|---|---|---|
 | `RuView/` | RuView (WiFi DensePose / sensing vía CSI) | github.com/ruvnet/RuView (público) | `3686bc77` (main) | MIT — ver `RuView/LICENSE` y `RuView/NOTICE` |
 | `Indoor-UWB/` | Indoor UWB Tracking Platform (firmware + tools, TFG) | github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools- (privado) | `69aa3ffb` (main) | Ver aviso de licencias abajo |
-| `ruview-lite/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `ruview-lite/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
+| `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `Indoor-UWB/modules/csi/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
 | `Indoor-UWB/tests/` | Banco host, simulación, emulador y replay | Desarrollo de Lazarillo | No aplica | Ver archivos y avisos de origen |
 | `Indoor-UWB/docs/` | Resultados, límites y arquitectura propuesta | Desarrollo de Lazarillo | No aplica | Documentación del proyecto |
 
@@ -24,7 +33,7 @@ Los historiales de origen se conservan. Desde la importación se han añadido co
 - No hay una medida global de fidelidad del 95 % frente a hardware. La z, RSSI absoluto y la fusión siguen necesitando verdad-terreno y capturas nuevas con geometría y revisión del chip conocidas.
 - El emulador separa RMARKER de entrega al final del airtime. Los informes de cadencia muestran también los checks que fallan a tasas bajas; no prueban colisiones multitag ni capacidad de una ranura de 16 ms.
 - La sensibilidad a 30 semillas del detector vigente está en `Indoor-UWB/tests/results/fall_current_30seed_stress.txt`: slowfall 25/30 en el perfil hipotético S8, cola hasta 23.31 s; incluso fall alcanza 13.95 s en una semilla. S8 no es una captura de vivienda. No se han aplicado FDE, cambio del gate RSSI ni regla intermedia al firmware.
-- CSI: la recuperación de amplitud tras calibrar con ocupación se compara ON/OFF en sintético (400/400 frente a 0/400). La confirmación de banda y amplitud son diagnósticos, no sustituyen la presencia publicada ni validan caídas. La suite CSI completa sigue bloqueada por `release_bins/c6-onboarding/version.txt` y el workflow `.github/workflows/firmware-ci.yml` de la entrega lite. `config_recovery` pasa al aportar cJSON 1.7.19 explícitamente, ver `ruview-lite/README.md`; los targets individuales no equivalen a una suite completa verde.
+- CSI: la recuperación de amplitud tras calibrar con ocupación se compara ON/OFF en sintético (400/400 frente a 0/400). La confirmación de banda y amplitud son diagnósticos, no sustituyen la presencia publicada ni validan caídas. La suite CSI completa sigue bloqueada por `release_bins/c6-onboarding/version.txt` y el workflow `.github/workflows/firmware-ci.yml` de la entrega lite. `config_recovery` pasa al aportar cJSON 1.7.19 explícitamente, ver `Indoor-UWB/modules/csi/README.md`; los targets individuales no equivalen a una suite completa verde.
 - El driver incluye sentinel para PAC=0, máscara XTAL de 6 bits y escritura explícita de TX_FCTRL. La escala absoluta de RSSI dependiente de revisión del chip sigue pendiente de verificación con hardware.
 - El rediseño de interfaz está en revisión separada y no forma parte de esta línea base. No hay un sistema de alarma de caídas validado ni llamadas de emergencia.
 
@@ -48,7 +57,7 @@ Desde la raíz, pruebas adicionales y compilación sin conectar placas:
 
 ```bash
 MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
-cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml
+cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
 bash Indoor-UWB/tests/build/setup_esp32_toolchain.sh
 ```
 
