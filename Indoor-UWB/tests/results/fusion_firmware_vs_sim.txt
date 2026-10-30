@@ -172,4 +172,6 @@ breathing 373/400, 4mm 353/400, walking 398/400, weak mock 382/400.
 These are synthetic frame counts, not sensitivity on people or CSI hardware.
 Amplitude metric is additive/diagnostic; published phase presence unchanged.
 Full host_tests has pre-existing delivery-contract missing release_bins errors,
-reproduced on clean main 8af5843. Other host targets pass. Not a green full suite.
+reproduced on clean main 8af5843. config_recovery also cannot build because
+managed_components/espressif__cjson/cJSON/cJSON.h is absent, same on clean main.
+All other requested host targets pass. Not a green full suite.
