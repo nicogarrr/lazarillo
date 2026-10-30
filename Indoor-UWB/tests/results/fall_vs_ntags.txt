@@ -8,48 +8,50 @@ Tag soltado y dormir en suelo producen falsas alarmas incluso con N=2.
 Reproducir: bash Indoor-UWB/tests/host/emu/build_emu.sh &&
 bash Indoor-UWB/tests/host/emu/run_fall_vs_ntags.sh
 
+Actualizado tras separar RX RMARKER y fin de airtime en net.h.
+
 == N=2 tags, periodo 66 ms (~15.2 Hz por tag)
 escenario  TP/FP  detalles
-droptag    6/6 FP latencia media 0.45 s [sospecha tag-en-suelo: 6/6]
-fall       6/6 TP latencia media 0.70 s
+droptag    6/6 FP latencia media 0.47 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.71 s
 lie        0/6 FP 
 pick       0/6 FP 
 sitfast    0/6 FP 
-sleepfloor 6/6 FP latencia media 8.18 s (solo regla lenta: 6, lat 8.18 s)
-slowfall   6/6 TP latencia media 8.21 s (solo regla lenta: 6, lat 8.21 s)
+sleepfloor 6/6 FP latencia media 8.21 s (solo regla lenta: 6, lat 8.21 s)
+slowfall   6/6 TP latencia media 8.22 s (solo regla lenta: 6, lat 8.22 s)
 == N=4 tags, periodo 132 ms (~7.6 Hz por tag)
 escenario  TP/FP  detalles
-droptag    6/6 FP latencia media 0.63 s [sospecha tag-en-suelo: 6/6]
-fall       6/6 TP latencia media 0.92 s
+droptag    6/6 FP latencia media 0.66 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 0.91 s
 lie        0/6 FP 
 pick       0/6 FP 
 sitfast    0/6 FP 
 sleepfloor 6/6 FP latencia media 8.36 s (solo regla lenta: 6, lat 8.36 s)
-slowfall   6/6 TP latencia media 8.34 s (solo regla lenta: 6, lat 8.34 s)
+slowfall   6/6 TP latencia media 8.36 s (solo regla lenta: 6, lat 8.36 s)
 == N=6 tags, periodo 198 ms (~5.1 Hz por tag)
 escenario  TP/FP  detalles
-droptag    6/6 FP latencia media 0.80 s [sospecha tag-en-suelo: 6/6]
-fall       6/6 TP latencia media 1.10 s
+droptag    6/6 FP latencia media 0.84 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 1.14 s
 lie        0/6 FP 
 pick       0/6 FP 
 sitfast    0/6 FP 
-sleepfloor 6/6 FP latencia media 8.70 s (solo regla lenta: 6, lat 8.70 s)
-slowfall   6/6 TP latencia media 8.73 s (solo regla lenta: 6, lat 8.73 s)
+sleepfloor 6/6 FP latencia media 8.71 s (solo regla lenta: 6, lat 8.71 s)
+slowfall   6/6 TP latencia media 8.74 s (solo regla lenta: 6, lat 8.74 s)
 == N=8 tags, periodo 264 ms (~3.8 Hz por tag)
 escenario  TP/FP  detalles
-droptag    6/6 FP latencia media 0.87 s [sospecha tag-en-suelo: 6/6]
-fall       6/6 TP latencia media 2.98 s (solo regla lenta: 2, lat 6.68 s)
-lie        1/6 FP latencia media 14.87 s (solo regla lenta: 1, lat 14.87 s)
+droptag    6/6 FP latencia media 0.90 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 3.01 s (solo regla lenta: 2, lat 6.71 s)
+lie        1/6 FP latencia media 21.78 s (solo regla lenta: 1, lat 21.78 s)
 pick       0/6 FP 
 sitfast    0/6 FP 
-sleepfloor 6/6 FP latencia media 8.79 s (solo regla lenta: 6, lat 8.79 s)
-slowfall   6/6 TP latencia media 8.88 s (solo regla lenta: 6, lat 8.88 s)
+sleepfloor 6/6 FP latencia media 8.83 s (solo regla lenta: 6, lat 8.83 s)
+slowfall   6/6 TP latencia media 8.92 s (solo regla lenta: 6, lat 8.92 s)
 == N=12 tags, periodo 396 ms (~2.5 Hz por tag)
 escenario  TP/FP  detalles
-droptag    6/6 FP latencia media 1.39 s [sospecha tag-en-suelo: 6/6]
-fall       6/6 TP latencia media 2.52 s (solo regla lenta: 1, lat 7.73 s)
-lie        4/6 FP latencia media 13.28 s (solo regla lenta: 4, lat 13.28 s)
+droptag    6/6 FP latencia media 1.35 s [sospecha tag-en-suelo: 6/6]
+fall       6/6 TP latencia media 2.60 s (solo regla lenta: 1, lat 7.76 s)
+lie        3/6 FP latencia media 9.61 s (solo regla lenta: 3, lat 9.61 s)
 pick       0/6 FP 
 sitfast    0/6 FP 
-sleepfloor 6/6 FP latencia media 9.31 s (solo regla lenta: 6, lat 9.31 s)
-slowfall   6/6 TP latencia media 9.45 s (solo regla lenta: 6, lat 9.45 s)
+sleepfloor 6/6 FP latencia media 9.34 s (solo regla lenta: 6, lat 9.34 s)
+slowfall   6/6 TP latencia media 9.34 s (solo regla lenta: 6, lat 9.34 s)

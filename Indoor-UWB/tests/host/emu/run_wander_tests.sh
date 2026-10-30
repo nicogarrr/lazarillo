@@ -12,6 +12,9 @@ A=$(run); B=$(run UWB_WANDER=0)
 [ "$A" = "$B" ] && echo "OK: UWB_WANDER=0 identico a sin variable" || { echo "FALLO: OFF difiere"; exit 1; }
 C=$(run UWB_WANDER=1 UWB_WANDER_RW_PPM_SQRTS=0)
 [ "$A" = "$C" ] && echo "OK: wander ON con parametros cero identico a OFF" || { echo "FALLO: ON con ceros difiere"; exit 1; }
-D=$(run UWB_WANDER=1 UWB_WANDER_RW_PPM_SQRTS=20000)
+# con wander extremo los umbrales de regresion de emu_scenarios se rompen a
+# proposito (es el caso que se fuerza); aqui solo se compara la SALIDA, asi que
+# se tolera rc!=0 en este run concreto. Los runs A/B/C siguen fail-closed.
+D=$(run UWB_WANDER=1 UWB_WANDER_RW_PPM_SQRTS=20000 || true)
 [ "$A" != "$D" ] && echo "OK: wander extremo cambia la salida (cableado)" || { echo "FALLO: wander extremo sin efecto"; exit 1; }
 echo "WANDER REGRESION: TODOS OK"

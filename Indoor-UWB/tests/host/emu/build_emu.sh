@@ -26,4 +26,6 @@ g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/multitag.cpp -o generated/emu
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/emu_fall.cpp -o generated/emu_fall
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/emu_fall2.cpp -o generated/emu_fall2
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/emu_replay.cpp -o generated/emu_replay
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/test_outlier_sign.cpp -o generated/test_outlier_sign
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/stage_loss.cpp -o generated/emu_stage_loss
+g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/crosstalk.cpp -o generated/emu_crosstalk

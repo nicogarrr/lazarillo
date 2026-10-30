@@ -1,0 +1,60 @@
+SIMULADO tras corrección de airtime. Sustituye cifras previas con entrega instantánea de tramas.
+Sin validación de RF/latencias/hardware.
+
+=== CROSS-TALK DE REPORT ENTRE TAGS [SIMULADO emulador; latencia 300+-40 us y sesgos = SUPUESTO] ===
+TDMA desalineado (fases al azar, peor caso sin SNTP), slot 33 ms, 60 s, 5 semillas por N. Cuenta reports stage 4 ACEPTADOS por el tag:
+  wrong_anchor = emitido por otro ancla; wrong_tag = mismo ancla pero contestaba a otro tag; big = error > 0.5 m y distancia plausible (entra a los filtros).
+
+xt         N= 2 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   66ms CEP95=0.169 aire=12.3% col=868 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.98/0.99 latp95=   66ms CEP95=0.153 aire=16.5% col=469 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.00/0.41 latp95=   66ms CEP95=0.076 aire=11.9% col=1211 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   66ms CEP95=0.143 aire=18.2% col=0 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.00/0.00 latp95=    0ms CEP95=0.000 aire=9.3% col=1225 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   66ms CEP95=0.169 aire=12.3% col=868 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.98/0.99 latp95=   66ms CEP95=0.153 aire=16.5% col=469 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.00/0.41 latp95=   66ms CEP95=0.076 aire=11.9% col=1211 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   66ms CEP95=0.143 aire=18.2% col=0 drop=0
+xt         N= 2 slot=33ms DES fix[min/mean]=0.00/0.00 latp95=    0ms CEP95=0.000 aire=9.3% col=1225 drop=0
+N=2 SIN check: reports=40390 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m fix=0.68 CEP95=0.108
+N=2 CON check: reports=40390 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m rechazados=0 fix=0.68 CEP95=0.108
+
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.186 aire=18.2% col=0 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=0.00/0.33 latp95=   99ms CEP95=0.063 aire=8.8% col=688 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=0.00/0.60 latp95=   99ms CEP95=0.130 aire=13.9% col=1512 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.194 aire=17.1% col=488 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.185 aire=18.2% col=0 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.186 aire=18.2% col=0 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=0.00/0.33 latp95=   99ms CEP95=0.063 aire=8.8% col=688 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=0.00/0.60 latp95=   99ms CEP95=0.130 aire=13.9% col=1512 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.194 aire=17.1% col=488 drop=0
+xt         N= 3 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=   99ms CEP95=0.185 aire=18.2% col=0 drop=0
+N=3 SIN check: reports=45088 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m fix=0.79 CEP95=0.152
+N=3 CON check: reports=45088 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m rechazados=0 fix=0.79 CEP95=0.152
+
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.55 latp95=  132ms CEP95=0.180 aire=13.3% col=2277 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=  132ms CEP95=0.241 aire=16.0% col=1134 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.25 latp95=  132ms CEP95=0.057 aire=9.5% col=2754 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.50 latp95=  132ms CEP95=0.112 aire=8.1% col=4644 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=  132ms CEP95=0.231 aire=18.2% col=0 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.55 latp95=  132ms CEP95=0.180 aire=13.3% col=2277 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=  132ms CEP95=0.241 aire=16.0% col=1134 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.25 latp95=  132ms CEP95=0.057 aire=9.5% col=2736 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=0.00/0.50 latp95=  132ms CEP95=0.112 aire=8.1% col=4644 drop=0
+xt         N= 4 slot=33ms DES fix[min/mean]=1.00/1.00 latp95=  132ms CEP95=0.231 aire=18.2% col=0 drop=0
+N=4 SIN check: reports=37983 wrong_anchor=2 wrong_tag=0 big=0 peor_err=6236.99 m fix=0.66 CEP95=0.164
+N=4 CON check: reports=37975 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m rechazados=1 fix=0.66 CEP95=0.164
+
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.62 latp95=  198ms CEP95=0.219 aire=13.2% col=3872 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.50 latp95=  198ms CEP95=0.163 aire=9.1% col=12507 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.67 latp95=  198ms CEP95=0.200 aire=14.5% col=2244 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.66 latp95=  594ms CEP95=0.358 aire=13.0% col=6061 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.67 latp95=  198ms CEP95=0.219 aire=10.5% col=7139 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.62 latp95=  198ms CEP95=0.219 aire=13.2% col=3872 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.50 latp95=  198ms CEP95=0.163 aire=9.1% col=12507 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.67 latp95=  198ms CEP95=0.200 aire=14.5% col=2244 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.66 latp95=  594ms CEP95=0.358 aire=13.0% col=6061 drop=0
+xt         N= 6 slot=33ms DES fix[min/mean]=0.00/0.67 latp95=  198ms CEP95=0.219 aire=10.5% col=7139 drop=0
+N=6 SIN check: reports=34427 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m fix=0.62 CEP95=0.232
+N=6 CON check: reports=34427 wrong_anchor=0 wrong_tag=0 big=0 peor_err=0.00 m rechazados=0 fix=0.62 CEP95=0.232
+
+CROSSTALK: ALL PASS

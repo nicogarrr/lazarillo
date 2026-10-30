@@ -85,7 +85,14 @@ struct Link {
   // p_outlier: prob de error impulsivo de magnitud ~U(0.5,1.5)*outlier_sigma_m
   // p_zero:    prob de ranging fallido (la trama se entrega pero mide 0 ->
   //            en realidad el firmware no obtiene distancia: se trata como drop)
+  // outlier_p_pos: fraccion de outliers POSITIVOS (lote z2). NLOS real: el
+  // camino reflejado es mas largo -> el error es positivo. Medido en los CSV
+  // reales 20251125: 29/34 outliers positivos (100% fuera de A3). Antes el
+  // emulador los inyectaba 50/50, lo que suaviza el sesgo que la geometria
+  // proyecta en z. Default 1.0 = fiel a los datos; 0.5 reproduce el
+  // comportamiento anterior.
   double p_outlier = 0.0, outlier_sigma_m = 0.5, p_zero = 0.0;
+  double outlier_p_pos = 1.0;
 };
 
 struct Frame {
@@ -93,6 +100,7 @@ struct Frame {
   double t_tx = 0;          // tiempo global de TX
   int rt_round = 0, rt_reply = 0; // payload del REPORT (wire format int32)
   bool corrupted = false;
+  int for_node = -1;        // [carril 3] a que nodo contesta (solo informativo, para medir cross-talk; el cable real no lo lleva)
 };
 
 class Channel;
@@ -129,6 +137,10 @@ class EmuRadio {
   void standardRX() {}
   bool ds_isErrorFrame() { return cur.corrupted; }
   int ds_getStage() { return cur.stage; }
+  // Layout real de la lib [lectura de codigo, no hardware]: ds_sendRTInfo escribe el ID de ancla (variable
+  // destination) en el byte 0x12:0x01, el que lee getSenderID; las demas tramas llevan ahi el emisor (0).
+  int getSenderID() { return cur.stage == 4 ? cur.src + 1 : 0; }
+  int last_rx_src = -1;
   int getDestinationID() { return cur.dest; }
   unsigned long long readRXTimestamp() { return (unsigned long long)t_rx_local; }
   unsigned long long readTXTimestamp() { return (unsigned long long)t_tx_local; }
@@ -185,7 +197,16 @@ class EmuRadio {
 
 class Channel {
  public:
-  struct Event { double t_arrival; Frame f; int dst_node; };
+  // t_arrival = frente de onda en el receptor (timestamp RMARKER, como el
+  // DW3000 real); t_deliver = fin del airtime (cuando el firmware puede
+  // consumirla). Antes habia un solo tiempo (= frente de onda) y la trama se
+  // consumia ANTES de acabar de transmitirse: los solapes entre tramas
+  // separadas <AIRTIME eran invisibles porque la primera ya salia de la cola
+  // (medido: col=0 estructural en solapes reales; barrido multitag, carril 5).
+  // OJO: NO timestampar al fin de la trama — el DS-TWR es simetrico salvo
+  // por ese desplazamiento y cada ranging sale inflado en +AIRTIME (~75 m a
+  // 250 us; medido: S1 fix=0). RMARKER al frente, entrega al final.
+  struct Event { double t_arrival; double t_deliver; Frame f; int dst_node; };
   std::vector<EmuRadio*> nodes;
   std::vector<std::vector<Link>> links; // links[src][dst]
   std::vector<Event> queue;
@@ -242,23 +263,23 @@ class Channel {
         if (e.dst_node == (int)j && fabs(e.t_arrival - (tnow + tof)) < FRAME_AIRTIME_DTU) { coll = true; e.f.corrupted = true; }
       Frame fj = f;
       fj.corrupted = fj.corrupted || coll;
-      queue.push_back({tnow + tof, fj, (int)j});
+      queue.push_back({tnow + tof, tnow + tof + FRAME_AIRTIME_DTU, fj, (int)j});
     }
   }
   void deliverUntil(double t) { // entrega eventos hasta tiempo t
-    std::sort(queue.begin(), queue.end(), [](const Event& a, const Event& b) { return a.t_arrival < b.t_arrival; });
-    while (!queue.empty() && queue.front().t_arrival <= t) {
+    std::sort(queue.begin(), queue.end(), [](const Event& a, const Event& b) { return a.t_deliver < b.t_deliver; });
+    while (!queue.empty() && queue.front().t_deliver <= t) {
       Event e = queue.front(); queue.erase(queue.begin());
       EmuRadio& r = *nodes[e.dst_node];
       Link& L = links[e.f.src][e.dst_node];
       std::normal_distribution<double> n(0.0, frame_sigma_dtu);
-      r.cur = e.f;
+      r.cur = e.f; r.last_rx_src = e.f.src;
       double err = n(rng);
       if (L.p_outlier > 0) {   // cola impulsiva calibrada de CSV (lote 48b)
         std::uniform_real_distribution<double> u(0.0, 1.0);
         if (u(rng) < L.p_outlier) {
           double mag = (0.5 + u(rng)) * L.outlier_sigma_m / C_M_S / DTU_S;
-          err += (u(rng) < 0.5 ? -mag : mag);
+          err += (u(rng) < L.outlier_p_pos ? mag : -mag);
         }
       }
       r.t_rx_local = (double)r.localNow(e.t_arrival) + err;
@@ -278,14 +299,14 @@ static inline double reply_lat_dtu(std::mt19937_64* rng,int node_id=0){
 inline bool EmuRadio::ds_sendFrame(int stage) {
   double lat=reply_lat_dtu(rng,node_id);
   t_tx_local = (double)localNow(ch->now+lat);
-  Frame f; f.src = node_id; f.dest = dest_filter; f.stage = stage;
+  Frame f; f.src = node_id; f.dest = dest_filter; f.stage = stage; f.for_node = last_rx_src;
   ch->transmit(node_id, f, lat);
   return true;
 }
 inline bool EmuRadio::ds_sendRTInfo(int r, int q) {
   double lat=reply_lat_dtu(rng,node_id);
   t_tx_local = (double)localNow(ch->now+lat);
-  Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q;
+  Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q; f.for_node = last_rx_src;
   ch->transmit(node_id, f, lat);
   return true; // el emulador no modela fallo de TX-done; la perdida la decide el canal
 }

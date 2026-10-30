@@ -24,6 +24,11 @@ size_t g_cadence_idx = 0;
 // una fila = un ciclo; distancias <=0.01 cuentan como ranging fallido.
 std::vector<std::array<double,6>> g_replay_rows;
 size_t g_replay_idx = 0;
+// [carril 3] contadores de cross-talk de REPORT (stage 4) medidos en bancos con solape real.
+// g_check_report_sender=1 modela la mejora propuesta (exigir getSenderID()==ancla en el report). 0 = firmware actual.
+int g_check_report_sender = 0;
+struct XtStats { long reports = 0, wrong_anchor = 0, wrong_tag = 0, wrong_plausible_big = 0, rejected_by_check = 0; double worst_err_m = 0; };
+XtStats g_xt;
 
 struct ITagNode { // interfaz para barridos multi-tag heterogeneos
   virtual ~ITagNode() {}
@@ -172,13 +177,27 @@ struct TRUNNER : ITagNode {
     // ex_phase == 2: case 3: Wait for Report
     if (radio.receivedFrameSucc()) {
       radio.clearSystemStatus();
-      if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()) {
+      if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()
+          && (!g_check_report_sender || radio.getSenderID() == ID_PONG_ARR[anchor_idx]
+              || (g_xt.rejected_by_check++, false))) {
         // case 4: Calculate
         int clock_offset = radio.getRawClockOffset();
         double ranging_time = radio.ds_processRTInfo(ex_t_roundA, ex_t_replyA,
             radio.read(0x12, 0x04), radio.read(0x12, 0x08), clock_offset);
         float d = radio.convertToCM(ranging_time) / 100.0f;
         local_pot_sig[anchor_idx] = radio.getSignalStrength();
+        { // [carril 3] medicion de cross-talk: origen del report aceptado y error de la distancia
+          g_xt.reports++;
+          bool wa = radio.cur.src != anchor_idx;
+          bool wt = !wa && radio.cur.for_node != radio.node_id;
+          if (wa) g_xt.wrong_anchor++; else if (wt) g_xt.wrong_tag++;
+          if (wa || wt) {
+            double dx = radio.x - NS::anchorsPos[anchor_idx][0], dy = radio.y - NS::anchorsPos[anchor_idx][1], dz = radio.z - NS::anchorsPos[anchor_idx][2];
+            double err = fabs((double)d - sqrt(dx*dx + dy*dy + dz*dz));
+            if (err > g_xt.worst_err_m) g_xt.worst_err_m = err;
+            if (err > 0.5 && isPlausibleDistance(d)) g_xt.wrong_plausible_big++;
+          }
+        }
         ex_result = d;
         ex_phase = 0;
         return true;
