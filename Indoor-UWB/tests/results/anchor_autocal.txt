@@ -136,3 +136,85 @@ FIDELIDAD DEL SIM VS CAPTURAS REALES (lote 19) [CSV real: uwb_ranging_*.csv]:
   ningun regimen medido y gana en la casa LOS; ventaja modesta.
   Recomendacion: defecto -10 dB si se adopta NEAR6R; si la simplicidad
   manda, NEAR6 solo pierde ~3% en LOS.
+
+A/B CALIBRACION POR REFERENCIAS CONOCIDAS VS AUTOCAL (lote 20, v4 tras la
+revision final del piloto) [SIMULADO, nivel habitacion ROOM6; ruido 4col
+explicito cargado del trace REAL host/emu/traces/link_noise_bias_diag_x1_
+4col.txt de #137; IDs de ancla originales conservados al eliminar anclas;
+protocolo fijado con seeds 5/11, evaluacion en semillas HOLDOUT 777/888;
+gates sin tocar]:
+  Historial de correcciones: v1 transcribia mal el trace y reindexaba
+  perfiles al quitar anclas; v2 cancelaba el ruido de replanteo (generaba
+  y ajustaba con la misma coordenada perturbada), dejaba 5 tests fuera de
+  la corrida directa y elegia la quiralidad de B con la verdad; v3
+  separo refs_true/refs_declared, loader sin assert, marco por 3 anclas
+  declaradas con quiralidad por LADO declarado (y corrigio una
+  transposicion del Kabsch que la propia corrida hizo visible). v4
+  anade el caso con bias de ancla no-cero, etiqueta la z de ancla como
+  EXACTA supuesta y aclara los costes de coordenadas.
+  Metricas SEPARADAS: FORMA (Procrustes) y MARCO (A: absoluto, con su
+  replanteo ruidoso ya dentro; B: via 3 anclas declaradas con su ruido).
+  z de ancla EXACTA supuesta en ambos brazos (no se modela cinta en z;
+  afecta igual a los dos).
+  holdout            A: forma/marco/CEP95          B: forma/marco/CEP95
+  777 base           0.298 / 0.444 / 0.891         0.005 / 0.025 / 0.121
+  777 sin ancla 2    0.355 / 0.478 / 0.826         0.006 / 0.020 / 0.120
+  888 base           0.272 / 0.320 / 0.506         0.005 / 0.036 / 0.119
+  888 sin ancla 2    0.214 / 0.239 / 0.383         0.006 / 0.028 / 0.126
+  SENSIBILIDAD (dev 5/11, forma de A / marco de B):
+  A: K=6 sigma_ref=0.00: 0.056/0.054; 0.02: 0.123/0.051; 0.05:
+     0.266/0.085; 0.10: 0.574/0.223 -> con K=6 el error de A LO MANDA el
+     replanteo, no el ranging; con sigma_ref=0 A vuelve a ~0.05.
+     K=9: 0.00: 0.017/0.010; 0.02: 0.036/0.028; 0.05: 0.046/0.067; 0.10:
+     0.236/0.129 -> mas replanteos promedian la cinta, a mas coste.
+  B: marco ~ lineal en sigma_ref (0.02 -> 0.014/0.035; 0.05 ->
+     0.032/0.087; 0.10 -> 0.063/0.173); la forma de B no depende de
+     sigma_ref.
+  CASO BIAS DE ANCLA no-cero (v4; bias HIPOTETICO NO VERIFICADO en
+  hardware, pico 0.15 m; range_4col baseline no inyecta retardos):
+  holdout  A: bias RMSE / forma / marco / CEP95   B (sin modelo de bias)
+  777      0.372 / 0.299 / 0.445 / 0.891          0.063 / 0.066 / 0.155
+  888      0.271 / 0.273 / 0.321 / 0.508          0.063 / 0.095 / 0.204
+  Lectura del caso bias: B degrada (forma 0.005 -> 0.063, CEP95 0.12 ->
+  0.16-0.20) porque el bias contamina sus distancias ancla-ancla, pero
+  en estas condiciones sigue por debajo de A con K=6. A absorbe el bias
+  en sus estimadores por ancla (el mapa no se inmuta) y lo RECUPERA
+  cuando el replanteo es limpio: bias RMSE 0.045-0.062 m con sigma_ref=0
+  y reps=50, 0.016-0.020 m con reps=200; pero con replanteo a cinta
+  (sigma_ref=0.05) el bias estimado absorbe TAMBIEN el error de
+  replanteo (RMSE 0.27-0.37): el retardo que reporta A solo es fiable si
+  el replanteo es bueno. Conclusion condicionada: la ventaja de B vale
+  para retardos de antena pequenos (p.ej. residuo DS-TWR ya compensado);
+  con retardos sin compensar del orden del decimetro, B pierde ~12x de
+  forma y solo A puede medirlos.
+  COSTE DE MEDICIONES (base, reps=50):
+  A: 6 replanteos a cinta (12 coordenadas de puntos de referencia
+     declaradas) + 1800 rangings tag-ancla + 6 z (EXACTA supuesta).
+     Con K=9: 9 replanteos (18 coord) + 2700 rangings.
+  B: 750 rangings ancla-ancla (automatico) + 6 z (EXACTA supuesta) + 3
+     anclas declaradas a cinta (6 coordenadas).
+  LECTURA: a igual sigma_ref y metricas comparables, B es mejor en forma
+  y marco con menos mediciones; A con K=6 queda dominado por la cinta de
+  sus replanteos y solo se acerca a B con K=9 (mas coste). A aporta dos
+  cosas que B no: estima retardos de antena por ancla (caso bias) y no
+  necesita coordenadas de ANCLAS en el marco casa (sus replanteos
+  definen el marco; sirve sin plano de anclas, a cambio de replantear K
+  puntos); B no replantea puntos pero exige 3 anclas declaradas en el
+  marco casa. La falta de 1 ancla apenas degrada ninguno de los dos.
+  NO se afirma superioridad fuera de estas condiciones: la ventaja de B
+  en marco depende de 3 anclas declaradas no colineales y de sigma_ref;
+  con cinta peor que 0.05 m ambos empeoran y A con K>=9 podria cruzar.
+  LIMITES: solo habitacion; NO se transfieren cifras a la casa entera;
+  4col x1 es ajuste de laboratorio, no de casa; 2 seeds holdout; z de
+  ancla exacta supuesta (sin cinta en z); bias del caso v4 hipotetico,
+  no medido en hardware; quiralidad de B por LADO declarado (un error
+  del instalador al declarar el lado no esta modelado); combinacion de
+  ruido de par = media de extremos (aproximacion declarada).
+Revision de integracion v4: todos los CEP95 de este A/B son propagacion
+de error del mapa con rangos tag nuevos SIN bias (tag_error); NO son
+prueba end-to-end de rango con retardos no compensados ni de su correccion.
+El bias de par (bi+bj)/2 es un supuesto de este modelo, no validacion fisica
+de DS-TWR. 'Solo A' significa solo entre estos dos ajustes implementados;
+no demuestra imposibilidad de otro autocal con estimacion de bias.
+Bias6_HIP es hipotetico; z exacta supuesta en ambos. Cifras no transferibles
+a hardware ni casa. Loader valida6filas, probabilidades y sigma.
