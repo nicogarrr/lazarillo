@@ -26,3 +26,15 @@ jobs:
 
       - name: banco completo (extraccion verbatim, selftest, Monte Carlo, CRLB, replay goldens, emulador)
         run: cd Indoor-UWB/tests && bash run_all.sh
+
+  # Xtensa compile/link only. No device behavior validated.
+  esp32-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.lazarillo-esp32
+          key: esp32-toolchain-${{ hashFiles('Indoor-UWB/tests/build/*.sh') }}
+      - name: fixed toolchain and firmware compile
+        run: bash Indoor-UWB/tests/build/setup_esp32_toolchain.sh
