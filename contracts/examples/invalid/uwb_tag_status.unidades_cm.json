@@ -1,0 +1,18 @@
+{
+  "tag_id": 1,
+  "timestamp_ms": 8450,
+  "seq": 12,
+  "utc_s": 1761868800,
+  "utc_ms": 120,
+  "boot_id": 3,
+  "units": "cm",
+  "sigma_m": [0.42, 0.38, 0.9],
+  "fix_valid": true,
+  "fix_age_ms": 66,
+  "z_clamped": false,
+  "position": {"x": 302.0, "y": 198.0, "z": 31.0},
+  "anchor_distances": {"1": 421.0},
+  "anchor_nlos": {"1": false},
+  "anchor_rssi": {"1": -71.5},
+  "anchor_fp": {"1": -73.0}
+}
