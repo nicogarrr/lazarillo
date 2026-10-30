@@ -93,3 +93,6 @@ echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
 bash run_diag_tests.sh
+
+# Bias drift truth and parser regressions (simulation only).
+bash emu/run_bias_tv_tests.sh

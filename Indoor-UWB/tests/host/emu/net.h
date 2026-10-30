@@ -71,8 +71,46 @@ struct ClockWander {
   }
 };
 
+
+// ---- Deriva lenta de bias por ancla (diagnostico de z, carril 8). OFF por defecto ----
+// UWB_TVBIAS_AMP_M (m, def 0): amplitud de la deriva senoidal; sin amp y sin TRUTH el
+// emulador es bit-identico al previo. UWB_TVBIAS_PERIOD_S (s, def 60).
+// UWB_TVBIAS_TRUTH (ruta): exporta el sesgo TOTAL aplicado en el punto de inyeccion
+// (1 muestra por ancla y decima de segundo), para que el analizador consuma la verdad exportada
+// en vez de reimplementar la formula. scenarios.cpp marca cada escenario con #SCEN.
+// El sesgo se define POR ENLACE/ANCLA: se inyecta en ambas direcciones de los links con tv_anchor>=0 y su fase es 2*pi*tv_anchor/6, independiente del numero
+// de nodos y de la direccion de la trama. Valores invalidos: exit 2 (fail-closed).
+struct TvBiasCfg { double amp = 0, period = 60; const char* truth = nullptr; };
+static inline bool tvbias_cfg(TvBiasCfg* c, char* err, size_t errn) {
+  const char* a = getenv("UWB_TVBIAS_AMP_M");
+  const char* p = getenv("UWB_TVBIAS_PERIOD_S");
+  c->truth = getenv("UWB_TVBIAS_TRUTH");
+  auto num = [](const char* s, double* out) {
+    if (!s || !*s) return false;
+    char* e = nullptr; double v = strtod(s, &e);
+    if (!e || *e || !std::isfinite(v)) return false;
+    *out = v; return true;
+  };
+  if (a && !num(a, &c->amp)) { snprintf(err, errn, "UWB_TVBIAS_AMP_M invalido: %s", a); return false; }
+  if (p && !num(p, &c->period)) { snprintf(err, errn, "UWB_TVBIAS_PERIOD_S invalido: %s", p); return false; }
+  if (c->amp < 0) { snprintf(err, errn, "UWB_TVBIAS_AMP_M negativo: %g", c->amp); return false; }
+  if (!(c->period > 0)) { snprintf(err, errn, "UWB_TVBIAS_PERIOD_S debe ser > 0: %g", c->period); return false; }
+  if (c->truth && !*c->truth) { snprintf(err, errn, "UWB_TVBIAS_TRUTH vacio"); return false; }
+  return true;
+}
+
+static inline double tvbias_delta(int anchor, double t_s, const TvBiasCfg& c) {
+  if (anchor < 0) return 0.0;
+  if (anchor > 5 || !std::isfinite(t_s) || t_s < 0) {
+    fprintf(stderr, "FAIL: tvbias ancla/tiempo invalido\n"); exit(2);
+  }
+  return c.amp == 0.0 ? 0.0 : c.amp * sin(2.0 * M_PI * t_s / c.period + 2.0 * M_PI * anchor / 6.0);
+}
+
 struct Link {
   double bias_m = 0.0;      // bias sistematico del enlace (calibracion)
+  bool tv_export = false;    // solo direccion tag->ancla en el sidecar
+  int tv_anchor = -1;         // ancla estable del enlace para la deriva de bias; -1 = sin deriva [diag z, carril 8]
   bool nlos = false;        // NLOS: atenua RSSI/FP y añade bias nlos
   double nlos_bias_m = 0.40;
   // perdidas en rafagas: cadena de Markov buena/mala por enlace
@@ -216,8 +254,12 @@ class Channel {
   double stage_drop[8] = {0,0,0,0,0,0,0,0}; // prob. de perder CUALQUIER trama de esa etapa (1=poll,2=resp,3=final,4=report), independiente por receptor
   double frame_sigma_dtu = 0.10 / C_M_S / DTU_S / 2.0; // ruido por trama (~la mitad del ToF) [calibrado: da sigma ranging ~6 cm]
   std::mt19937_64 rng;
+  long tv_last_sec[6] = {-1, -1, -1, -1, -1, -1}; // dedup del sidecar de verdad (1 muestra por ancla y decima de segundo)
 
-  explicit Channel(uint64_t seed = 1) : rng(seed) {}
+  explicit Channel(uint64_t seed = 1) : rng(seed) {
+    TvBiasCfg c; char err[200] = "";
+    if (!tvbias_cfg(&c, err, sizeof err)) { fprintf(stderr, "FAIL: %s\n", err); exit(2); }
+  }
 
   int addNode(EmuRadio* r) {
     r->node_id = nodes.size(); r->ch = this; r->rng = &rng;
@@ -256,6 +298,36 @@ class Channel {
       if (L.p_zero > 0 && u(rng) < L.p_zero) { dropped_frames++; continue; } // ranging fallido (CSV: dist=0)
       double d = dist(s, *nodes[j]);
       double bias = L.bias_m + (L.nlos ? L.nlos_bias_m : 0.0);
+      if (L.tv_anchor >= 0) { // deriva de bias por ancla [diag z, carril 8]
+        if (L.tv_anchor > 5) { fprintf(stderr, "FAIL: tv_anchor fuera de [0,5]: %d\n", L.tv_anchor); exit(2); }
+        TvBiasCfg c; char terr[200] = "";
+        if (!tvbias_cfg(&c, terr, sizeof terr)) { fprintf(stderr, "FAIL: %s\n", terr); exit(2); }
+        if (c.amp != 0.0 || c.truth) {
+          bias += tvbias_delta(L.tv_anchor, tnow * DTU_S, c);
+          if (c.truth && L.tv_export) {
+            static FILE* tvf = nullptr; static bool tv_hdr = false; // proceso: un sidecar por corrida
+            if (!tvf) {
+              tvf = fopen(c.truth, "a");
+              if (!tvf) { fprintf(stderr, "FAIL: no se puede abrir UWB_TVBIAS_TRUTH=%s\n", c.truth); exit(2); }
+            }
+            if (!tv_hdr) {
+              if (fprintf(tvf, "# TVBIAS_TRUTH v1 amp_m=%.17g period_s=%.17g fase=2*pi*ancla/6\n", c.amp, c.period) < 0) {
+                fprintf(stderr, "FAIL: truth header write\n"); exit(2);
+              }
+              tv_hdr = true;
+            }
+            // dedup a 0.1 s: interp. lineal entre muestras deja error <= amp*(2pi/P)^2*(0.05)^2/2
+            // (cota solo si las tramas cubren cada decima; el parser limita huecos) [SIM]
+            long ds = (long)floor(tnow * DTU_S * 10.0);
+            if (tv_last_sec[L.tv_anchor] != ds) {
+              tv_last_sec[L.tv_anchor] = ds;
+              if (fprintf(tvf, "S %.17g %d %.17g\n", tnow * DTU_S, L.tv_anchor, bias) < 0 || fflush(tvf) != 0) {
+                fprintf(stderr, "FAIL: truth sample write\n"); exit(2);
+              }
+            }
+          }
+        }
+      }
       double tof = (d + bias) / C_M_S / DTU_S;
       // colision: otra TX activa del mismo aire en esta RX
       bool coll = false;

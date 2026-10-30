@@ -56,6 +56,13 @@ static FILE* bias_diag_file() {
 static void diag_scen(const char* name) {
   FILE* f = bias_diag_file();
   if (f) { fprintf(f, "SCEN %s\n", name); fflush(f); }
+  const char* tp = getenv("UWB_TVBIAS_TRUTH"); // [diag z, carril 8] delimita el escenario en el sidecar de verdad
+  if (tp && *tp) {
+    FILE* t = fopen(tp, "a");
+    if (!t || fprintf(t, "#SCEN %s\n", name) < 0 || fclose(t) != 0) {
+      fprintf(stderr, "FAIL: no se puede escribir marcador UWB_TVBIAS_TRUTH\n"); exit(2);
+    }
+  }
 }
 
 struct ITagNode { // interfaz para barridos multi-tag heterogeneos
@@ -371,7 +378,7 @@ struct TRUNNER : ITagNode {
                         (double)NS::anchorsPos[i][0], (double)NS::anchorsPos[i][1],
                         (double)NS::anchorsPos[i][2]); }
             fprintf(f, "FIX %ld %.4f %.4f %.4f %.4f %.4f %.4f", (long)t_ms,
-                    (double)x, (double)y, (double)z, truth[0], truth[1], truth[2]);
+                    (double)x, (double)y, (double)z, radio.x, radio.y, radio.z); // verdad viva del ciclo, no parametro inicial congelado
             for (int k = 0; k < nresp; k++)
               fprintf(f, " %d:%.4f", responded_idx[k],
                       (double)local_anchor_distance[responded_idx[k]]);

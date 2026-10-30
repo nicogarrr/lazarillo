@@ -307,7 +307,7 @@ int main() {
     return v;
   };
   auto bias_impair = [&](World& w, double) {
-    for (int i = 0; i < 6; i++) w.ch.links[w.ch.nodes.size()-1][i].bias_m = csv_bias[i];
+    for (int i = 0; i < 6; i++) { w.ch.links[w.ch.nodes.size()-1][i].bias_m = csv_bias[i]; w.ch.links[w.ch.nodes.size()-1][i].tv_anchor = i; w.ch.links[w.ch.nodes.size()-1][i].tv_export = true; w.ch.links[i][w.ch.nodes.size()-1].tv_anchor = i; }
   };
   TrajStatic st(3.9, 2.0, 1.2);
   { World* pw = nullptr; (void)pw; }
@@ -318,7 +318,7 @@ int main() {
     tag.radio.x = 3.9; tag.radio.y = 2.0; tag.radio.z = 1.2;
     w.ch.addNode(&tag.radio);
     double truth[3] = {3.9, 2.0, 1.2};
-    for (int i = 0; i < 6; i++) w.ch.links[6][i].bias_m = csv_bias[i];
+    for (int i = 0; i < 6; i++) { w.ch.links[6][i].bias_m = csv_bias[i]; w.ch.links[6][i].tv_anchor = i; w.ch.links[6][i].tv_export = true; w.ch.links[i][6].tv_anchor = i; }
     load_link_noise(w, 6);
     while (w.now_ms() < 30000) {
       tag.run_cycle(w, truth);
@@ -346,7 +346,7 @@ int main() {
     decltype(tag_proto) tag; tag.reset();
     w.ch.addNode(&tag.radio);
     double truth[3]; tr.pos(0, truth);
-    for (int i = 0; i < 6; i++) w.ch.links[6][i].bias_m = csv_bias[i];
+    for (int i = 0; i < 6; i++) { w.ch.links[6][i].bias_m = csv_bias[i]; w.ch.links[6][i].tv_anchor = i; w.ch.links[6][i].tv_export = true; w.ch.links[i][6].tv_anchor = i; }
     load_link_noise(w, 6);
     while (w.now_ms() < dur * 1000) {
       double p[3]; tr.pos(w.now_ms() / 1000.0, p);
