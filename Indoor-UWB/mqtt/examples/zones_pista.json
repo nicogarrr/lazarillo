@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "units": "m",
+  "label": "SINTETICO, pista de futbol sala [supuesto]: 40x20 m es la medida reglamentaria tipica, NO verificada contra reglamento ni medida en la pista de Nico",
+  "escenario": "pista",
+  "nota": "en deporte indoor solo un equipo lleva tags (~4 en futbol sala, el portero no necesita); una zona = posicion valida en juego, banquillo/grada = fuera de juego",
+  "zones": [
+    {"id": "pista",     "name": "Pista",     "kind": "track", "polygon": [[0, 0], [40, 0], [40, 20], [0, 20]]},
+    {"id": "banquillo", "name": "Banquillo", "kind": "other", "polygon": [[16, -2.5], [24, -2.5], [24, -0.2], [16, -0.2]]},
+    {"id": "grada",     "name": "Grada",     "kind": "other", "polygon": [[0, 20.5], [40, 20.5], [40, 23], [0, 23]]}
+  ]
+}

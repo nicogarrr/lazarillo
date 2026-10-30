@@ -6,11 +6,10 @@ provides a single test entry and manifest rather than copying them a second time
 - Active UWB: Indoor-UWB.
 - Selected CSI and range-constraint fusion: Indoor-UWB/modules/csi (origin MIT/NOTICE kept).
 - Scan/terrain/registration lab: Indoor-UWB/tools/scan-room.
-- RuView: temporary migration reference, pending selection audit before removal.
-  Its10optional upstream submodule gitlinks are NOT needed for supported lite
-  tests. They are preserved, not downloaded or represented as complete delivery.
+- RuView full parallel tree removed after tested selection. Inventory and10gitlink
+  IDs retained in modules/csi/provenance; original history remains.
 
-No old repository is deleted/archived, no historical file/license is removed,
+No remote repository is deleted/archived; original git history/licenses remain,
 and no unrelated RuView upstream workflow is copied to pretend release completeness.
 Original Indoor-UWB origin may still exist remotely. Archiving it is a separate
 owner decision, not necessary to build in Lazarillo.

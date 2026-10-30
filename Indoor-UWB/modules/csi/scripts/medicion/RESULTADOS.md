@@ -41,3 +41,5 @@ etiquetadas empty/occupied_still/occupied_moving, habitación residencial).
   descargado. Artefactos y scripts existen en el repo/HF.
 - CPU/RAM en ESP32 real (solo host medido).
 - Conteo de personas en vivo (límite EDGE_MAX_PERSONS=4 verificado en código).
+
+Full data attribution and analysis changes: ../../DATASETS.md.
