@@ -397,6 +397,20 @@ static uint8_t  s_amp_below_count;
 static float    s_calib_amp_sum;
 static float    s_calib_amp_sum_sq;
 static float    s_adaptive_threshold_amp;
+/* Lote 50: rolling floor for automatic threshold recalibration. */
+static float    s_amp_floor_est;
+static uint32_t s_amp_recal_last_frame;
+static float    s_amp_motion_slow_ema;  /**< lote 52: raise basis (all frames, tau=30 s) */
+
+/* Lote 51: breathing-band discriminator. Decimated ring of the normalised
+ * amplitude (target ~EDGE_AMP_BAND_TARGET_HZ) + Goertzel SNR in the
+ * 0.15-0.45 Hz breathing band. */
+static float    s_amp_band_ring[EDGE_AMP_BAND_RING_LEN];
+static uint16_t s_amp_band_len;
+static uint16_t s_amp_band_idx;
+static uint32_t s_amp_band_decim_count;
+static float    s_amp_band_snr;
+static uint32_t s_amp_band_last_eval;
 static bool     s_fall_detected;
 static int8_t   s_latest_rssi;
 static uint32_t s_frame_count;
@@ -586,6 +600,7 @@ static void calibration_update(float motion)
          * values, so a single chi^2-tail exceedance becomes a ~2 s false
          * presence (measured host: 83/400 eval frames on empty at 3 sigma,
          * 0/400 at 5 sigma). Breathing sits far above noise either way. */
+        s_amp_floor_est = mean_a;  /* lote 50: rolling floor starts at the calibrated baseline */
         s_adaptive_threshold_amp = mean_a + EDGE_AMP_CALIB_SIGMA_MULT * sigma_a;
         if (s_adaptive_threshold_amp < 1e-6f) {
             s_adaptive_threshold_amp = 1e-6f;
@@ -1297,6 +1312,120 @@ static void process_frame(const edge_ring_slot_t *slot)
                                                        &s_amp_below_count);
     }
 
+    /* --- Step 9c (lote 50): automatic amplitude-threshold recalibration ---
+     * Rolling floor on s_amp_motion with asymmetric time constants: falls
+     * fast toward quiet levels (recovery from an occupied calibration) and
+     * rises slowly (anti-creep). Every ~2 s the candidate
+     * EDGE_AMP_RECAL_SAFETY * floor_est is adopted when it leaves the
+     * hysteresis band around the active threshold; upward moves require
+     * presence NOT asserted so a detected person never masks themselves. */
+#if EDGE_AMP_AUTO_RECAL
+    if (s_calibrated && s_cfg.presence_thresh == 0.0f && s_history_len >= 10
+        && s_sample_rate_hz > 0.0f) {
+        float dt = 1.0f / s_sample_rate_hz;
+        float tau = (s_amp_motion < s_amp_floor_est) ? EDGE_AMP_RECAL_FALL_TAU_S
+                                                     : EDGE_AMP_RECAL_RISE_TAU_S;
+        float alpha = dt / tau;
+        if (alpha > 1.0f) alpha = 1.0f;
+        s_amp_floor_est += (s_amp_motion - s_amp_floor_est) * alpha;
+        float alpha_ema = dt / 30.0f;
+        if (alpha_ema > 1.0f) alpha_ema = 1.0f;
+        s_amp_motion_slow_ema += (s_amp_motion - s_amp_motion_slow_ema) * alpha_ema;
+
+        uint32_t period = (uint32_t)(2.0f * s_sample_rate_hz);
+        if (period < 10) period = 10;
+        if (s_frame_count - s_amp_recal_last_frame >= period) {
+            /* Raises use max(floor, slow motion EMA) as basis: the floor
+             * lags a stepped noise floor for minutes, so a floor-only
+             * candidate lands inside the drifted motion and never clears
+             * it (measured host: threshold stuck at 2.6x while the drifted
+             * motion sits at 3.6x the old threshold). Lowers keep the
+             * fast-falling floor so recovery after a quiet gap stays quick. */
+            float basis = (s_amp_motion_slow_ema > s_amp_floor_est)
+                          ? s_amp_motion_slow_ema : s_amp_floor_est;
+            float cand_raise = EDGE_AMP_RECAL_SAFETY * basis;
+            float cand = EDGE_AMP_RECAL_SAFETY * s_amp_floor_est;
+            if (cand_raise < 1e-6f) cand_raise = 1e-6f;
+            if (cand < 1e-6f) cand = 1e-6f;
+            float cur = s_adaptive_threshold_amp;
+            /* Lote 52: a raise is safe when presence is NOT asserted, or
+             * when it is asserted but the breathing-band SNR says the
+             * motion is NOT a person (drift / fan-like periodic motion).
+             * The SNR only counts once its ~25 s window is valid, so a
+             * recently booted node can never raise under a real person. */
+            bool band_valid = (s_amp_band_len >= EDGE_AMP_BAND_MIN_SAMPLES);
+            bool raise_ok = !s_presence_detected_amp
+                            || (EDGE_AMP_RECAL_BAND_GATE && band_valid
+                                && s_amp_band_snr < EDGE_AMP_BAND_DRIFT_SNR);
+            if (cand < cur * EDGE_AMP_RECAL_HYST_LO) {
+                s_adaptive_threshold_amp = cand;
+            } else if (cand_raise > cur * EDGE_AMP_RECAL_HYST_HI && raise_ok) {
+                s_adaptive_threshold_amp = cand_raise;
+            }
+            s_amp_recal_last_frame = s_frame_count;
+        }
+    }
+#endif /* EDGE_AMP_AUTO_RECAL */
+
+    /* --- Step 9d (lote 51): breathing-band discriminator ---
+     * Decimate the normalised amplitude to ~EDGE_AMP_BAND_TARGET_HZ and,
+     * every ~2 s once enough history exists, score the breathing band
+     * (0.15-0.45 Hz) with a Goertzel bank against out-of-band neighbours.
+     * Person: most motion energy concentrates in the band (SNR >> 5).
+     * Fan-like periodic motion lands outside the band, white drift is
+     * flat: both score low. SIM-tuned default (EDGE_AMP_BAND_SNR_MIN=5)
+     * sits between the measured person minimum (5.5) and fan/empty
+     * maximum (3.8) in fusion_csi_confirm.py section J. */
+    {
+        uint32_t decim = (uint32_t)(s_sample_rate_hz / EDGE_AMP_BAND_TARGET_HZ);
+        if (decim < 1) decim = 1;
+        if (++s_amp_band_decim_count >= decim && s_sample_rate_hz > 0.0f) {
+            s_amp_band_decim_count = 0;
+            s_amp_band_ring[s_amp_band_idx] = amp_norm;
+            s_amp_band_idx = (s_amp_band_idx + 1) % EDGE_AMP_BAND_RING_LEN;
+            if (s_amp_band_len < EDGE_AMP_BAND_RING_LEN) s_amp_band_len++;
+        }
+        uint32_t eval_period = (uint32_t)(2.0f * s_sample_rate_hz);
+        if (eval_period < 10) eval_period = 10;
+        if (s_amp_band_len >= EDGE_AMP_BAND_MIN_SAMPLES
+            && s_frame_count - s_amp_band_last_eval >= eval_period) {
+            s_amp_band_last_eval = s_frame_count;
+            float fs_d = s_sample_rate_hz / (float)decim;
+            /* Band freqs and neighbour (out-of-band) freqs. */
+            static const float band_f[] = {0.15f, 0.20f, 0.25f, 0.30f, 0.35f, 0.40f, 0.45f};
+            static const float neigh_f[] = {0.05f, 0.075f, 0.55f, 0.70f, 0.90f};
+            float best_band = 0.0f, best_neigh = 0.0f;
+            uint16_t n = s_amp_band_len;
+            /* Detrend: subtract the window mean or DC leakage through the
+             * rectangular window inflates every low-frequency bin. */
+            float ring_mean = 0.0f;
+            for (uint16_t i = 0; i < n; i++) {
+                uint16_t ri = (s_amp_band_idx + EDGE_AMP_BAND_RING_LEN - n + i)
+                              % EDGE_AMP_BAND_RING_LEN;
+                ring_mean += s_amp_band_ring[ri];
+            }
+            ring_mean /= (float)n;
+            for (unsigned f = 0; f < sizeof(band_f) / sizeof(band_f[0]) + sizeof(neigh_f) / sizeof(neigh_f[0]); f++) {
+                float freq = (f < 7) ? band_f[f] : neigh_f[f - 7];
+                if (freq >= fs_d * 0.5f) continue;  /* above decimated Nyquist */
+                float w = 2.0f * (float)M_PI * freq / fs_d;
+                float cw = 2.0f * cosf(w);
+                float s0, s1 = 0.0f, s2 = 0.0f;
+                for (uint16_t i = 0; i < n; i++) {
+                    uint16_t ri = (s_amp_band_idx + EDGE_AMP_BAND_RING_LEN - n + i)
+                                  % EDGE_AMP_BAND_RING_LEN;
+                    s0 = (s_amp_band_ring[ri] - ring_mean) + cw * s1 - s2;
+                    s2 = s1;
+                    s1 = s0;
+                }
+                float power = s1 * s1 + s2 * s2 - cw * s1 * s2;
+                if (f < 7) { if (power > best_band) best_band = power; }
+                else       { if (power > best_neigh) best_neigh = power; }
+            }
+            s_amp_band_snr = best_band / (best_neigh + 1e-12f);
+        }
+    }
+
     /* --- Step 10: Fall detection (phase acceleration + debounce, issue #263) --- */
     if (s_history_len >= 3) {
         uint16_t i0 = (s_history_idx + EDGE_PHASE_HISTORY_LEN - 1) % EDGE_PHASE_HISTORY_LEN;
@@ -1489,6 +1618,22 @@ bool edge_get_presence_amp(void)
     return s_presence_detected_amp;
 }
 
+float edge_get_amp_band_snr(void)
+{
+    return s_amp_band_snr;
+}
+
+bool edge_get_presence_confirmed(void)
+{
+    return s_presence_detected_amp
+           && s_amp_band_snr > EDGE_AMP_BAND_SNR_MIN;
+}
+
+float edge_get_amp_floor(void)
+{
+    return s_amp_floor_est;
+}
+
 float edge_get_amp_threshold(void)
 {
     return s_adaptive_threshold_amp;
@@ -1531,6 +1676,15 @@ esp_err_t edge_processing_init(const edge_config_t *cfg)
     s_calib_amp_sum = 0.0f;
     s_calib_amp_sum_sq = 0.0f;
     s_adaptive_threshold_amp = 0.0f;
+    s_amp_floor_est = 0.0f;
+    s_amp_recal_last_frame = 0;
+    s_amp_motion_slow_ema = 0.0f;
+    memset(s_amp_band_ring, 0, sizeof(s_amp_band_ring));
+    s_amp_band_len = 0;
+    s_amp_band_idx = 0;
+    s_amp_band_decim_count = 0;
+    s_amp_band_snr = 0.0f;
+    s_amp_band_last_eval = 0;
     s_fall_detected = false;
     s_latest_rssi = 0;
     s_frame_count = 0;
