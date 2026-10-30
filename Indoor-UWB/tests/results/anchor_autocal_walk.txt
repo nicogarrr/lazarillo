@@ -1,0 +1,18 @@
+SIMULADO: testigos por puerta en zigzag, 60 posiciones, 12 anclas.
+Base: autocalibración por habitaciones de #108. Ruido independiente sigma 0.06 m,
+una observación por muestra móvil, alturas conocidas y correspondencias ideales
+simultáneas entre habitaciones. No modela paquetes perdidos, desfase temporal,
+NLOS dinámico ni velocidad del movimiento. No es un protocolo validado en placa.
+Las cifras solo comparan esta geometría y estas semillas, no una casa real.
+Reproducir: python3 Indoor-UWB/tests/sim/anchor_autocal.py
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 5, z_cinta_sigma=0.0, modo=walk, testigos/puerta=60) ===
+residuales de costura por puerta: SW-SE: 0.333 m, SW-NW: 0.267 m, SE-NE: 0.238 m
+RMSE mapa global (Procrustes, 12 anclas): 0.034 m [vs MDS global con paredes ~1.5-1.9 m]
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.109 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+  cierre de lazo conjunto: residual medio testigos=0.165 m
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 11, z_cinta_sigma=0.0, modo=walk, testigos/puerta=60) ===
+residuales de costura por puerta: SW-SE: 0.387 m, SW-NW: 0.250 m, SE-NE: 0.283 m
+RMSE mapa global (Procrustes, 12 anclas): 0.043 m [vs MDS global con paredes ~1.5-1.9 m]
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.143 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
