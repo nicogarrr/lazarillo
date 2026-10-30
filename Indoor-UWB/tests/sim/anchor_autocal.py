@@ -298,7 +298,7 @@ def apply_sim(P, R, t, dz):
     return out
 
 def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
-                anchors=None, rooms=None):
+                anchors=None, rooms=None, witness_mode="static"):
     """Casa 4 habitaciones: autocal 2D por habitacion + costura por testigo.
 
     El tag se para en witness_per_door puntos de cada puerta (LOS con ambas
@@ -308,6 +308,8 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
     Evaluacion: Procrustes global a la verdad + CEP95 del tag por habitacion.
     """
     from collections import deque
+    if witness_mode not in ("static", "walk"):
+        raise ValueError("witness_mode must be static or walk")
     A = np.array(anchors if anchors is not None else HOUSE12, float)
     if rooms is None:
         rooms = {"SW": [0, 1, 2], "SE": [3, 4, 5], "NW": [6, 7, 8], "NE": [9, 10, 11]}
@@ -332,13 +334,23 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
             offs = [(0, 0), (0, 0.8), (0, -0.8), (0.6, 0), (-0.6, 0)]
         else:
             offs = [(0, 0), (0.8, 0), (-0.8, 0), (0, 0.6), (0, -0.6)]
+        if witness_mode == "walk":
+            # SIMULATED: ideal paired observations along a non-collinear path.
+            # No timing, dropout, multipath or moving-tag radio model here.
+            offs = []
+            for k in range(60):
+                advance = -1.5 + 3.0 * k / 59.0
+                perpendicular = 0.6 * np.sin(2 * np.pi * k / 20.0)
+                offs.append((advance, perpendicular) if axis == "x" else (perpendicular, advance))
+        sample_offsets = offs if witness_mode == "walk" else offs[:witness_per_door + 2]
+        effective_reps = 1 if witness_mode == "walk" else reps
         W = {}
         for room in (ra, rb):
             idx = rooms[room]; pts = []
-            for (ox, oy) in offs[:witness_per_door + 2]:
+            for (ox, oy) in sample_offsets:
                 p = np.array([dx + ox, dy + oy, 1.2])
                 dm = np.linalg.norm(A[idx] - p, axis=1) \
-                    + rng.normal(0, SIGMA / np.sqrt(reps), len(idx))
+                    + rng.normal(0, SIGMA / np.sqrt(effective_reps), len(idx))
                 pts.append(trilat_3d(local[room], dm))
             W[room] = np.array(pts)
         corresp[frozenset((ra, rb))] = W
@@ -433,7 +445,7 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
     A_all, e = procrustes_rmse(A_all, A)  # alineado SOLO para evaluar
     rmse_map = float(np.sqrt((e**2).mean()))
     print(f"\n=== COSTURA POR HABITACIONES + TAG TESTIGO (seed {seed}, "
-          f"z_cinta_sigma={z_tape_sigma}, testigos/puerta={witness_per_door + 2}) ===")
+          f"z_cinta_sigma={z_tape_sigma}, modo={witness_mode}, testigos/puerta={len(sample_offsets)}) ===")
     print(f"residuales de costura por puerta: " +
           ", ".join(f"{a}-{b}: {r:.3f} m" for (a, b), r in residuals.items()))
     print(f"RMSE mapa global (Procrustes, {len(A)} anclas): {rmse_map:.3f} m "
@@ -481,3 +493,6 @@ if __name__ == "__main__":
             stitch_demo(seed=s)
         for s in (5, 11):
             stitch_demo(seed=s, anchors=HOUSE16, rooms=ROOMS16)
+
+        for s in (5, 11):
+            stitch_demo(seed=s, witness_mode="walk")
