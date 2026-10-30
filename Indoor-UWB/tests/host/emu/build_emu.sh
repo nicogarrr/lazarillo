@@ -11,11 +11,11 @@ EXTRACT_SKIP_MISSING=refineGaussNewton,registerAnchorFailure,applySoftLimits,sel
 sed 's/namespace tag /namespace tagA /' generated/tagA_core_raw.cpp > generated/tagA_core.cpp
 sed 's/namespace tag /namespace tagB /' generated/tagB_core_raw.cpp > generated/tagB_core.cpp
 cp generated/tagA_core_raw.cpp generated/tag_core.cpp
-for i in $(seq 1 12); do sed "s/namespace tag /namespace tagT$i /" generated/tagA_core_raw.cpp > generated/tagT${i}_core.cpp; done
+for i in $(seq 1 14); do sed "s/namespace tag /namespace tagT$i /" generated/tagA_core_raw.cpp > generated/tagT${i}_core.cpp; done
 # Guardia (carril 8): si el formato de extraccion cambia, un sed sin match es
 # un NO-OP SILENCIOSO y el A/B BEFORE/AFTER compararia tag contra tag (mismo
 # namespace o dos copias identicas) sin que nada falle. Falla en voz alta.
-for ns in tagA tagB $(seq -f 'tagT%.0f' 1 12); do
+for ns in tagA tagB $(seq -f 'tagT%.0f' 1 14); do
   f="generated/${ns}_core.cpp"
   grep -q "^namespace $ns {" "$f" || { echo "FAIL build_emu: 'namespace $ns' no aplicado en $f (cambio el formato de extraccion?)"; exit 1; }
 done

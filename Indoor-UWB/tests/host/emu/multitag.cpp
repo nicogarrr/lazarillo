@@ -1,3 +1,5 @@
+// SIMULADO: channel tick 0.1ms, RF/timing no validados en hardware.
+// Limitacion: deliverUntil puede pisar r.cur con dos tramas en el mismo tick.
 // multitag.cpp - Barrido multi-tag (6-12) x slot TDMA x frecuencia, con
 // escenarios de despliegue: equipo de futsal (chalecos), residencia
 // (paseo lento), tienda (paseo medio). Mide por tag: fix rate, latencia,
@@ -27,6 +29,8 @@ static unsigned long millis() { return g_now_ms; }
 #include "tagT10_core.cpp"
 #include "tagT11_core.cpp"
 #include "tagT12_core.cpp"
+#include "tagT13_core.cpp"
+#include "tagT14_core.cpp"
 
 struct World {
   net::Channel ch;
@@ -159,6 +163,26 @@ struct World {
 #undef SUF
 #undef WLSQ_NEEDS_QUALITY
 
+#define NS tagT13
+#define SUF T13
+#define WLSQ_NEEDS_QUALITY 1
+#define LOOP_BATCH4 1
+#include "tag_runner.inc"
+#undef LOOP_BATCH4
+#undef NS
+#undef SUF
+#undef WLSQ_NEEDS_QUALITY
+
+#define NS tagT14
+#define SUF T14
+#define WLSQ_NEEDS_QUALITY 1
+#define LOOP_BATCH4 1
+#include "tag_runner.inc"
+#undef LOOP_BATCH4
+#undef NS
+#undef SUF
+#undef WLSQ_NEEDS_QUALITY
+
 static ITagNode* make_tag(int i) {
   switch (i) {
     case 0: return new TagRunner_T1();  case 1: return new TagRunner_T2();
@@ -166,7 +190,9 @@ static ITagNode* make_tag(int i) {
     case 4: return new TagRunner_T5();  case 5: return new TagRunner_T6();
     case 6: return new TagRunner_T7();  case 7: return new TagRunner_T8();
     case 8: return new TagRunner_T9();  case 9: return new TagRunner_T10();
-    case 10: return new TagRunner_T11(); default: return new TagRunner_T12();
+    case 10: return new TagRunner_T11(); case 11: return new TagRunner_T12();
+    case 12: return new TagRunner_T13(); case 13: return new TagRunner_T14();
+    default: std::abort();
   }
 }
 
@@ -208,8 +234,14 @@ static Row run_config(const char* scen, int kind, int n_tags, long slot_ms,
   long cycle = n_tags * slot_ms;
   for (int i = 0; i < n_tags; i++) {
     ITagNode* t = make_tag(i);
-    // fase: alineado = epoch compartido (SNTP); desalineado = fase aleatoria
-    double off = aligned ? 0.0 : (double)(((unsigned long)(i * i + 7) * 2654435761UL + seed) % (unsigned long)cycle); // hash Knuth: fases no lineales
+    t->set_interleave(true); // barrido reanudable: los tags comparten el aire (sin esto, 0 colisiones estructurales)
+    // fase: alineado = epoch compartido (SNTP); desalineado = fase aleatoria.
+    // El hash mezcla seed MULTIPLICATIVAMENTE por tag: con "+ seed" la seed solo
+    // desplazaba la epoca global y las fases RELATIVAS nunca cambiaban entre
+    // semillas (medido ronda 2: col identicas en las 5 semillas para N=5,8,14).
+    uint64_t h = (uint64_t)(i + 1) * 0x9E3779B97F4A7C15ULL ^ (uint64_t)seed * 0xBF58476D1CE4E5B9ULL;
+    h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ULL; h ^= h >> 32; // splitmix64 final
+    double off = aligned ? 0.0 : (double)(h % (unsigned long)cycle);
     t->set_tdma(i + 1, cycle, slot_ms, off);
     tags.push_back(t);
     trajs.emplace_back(kind, i * 3.7);
@@ -223,7 +255,7 @@ static Row run_config(const char* scen, int kind, int n_tags, long slot_ms,
       tags[i]->set_pos(p[0], p[1], p[2]);
       tags[i]->cycle_if(w, p);
     }
-    w.step(0.5);
+    w.step(0.1); // tick fino: los intercambios ceden y los tags comparten el aire de verdad
   }
   Row r; r.scen = scen; r.n_tags = n_tags; r.slot_ms = slot_ms; r.aligned = aligned ? 1 : 0;
   r.fix_min = 1; r.fix_mean = 0; r.cep95_mean = 0;
@@ -254,7 +286,7 @@ static Row run_config(const char* scen, int kind, int n_tags, long slot_ms,
   r.collisions = w.ch.corrupted_frames; r.drops = w.ch.dropped_frames;
   r.airtime_pct = 100.0 * w.ch.airtime_dtu / (dur_s * 1000 * 1e-3 / net::DTU_S);
   for (auto* t : tags) delete t;
-  printf("%-10s N=%2d slot=%2ldms %s fix[min/med]=%.2f/%.2f latp95=%5.0fms CEP95=%.3f aire=%.1f%% col=%ld drop=%ld\n",
+  printf("%-10s N=%2d slot=%2ldms %s fix[min/mean]=%.2f/%.2f latp95=%5.0fms CEP95=%.3f aire=%.1f%% col=%ld drop=%ld\n",
          r.scen, r.n_tags, r.slot_ms, aligned ? "ALI" : "DES", r.fix_min, r.fix_mean,
          r.lat_p95, r.cep95_mean, r.airtime_pct, r.collisions, r.drops);
   return r;
@@ -272,9 +304,25 @@ int main() {
         run_config(names[kind], kind, n, slot, true, 500 + kind * 100 + n * 10 + slot, 60);
       }
     }
-    // desalineado: peor caso (fases al azar, p.ej. sin SNTP)
-    run_config(names[kind], kind, 12, 33, false, 977, 60);
-    run_config(names[kind], kind, 14, 33, false, 978, 60);
+    // desalineado: peor caso (fases al azar, p.ej. sin SNTP). Tallas de
+    // despliegue real (futsal 4-5, casa 1-2) y estres (12-14). MULTI-SEMILLA:
+    // una sola terna de fases media suerte, no robustez (medido ronda 1: N=4
+    // y N=6 salian limpios solo porque sus fases no solapaban).
+    for (int n : {4, 5, 6, 8, 12, 14}) {
+      const int K = 5;
+      double worst_fixmin = 1, sum_fixmin = 0, sum_fixmean = 0;
+      long sum_col = 0, max_col = 0; int starved = 0;
+      for (int s = 0; s < K; s++) {
+        Row r = run_config(names[kind], kind, n, 33, false, 970 + n * 100 + s, 60);
+        if (r.fix_min < worst_fixmin) worst_fixmin = r.fix_min;
+        sum_fixmin += r.fix_min; sum_fixmean += r.fix_mean;
+        sum_col += r.collisions; if (r.collisions > max_col) max_col = r.collisions;
+        if (r.fix_min < 0.5) starved++;
+      }
+      printf("%-10s N=%2d DESx%d RESUMEN fix_min[worst/mean]=%.2f/%.2f fix_mean=%.2f col[mean/max]=%ld/%ld configs_con_inanicion=%d/%d\n",
+             names[kind], n, K, worst_fixmin, sum_fixmin / K, sum_fixmean / K,
+             sum_col / K, max_col, starved, K);
+    }
     printf("\n");
   }
   printf("=== FIN BARRIDO ===\n");
