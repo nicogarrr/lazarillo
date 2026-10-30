@@ -1,0 +1,40 @@
+[SIMULATED] Current detector, 30 seeds, laboratory-calibrated and hypothetical S8 stress profiles.
+Base #133. No household captures, hardware or clinical validation.
+S8 multiplies laboratory outlier probability by10 and zero probability by3.
+No FDE, RSSI gate or runtime detector changes. Intermediate-rule fork deliberately excluded.
+Latencies below are conditional on detection, measured from synthetic event at20s.
+
+lab
+droptag    FP 30/30 latency mean=0.47s median=0.44s p90=0.51s max=0.95s
+fall       TP 30/30 latency mean=0.71s median=0.67s p90=0.91s max=1.01s
+lie        FP 1/30 latency mean=2.47s median=2.47s p90=2.47s max=2.47s
+pick       FP 0/30
+sitfast    FP 0/30
+sleepfloor FP 30/30 latency mean=8.19s median=8.15s p90=8.54s max=8.59s
+slowfall   TP 30/30 latency mean=7.87s median=8.15s p90=8.45s max=11.07s
+
+S8 hypothetical
+droptag    FP 30/30 latency mean=0.47s median=0.44s p90=0.68s max=1.02s
+fall       TP 30/30 latency mean=1.15s median=0.69s p90=1.08s max=13.95s
+lie        FP 0/30
+pick       FP 0/30
+sitfast    FP 0/30
+sleepfloor FP 30/30 latency mean=8.84s median=8.43s p90=14.29s max=15.48s
+slowfall   TP 25/30 latency mean=10.86s median=8.33s p90=19.31s max=23.31s
+
+Limits: seed sensitivity only, not accuracy or coverage estimates for real people.
+Floor sleep and tag-drop are structural false alarms, not correct fall classifications.
+S8 slowfall misses and long latency tails remain unresolved; no claim of a safe elder-monitoring system.
+
+Reproduce from repository root:
+  bash Indoor-UWB/tests/host/emu/build_emu.sh
+  E=Indoor-UWB/tests/host/emu
+  G=Indoor-UWB/tests/generated/emu_fall
+  $G 6 -1 $E/traces/cadence_csv_20251125_120726.txt $E/traces/link_noise_csv_20251125_120726.txt 30 1 > /tmp/lab30.txt
+  $G 6 -1 $E/traces/cadence_csv_20251125_120726.txt $E/traces/link_noise_casa_real_s8.txt 30 1 > /tmp/stress30.txt
+  python3 $E/summarize_fall_stress.py /tmp/lab30.txt
+  python3 $E/summarize_fall_stress.py /tmp/stress30.txt
+
+Correction to the lane report: even fast falls have a long tail in S8
+(max13.95s for one seed, despite median0.69s). Do not summarize all fast
+falls as0.7-0.8s. Experimental intermediate-rule results not integrated.

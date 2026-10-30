@@ -1,0 +1,13 @@
+# Perfil S8 hipotetico de estres: NO son mediciones de vivienda.
+# Base MEDIDA: CSV laboratorio 20251125_120726 (calibrate_link_noise.py).
+# [SUPUESTO etiquetado, sin capturas reales de vivienda]: en una casa con
+# muebles/personas/paredes el multipath transitorio es mucho mas frecuente:
+# p_outlier x10, p_cero x3 respecto al laboratorio. sigma_outlier y frac_pos
+# se conservan del ajuste de laboratorio; la transferencia no esta validada.
+# Columnas: p_outlier sigma_outlier_m p_cero frac_pos
+0.014 0.45 0.0 1.0
+0.035 0.39 0.0084 1.0
+0.119 0.69 0.0126 0.294
+0.070 0.39 0.0084 1.0
+0.007 0.31 0.0063 1.0
+0.035 0.37 0.0042 1.0

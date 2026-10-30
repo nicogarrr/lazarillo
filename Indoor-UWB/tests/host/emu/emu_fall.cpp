@@ -182,7 +182,24 @@ int main(int argc, char** argv) {
   }
   const char* pfx = na == 6 ? "" : "_a5";
   char nm[32];
-  for (uint64_t s = 1; s <= 6; s++) {
+  // Bounded seed controls for repeatable synthetic sensitivity tests.
+  auto positive = [](const char* text, uint64_t limit, uint64_t* out) {
+    if (!text || !*text) return false;
+    uint64_t v = 0;
+    for (const char* p = text; *p; ++p) {
+      if (*p < '0' || *p > '9' || v > (limit - (uint64_t)(*p - '0')) / 10) return false;
+      v = v * 10 + (uint64_t)(*p - '0');
+    }
+    if (!v || v > limit) return false;
+    *out = v; return true;
+  };
+  uint64_t nseeds = 6, seed0 = 1;
+  if ((argc > 5 && !positive(argv[5], 1000, &nseeds)) ||
+      (argc > 6 && !positive(argv[6], 1000000, &seed0)) || argc > 7) {
+    fprintf(stderr, "FAIL: seed count 1..1000, first seed 1..1000000\n");
+    return 2;
+  }
+  for (uint64_t s = seed0; s < seed0 + (uint64_t)nseeds; s++) {
     TrajFall f((double)s);  snprintf(nm, 32, "fall%s", pfx);       run<TagRunner_A>(nm, s, f, na, di);
     TrajSlowFall slf((double)s); snprintf(nm, 32, "slowfall%s", pfx); run<TagRunner_A>(nm, s, slf, na, di);
     TrajSleepFloor sl((double)s); snprintf(nm, 32, "sleepfloor%s", pfx); run<TagRunner_A>(nm, s, sl, na, di);
