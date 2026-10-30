@@ -26,6 +26,18 @@ g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.
 g++ -std=c++17 -Wall -Wextra -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o "$BUILDDIR/test_rtinfo"
 g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
+awk '/static bool deltaTs40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
+LIBCPP="$HOST/DW3000/src/DW3000.cpp"
+awk '/^int DW3000Class::ds_processRTInfo\(/,/^}/' "$LIBCPP" | sed 's/^int DW3000Class::ds_processRTInfo(/static int ds_real(/' > ds_real.inc
+[ -s ds_real.inc ] || { echo "ds_processRTInfo not found in lib"; exit 1; }
+g++ -std=c++17 -O2 -Wall -Wextra test_wrap_drift.cpp -o "$BUILDDIR/test_wrap_drift"
+# Mutation: flip the sign of the Da*Db term in a COPY; the test must fail
+MUT_DIR="$BUILDDIR/mutation"
+mkdir -p "$MUT_DIR"
+cp deltats40.inc test_wrap_drift.cpp "$MUT_DIR/"
+sed 's/- (long long)t_replyA \* t_replyB/+ (long long)t_replyA * t_replyB/' ds_real.inc > "$MUT_DIR/ds_real.inc"
+cmp -s ds_real.inc "$MUT_DIR/ds_real.inc" && { echo "mutation did not apply"; exit 1; }
+g++ -std=c++17 -O2 -w -I"$MUT_DIR" "$MUT_DIR/test_wrap_drift.cpp" -o "$BUILDDIR/test_wrap_drift_mut"
 # Full-sketch harness: the WHOLE uwb_tag.ino (tasks included) against mocks.
 # ArduinoJson: ARDUINOJSON_SRC (CI) o el sketchbook estandar de Arduino.
 JSON_INC="${ARDUINOJSON_SRC:-$HOME/Arduino/libraries/ArduinoJson/src}"
@@ -50,6 +62,8 @@ echo "===== anchor ($ANCHOR_SKETCH) ====="; "$BUILDDIR/test_anchor"
 echo "===== tag helpers ====="; "$BUILDDIR/test_tag"
 echo "===== rtinfo formula (lib DW3000, APS013) ====="; "$BUILDDIR/test_rtinfo"
 echo "===== lib constants vs driver oficial Qorvo ====="; "$BUILDDIR/test_lib_constants"
+echo "===== cadena timestamps 40 bit + drift (simulado host) ====="; "$BUILDDIR/test_wrap_drift"
+if "$BUILDDIR/test_wrap_drift_mut" >/dev/null 2>&1; then echo "FAIL  mutacion de la formula NO detectada"; exit 1; else echo "PASS  mutacion (signo Da*Db) detectada: el test falla al romper la formula"; fi
 # El binario devuelve rc!=0 si hay fallos. El patron anterior
 # (`| grep || true` + PIPESTATUS del ultimo comando) nunca fallaba:
 # un test_tag_full roto pasaba el banco en silencio (demostrado, carril 8).
