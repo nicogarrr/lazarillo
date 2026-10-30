@@ -33,4 +33,4 @@ check(rev.kind==='scan-room-review'&&!!rev.generated_at&&rev.pending_verificatio
 check(rev.walls.role==='MANUAL_SEGMENT_UNCONFIRMED'&&rev.anchors==='PENDIENTE: sin anclas registradas','review bundle honest pending states');
 check((await ev('document.getElementById("status").textContent')).includes('Revisión exportada'),'review export status');
 check(await ev('!!document.querySelector("details")'),'collapsible sections present');
-}catch(e){console.error(e);fails++;}finally{ws?.close();chrome.kill();server.kill();await Promise.all([new Promise(r=>chrome.once('exit',r)),new Promise(r=>server.once('exit',r))]);rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});}process.exit(fails?1:0);
+}catch(e){console.error(e);fails++;}finally{ws?.close();chrome.kill();server.kill();await Promise.all([new Promise(r=>chrome.once('exit',r)),new Promise(r=>server.once('exit',r))]);let removed=false;for(let i=0;i<20&&!removed;i++){try{rmSync(dir,{recursive:true,force:true});removed=true;}catch{await sleep(500);}}if(!removed)console.warn('AVISO cleanup pending '+dir);}process.exit(fails?1:0);
