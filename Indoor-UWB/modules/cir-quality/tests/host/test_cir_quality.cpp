@@ -83,3 +83,8 @@ int main() {
     if (fails == 0) printf("OK: todos los checks de cir_quality pasan\n");
     return fails ? 1 : 0;
 }
+// Merge audit range/numeric guards exercised before main by static initializer.
+namespace { struct GuardAudit {GuardAudit(){double mag[32]={};
+ if(cirq::analyze(mag,32,1000).confident)std::abort();
+ mag[0]=NAN;if(cirq::analyze(mag,32).confident)std::abort();
+}} guardAudit; }

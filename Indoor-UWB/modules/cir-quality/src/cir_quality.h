@@ -57,13 +57,16 @@ inline Features analyze(const double* mag, size_t n, double fp_hint = -1.0) {
     Features f;
     if (!mag || n < 32) return f;
 
+    if (!std::isfinite(fp_hint) || (fp_hint >= 0 && fp_hint >= (double)n)) return f;
+    for (size_t i=0;i<n;++i) if (!std::isfinite(mag[i]) || mag[i]<0) return f;
     // Suelo de ruido: primer octavo del vector (el preambulo util empieza
     // despues en el acumulador del DW3000; en LOS el primer camino esta ~740).
     size_t nn = n / 8;
     double s = 0, s2 = 0;
     for (size_t i = 0; i < nn; ++i) { s += mag[i]; s2 += mag[i] * mag[i]; }
     f.noise_mean = s / nn;
-    f.noise_std = std::sqrt(s2 / nn - f.noise_mean * f.noise_mean);
+    double variance = s2 / nn - f.noise_mean * f.noise_mean;
+    f.noise_std = std::sqrt(variance > 0 ? variance : 0);
     double thr = f.noise_mean + 6.0 * (f.noise_std > 1e-9 ? f.noise_std : 1e-9);
 
     size_t pk = 0; double pk_amp = 0;
