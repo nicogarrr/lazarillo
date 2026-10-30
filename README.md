@@ -9,7 +9,7 @@ Los historiales de origen se conservan. Desde la importación se han añadido co
 ## Integración en curso
 
 CSI seleccionado, firmware y fusión están dentro de `Indoor-UWB/modules/csi`.
-`bash scripts/test_lazarillo.sh quick|full` es la entrada común. El adaptador
+`bash scripts/test_lazarillo.sh quick|full|esp32` es la entrada común. El adaptador
 Rust `lazarillo` conecta observaciones UWB tipadas al solver extraído con
 identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
 ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
@@ -40,9 +40,9 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |
 | [Banco de pruebas](Indoor-UWB/tests/README.md) | Cómo se prueba el firmware sin hardware |
 
-## Estado de validación (2026-10-30)
+## Estado de validación (2026-10-31)
 
-- Banco local hasta `af9606c7` (PR #134): host, web y `run_all.sh` pasan. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
+- Banco local sobre integración hasta PR #160: host, web y `run_all.sh` pasan por tandas auditadas. Quick incluye contratos geométricos, MQTT simulado, Rust y vitals; contrato de mensajes del firmware compilado contra mocks y adaptador UDP real verificados. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
 - También se compilan y enlazan tag y anchor para ESP32 WROVER con core 2.0.17 y el script de toolchain fijada. Compilar no verifica SPI, coexistencia WiFi/UWB, radio ni comportamiento eléctrico y temporal de las placas.
 - GitHub Actions tiene trabajos pendientes a fecha de esta revisión. Estos resultados son del banco local, no una afirmación de CI remota verde. El workflow ejecuta host, web, replay completo, Rust y compilación ESP32.
 - El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura. La versión de filtros de las capturas históricas no está identificada.
@@ -55,6 +55,15 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 - El rediseño de interfaz está en revisión separada y no forma parte de esta línea base. No hay un sistema de alarma de caídas validado ni llamadas de emergencia.
 
 Detalles: [resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md), [límites del túnel](Indoor-UWB/docs/FIDELIDAD_TUNEL.md) y [banco de pruebas](Indoor-UWB/tests/README.md).
+
+## Consumidores y análisis
+
+`Indoor-UWB/modules/fusion/consumer.py` conecta JSON MQTT UWB y paquetes UDP CSI
+como advisory no autenticado, sin inferir identidad o suprimir alarmas. Red sólo
+opt-in, offline por defecto. Bridge HA simulado en `Indoor-UWB/mqtt/`, reglas
+eldercare simuladas en `Indoor-UWB/eldercare/`. Open3D opcional y GTSAM batch
+son herramientas offline, no drivers ni prueba de precisión en placa. GTSAM
+reprodujo z0.507→0.336 en moving_nlos1200seed1 con coste~60x, no generalización.
 
 ## Ejecutar las pruebas sin hardware
 

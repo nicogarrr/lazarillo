@@ -155,3 +155,14 @@ Pendiente:
 - Licencia del TFM: decision de Nico pendiente antes de publicar
   [leido: docs/TFM-PLAN.md].
 - Validacion en placas reales: todo lo anterior es host/emu/sim.
+
+## Actualización tras PR157-162
+
+Consumidor host real en Indoor-UWB/modules/fusion: JSON UWB del firmware,
+UDP32byte edge_vitals, normalización CSI y solverRustIPC para rangos declarados
+SIMULADOS. Live queda UWB_ONLY_CSI_ADVISORY porque faltan edades/sigmas por
+rango y marco medido. No se infiere posición ni persona a partir de actividad.
+BridgeHA simulado, eldercare24tests y marco de pista22tests ya integrados.
+Open3D/ GTSAM son opcionales offline. Esta actualización sustituye las etiquetas
+"pendiente" de consumidor/bridge en el diagrama histórico anterior, no las de
+drivers, hardware, calibración ni garantías clínicas.
