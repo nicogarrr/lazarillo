@@ -87,4 +87,5 @@ awk "BEGIN{exit !($C_RMSE < $A_RMSE)}" || { echo "FAIL floorfix: la politica C (
 echo "PASS floorfix: C (RMSE $C_RMSE) mejora a A (RMSE $A_RMSE)"
 echo "===== fall stress summary guards ====="; python3 emu/test_fall_stress.py
 python3 emu/test_bias_online_diag.py
+python3 emu/test_trace_inventory.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
