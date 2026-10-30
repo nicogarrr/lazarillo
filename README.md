@@ -13,13 +13,12 @@ CSI seleccionado, firmware y fusión están dentro de `Indoor-UWB/modules/csi`.
 Rust `lazarillo` conecta observaciones UWB tipadas al solver extraído con
 identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
 ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
-`RuView/` queda temporalmente hasta acabar auditoría de extracción y licencias.
+`RuView/` completo se ha retirado tras extraer y probar la selección; procedencia, licencias e inventario conservados en `Indoor-UWB/modules/csi/provenance`. No hay submódulos.
 
 ## Estructura
 
 | Directorio | Proyecto | Origen | Commit importado | Licencia |
 |---|---|---|---|---|
-| `RuView/` | RuView (WiFi DensePose / sensing vía CSI) | github.com/ruvnet/RuView (público) | `3686bc77` (main) | MIT — ver `RuView/LICENSE` y `RuView/NOTICE` |
 | `Indoor-UWB/` | Indoor UWB Tracking Platform (firmware + tools, TFG) | github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools- (privado) | `69aa3ffb` (main) | Ver aviso de licencias abajo |
 | `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `Indoor-UWB/modules/csi/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
 | `Indoor-UWB/tests/` | Banco host, simulación, emulador y replay | Desarrollo de Lazarillo | No aplica | Ver archivos y avisos de origen |
@@ -67,7 +66,7 @@ reprodujo z0.507→0.336 en moving_nlos1200seed1 con coste~60x, no generalizaci�
 
 ## Ejecutar las pruebas sin hardware
 
-Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hace falta inicializar los submódulos de RuView.
+Requisitos: git, bash, g++ con C++17, Python 3 y Node.js 22. El replay completo usa NumPy, pandas, SciPy, scikit-learn y Matplotlib. Los tests Rust necesitan cargo; los escenarios de navegador necesitan Google Chrome. El banco host también necesita los headers de ArduinoJson 6.21.5. No hay submódulos ni segundo árbol de producto.
 
 ```bash
 python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
@@ -91,7 +90,7 @@ Los scripts pueden regenerar salidas locales. No actualizar los golden para ocul
 
 ## Licencias y atribución
 
-- **RuView** es de **ruvnet** y se distribuye bajo licencia **MIT**. Su `LICENSE` y `NOTICE` originales se conservan dentro de `RuView/`. La atribución al autor original se mantiene.
+- **RuView** es de **ruvnet** y se distribuye bajo licencia **MIT**. Su `LICENSE` y `NOTICE` originales se conservan en `Indoor-UWB/modules/csi/provenance/`. La atribución al autor original se mantiene.
 - **Indoor-UWB** contiene la librería **DW3000** (`Indoor-UWB/DW3000/`), que está bajo **GPLv3** (de su autor original). Eso significa que cualquier obra derivada del firmware que la use queda sujeta a GPLv3. El resto del código propio del TFG no tiene licencia explícita: trátalo como "todos los derechos reservados" del autor.
 - Al estar en directorios separados, cada subproyecto conserva sus propios términos; no se mezclan licencias.
 

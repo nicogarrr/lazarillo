@@ -91,3 +91,11 @@ fuentes; cada afirmacion lleva su referencia.
   diferencia [leido: README raiz].
 - Cada cifra en docs lleva etiqueta de evidencia (medido / simulado /
   leido / supuesto) y su fuente.
+
+## Actualización final de layout
+
+El árbol paralelo RuView y los10gitlinks se retiraron después de extraer y
+probar firmwareCSI/DSP/config/solver/vitals/ADRs/HAseleccionados. No hay.gitmodules.
+No se eliminaron repos remotos ni historia. Fuenteimport3686bc77 recuperable
+por git; LICENSE/NOTICE e inventario en Indoor-UWB/modules/csi/provenance.
+Referencias históricas RuView anteriores son procedencia, no rutasvigentes.
