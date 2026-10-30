@@ -55,3 +55,13 @@ física. Los resultados de caídas o CSI sintético son de escenarios simulados,
 no una validación clínica o una prueba de transferencia entre hogares.
 Tampoco hay un porcentaje global de fidelidad validado frente a hardware;
 ver [FIDELIDAD_TUNEL.md](../docs/FIDELIDAD_TUNEL.md).
+
+### Thirty-seed stress sensitivity (simulation only)
+
+`results/fall_current_30seed_stress.txt` reproduces the current detector on
+30 seeds with laboratory-calibrated noise and an unvalidated S8 stress profile.
+The S8 file is synthetic, not household measurements. Slowfall has5 misses
+and a23.31s detection tail; fast fall also reaches13.95s for one seed.
+No runtime FDE, RSSI gate, intermediate rule or default is changed.
+Seed arguments on emu_fall are bounded; summary rejects malformed/nonfinite
+fixes, nonmonotonic timestamps and missing scenario/seed groups.
