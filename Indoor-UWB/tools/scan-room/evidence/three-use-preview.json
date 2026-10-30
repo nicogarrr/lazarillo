@@ -1,0 +1,135 @@
+[
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "salon",
+    "position_m": [
+      2,
+      2
+    ],
+    "dwell_s": 0,
+    "immobility_indicator": false,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "salon",
+      "retain": false
+    },
+    "sport_position_valid": true
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "salon",
+    "position_m": [
+      2,
+      2
+    ],
+    "dwell_s": 1,
+    "immobility_indicator": false,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "salon",
+      "retain": false
+    },
+    "sport_position_valid": true
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "salon",
+    "position_m": [
+      2,
+      2
+    ],
+    "dwell_s": 2,
+    "immobility_indicator": false,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "salon",
+      "retain": false
+    },
+    "sport_position_valid": true
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "salon",
+    "position_m": [
+      2,
+      2
+    ],
+    "dwell_s": 3,
+    "immobility_indicator": false,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "salon",
+      "retain": false
+    },
+    "sport_position_valid": true
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "salon",
+    "position_m": [
+      2,
+      2
+    ],
+    "dwell_s": 4,
+    "immobility_indicator": true,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "salon",
+      "retain": false
+    },
+    "sport_position_valid": true
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "UNKNOWN",
+    "position_m": [
+      4,
+      2
+    ],
+    "dwell_s": null,
+    "immobility_indicator": null,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "UNKNOWN",
+      "retain": false
+    },
+    "sport_position_valid": false
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "UNKNOWN",
+    "position_m": null,
+    "dwell_s": null,
+    "immobility_indicator": null,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "UNKNOWN",
+      "retain": false
+    },
+    "sport_position_valid": false
+  },
+  {
+    "label": "SIMULATED; NOT medical or RF validation",
+    "zone": "dormitorio",
+    "position_m": [
+      5,
+      2
+    ],
+    "dwell_s": 0,
+    "immobility_indicator": false,
+    "fall": "NOT_INFERRED",
+    "ha_mqtt_preview": {
+      "topic": "lazarillo/sim/tag/demo/zone",
+      "payload": "dormitorio",
+      "retain": false
+    },
+    "sport_position_valid": true
+  }
+]

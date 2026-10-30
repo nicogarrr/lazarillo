@@ -41,3 +41,15 @@ The public derivative loaded200,615binaryPLY points. Axis/floor assumptions
 and lack of independently verified metric scale are preserved in evidence.
 Candidate plane extraction is NOT full wall segmentation: it can span gaps,
 include furniture and miss doors. It is not used automatically as an obstruction.
+
+## Shared zone layer (simulation only)
+`python3 test_zones.py` checks synthetic home and court fixtures. zones.py
+maps a valid fresh position to one polygon; boundary/outside/overlap/stale
+becomes UNKNOWN. It produces an MQTT PREVIEW but never connects or sends.
+Estancia dwell and immobility are experimental indicators; sample gaps reset
+history. No fall inference, clinical guarantee or safety alert. Sport position
+uses explicit synthetic court coordinates, not verified regulations or accuracy.
+No Home Assistant integration is installed and no real scan is registered to
+these synthetic zones. Raw coordinates must be transformed/registered first.
+See evidence/three-use-preview.json for replay output. Polygons currently must
+be simple (no self intersections), manually checked; no automatic room inference.
