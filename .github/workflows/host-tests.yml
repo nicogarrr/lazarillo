@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4   # los submodulos son de RuView; no hacen falta
 
-      - name: numpy para sim/crlb
-        run: python3 -m pip install --user numpy
+      - name: numpy + pandas (sim/crlb, test_analyze_performance)
+        run: python3 -m pip install --user numpy pandas
 
       - name: ArduinoJson 6.21.5 (misma version que la instalada en placa)
         run: git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/arduinojson"

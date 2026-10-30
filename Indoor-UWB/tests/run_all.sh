@@ -50,20 +50,20 @@ bash host/emu/build_emu.sh
 echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
 ./generated/emu_scenarios | tee results/emulador_escenarios.txt || exit 1
 
-# test_pipeline_py.py importa uwb_data_collector y test_analyze_performance.py
-# importa analyze_performance (+ pandas): ninguno esta en el repo (solo
-# referencias en README/NOTAS, verificado 2026-10-29). Sin guarda, run_all
-# muere aqui siempre en un clone limpio aunque todo lo demas este verde.
-# La guarda solo omite cuando FALTA el modulo; si esta, el test corre y un
-# fallo real sigue rompiendo run_all (set -e).
-for t in "host/test_pipeline_py.py:uwb_data_collector" "host/test_analyze_performance.py:analyze_performance"; do
-  script="${t%%:*}"; mod="${t##*:}"
-  if python3 -c "import $mod" 2>/dev/null; then
-    python3 "$script"
-  else
-    echo "($script omitido: $mod no esta en el repo o sin deps)"
-  fi
-done
+# Tests de los scripts de pipeline. Ambos modulos EXISTEN en el repo
+# (mqtt/uwb_data_collector.py, analyze_performance.py): no se omite nada.
+# test_pipeline_py.py stubbea paho.mqtt por su cuenta (no hace falta paho).
+# test_analyze_performance.py necesita numpy + pandas (requirements.txt):
+# si faltan, FALLA con mensaje claro en vez de omitirse en silencio.
+python3 -c "import numpy, pandas" 2>/dev/null || {
+  echo "ERROR: faltan dependencias obligatorias (numpy, pandas) para los tests Python." >&2
+  echo "       Instala: python3 -m pip install numpy pandas" >&2
+  exit 1
+}
+echo "--- Tests pipeline: collector / precision_analysis ---"
+python3 host/test_pipeline_py.py
+echo "--- Tests analyze_performance ---"
+python3 host/test_analyze_performance.py
 python3 csi_sim/test_csi_scenarios.py
 
 if [ "$REPLAY_RC" != 0 ]; then
