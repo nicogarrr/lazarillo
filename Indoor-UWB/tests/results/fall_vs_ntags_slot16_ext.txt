@@ -1,36 +1,106 @@
+[SIMULADO EN EMULADOR] Cadencia hipotetica N*16 ms de un solo tag, sin colisiones ni ruido calibrado.
+No implementa TDMA de N tags, no valida hardware ni uso clinico.
+Detector vigente con checks visibles: EMU_FALL_NO_CHECK=1 deja imprimir fallos de baja tasa sin abortar el barrido.
+Los guards de binario/fixes/proceso siguen fail-closed. sleepfloor/droptag son falsas alarmas estructurales.
+Base c6b37bdf (#132). Reproducir: SLOT_MS=16 bash Indoor-UWB/tests/host/emu/run_fall_vs_ntags.sh 14 16 20 24
+
 == N=14 tags, periodo 224 ms (~4.5 Hz por tag)
 escenario  TP/FP  detalles
 droptag    6/6 FP latencia media 0.88 s [sospecha tag-en-suelo: 6/6]
 fall       6/6 TP latencia media 1.14 s
-lie        0/6 FP
-pick       0/6 FP
-sitfast    0/6 FP
+lie        0/6 FP 
+pick       0/6 FP 
+sitfast    0/6 FP 
 sleepfloor 6/6 FP latencia media 8.84 s (solo regla lenta: 6, lat 8.84 s)
 slowfall   6/6 TP latencia media 8.92 s (solo regla lenta: 6, lat 8.92 s)
+
+OK   fall: TP >= 6/6  [6/6]
+OK   fall: latencia media <= 2 s  [1.14 s]
+OK   slowfall: TP >= 6/6 (regla lenta)  [6/6]
+OK   slowfall: latencia media <= 12 s  [8.92 s]
+OK   lie: FP <= 1/6  [0/6]
+OK   pick: FP <= 1/6  [0/6]
+OK   sitfast: FP <= 1/6  [0/6]
+OK   droptag: dispara >= 5/6  [6/6]
+OK   droptag: sospecha tag-en-suelo >= 5/6  [6/6]
+OK   sleepfloor: dispara regla lenta >= 5/6 (declarado)  [6/6]
+OK   sleepfloor: NO sospecha tag-en-suelo <= 1/6  [0/6]
+FAIL fix rate >= 10 Hz  [4.5 Hz]
+
+1 fallos
+AVISO: EMU_FALL_NO_CHECK=1: no se tumba pese a los fallos (barrido)
 == N=16 tags, periodo 256 ms (~3.9 Hz por tag)
 escenario  TP/FP  detalles
 droptag    6/6 FP latencia media 0.95 s [sospecha tag-en-suelo: 6/6]
 fall       6/6 TP latencia media 2.10 s (solo regla lenta: 1, lat 6.67 s)
 lie        1/6 FP latencia media 20.78 s (solo regla lenta: 1, lat 20.78 s)
-pick       0/6 FP
-sitfast    0/6 FP
+pick       0/6 FP 
+sitfast    0/6 FP 
 sleepfloor 6/6 FP latencia media 8.90 s (solo regla lenta: 6, lat 8.90 s)
 slowfall   6/6 TP latencia media 8.98 s (solo regla lenta: 6, lat 8.98 s)
+
+OK   fall: TP >= 6/6  [6/6]
+FAIL fall: latencia media <= 2 s  [2.10 s]
+OK   slowfall: TP >= 6/6 (regla lenta)  [6/6]
+OK   slowfall: latencia media <= 12 s  [8.98 s]
+OK   lie: FP <= 1/6  [1/6]
+OK   pick: FP <= 1/6  [0/6]
+OK   sitfast: FP <= 1/6  [0/6]
+OK   droptag: dispara >= 5/6  [6/6]
+OK   droptag: sospecha tag-en-suelo >= 5/6  [6/6]
+OK   sleepfloor: dispara regla lenta >= 5/6 (declarado)  [6/6]
+OK   sleepfloor: NO sospecha tag-en-suelo <= 1/6  [0/6]
+FAIL fix rate >= 10 Hz  [3.9 Hz]
+
+2 fallos
+AVISO: EMU_FALL_NO_CHECK=1: no se tumba pese a los fallos (barrido)
 == N=20 tags, periodo 320 ms (~3.1 Hz por tag)
 escenario  TP/FP  detalles
 droptag    6/6 FP latencia media 1.16 s [sospecha tag-en-suelo: 6/6]
 fall       6/6 TP latencia media 3.29 s (solo regla lenta: 2, lat 6.92 s)
 lie        1/6 FP latencia media 21.34 s (solo regla lenta: 1, lat 21.34 s)
-pick       0/6 FP
-sitfast    0/6 FP
+pick       0/6 FP 
+sitfast    0/6 FP 
 sleepfloor 6/6 FP latencia media 9.06 s (solo regla lenta: 6, lat 9.06 s)
 slowfall   6/6 TP latencia media 9.06 s (solo regla lenta: 6, lat 9.06 s)
+
+OK   fall: TP >= 6/6  [6/6]
+FAIL fall: latencia media <= 2 s  [3.29 s]
+OK   slowfall: TP >= 6/6 (regla lenta)  [6/6]
+OK   slowfall: latencia media <= 12 s  [9.06 s]
+OK   lie: FP <= 1/6  [1/6]
+OK   pick: FP <= 1/6  [0/6]
+OK   sitfast: FP <= 1/6  [0/6]
+OK   droptag: dispara >= 5/6  [6/6]
+OK   droptag: sospecha tag-en-suelo >= 5/6  [6/6]
+OK   sleepfloor: dispara regla lenta >= 5/6 (declarado)  [6/6]
+OK   sleepfloor: NO sospecha tag-en-suelo <= 1/6  [0/6]
+FAIL fix rate >= 10 Hz  [3.1 Hz]
+
+2 fallos
+AVISO: EMU_FALL_NO_CHECK=1: no se tumba pese a los fallos (barrido)
 == N=24 tags, periodo 384 ms (~2.6 Hz por tag)
 escenario  TP/FP  detalles
 droptag    6/6 FP latencia media 1.15 s [sospecha tag-en-suelo: 6/6]
 fall       6/6 TP latencia media 3.33 s (solo regla lenta: 2, lat 7.30 s)
 lie        3/6 FP latencia media 14.09 s (solo regla lenta: 3, lat 14.09 s)
-pick       0/6 FP
-sitfast    0/6 FP
+pick       0/6 FP 
+sitfast    0/6 FP 
 sleepfloor 6/6 FP latencia media 9.48 s (solo regla lenta: 6, lat 9.48 s)
 slowfall   6/6 TP latencia media 9.67 s (solo regla lenta: 6, lat 9.67 s)
+
+OK   fall: TP >= 6/6  [6/6]
+FAIL fall: latencia media <= 2 s  [3.33 s]
+OK   slowfall: TP >= 6/6 (regla lenta)  [6/6]
+OK   slowfall: latencia media <= 12 s  [9.67 s]
+FAIL lie: FP <= 1/6  [3/6]
+OK   pick: FP <= 1/6  [0/6]
+OK   sitfast: FP <= 1/6  [0/6]
+OK   droptag: dispara >= 5/6  [6/6]
+OK   droptag: sospecha tag-en-suelo >= 5/6  [6/6]
+OK   sleepfloor: dispara regla lenta >= 5/6 (declarado)  [6/6]
+OK   sleepfloor: NO sospecha tag-en-suelo <= 1/6  [0/6]
+FAIL fix rate >= 10 Hz  [2.6 Hz]
+
+3 fallos
+AVISO: EMU_FALL_NO_CHECK=1: no se tumba pese a los fallos (barrido)
