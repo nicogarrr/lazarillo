@@ -187,13 +187,45 @@ test_edge_stbc: test_edge_stbc.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_
 run_edge_stbc: test_edge_stbc
 	./test_edge_stbc
 
+test_phase_noise: test_phase_noise_presence.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_phase_noise_presence.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_phase_noise
+run_phase_noise: test_phase_noise
+	./test_phase_noise
+
+# --- Amplitude-variance presence metric (steps 3b/9b) ---
+# Host-side. Runs the production DSP on synthetic scenes (labelled SYNTHETIC,
+# not hardware): static multipath + weak human path per the repo physics
+# (csi_channel.py). Pins: empty stays silent (also under CFO-like phase
+# noise), breathing and walking detected, 4 mm shallow breathing reported
+# as the known edge case.
+test_amp_presence: test_amp_presence.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_amp_presence.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_amp_presence
+run_amp_presence: test_amp_presence
+	./test_amp_presence
+
+# --- Weak-path mock mode end-to-end (MOCK_WEAK_PATH_MODEL=1) ---
+# Host-side. Compiles BOTH production mock_csi.c (interference model) and
+# edge_processing.c, drives the mock frames through process_frame(), and
+# asserts the amplitude presence metric fires on the person segment.
+# Needs function sections + dead stripping to drop the esp_timer init path.
+test_mock_weak_path: test_mock_weak_path.c $(MAIN_DIR)/mock_csi.c $(MAIN_DIR)/edge_processing.c $(STUBS_SRC)
+	cc -std=c99 -O2 -ffunction-sections -fdata-sections -Istubs -I$(MAIN_DIR) test_mock_weak_path.c $(STUBS_SRC) $(DEAD_STRIP_LDFLAGS) -o $@ -lm
+
+.PHONY: run_mock_weak_path
+run_mock_weak_path: test_mock_weak_path
+	./test_mock_weak_path
+
 test_self_ping: test_self_ping.c $(MAIN_DIR)/csi_collector.c $(STUBS_SRC)
 	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) -ffunction-sections test_self_ping.c $(STUBS_SRC) $(DEAD_STRIP_LDFLAGS) -o $@ -lm
 
 run_self_ping: test_self_ping
 	./test_self_ping
 
-host_tests: run_self_ping run_edge_stbc run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
+host_tests: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
             run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_delivery_contract run_ota_health \
             run_config_rules run_config_recovery
 	@echo "Host tests passed (firmware contracts, DSP, configuration recovery, onboarding and OTA health)"
@@ -234,5 +266,6 @@ run_all: run_serialize run_edge run_nvs
 clean:
 	rm -f fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
 		test_thermal test_csi_sanitize test_c6_antenna test_serial_onboarding \
-		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_self_ping test_config_recovery
+		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_self_ping test_config_recovery \
+		test_amp_presence test_mock_weak_path
 	rm -rf corpus_serialize/ corpus_edge/ corpus_nvs/

@@ -1,0 +1,177 @@
+COMPARACION firmware CSI (ruview-lite) vs detector del sim (lote 47)
+====================================================================
+Proposito: verificar que la cadena de presencia que el sim valida es la que
+el nodo ESP32 ejecutaria, para no fiar el diseno de fusion a un detector que
+no existe en firmware. Fuentes: ruview-lite/firmware/esp32-csi-node/main/
+edge_processing.c (pasos 1-10) y tests/csi_sim/csi_channel.py. Sin hardware:
+esto es comparacion de CODIGO, no validacion en banco.
+
+FIRMWARE (edge_processing.c, host tests verdes: test_vitals 30/30,
+test_edge_stbc PASS, tests/host 60/60):
+  - presence_score = motion_energy = varianza de las ultimas 20 MUESTRAS DE
+    FASE (desenrollada) de la subportadora primaria (la de mayor varianza,
+    top-K por Welford). Ventana de 20 FRAMES: 0.4 s a 50 Hz, 2 s a 10 Hz.
+  - Umbral ADAPTATIVO: media + 3*sigma del ambiente en los primeros
+    EDGE_CALIB_FRAMES=1200 frames (~60 s a 20 Hz, ~24 s a 50 Hz, ~120 s a
+    10 Hz: la calibracion dura distinto segun la tasa; autocoherente).
+  - Histeresis Schmitt (entra >umbral, sale <0.5x umbral) + debounce de 5
+    frames para limpiar (issue #996). 5 frames = 0.1 s a 50 Hz, 0.5 s a 10 Hz.
+  - Mide su propia tasa de paquetes (s_sample_rate_hz) para los BPM.
+
+SIM (csi_channel.py, tras fix lote 47):
+  - presencia = varianza temporal de AMPLITUD suavizada, promediada entre
+    las 52 subportadoras, en ventanas de 4 s.
+  - Umbral ADAPTATIVO: nivel > noise_floor(registro) + 1.4e-4.
+
+CONCLUSIONES:
+1. COINCIDEN en lo esencial: ambos son "varianza de una senal CSI +
+   umbral adaptativo al ambiente". El bug del umbral absoluto del sim
+   (20/20 falsas presencias a 10 pkt/s) NO tenia reflejo en firmware: el
+   firmware ya calibra media+3*sigma por instalacion. El fix del sim
+   alinea filosofia, no repara un defecto del nodo.
+2. DIVERGENCIA REAL (riesgo de despliegue, sin hardware para cerrarla):
+   el firmware decide con FASE de UNA subportadora; el sim valida con
+   AMPLITUD promediada (porque la fase del ESP32 no esta calibrada: solo
+   es util diferencialmente y arrastra CFO/SFO). Si la fase real del
+   ESP32 es mas ruidosa que la fase limpia del mock, el presence_score
+   real sera mas ruidoso que lo que el sim promete; a la inversa, usar
+   una sola subportadora pierde la ganancia x7 del promedio coherente.
+   ACCION propuesta cuando haya banco: comparar presence_score del nodo
+   contra la amplitud-varianza del sim con la MISMA captura estatica.
+   No se toca el firmware a ciegas (sin hardware no se puede validar el
+   cambio; seria inventar).
+3. VENTANAS EN FRAMES: la energia de movimiento usa 20 frames y la
+   calibracion 1200 frames; ambos escalan con la tasa de forma
+   autocoherente (calibracion y deteccion a la misma tasa). No es bug,
+   pero a 50 Hz la calibracion dura 24 s y a 10 Hz 120 s: documentado
+   aqui para quien configure CONFIG_SAMPLE_RATE.
+5. CUANTIFICACION EN SIM (lote 47, seccion I de fusion_csi_confirm.py,
+   SIM+SUPUESTO): la replica host de la cadena de fase del firmware no
+   separa persona de vacia en ningun regimen de ruido de fase (8-19/20
+   falsas presencias en vacia); la cadena de amplitud da 20/20 y 0/20 en
+   todos, incluida rotacion iid por paquete. Caveat: replica simplificada,
+   no el binario; pero el mecanismo es estructural (colas chi^2 de la
+   varianza de 20 fases). Ver results/fusion_csi_model_20261030.txt.
+6. CONFIRMADO SOBRE EL DSP DE PRODUCCION (lote 48, host test nuevo
+   firmware/esp32-csi-node/test/test_phase_noise_presence.c; compila
+   edge_processing.c real via stubs, como test_edge_stbc; target make
+   run_phase_noise; escenas SINTETICAS etiquetadas, no hardware):
+   frames de presencia en ventana de evaluacion (400 frames, calibracion
+   previa en habitacion vacia de 1300 frames):
+     escena (modelo fisico del propio csi_channel.py):
+       vacia 0/400, respiracion 0/400, fidget 15 mm 0/400, WALKING 0/400
+     escena (modelo del mock_csi.c: fase aditiva 0.3 rad, amp +50%):
+       0/400 TAMBIEN
+     vacia + deriva CFO 0.05 rad/frame: 42/400 FALSAS presencias
+     respiracion + CFO: 0/400 (20 Hz: 17/400)
+   Igual a 50 y 20 pkt/s. Conclusion: la cadena de presencia por
+   varianza-de-fase del firmware NO detecta a una persona bajo el modelo
+   fisico del repo (camino humano debil entre clutter estatico) NI bajo
+   el modelo de su propio mock en este harness, y SI dispara con ruido
+   CFO en habitacion vacia. Causas raiz observadas:
+   (a) el umbral adaptativo (media+3sigma, suelo 0.01) se infla durante
+       la calibracion por los saltos de fase al RESELECCIONAR la
+       subportadora top-K (cada 100 frames) y por el ruido de fase;
+       medido thr=1.115 con el modelo del mock mientras la senal de
+       respiracion produce energias 0.003-0.27.
+   (b) FISICA: la fase de la SUMA de caminos se modula como mucho
+       ~asin(g_humano/g_total) (~0.06 rad para g_h/g=0.064 del sim); la
+       amplitud, en cambio, se modula a primer orden por interferencia.
+       El observable correcto para reflectores debiles es AMPLITUD.
+   (c) el mock_csi.c inyecta la respiracion como fase aditiva DIRECTA de
+       0.3 rad en las subportadoras afectadas y perturbacion de amplitud
+       del 50% (A_PERSON=40 vs A_BASE=80): 3-8x mas optimista que el
+       modelo fisico del repo; el firmware fue ajustado contra ese mock.
+   ESTADO: la presencia del firmware NO esta demostrada end-to-end en
+   host para NINGUN modelo (test_vitals solo cubre count/debounce como
+   funciones puras). Recomendacion (no aplicada, decision del piloto):
+   metrica de presencia por varianza de AMPLITUD host-testeable en
+   edge_processing.c + mock con modo interferencia de camino debil.
+   LIMITES: escenas sinteticas; sin hardware; el mock QEMU podria pasar
+   por otro camino de inyeccion (edge_enqueue_csi -> ring -> misma
+   process_frame, mismo DSP).
+4. CALIBRACION EXIGE HABITACION VACIA al arranque: si hay persona en los
+   primeros 1200 frames, el umbral se infla y la presencia no dispara
+   hasta recalibrar (no hay recalibracion automatica vista en el codigo).
+   Requisito operativo para el RUNBOOK de despliegue del TFM: encender el
+   nodo con la habitacion vacia o fijar presence_thresh manual.
+
+======================================================================
+LOTE 49 (2026-10-30, carril 6): METRICA DE PRESENCIA POR AMPLITUD
+IMPLEMENTADA + MODO CAMINO DEBIL EN MOCK + DISCRIMINANTE VENTILADOR
+======================================================================
+Base: main f36c5cad. Recomendacion del lote 48 aplicada (era "decision del
+piloto"; aprobada por orden del piloto 2026-10-30 16:06).
+
+1. IMPLEMENTACION (ruview-lite/firmware/esp32-csi-node/main/edge_processing.c)
+   - Paso 3b: medias de amplitud por subportadora (Welford) tras sanitizar.
+   - Paso 9b: ring de amplitud normalizada por subportadora (s_amp_history),
+     varianza temporal media s_amp_motion sobre ventana de 2 SEGUNDOS (en
+     segundos, no frames: una ventana fija de 20 frames flapaba con el ciclo
+     respiratorio a 50 pkt/s y valia distinto a 10 pkt/s).
+   - Calibracion: primeros 100 frames con habitacion vacia (media + sigma);
+     umbral = media + EDGE_AMP_CALIB_SIGMA_MULT*sigma, mult=5.0 (nuevo define
+     en edge_processing.h). 3sigma daba 83/400 frames falsos en vacio (una
+     trama ruidosa infla ~2 s de ventana deslizante: las colas chi2 de la
+     varianza exigen >3sigma); 5sigma da 0/400 en 3 semillas.
+   - Getters: edge_get_amp_motion / edge_get_presence_amp /
+     edge_get_amp_threshold. La cadena de FASE queda intacta (ningun
+     comportamiento existente cambia; la metrica de amplitud es aditiva).
+
+2. TEST HOST (test/test_amp_presence.c, escenas SINTETICAS etiquetadas,
+   1700 frames @50 pkt/s: 1200 calibracion + 100 warm + 400 eval; 3 semillas):
+     amp presence frames/400: empty=0 breath=373 breath4mm=353 walk=398
+                              empty/cfo=0 breath/cfo=370
+   -> vacio 0 falsos (tambien con ruido de fase CFO, que rompia la cadena de
+      fase: 42/400 falsos en el lote 48); respiracion 7mm 93%; 4mm 88%
+      (caso borde conocido, margen ~1.1x sobre piso de ruido a baja tasa);
+      caminando 99.5%. Estable en semillas 8001-8006, 8101-8106, 8201-8206.
+   Comando: cd ruview-lite/firmware/esp32-csi-node/test && make run_amp_presence
+
+3. MODO CAMINO DEBIL EN MOCK (main/mock_csi.c, MOCK_WEAK_PATH_MODEL=1, por
+   defecto 0 = modelo optimista intacto): generador de interferencia = 3
+   caminos estaticos + camino humano debil (ganancia 0.064*A_BASE a 2.5 m,
+   tau_h=person_x/3e8, desplazamiento d=7mm*sin(respiracion) modula solo su
+   propia fase) + ruido + offset de fase por trama. Misma fisica que
+   Indoor-UWB/tests/csi_sim/csi_channel.py, para no ajustar contra el modelo
+   optimista (3-8x mas favorable que la fisica del repo, medido en lote 48).
+   Verificacion END-TO-END (test/test_mock_weak_path.c, compila AMBOS
+   archivos de produccion y empuja las tramas del mock por process_frame):
+     weak-path mock -> DSP: amp presence 382/400 on person segment,
+     phase presence off
+   Comando: make run_mock_weak_path
+
+4. DISCRIMINANTE VENTILADOR/PERSONA (fusion_csi_confirm.py seccion J, SIM):
+   presencia + SNR de banda respiratoria (0.15-0.45 Hz) > 5:
+   - persona 20/20 confirmada a 50/20/10 pkt/s (7mm y 4mm);
+   - ventilador: falsas confirmaciones 20/20 -> 2/20 (50 pkt/s), 4/20
+     (20 pkt/s); a 10 pkt/s el ventilador aliasa fuera de Nyquist y la propia
+     presencia cae a 0/20 (la banda ya no ve movimiento);
+   - vacio 0/20 en todas las tasas.
+   Umbral 5 situado entre el minimo de persona (5.5, 4mm a 10 pkt/s) y el
+   maximo de ventilador/vacio (3.8). Numeros completos en
+   fusion_csi_model_20261030.txt (seccion J).
+
+5. REGRESION: host_tests completo verde salvo run_delivery_contract, que
+   falla IGUAL en la base f36c5cad sin tocar (faltan .github/workflows y
+   release_bins en el snapshot; pre-existente, no de este lote).
+   test_phase_noise (caracterizacion cadena de fase) sigue pasando: la
+   cadena de fase no cambia de comportamiento.
+
+LIMITES: todo SINTETICO/SIM (mock y escenas); sin hardware; la calibracion
+sigue exigiendo habitacion vacia al arranque (100 frames ahora vs 1200 en la
+cadena de fase); 4 mm sigue siendo el caso borde (88% de cobertura de
+frames, margen ~1.1x); el discriminante de banda no aplica a tasas donde el
+movimiento aliasa fuera de la banda observable (10 pkt/s: presencia ya 0/20
+contra ventilador, lo que es deseable pero significa que no hay nada que
+discriminar).
+
+INTEGRATION CHECK: production DSP host runs reproduced phase 0/400 (empty,
+breathing, fidget, walking), CFO empty 42/400; amplitude empty/CFO 0/400,
+breathing 373/400, 4mm 353/400, walking 398/400, weak mock 382/400.
+These are synthetic frame counts, not sensitivity on people or CSI hardware.
+Amplitude metric is additive/diagnostic; published phase presence unchanged.
+Full host_tests has pre-existing delivery-contract missing release_bins errors,
+reproduced on clean main 8af5843. config_recovery also cannot build because
+managed_components/espressif__cjson/cJSON/cJSON.h is absent, same on clean main.
+All other requested host targets pass. Not a green full suite.

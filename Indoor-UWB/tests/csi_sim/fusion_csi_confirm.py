@@ -151,3 +151,34 @@ for hz in (50, 10):
                 fw, _ = fw_presence(ts, Hn, hz)                 # fase (cadena fw)
                 fw_ok += fw
             print(f"[SIM+SUPUESTO] {hz:2d} pkt/s fase_ruido={str(sigma):5s} {tag}: fw-fase {fw_ok}/{N} | amplitud {amp_ok}/{N}")
+
+print("== J. Discriminante ventilador/persona por banda respiratoria ==")
+# SOLO SIM, acotado a lo medible en el tunel: la seccion G mostro que un
+# ventilador dispara "presencia" (puerta Doppler) igual que una persona.
+# Candidato a discriminante SIN entrenar: el pico espectral en banda
+# respiratoria 0.15-0.45 Hz (breathing_rate devuelve snr_espectro). Un
+# ventilador a ~9 Hz no pone energia ahi; la respiracion si. Umbral 5
+# elegido por separacion medida ABAJO (persona min vs no-persona max);
+# NO validado con datos reales: requiere captura real antes de fiar el
+# veredicto "confirmada" a el. En la fusion el CSI solo PRIORIZA (lote 43),
+# asi que este discriminante como mucho baja la prioridad, nunca suprime.
+from csi_channel import breathing_rate
+THR_BR = 5.0
+for hz in (50, 20, 10):
+    for tag, mk, seed0 in (("persona 2.5 m 7mm", lambda s: [human_path(2.5, seed=s)], 100),
+                           ("persona 2.5 m 4mm", lambda s: [human_path(2.5, seed=s, depth_mm=4.0)], 100),
+                           ("ventilador 1.5 m ", lambda s: [fan_path(1.5, seed=s)], 500),
+                           ("habitacion vacia", lambda s: [], 200)):
+        pres = disc = 0
+        snrs = []
+        for s in range(N):
+            ch = CSIChannel(base_paths() + mk(s), snr_db=25, seed=seed0+s, pkt_hz=hz)
+            ts, H = ch.record(30)
+            det, _ = detect_presence(ts, H, pkt_hz=hz)
+            pres += bool(det.any())
+            f0, snr = breathing_rate(ts, H, pkt_hz=hz)
+            snrs.append(snr)
+            disc += bool(det.any()) and snr > THR_BR
+        print(f"[SIM] {hz:2d} pkt/s {tag}: presencia {pres}/{N} | "
+              f"persona-confirmada(pres+banda>{THR_BR:.0f}) {disc}/{N} | "
+              f"snr_banda min={min(snrs):.1f} med={sorted(snrs)[N//2]:.1f} max={max(snrs):.1f}")
