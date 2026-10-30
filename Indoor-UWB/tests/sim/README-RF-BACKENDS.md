@@ -36,3 +36,9 @@ de simulacion; [leido] = fuente externa (paper/repo/estandar).
   (tensorflow CPU). Sus tests usan `importorskip`.
 - Decision pendiente (piloto/backend unico del tunel): este PR deja los tres
   modulos como opcionales; no elige backend.
+
+Independent integration audit:11IEEE/heavy-tail tests actually executed with
+pytest, not by running test files as scripts (that would collect zero tests).
+Ray backend must use requirements-rf-optional.txt in separate environment.
+sionna-rt2.2.0 fails on Python3.10 (typing.Self); pinned1.2.2/Mitsuba3.8.0 is
+the tested API. Missing optional deps mean SKIP, never a measured pass.

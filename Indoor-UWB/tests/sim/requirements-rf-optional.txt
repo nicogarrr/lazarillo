@@ -1,0 +1,5 @@
+# Isolated optional environment; no main requirements changes.
+numpy==1.26.4
+pytest==9.2.0
+sionna-rt==1.2.2
+mitsuba==3.8.0
