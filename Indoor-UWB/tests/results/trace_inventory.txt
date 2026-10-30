@@ -1,0 +1,30 @@
+INVENTARIO DE TRACES. CSV historicos y perfiles derivados; sin hardware nuevo.
+Version del filtro historico desconocida. Los hashes fijan artefactos, no validan fidelidad.
+
+cadence_csv_20251120_134419.txt
+  1 col | [CSV real] intervalos entre muestras (ms), sin signo
+  sha256 171d5649c46895ec24d60219dfc240d7d4cd1de08eeca75e9850b5a22cd68798
+cadence_csv_20251125_120726.txt
+  1 col | [CSV real] intervalos entre muestras (ms), sin signo
+  sha256 4f22afe485b8e474fc08cc56851bfbbed15833d97f3006bb32b330e7021cc012
+cadence_csv_20251125_124316.txt
+  1 col | [CSV real] intervalos entre muestras (ms), sin signo
+  sha256 80cdf80cb2f906a9387bff1167d9a11db980c8bff238b4be2593c7394370338f
+link_noise_bias_diag_x10_positive.txt
+  4 col | [SUPUESTO] p_out x10 y frac_pos=1 forzado en todas las anclas (incluye A3, que se midio 0.294)
+  sha256 c690aebc603eb1475f4a907c887e578c32b4ef2bb17978518fc361d26034a08f
+link_noise_bias_diag_x1_4col.txt
+  4 col | [calibrado] frac_pos medido en CSV 120726 (reproducible con calibrate_link_noise.py --rows)
+  sha256 32a6cb9c29b10586c474810a96c0bd4677f8bab616c356f622c4dbe78a25c524
+link_noise_casa_real_s8.txt
+  4 col | [SUPUESTO] p_out x10, p_cero x3 sobre x1; frac_pos del lab; NO son capturas de vivienda
+  sha256 cac6d9bf04692148dd6ec41e78388159f283da2e9753abc5fa27304390a7710e
+link_noise_csv_20251125_120726.txt
+  3 col | [calibrado] p_out,sigma,p_cero de CSV 120726; SIN frac_pos: el cargador asume 1.0 (SUPUESTO todo-positivo, ya no 50/50)
+  sha256 d754e9c94e1f8c6d22be10439e79ca209f3e1136f126394a382334c794c0b5cf
+
+Signos: x1 contiene frac_pos=0.294 en A3 en un ajuste de UN CSV.
+El trace3col omite esa columna y usa1.0 por defecto: supuesto, no signo calibrado.
+No se estiman conteos ni intervalos de confianza desde probabilidades redondeadas.
+
+INTEGRIDAD: OK
