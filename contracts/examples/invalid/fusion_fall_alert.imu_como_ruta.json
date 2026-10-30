@@ -1,0 +1,16 @@
+{
+  "schema": "lazarillo/fusion/fall_alert/1",
+  "alert_id": "tag1-imu-no-es-ruta",
+  "tag_id": 1,
+  "room_id": "dormitorio",
+  "candidate_source": "imu_impact",
+  "t_candidate_utc_s": 1761868807.4,
+  "priority": "por_verificar",
+  "csi_confirmation": {
+    "state": "pending",
+    "node_id": null,
+    "breathing_bpm": null,
+    "window_s": null
+  },
+  "position": {"x": 3.02, "y": 1.98, "z": 0.31}
+}

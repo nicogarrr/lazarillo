@@ -21,6 +21,7 @@ python3 host/test_extract_core.py
 bash host/test_bench_guards.sh
 python3 sim/test_calibrate_from_csv.py
 python3 sim/test_anchor_autocal.py
+python3 sim/test_court_frame.py
 
 echo "== 2/5 build host"
 g++ -O2 -std=c++17 -Igenerated host/pipeline.cpp -o "$BIN"
@@ -65,6 +66,12 @@ echo "--- Perdida por etapa DS-TWR [SIMULADO] ---"
 echo "--- Emulador DW3000: escenarios BEFORE/AFTER ---"
 ./generated/emu_scenarios | tee results/emulador_escenarios.txt || exit 1
 
+# Banco de escenarios de despliegue (casa/pista/NLOS, comparable antes/despues
+# contra baseline committed; regenerar baseline solo a mano con --update-baseline)
+echo "--- Banco de escenarios casa/pista/NLOS (tunel de viento) ---"
+PYTHONPATH=sim python3 sim/scenario_bench.py --sketch "$SKETCH" \
+  --workdir generated/scenario_bench --check
+
 # Tests de los scripts de pipeline. Ambos modulos EXISTEN en el repo
 # (mqtt/uwb_data_collector.py, analyze_performance.py): no se omite nada.
 # test_pipeline_py.py stubbea paho.mqtt por su cuenta (no hace falta paho).
@@ -82,6 +89,8 @@ python3 host/test_capture_session.py
 python3 csi_sim/test_pkt_rate.py
 echo "--- Tests analyze_performance ---"
 python3 host/test_analyze_performance.py
+echo "--- Reglas ancianos: estancia/inmovilidad [SIMULADO] ---"
+python3 host/eldercare/test_eldercare_rules.py
 python3 csi_sim/test_csi_scenarios.py
 # Parametric diagnostics, not the firmware's deployed fall detector.
 python3 sim/sensor_fusion_value.py
