@@ -1,0 +1,17 @@
+{
+  "label": "[sim] rangos del simulador dw3000_sim; [medido host] tiempos y ejecucion; sandbox x86, gtsam PyPI 4.2 + numpy 1.26.4",
+  "fecha": "2026-10-31",
+  "suavizado_moving_nlos_n1200_seed1_warmup200": {
+    "gn_raw":  {"rmse": [0.111, 0.126, 0.650], "cep95": 0.326, "fix": 0.996, "t_s": 0.62},
+    "ekf":     {"rmse": [0.087, 0.095, 0.507], "cep95": 0.235, "fix": 1.0,   "t_s": 0.66},
+    "gtsam":   {"rmse": [0.077, 0.085, 0.336], "cep95": 0.209, "fix": 1.0,   "t_s": 39.96},
+    "nota": "mismas semillas y metricas que tests/sim/evaluate_alternatives.py"
+  },
+  "autocal_room6_bias_real_seed1": {
+    "mds_lm":       {"anchor_rmse_m": 2.099, "tag_cep95_m": 0.187},
+    "mds_lm_bias":  {"anchor_rmse_m": 2.098, "tag_cep95_m": 0.410},
+    "mds_gtsam":    {"anchor_rmse_m": 2.095, "tag_cep95_m": 0.230},
+    "nota": "reproduce los numeros publicados de anchor_autocal.py; GTSAM no aporta ganancia medida aqui"
+  },
+  "autocal_ideal_sin_bias": {"anchor_rmse_m": 0.010, "fuente": "test_gtsam_smooth.py"}
+}

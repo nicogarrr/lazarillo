@@ -219,7 +219,7 @@ menu "AMOLED Display (ADR-045)"
 
     config DISPLAY_ENABLE
         bool "Enable AMOLED display support"
-        default y
+        default n
         help
             Enable RM67162 QSPI AMOLED display and LVGL UI.
             Auto-detects at boot; gracefully skips if no display hardware.
@@ -300,7 +300,7 @@ menu "WASM Programmable Sensing (ADR-040)"
 
     config WASM_ENABLE
         bool "Enable WASM Tier 3 runtime"
-        default y
+        default n
         help
             Enable the WASM3 interpreter for hot-loadable sensing modules.
             Requires WASM3 source in components/wasm3/wasm3-src/.
@@ -753,3 +753,12 @@ config CSI_SEQ_DIAG
       Diagnostic. Emits the transmitter address and 802.11 sequence number for
       each CSI callback so the effect of the gate above can be measured rather
       than assumed. Verbose; leave off in normal operation.
+
+menu "Lazarillo optional research modules"
+    config LAZARILLO_SWARM_ENABLE
+        bool "Allow optional cloud swarm bridge (not part of Lazarillo)"
+        default n
+    config LAZARILLO_MMWAVE_ENABLE
+        bool "Enable experimental external mmWave UART sensor"
+        default n
+endmenu
