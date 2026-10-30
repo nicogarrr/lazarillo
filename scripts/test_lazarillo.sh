@@ -13,9 +13,16 @@ case "${1:-quick}" in
     bash Indoor-UWB/tests/run_all.sh
     bash Indoor-UWB/tests/host/webui/run_webui_tests.sh
     (cd Indoor-UWB/tools/scan-room && node test_browser.mjs)
+    # Replay sintetico completo (sin sensores ni hardware).
+    MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
     # Requires pinned cJSON source explicitly. No silent skip.
     test -n "${CJSON_DIR:-}" || { echo 'FAIL: set CJSON_DIR to pinned cJSON1.7.19'; exit 2; }
     make -C Indoor-UWB/modules/csi/firmware/esp32-csi-node/test host_tests_core
     ;;
-  *) echo 'usage: bash scripts/test_lazarillo.sh quick|full'; exit 2;;
+  esp32)
+    # Solo compile/link Xtensa con toolchain fijo y cacheable. No prueba
+    # comportamiento en placa (sin hardware).
+    bash Indoor-UWB/tests/build/setup_esp32_toolchain.sh
+    ;;
+  *) echo 'usage: bash scripts/test_lazarillo.sh quick|full|esp32'; exit 2;;
 esac
