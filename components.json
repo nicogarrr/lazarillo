@@ -22,6 +22,12 @@
       "role": "isolated scan and manual registration lab",
       "origin": "Lazarillo development",
       "license": "Three.js vendored MIT; Redwood data attribution in evidence/SOURCE.md"
+    },
+    {
+      "path": "Indoor-UWB/mqtt",
+      "role": "Home Assistant / MQTT integration layer (topics, discovery, zones, simulated broker)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
     }
   ],
   "hardware_validation": false,

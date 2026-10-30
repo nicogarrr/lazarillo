@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 case "${1:-quick}" in
   quick)
     (cd Indoor-UWB/tools/scan-room && python3 test_geometry.py && python3 test_zones.py && node test_registration.mjs)
+    bash Indoor-UWB/tests/mqtt/run_mqtt_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
     ;;
   full)

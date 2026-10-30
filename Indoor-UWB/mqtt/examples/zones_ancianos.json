@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "units": "m",
+  "label": "SINTETICO, vivienda de persona mayor [supuesto]: NO es una vivienda real ni un escaneo registrado",
+  "escenario": "ancianos",
+  "nota": "cama y sofa llevan inhibits_fall: la regla lenta de caidas da falsos positivos medidos en emulador al tumbarse (ver Indoor-UWB/docs/RESUMEN_VALIDACION.md); el modulo de caidas es de otro agente, aqui el flag solo viaja en el plan. priority 1 = la zona anidada (mueble) gana a la habitacion. z_min/z_max EXPERIMENTAL: la z del TFG no era fiable, solo filtran si el mensaje trae z finita.",
+  "zones": [
+    {"id": "dormitorio", "name": "Dormitorio", "kind": "room", "polygon": [[0, 0], [4, 0], [4, 4], [0, 4]]},
+    {"id": "cama", "name": "Cama", "kind": "furniture", "priority": 1, "inhibits_fall": true, "z_min": 0.0, "z_max": 0.8, "polygon": [[0, 0], [2.1, 0], [2.1, 1.6], [0, 1.6]]},
+    {"id": "salon", "name": "Salon", "kind": "room", "polygon": [[4, 0], [9, 0], [9, 4.5], [4, 4.5]]},
+    {"id": "sofa", "name": "Sofa", "kind": "furniture", "priority": 1, "inhibits_fall": true, "z_min": 0.0, "z_max": 0.7, "polygon": [[4.3, 3.2], [6.5, 3.2], [6.5, 4.2], [4.3, 4.2]]},
+    {"id": "bano", "name": "Bano", "kind": "room", "polygon": [[0, 4], [3, 4], [3, 6.5], [0, 6.5]]},
+    {"id": "cocina", "name": "Cocina", "kind": "room", "polygon": [[3, 4.5], [6, 4.5], [6, 7], [3, 7]]}
+  ]
+}
