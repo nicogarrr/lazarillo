@@ -34,6 +34,7 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | [Mapa de módulos](docs/MAPA_MODULOS.md) | Cada directorio: qué es, procedencia, licencia y estado de validación |
 | [Procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md) | MIT/NOTICE de RuView, GPLv3 del driver DW3000, código propio, Radio-Vision y datasets |
 | [Guía de arranque](docs/GUIA_ARRANQUE.md) | De cero al banco de pruebas verde sin hardware; qué falta para las placas |
+| [Un repo, límites explícitos](docs/one-repo.md) | Fronteras de componentes, contrato de sensores y entrada común de pruebas (del piloto de integración) |
 | [Plan del TFM](docs/TFM-PLAN.md) | Pregunta de investigación, experimentos E1-E6 y decisiones abiertas |
 | [Resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Qué está medido, dónde y con qué límites |
 | [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |

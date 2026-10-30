@@ -3,7 +3,8 @@
 De cero a un banco de pruebas verde sin hardware, y que falta para las
 placas. Todos los comandos estan copiados de los README del repo y probados
 en local [leido: README raiz, `Indoor-UWB/tests/README.md`,
-`ruview-lite/README.md`, scan-room README, RUNBOOK del nodo CSI].
+`Indoor-UWB/modules/csi/README.md`, scan-room README, RUNBOOK del nodo CSI,
+`scripts/test_lazarillo.sh`].
 
 ## 0. Que puedes hacer sin hardware
 
@@ -38,10 +39,26 @@ git submodule update --init RuView/vendor/midstream   # o uno concreto
 
 ## 3. Banco de pruebas (sin hardware)
 
+Entrada comun del repo [leido: `scripts/test_lazarillo.sh`]:
+
+```bash
+bash scripts/test_lazarillo.sh quick   # zonas/geometria/registro del scan-room + tests Rust del crate
+bash scripts/test_lazarillo.sh full    # quick + banco UWB, webui, navegador y nucleo CSI (exige CJSON_DIR fijado, sin salto silencioso)
+```
+
+`full` necesita antes las dependencias del banco y cJSON 1.7.19:
+
 ```bash
 python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
 git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git /tmp/lazarillo-arduinojson
 export ARDUINOJSON_SRC=/tmp/lazarillo-arduinojson/src
+git clone --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git /tmp/lazarillo-cjson1719
+export CJSON_DIR=/tmp/lazarillo-cjson1719
+```
+
+Los pasos individuales que envuelve (por si hace falta aislar un fallo):
+
+```bash
 cd Indoor-UWB/tests
 bash host/run_tests.sh
 bash host/webui/run_webui_tests.sh
@@ -52,16 +69,15 @@ Pruebas adicionales desde la raiz:
 
 ```bash
 MPLBACKEND=Agg python3 Indoor-UWB/tests/host/test_movement_replay.py
-cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml   # 9/9
+cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
 bash Indoor-UWB/tests/build/setup_esp32_toolchain.sh   # compila tag y anchor para WROVER, sin placas
 ```
 
 Host tests del nodo CSI (suite completa NO verde a proposito: falta el
-snapshot de release lite, ver `ruview-lite/README.md`):
+snapshot de release lite, ver `Indoor-UWB/modules/csi/README.md`):
 
 ```bash
-git clone --depth 1 --branch v1.7.19 https://github.com/DaveGamble/cJSON.git /tmp/lazarillo-cjson1719
-make -C ruview-lite/firmware/esp32-csi-node/test host_tests_core CJSON_DIR=/tmp/lazarillo-cjson1719
+make -C Indoor-UWB/modules/csi/firmware/esp32-csi-node/test host_tests_core CJSON_DIR=/tmp/lazarillo-cjson1719
 ```
 
 ## 4. Laboratorio de escaneo de sala (scan-room)
@@ -80,11 +96,11 @@ es SIMULADO hasta registrar un escaneo real con medidas independientes
 
 ## 5. Firmware del nodo CSI (build con docker, sin placa)
 
-Desde la raiz del repo [leido: `ruview-lite/firmware/esp32-csi-node/RUNBOOK.md`]:
+Desde la raiz del repo [leido: `Indoor-UWB/modules/csi/firmware/esp32-csi-node/RUNBOOK.md`]:
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm \
-  -v "$(pwd)/ruview-lite/firmware/esp32-csi-node:/project" -w /project \
+  -v "$(pwd)/Indoor-UWB/modules/csi/firmware/esp32-csi-node:/project" -w /project \
   espressif/idf:v5.4 bash -c \
   "cat sdkconfig.defaults sdkconfig.defaults.16mb sdkconfig.defaults.esp32c6 \
      > sdkconfig.defaults.build && \
@@ -93,9 +109,9 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 ```
 
 Ojo: el RUNBOOK asume que su directorio es la raiz del repo; en Lazarillo el
-nodo vive bajo `ruview-lite/`, por eso el `-v` de arriba lleva el prefijo
-[supuesto corregido: la ruta original `$(pwd)/firmware/...` solo funciona en
-el repo upstream].
+nodo vive bajo `Indoor-UWB/modules/csi/`, por eso el `-v` de arriba lleva el
+prefijo [supuesto corregido: la ruta original `$(pwd)/firmware/...` solo
+funciona en el repo upstream].
 
 ## 6. Con hardware (PENDIENTE: placas no compradas)
 
@@ -116,7 +132,7 @@ Esquema del flujo, aun no ejecutado en el TFM [leido: `Indoor-UWB/README.md`]:
 - No regenerar goldens para ocultar una regresion: primero explicar la
   diferencia y revisar el cambio de firmware [leido: README raiz].
 - No copiar ni fabricar metadatos de release para poner verde un test
-  [leido: `ruview-lite/README.md`].
+  [leido: `Indoor-UWB/modules/csi/README.md`].
 - Toda cifra nueva en docs o informes lleva etiqueta de evidencia
   (medido / simulado / leido / supuesto) y su fuente.
 - La UI redisenada vive en el PR #118 (borrador), fuera de `main` hasta

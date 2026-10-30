@@ -1,7 +1,8 @@
 # Procedencia y licencias
 
 Quien hizo cada pieza del repo y bajo que terminos se puede usar. Estado a
-`main` `3f7f34d5` (2026-10-31). Regla del proyecto: nunca inventar cifras ni
+`main` `d3141289` (2026-10-31). El manifiesto de componentes con origen y
+commit importado es `components.json` [leido]. Regla del proyecto: nunca inventar cifras ni
 fuentes; cada afirmacion lleva su referencia.
 
 ## Resumen
@@ -9,7 +10,7 @@ fuentes; cada afirmacion lleva su referencia.
 | Pieza | Autor | Licencia | Donde consta |
 |---|---|---|---|
 | `RuView/` (importacion integra) | rUv (ruvnet) | MIT | `RuView/LICENSE`, `RuView/NOTICE` |
-| `ruview-lite/` (extraccion de RuView) | rUv + Lazarillo | MIT en lo extraido | `ruview-lite/LICENSE`, `ruview-lite/NOTICE` |
+| `Indoor-UWB/modules/csi/` (extraccion de RuView, integrada en el PR #151) | rUv + Lazarillo | MIT en lo extraido | `Indoor-UWB/modules/csi/LICENSE`, `Indoor-UWB/modules/csi/NOTICE` |
 | `Indoor-UWB/DW3000/` | Fhilb/DW3000_Arduino | GPLv3 | `Indoor-UWB/DW3000/license.md`, `PROVENANCE.md`, `DRIVER_AUDIT.md` |
 | Resto de `Indoor-UWB/` (TFG) | Nico | Sin licencia explicita (todos los derechos reservados) | README raiz |
 | Desarrollo nuevo de Lazarillo (tests, scan-room, docs) | Nico / asistente | Sin licencia explicita; pendiente fijar la del TFM | `docs/TFM-PLAN.md` |
@@ -26,10 +27,15 @@ fuentes; cada afirmacion lleva su referencia.
   conservan como punteros en el `.gitmodules` de la raiz, con sus URL
   upstream; cada submodulo tiene su propia licencia en su repo de origen.
   No estan clonados aqui [leido: `.gitmodules`].
-- `ruview-lite/` es una extraccion, no un fork: su `NOTICE` lista los
-  archivos copiados del commit `3686bc770f77eb6161d5379861dcd09d7d9a1e4b`,
-  "(c) 2024 rUv", y marca los cambios de Lazarillo como "Lazarillo fix"
-  conservando el copyright original [leido: `ruview-lite/NOTICE`].
+- `Indoor-UWB/modules/csi/` (antes `ruview-lite/`, movida en el PR #151
+  conservando el historial) es una extraccion, no un fork: su `NOTICE`
+  lista los archivos copiados del commit
+  `3686bc770f77eb6161d5379861dcd09d7d9a1e4b`, "(c) 2024 rUv", y marca los
+  cambios de Lazarillo como "Lazarillo fix" conservando el copyright
+  original [leido: `Indoor-UWB/modules/csi/NOTICE`].
+- `RuView/` queda como referencia temporal hasta acabar la auditoria de
+  extraccion y licencias; retirarlo despues no elimina atribucion: la
+  seleccion integrada conserva `LICENSE` y `NOTICE` [leido: `docs/one-repo.md`].
 
 ## Driver DW3000 (GPLv3)
 
@@ -65,22 +71,22 @@ fuentes; cada afirmacion lleva su referencia.
 |---|---|---|---|
 | CSI-Bench (Kaggle `guozhenjennzhu/csi-bench`, NeurIPS 2025) | Transferencia de modelos de caida y respiracion CSI | CC BY-NC-ND 4.0, solo investigacion; requiere credencial Kaggle | `Indoor-UWB/tests/csi_csibench.py`, `tests/results/csi_real_csibench.txt` |
 | ShimFall (Zenodo 3901285) | Exploracion IMU sintetica de caidas | CC BY-NC-ND 4.0, solo investigacion; NO incluir en repo | `Indoor-UWB/tests/sim/imu_shimfall_explore.py` |
-| CSI real ESP32-S3 (Zenodo 20359063) | Medicion de presencia por amplitud/fase del nodo CSI | CC-BY-4.0 | `ruview-lite/README.md` |
+| CSI real ESP32-S3 (Zenodo 20359063) | Medicion de presencia por amplitud/fase del nodo CSI | CC-BY-4.0 | `Indoor-UWB/modules/csi/README.md` |
 | Dataset UWB publico (Zenodo 8280736) | Referencia de comparacion | CC-BY-4.0, citado no redistribuido | `Indoor-UWB/tests/INFORME.md` |
 | WiFall, NTU-Fi_HAR, UT_HAR, HumanID | Evaluaciones cross-dataset en `tests/csi_sim/` | Descargados a `/tmp` en la maquina de desarrollo; verificar terminos antes de cualquier redistribucion | `Indoor-UWB/tests/csi_sim/*.py` |
 
 ## Dependencias descargadas en build/test (no distribuidas en el repo)
 
 - ArduinoJson v6.21.5 (banco host) [leido: README raiz].
-- cJSON v1.7.19 (host tests del nodo CSI) [leido: `ruview-lite/README.md`].
+- cJSON v1.7.19 (host tests del nodo CSI) [leido: `Indoor-UWB/modules/csi/README.md`].
 - Toolchain Arduino ESP32 core 2.0.17 (compilacion WROVER) [leido: README raiz].
 - Imagen docker `espressif/idf:v5.4` (build del nodo CSI)
-  [leido: `ruview-lite/firmware/esp32-csi-node/RUNBOOK.md`].
+  [leido: `Indoor-UWB/modules/csi/firmware/esp32-csi-node/RUNBOOK.md`].
 
 ## Reglas del proyecto
 
 - No copiar ni fabricar metadatos de release (snapshots, checksums,
-  workflows) para poner verde un test [leido: `ruview-lite/README.md`].
+  workflows) para poner verde un test [leido: `Indoor-UWB/modules/csi/README.md`].
 - No regenerar goldens para ocultar una regresion: primero explicar la
   diferencia [leido: README raiz].
 - Cada cifra en docs lleva etiqueta de evidencia (medido / simulado /
