@@ -17,6 +17,8 @@ bajo/techo), separacion minima entre anclas 1.0 m. No coplanaridad: la criba
 CRLB la mata sola (sigma_z -> inf).
 
 Uso: anchor_optimize.py --sketch <uwb_tag.ino> --workdir <dir> [--n-list 6,8]
+     anchor_optimize.py --sketch ... --workdir ... --mount-compare
+       (pregunta de Nico: anclas en techo o en tripie? CRLB + firmware real)
 """
 import argparse, itertools, math, os, subprocess, sys
 import numpy as np
@@ -95,44 +97,61 @@ def random_layouts(n, m, rng):
     return out
 
 def firmware_eval(workdir, sketch_src, here, anchors, seconds, seed, label,
-                  robust=False):
-    """Solver real + filtros, 4 situaciones. Devuelve (score, detalle str)."""
-    sp = os.path.join(workdir, f"sketch_opt_{label}.ino")
-    patch_sketch_n(sketch_src, anchors, sp)
-    core = os.path.join(workdir, "tag_core.cpp")
-    binary = os.path.join(workdir, f"pipe_opt_{label}")
-    subprocess.run(["python3", os.path.join(here, "..", "host", "extract_core.py"),
-                    sp, core], check=True, capture_output=True)
-    subprocess.run(["g++", "-O2", "-std=c++17", "-I", workdir,
-                    adapt_pipeline(here, workdir), "-o", binary],
-                   check=True, capture_output=True)
-    det = {}
-    zs, ceps, fixes = [], [], []
-    for name, traj in SITUACIONES:
-        rmse, rmse_fix, cep95, fix = eval_config(binary, anchors, traj, seconds, seed)
-        det[name] = (rmse, cep95, fix)
-        zs.append(rmse[2]); ceps.append(cep95); fixes.append(fix)
-    z_mean = float(np.mean(zs)); fix_min = float(np.min(fixes))
-    score = z_mean + 0.25 * float(np.mean(ceps)) + 3.0 * max(0.0, 0.98 - fix_min)
-    if robust:
-        wz = 0.0
-        for i in range(len(anchors)):
-            sub = anchors[:i] + anchors[i+1:]
-            if len(sub) < 4: wz = 9.9; break
-            sp2 = os.path.join(workdir, f"sketch_opt_{label}_drop{i}.ino")
-            patch_sketch_n(sketch_src, sub, sp2)
-            core2 = os.path.join(workdir, "tag_core.cpp")
-            b2 = os.path.join(workdir, f"pipe_opt_{label}_drop{i}")
-            subprocess.run(["python3", os.path.join(here, "..", "host", "extract_core.py"),
-                            sp2, core2], check=True, capture_output=True)
-            subprocess.run(["g++", "-O2", "-std=c++17", "-I", workdir,
-                            adapt_pipeline(here, workdir), "-o", b2],
-                           check=True, capture_output=True)
-            rmse, _, _, fix = eval_config(b2, sub, SITUACIONES[0][1], seconds * 0.5, seed)
-            wz = max(wz, rmse[2] + 3.0 * max(0.0, 0.95 - fix))
-        det["worst_minus1_z"] = wz
-        score += 0.5 * wz
-    return score, det
+                  robust=False, seeds=None, cal=None):
+    """Solver real + filtros, 4 situaciones. Devuelve (score, detalle).
+
+    seeds: lista de seeds (compila UNA vez por config y promedia las
+    situaciones sobre seeds). cal: modelo RangeSim alternativo (p.ej. NLOS
+    alto) - se inyecta en anchor_sweep_situaciones SIN tocar su fichero."""
+    import anchor_sweep_situaciones as ass
+    seeds = tuple(seeds) if seeds else (seed,)
+    old_cal = ass.CAL
+    if cal is not None:
+        ass.CAL = cal
+    try:
+        sp = os.path.join(workdir, f"sketch_opt_{label}.ino")
+        patch_sketch_n(sketch_src, anchors, sp)
+        core = os.path.join(workdir, "tag_core.cpp")
+        binary = os.path.join(workdir, f"pipe_opt_{label}")
+        subprocess.run(["python3", os.path.join(here, "..", "host", "extract_core.py"),
+                        sp, core], check=True, capture_output=True)
+        subprocess.run(["g++", "-O2", "-std=c++17", "-I", workdir,
+                        adapt_pipeline(here, workdir), "-o", binary],
+                       check=True, capture_output=True)
+        det = {}
+        zs, ceps, fixes = [], [], []
+        for name, traj in SITUACIONES:
+            rs, cs, fs = [], [], []
+            for sd in seeds:
+                rmse, rmse_fix, cep95, fix = eval_config(binary, anchors, traj, seconds, sd)
+                rs.append(rmse); cs.append(cep95); fs.append(fix)
+            rmse = np.mean(rs, axis=0); cep95 = float(np.mean(cs)); fix = float(np.min(fs))
+            det[name] = (rmse, cep95, fix)
+            zs.append(rmse[2]); ceps.append(cep95); fixes.append(fix)
+        z_mean = float(np.mean(zs)); fix_min = float(np.min(fixes))
+        score = z_mean + 0.25 * float(np.mean(ceps)) + 3.0 * max(0.0, 0.98 - fix_min)
+        if robust:
+            wz = 0.0
+            for i in range(len(anchors)):
+                sub = anchors[:i] + anchors[i+1:]
+                if len(sub) < 4: wz = 9.9; break
+                sp2 = os.path.join(workdir, f"sketch_opt_{label}_drop{i}.ino")
+                patch_sketch_n(sketch_src, sub, sp2)
+                core2 = os.path.join(workdir, "tag_core.cpp")
+                b2 = os.path.join(workdir, f"pipe_opt_{label}_drop{i}")
+                subprocess.run(["python3", os.path.join(here, "..", "host", "extract_core.py"),
+                                sp2, core2], check=True, capture_output=True)
+                subprocess.run(["g++", "-O2", "-std=c++17", "-I", workdir,
+                                adapt_pipeline(here, workdir), "-o", b2],
+                               check=True, capture_output=True)
+                for sd in seeds:
+                    rmse, _, _, fix = eval_config(b2, sub, SITUACIONES[0][1], seconds * 0.5, sd)
+                    wz = max(wz, rmse[2] + 3.0 * max(0.0, 0.95 - fix))
+            det["worst_minus1_z"] = wz
+            score += 0.5 * wz
+        return score, det
+    finally:
+        ass.CAL = old_cal
 
 def main():
     ap = argparse.ArgumentParser()
@@ -143,6 +162,14 @@ def main():
     ap.add_argument("--finalists", type=int, default=6)
     ap.add_argument("--refine", type=int, default=2)
     ap.add_argument("--seconds", type=float, default=45)
+    ap.add_argument("--mount-compare", action="store_true",
+                    help="compara montaje techo vs tripie vs mixto (N=6) y sale")
+    ap.add_argument("--mount-only", default="",
+                    help="sublista de layouts (slug por comas: techo,tripie,mixto_suelo,mixto_tripie,actual)")
+    ap.add_argument("--mount-seeds", default="42",
+                    help="seeds para la evaluacion firmware (comas)")
+    ap.add_argument("--mount-walls", action="store_true",
+                    help="segunda pasada con NLOS alto (proxy de paredes): p_nlos=0.30, p_out=0.03")
     args = ap.parse_args()
     here = os.path.dirname(__file__)
     sketch_src = open(args.sketch).read()
@@ -153,11 +180,51 @@ def main():
     print("== Baseline config actual (6 anclas) ==")
     ms, ws, wd = crlb_score(CURRENT)
     print(f"CRLB: sigma_z media={ms:.3f} peor={ws:.3f} peor-1={wd:.3f}")
-    sc, det = firmware_eval(args.workdir, sketch_src, here, CURRENT, args.seconds, 42,
-                            "baseline", robust=True)
-    print(f"score={sc:.3f}  " + "  ".join(
-        f"{k}: z={v[0][2]:.3f} c95={v[1]:.3f} f={v[2]:.2f}" for k, v in det.items() if k != "worst_minus1_z"))
-    print(f"peor-1-ancla z={det['worst_minus1_z']:.3f}\n")
+    if not args.mount_compare:
+        sc, det = firmware_eval(args.workdir, sketch_src, here, CURRENT, args.seconds, 42,
+                                "baseline", robust=True)
+        print(f"score={sc:.3f}  " + "  ".join(
+            f"{k}: z={v[0][2]:.3f} c95={v[1]:.3f} f={v[2]:.2f}" for k, v in det.items() if k != "worst_minus1_z"))
+        print(f"peor-1-ancla z={det['worst_minus1_z']:.3f}\n")
+
+    if args.mount_compare:
+        def fmt(v):
+            return f"{v:.3f}" if v < 100 else "INF(>100)"
+        XY6 = [(0, 0), (0, ROOM_Y), (4, ROOM_Y), (ROOM_X, ROOM_Y), (ROOM_X, 0), (5.5, 0)]
+        LAYOUTS = [
+            ("techo: 6 a z=2.4", [(x, y, 2.4) for x, y in XY6]),
+            ("tripie: 6 a z=1.5", [(x, y, 1.5) for x, y in XY6]),
+            ("mixto suelo/techo 0.4-2.4", [(x, y, 2.4 if k % 2 == 0 else 0.4)
+                                           for k, (x, y) in enumerate(XY6)]),
+            ("mixto tripie/techo 1.5-2.4", [(x, y, 2.4 if k % 2 == 0 else 1.5)
+                                            for k, (x, y) in enumerate(XY6)]),
+            ("actual 0.8-1.8 (referencia)", CURRENT),
+        ]
+        only = [s.strip() for s in args.mount_only.split(",") if s.strip()]
+        mseeds = tuple(int(s) for s in args.mount_seeds.split(",") if s.strip())
+        regimes = [("LOS calibrado CSV", None)]
+        if args.mount_walls:
+            regimes.append(("NLOS alto p_nlos=0.30 p_out=0.03 [proxy paredes, NO medido]",
+                            dict(CAL, p_nlos=0.30, p_out=0.03)))
+        print(f"== MONTAJE: techo vs tripie vs mixto (N=6, CRLB + firmware real, seeds={mseeds}) ==")
+        for label, lay in LAYOUTS:
+            slug = __import__('re').sub(r'[^A-Za-z0-9]+', '_', label)[:24].strip('_').lower()
+            if only and not any(slug.startswith(o) for o in only):
+                continue
+            ms, ws, wd = crlb_score(lay)
+            print(f"\n-- {label} --")
+            print(f"   CRLB sigma_z: media={fmt(ms)} peor={fmt(ws)} peor-1={fmt(wd)}")
+            for rname, cal in regimes:
+                sc, det = firmware_eval(args.workdir, sketch_src, here, lay,
+                                        args.seconds, mseeds[0],
+                                        "mount_" + slug + ("_wl" if cal else ""),
+                                        robust=True, seeds=mseeds, cal=cal)
+                print(f"   [{rname}]")
+                print("   " + "  ".join(
+                    f"{k}: z={v[0][2]:.3f} c95={v[1]:.3f} f={v[2]:.2f}"
+                    for k, v in det.items() if k != "worst_minus1_z"))
+                print(f"   peor-1-ancla z={det['worst_minus1_z']:.3f}  score={sc:.3f}")
+        return
 
     for n in [int(x) for x in args.n_list.split(",")]:
         print(f"== N={n}: criba CRLB de {args.screen} layouts aleatorios ==")

@@ -10,6 +10,10 @@ Estrategias por ciclo (sobre las anclas que RESPONDEN):
   NEAR6   : las 6 con menor distancia medida (roaming por proximidad)
   NEAR6S  : primero filtra rssi >= -85 dB (senal del NLOS/pared que el
             firmware SI tiene: local_pot_sig), luego 6 mas cercanas
+  NEAR6R  : filtra por RSSI RESIDUAL (rssi medido - rssi esperado a esa
+            distancia >= -4 dB; 1 pared = -8 dB), luego 6 mas cercanas.
+            Robusta a la escala: la puerta absoluta de -85 dB excluye
+            cualquier ancla a >2.2 m incluso en LOS con este modelo de RSSI.
 
 Modelo de pared [teoria, calibracion gruesa]: cada pared cruzada anade
 bias +0.25 m (+-0.15), rssi -8 dB, y 15% de probabilidad de no-respuesta.
@@ -24,7 +28,7 @@ import argparse, math, os, subprocess, sys
 import numpy as np
 from anchor_sweep import CAL, DT_MS
 from anchor_sweep_situaciones import patch_sketch_n, adapt_pipeline
-from dw3000_sim import RangeSim
+from dw3000_sim import RangeSim, rssi_model
 
 HX, HY = 12.0, 8.0
 # paredes como segmentos 2D (con huecos de puerta)
@@ -73,10 +77,25 @@ def main():
     ap.add_argument("--sketch", required=True)
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--seconds", type=float, default=300.0)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--stitched-map", action="store_true",
+                    help="el firmware usa el mapa AUTOCALIBRADO (costura lote 18) "
+                         "en vez de la verdad; el mundo fisico sigue siendo el real")
     a = ap.parse_args()
     os.makedirs(a.workdir, exist_ok=True)
     sk = os.path.join(a.workdir, "sketch_house.ino")
-    patch_sketch_n(open(a.sketch).read(), ANCHORS, sk)
+    map_anchors = ANCHORS
+    if a.stitched_map:
+        # mapa cosido por autocalibracion (lote 18), alineado a la verdad SOLO
+        # para evaluar (en despliegue el marco lo fijan las 3 anclas declaradas)
+        import contextlib, io
+        from anchor_autocal import stitch_demo
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rmse_map, _, map_anchors = stitch_demo(seed=a.seed)
+        print(f"[mapa cosido: RMSE vs verdad = {rmse_map:.3f} m]")
+        map_anchors = [tuple(r) for r in map_anchors]
+    patch_sketch_n(open(a.sketch).read(), map_anchors, sk)
     # Los smooth limits ya NO van cableados: applySoftLimits se extrae
     # verbatim del sketch parcheado y deriva x/y de las anclas de la casa
     # (x [0.5, 11.5], y [0.5, 7.55], z [0, 3.0] con este plano).
@@ -89,19 +108,20 @@ def main():
     # desactiva el skipping INTERNO del pipeline: se emula en Python por
     # estrategia (el interno no distingue "no polleada" de "fallo de ranging")
     src = open(adsrc).read()
-    src = src.replace(
-        "    if (!anchor_is_active[ii] && (long)(now_ms - anchor_inactive_ts[ii]) < (long)RETRY_INTERVAL) {",
-        "    if (false) {  // skipping emulado en el driver Python (anchor_house.py)")
+    skip = "    if (!anchor_is_active[ii] && (long)(now_ms - anchor_inactive_ts[ii]) < (long)anchor_backoff_ms[ii]) {"
+    assert src.count(skip) == 1, "pipeline skip guard changed; refusing silent no-op"
+    src = src.replace(skip, "    if (false) {  // skipping emulado en driver Python")
     assert "applySoftLimits(x, y, z);" in src, "pipeline sin applySoftLimits (extract_core desactualizado?)"
     open(adsrc, "w").write(src)
     subprocess.run(["g++", "-O2", "-std=c++17", "-I" + a.workdir,
                     adsrc, "-o", binary], check=True)
 
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(a.seed)
     sim = RangeSim(ANCHORS, sigma_los=CAL["sigma_los"], p_nlos=CAL["p_nlos"],
-                   p_out=CAL["p_out"], p_drop=CAL["p_drop"], seed=42)
+                   p_out=CAL["p_out"], p_drop=CAL["p_drop"], seed=a.seed)
     cycles = int(a.seconds * 1000 / DT_MS)
-    strategies = ("ALL", "ALL_D1", "NEAR6", "NEAR6_D1")
+    strategies = ("ALL", "ALL_D1", "NEAR6", "NEAR6_D1",
+                  "NEAR6S", "NEAR6S_D1", "NEAR6R", "NEAR6R_D1")
     lines = {s_: [] for s_ in strategies}
     truth = []
     # estado por estrategia: skip (fails/inactive_until), estimaciones, subset
@@ -109,6 +129,8 @@ def main():
                     est_s=[-120.0]*N, polled=[0]*N) for s_ in strategies}
     PROBE_EVERY = 30   # cada ~1 s el tag roaming pollea TODAS (descubrimiento)
     K_SUB = 6
+    RSSI_GATE = -85.0     # NEAR6S [doc]: puerta absoluta en dB
+    RSSI_RES_GATE = -6.0  # NEAR6R [propuesta]: exceso de atenuacion vs d (1 pared = -8 dB)
     for c in range(cycles):
         t = c * DT_MS / 1000.0
         now_ms = c * DT_MS
@@ -130,7 +152,21 @@ def main():
             probe_all = st.startswith("ALL") or (c % PROBE_EVERY == 0) or c < 30
             # subset: K_SUB menores est_d (con puerta rssi para NEAR6S)
             cand = [i for i in range(N) if now_ms >= S["inact"][i]]
-            subset = set(sorted(cand, key=lambda i: S["est_d"][i])[:K_SUB])
+            if "6S" in st:   # NEAR6S: puerta RSSI absoluta (doc original)
+                strong = [i for i in cand if S["est_s"][i] >= RSSI_GATE]
+                pool = strong if len(strong) >= 4 else cand
+                subset = set(sorted(pool, key=lambda i: S["est_d"][i])[:K_SUB])
+            elif "6R" in st: # NEAR6R [propuesta]: RSSI residual vs distancia;
+                             # rellena con las sospechosas mas cercanas si no
+                             # llega a K_SUB fuertes (no morir de hambre)
+                strong = [i for i in cand
+                          if S["est_s"][i] - rssi_model(max(S["est_d"][i], 0.1)) >= RSSI_RES_GATE]
+                weak = [i for i in cand if i not in strong]
+                ordered = (sorted(strong, key=lambda i: S["est_d"][i])
+                           + sorted(weak, key=lambda i: S["est_d"][i]))
+                subset = set(ordered[:K_SUB])
+            else:
+                subset = set(sorted(cand, key=lambda i: S["est_d"][i])[:K_SUB])
             polled_now = 0
             for i in range(N):
                 if now_ms < S["inact"][i]:
@@ -160,6 +196,8 @@ def main():
     def run_pipe(lines):
         p = subprocess.run([binary, "run"], input="\n".join(lines) + "\n",
                            capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError(f"pipeline failed rc={p.returncode}: {p.stderr[:400]}")
         out = []
         for ln in p.stdout.strip().split("\n"):
             if ln and ln != "RESET_OK":
