@@ -219,13 +219,60 @@ test_mock_weak_path: test_mock_weak_path.c $(MAIN_DIR)/mock_csi.c $(MAIN_DIR)/ed
 run_mock_weak_path: test_mock_weak_path
 	./test_mock_weak_path
 
+# --- Automatic amplitude-threshold recalibration (lote 50) ---
+# Host-side, SYNTHETIC scenes. Pins: empty-boot regression, recovery from an
+# OCCUPIED calibration after a quiet gap (the lote-48 RUNBOOK limit), no
+# flapping on long empty runs. Characterizes (no assert) the rising-noise
+# case, which still needs the breathing-band discriminator.
+test_amp_auto_recal: test_amp_auto_recal.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_amp_auto_recal.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_amp_auto_recal
+run_amp_auto_recal: test_amp_auto_recal
+	./test_amp_auto_recal
+
+# --- Breathing-band discriminator (lote 51) ---
+# Host-side, SYNTHETIC scenes. Pins the person-confirm flag (presence_amp
+# AND breathing-band SNR on the decimated amplitude ring): person confirmed,
+# fan / empty / noise-drift NOT confirmed even when presence_amp fires.
+test_amp_band_confirm: test_amp_band_confirm.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_amp_band_confirm.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_amp_band_confirm
+run_amp_band_confirm: test_amp_band_confirm
+	./test_amp_band_confirm
+
+# --- Band-gated drift recovery (lote 52, OPT-IN) ---
+# Builds with EDGE_AMP_RECAL_BAND_GATE=1 (define inside the test file, off
+# in production by default while the pilot evaluates lote 50): a threshold
+# RAISE is allowed under asserted presence when the breathing-band SNR says
+# the motion is not a person. Pins drift recovery and no person masking.
+test_amp_drift_recal: test_amp_drift_recal.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/edge_processing.h $(STUBS_SRC)
+	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) test_amp_drift_recal.c $(STUBS_SRC) -o $@ -lm
+
+.PHONY: run_amp_drift_recal
+run_amp_drift_recal: test_amp_drift_recal
+	./test_amp_drift_recal
+
+# --- Weak-path mock through the QEMU injection path (lote 53) ---
+# Host-side, SYNTHETIC. Drives the weak-path mock generator through the
+# PUBLIC API the QEMU timer callback uses (edge_enqueue_csi -> SPSC ring ->
+# ring_pop -> process_frame), proving nothing is lost or mangled across the
+# ring and that ring-stamped timestamps drive rate inference (~20 Hz).
+test_amp_qemu_path: test_amp_qemu_path.c $(MAIN_DIR)/mock_csi.c $(MAIN_DIR)/edge_processing.c
+	cc -std=c99 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -Istubs -I$(MAIN_DIR) test_amp_qemu_path.c $(DEAD_STRIP_LDFLAGS) -o $@ -lm
+
+.PHONY: run_amp_qemu_path
+run_amp_qemu_path: test_amp_qemu_path
+	./test_amp_qemu_path
+
 test_self_ping: test_self_ping.c $(MAIN_DIR)/csi_collector.c $(STUBS_SRC)
 	cc -std=c99 -Wall -Wextra -Istubs -I$(MAIN_DIR) -ffunction-sections test_self_ping.c $(STUBS_SRC) $(DEAD_STRIP_LDFLAGS) -o $@ -lm
 
 run_self_ping: test_self_ping
 	./test_self_ping
 
-host_tests: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
+host_tests: run_self_ping run_edge_stbc run_phase_noise run_amp_presence run_mock_weak_path run_amp_auto_recal run_amp_band_confirm run_amp_drift_recal run_amp_qemu_path run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
             run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_delivery_contract run_ota_health \
             run_config_rules run_config_recovery
 	@echo "Host tests passed (firmware contracts, DSP, configuration recovery, onboarding and OTA health)"
@@ -267,5 +314,5 @@ clean:
 	rm -f fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
 		test_thermal test_csi_sanitize test_c6_antenna test_serial_onboarding \
 		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_self_ping test_config_recovery \
-		test_amp_presence test_mock_weak_path
+		test_amp_presence test_mock_weak_path test_amp_auto_recal test_amp_band_confirm test_amp_drift_recal test_amp_qemu_path
 	rm -rf corpus_serialize/ corpus_edge/ corpus_nvs/

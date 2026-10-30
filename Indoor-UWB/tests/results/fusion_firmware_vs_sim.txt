@@ -175,3 +175,194 @@ Full host_tests has pre-existing delivery-contract missing release_bins errors,
 reproduced on clean main 8af5843. config_recovery also cannot build because
 managed_components/espressif__cjson/cJSON/cJSON.h is absent, same on clean main.
 All other requested host targets pass. Not a green full suite.
+
+======================================================================
+LOTE 50 (2026-10-30, carril 6): RECALIBRACION AUTOMATICA DE UMBRAL
+======================================================================
+Experimento propuesto y revisado con A/B. Revisa el limite #4 del lote 48/49
+("calibracion exige habitacion vacia al arranque").
+
+1. DISENO (edge_processing.c paso 9c, EDGE_AMP_AUTO_RECAL=1 por defecto;
+   -DEDGE_AMP_AUTO_RECAL=0 deja el umbral estatico del lote 49 para A/B):
+   - s_amp_floor_est sigue a s_amp_motion asimetricamente: caida rapida
+     (tau=2 s, recupera tras un hueco de silencio) y subida lenta
+     (tau=60 s, anti-arrastre).
+   - Cada ~2 s se adopta candidato = EDGE_AMP_RECAL_SAFETY*floor_est (3.0)
+     si sale de la banda de histeresis [<0.75x, >2.5x] del umbral activo.
+     SAFETY=3.0 sale de la medicion host: amp_motion de habitacion vacia
+     tiene sd/media=0.146 y (media+5sd)/min=2.5 sobre 400 frames, asi que
+     3x el suelo movil reproduce el nivel del umbral 5sd calibrado.
+   - Las subidas SOLO se aplican con presencia NO afirmada: una persona
+     detectada nunca puede subir su propio umbral y enmascararse.
+
+2. TEST HOST (test/test_amp_auto_recal.c, escenas SINTETICAS, mismo modelo
+   de camino debil que test_amp_presence.c), `make run_amp_auto_recal`:
+     S1a empty post-calib false frames: 0/400
+     S1b breathing post-calib: 369/400
+     S2 boot-occupied: thr 1.194e-03 -> 1.153e-04 tras 13 s de silencio;
+        gap false=0/650; returned person 400/400
+     S3 drift x2.5 (caracterizacion, sin assert): false 0/400 post-rampa;
+        person after drift 279/400
+     S4 long empty: 0/1000
+   Contraste A/B (mismo binario con -DEDGE_AMP_AUTO_RECAL=0):
+     S2 returned person 0/400  (sin recalibracion el arranque ocupado
+     deja el umbral inflado para siempre -> la persona que vuelve NO se
+     detecta; con recalibracion 400/400).
+   Estable en segunda semilla (9101-9105): S2 400/400, resto igual.
+
+3. REGRESION sobre 8af5843: test_amp_presence (lote 49) sigue verde tras
+   ajustar anti-arrastre (HYST_HI 1.5->2.5, RISE_TAU 30->60 s): 4mm 353/400
+   (sin el ajuste caia a 297/400: el suelo subia hacia el minimo de la
+   persona de 4mm en los huecos de flap); breath 373, walk 398, empty 0,
+   CFO 0/370. mock_weak_path 382/400. phase_noise, edge_stbc, vitals 30/30,
+   self_ping, config_rules verdes.
+
+LIMITES: todo SINTETICO; la recuperacion exige un hueco de silencio real
+(~5-15 s: tau de caida + tick de adopcion); si la persona NUNCA se va, el
+umbral inflado de arranque persiste (irreducible sin segunda senal); ruido
+SUBIENDO con sala ocupada no se sigue (presencia afirmada bloquea subidas;
+requiere el discriminante de banda respiratoria para distinguir deriva de
+persona - candidato lote 51); S3 muestra deteccion degradada (70%) tras
+deriva x2.5.
+
+======================================================================
+LOTE 51 (2026-10-30, carril 6): DISCRIMINANTE DE BANDA RESPIRATORIA
+EN FIRMWARE (host-testeable)
+======================================================================
+Orden del piloto 2026-10-30 16:21. Lleva al firmware el discriminante
+medido en simulacion (fusion_csi_confirm.py seccion J, lote 49).
+
+1. DISENO (edge_processing.c paso 9d):
+   - Ring decimado (~10 Hz, factor = round(fs/10)) de la amplitud
+     normalizada: 256 muestras = ~25 s de historia (EDGE_AMP_BAND_RING_LEN).
+   - Cada ~2 s, banco Goertzel sobre la ventana (con detrend de la media):
+     banda respiratoria 0.15-0.45 Hz (7 frecuencias) contra vecinos fuera
+     de banda (0.05, 0.075, 0.55, 0.70, 0.90 Hz; los que queden bajo el
+     Nyquist diezmado). SNR = potencia_banda / (potencia_vecinos + eps).
+   - Flag persona-confirmada = presence_amp AND snr > EDGE_AMP_BAND_SNR_MIN
+     (5.0; en sim: min persona 5.5 vs max ventilador/vacio 3.8). Valido
+     solo tras EDGE_AMP_BAND_MIN_SAMPLES=150 muestras diezmadas (~25 s;
+     antes edge_get_amp_band_snr() devuelve 0).
+   - Getters: edge_get_amp_band_snr(), edge_get_presence_confirmed().
+
+2. TEST HOST (test/test_amp_band_confirm.c, escenas SINTETICAS; eval =
+   ultimas 400 tramas tras 1300 calibracion + 1500 de calentamiento del
+   ring diezmado), `make run_amp_band_confirm`:
+     B1 breathing 7mm: presence_amp 400/400 confirmed 400/400 band_snr=92.6
+     B2 fan 1.8Hz:     presence_amp 400/400 confirmed   0/400 band_snr=0.76
+     B3 empty:         presence_amp   0/400 confirmed   0/400 band_snr=2.41
+     B4 drift x2.5:    presence_amp 400/400 confirmed   0/400 band_snr=0.46
+   Segunda semilla (9601-9604): B1 400/400 snr=115.3; B2 0; B3 0; B4 0.
+   B2: la presencia SI dispara (el movimiento es real) pero NO se confirma
+   como persona: el ventilador queda fuera de la banda respiratoria.
+   B4: cierra el limite S3 del lote 50 - la deriva de ruido falsifica
+   presence_amp pero el SNR de banda se queda en 0.5-1.3 << 5, asi que la
+   senal que necesita la logica de umbral para distinguir deriva de
+   persona YA EXISTE expuesta via getter (integrarla en la subida de
+   umbral es el candidato natural del lote 52).
+
+3. REGRESION: run_amp_auto_recal, run_amp_presence (4mm 353/400),
+   run_mock_weak_path, run_phase_noise, run_edge_stbc, run_vitals (30/30)
+   verdes; 0 lineas FAIL/error en el lote.
+
+LIMITES: todo SINTETICO/SIM; el flag necesita ~25 s de historia tras el
+arranque (hasta entonces confirmed=0 aunque haya persona - la presencia
+simple sigue disponible); el ventilador del test es 1.8 Hz - un
+movimiento periodico DENTRO de 0.15-0.45 Hz (balancin lento, cortina con
+corriente termica lenta) si confirmaria; el SNR de banda no distingue
+numero de personas; coste ~8k ops cada 2 s (Goertzel 12 frec x 256),
+despreciable en S3/C6.
+
+======================================================================
+LOTE 52 (2026-10-30, carril 6): RECUPERACION DE DERIVA CON COMPUERTA
+DE BANDA (OPT-IN, EDGE_AMP_RECAL_BAND_GATE)
+======================================================================
+Orden del piloto 2026-10-30 16:23: integrar el SNR de banda del lote 51 en
+la recalibracion, DETRAS DE UN DEFINE (el piloto evalua aparte el lote 50
+por cambiar la adaptacion por defecto). Por defecto EDGE_AMP_RECAL_BAND_GATE=0:
+el comportamiento es IDENTICO al lote 50 (medido: mismos numeros S1-S4).
+
+1. DISENO (edge_processing.c, paso 9c):
+   - La SUBIDA de umbral, que el lote 50 solo permitia con presencia NO
+     afirmada, con GATE=1 tambien se permite con presencia afirmada SI el
+     SNR de banda es valido (~25 s de ring) y < EDGE_AMP_BAND_DRIFT_SNR
+     (3.0; persona minima medida 5.5 en sim, 46-115 en host).
+   - Nueva base de subida: max(suelo movil, EMA lenta de amp_motion,
+     tau=30 s): el suelo tarda minutos en seguir un escalon de ruido y un
+     candidato basado solo en suelo cae DENTRO de la deriva y nunca limpia
+     (medido host: umbral atascado en 2.6x con la deriva en 3.6x).
+     Las BAJADAS siguen usando solo el suelo (recuperacion rapida).
+
+2. TEST HOST (test/test_amp_drift_recal.c, define el gate dentro del
+   propio archivo; escenas SINTETICAS), `make run_amp_drift_recal`:
+     D1 drift x2.5 vacio: thr 5.061e-05 -> 3.656e-04 (7.2x); late false
+        0/400 (era 400/400 en el lote 50/51); snr=0.71
+     D2 persona 7mm: presence 400/400 confirmed 400/400, umbral CONSTANTE
+        (4.410e-05 -> 4.410e-05, sin trinquete contra la persona), snr=46
+   Segunda semilla (9801-9802): D1 0/400 (7.1x), D2 400/400 umbral fijo.
+   Cierra el limite de deriva ascendente documentado en lotes 50/51.
+
+3. REGRESION (gate por defecto 0): S1-S4 del lote 50 identicos (S2 400/400,
+   S3 caracterizacion 279/400 sin cambios), B1-B4 del lote 51 identicos,
+   amp_presence (4mm 353/400), mock_weak_path, phase_noise, edge_stbc,
+   vitals 30/30 verdes.
+
+LIMITES: todo SINTETICO/SIM; la recuperacion tarda ~1-2 min (EMA 30 s +
+ventana de banda 25 s + ticks de 2 s); si el SNR de banda de una persona
+real cayera sostenidamente bajo 3.0 (no observado: min 5.5 sim, 46 host
+7mm; 4mm por medir en host con GATE=1), el trinquete podria subir contra
+ella - mitigacion disponible: confirmed=0 ya lo senala; el ventilador
+queda suprimido de la presencia simple tras la subida (deseable) pero el
+umbral resultante puede quedar por encima de una persona posterior debil
+(4mm): caso a vigilar si se activa el gate por defecto.
+
+======================================================================
+LOTE 53 (2026-10-30, carril 6): CAMINO DEBIL POR LA INYECCION QEMU
+(edge_enqueue_csi -> ring -> process_frame) + evaluacion de datos reales
+======================================================================
+Orden del piloto 2026-10-30 16:27.
+
+1. PRUEBA (test/test_amp_qemu_path.c, SINTETICO etiquetado): el lote 49
+   alimentaba process_frame() DIRECTAMENTE; esta prueba empuja las tramas
+   del generador de camino debil (MOCK_WEAK_PATH_MODEL=1) por la API
+   publica que usa el callback del mock en QEMU (mock_csi.c:644 ->
+   edge_enqueue_csi -> anillo SPSC -> ring_pop -> process_frame), a 20 Hz
+   (MOCK_CSI_INTERVAL_MS=50 ms). Stubs locales con reloj explicito por
+   trama para que las llamadas esp_timer internas del DSP no ensucien la
+   inferencia de tasa. `make run_amp_qemu_path`:
+     Q1 qemu-path weak mock: presence_amp 1000/1000 confirmed 1000/1000
+        snr=251.1 inferred_fs=20.00 Hz ring_drops=0
+     Q2 empty via ring: false 0/1000 drops=0
+   -> nada se pierde ni deforma en el anillo (clamp de longitud, memcpy,
+      indices SPSC) y los timestamps del anillo alimentan la inferencia
+      de tasa (20.00 Hz exactas).
+
+2. DATOS REALES - evaluacion (decision: NO USABLES para presencia):
+   - CSI-Bench (Kaggle guozhenjennzhu/csi-bench): requiere credencial de
+     Kaggle; excluida por orden del piloto (ademas el subconjunto breathing
+     ya se analizo en lotes previos: csi_real_csibench.txt).
+   - WiFall ESP32-S3 (RS2002/KNN-MMD, github.com/RS2002/KNN-MMD/tree/main/
+     WiFall, descarga directa sin credencial): 928 CSV, 52 subportadoras,
+     ~100 Hz. NO SIRVE para validar presencia: (a) sesiones de ~256 tramas
+     (~2.5 s) - la ventana de la metrica es 2 s (una sola ventana por
+     sesion) y la banda respiratoria necesita ~20-25 s; (b) no hay clase
+     "habitacion vacia" (solo actividades: stand/sit/walk/Jump/fall), asi
+     que no hay referencia de piso de ruido real ni falsos positivos
+     medibles. Dataset correcto para caida-vs-actividad (ya usado en
+     lotes previos), no para vacio-vs-persona.
+   Conclusion: la validacion con datos reales de presencia CSI sigue
+   abierta; hace falta un dataset con sesiones largas (>= 30 s) y clase
+   vacia, o el hardware del TFM.
+
+3. REGRESION: host_tests al completo sin lineas FAIL/error (incluidos
+   amp_qemu_path, drift_recal, band_confirm, auto_recal, amp_presence,
+   mock_weak_path, phase_noise, edge_stbc, vitals 30/30, self_ping,
+   config_rules).
+
+INTEGRATION A/B 50-53: AUTO_RECAL=1 and0 both pass their own contrast
+contracts. OFF intentionally retains occupied-start threshold and detects0/400
+on return; ON detects400/400. Corrected the OFF test's unconditional recovery
+assertion; no algorithm thresholds changed. Band gate stays0. New confirmed
+getter is diagnostic; published phase-based presence remains unchanged.
+Specific new tests, weak-path public ring test and58 Python checks reproduced.
+Still synthetic, no CSI hardware or real person validation.

@@ -17,6 +17,17 @@ from csi_channel import Path, CSIChannel, breathing_disp, detect_presence
 
 N = 20  # realizaciones por configuracion (semillas 100+s / 200+s, como lote 25)
 
+# Umbrales fail-closed (carril 8): este script era solo informativo (rc=0
+# siempre); ahora rc=1 si alguna propiedad se rompe. Semillas fijas ->
+# deterministico. Los hallazgos declarados (alcance que muere a 4 m, ladrillo,
+# falso positivo ventilador, cadena de fase rota) se fijan como checks
+# "declarado": si el sim mejora y los rompe, hay que actualizarlos AQUI
+# explicitamente, no relajarlos. Rebasado sobre #125 (seccion J incluida).
+fails = []
+def check(name, cond, extra=""):
+    print(("OK   " if cond else "FAIL ") + name + (f"  [{extra}]" if extra else ""))
+    if not cond: fails.append(name)
+
 def base_paths():
     return [Path(1.0, 0.0), Path(0.4, 5e-9), Path(0.2, 11e-9)]
 
@@ -44,7 +55,8 @@ def run(tag, paths_fn, pkt_hz=50, snr_db=25, n=N):
     return ok
 
 print("== A. Baseline lote 25 (referencia de continuidad) ==")
-run("persona caida respirando 2.5 m LOS, 50 Hz", lambda s: [human_path(2.5, seed=s)])
+okA = run("persona caida respirando 2.5 m LOS, 50 Hz", lambda s: [human_path(2.5, seed=s)])
+check("A persona 2.5m 50Hz: >=90% deteccion", okA >= 0.9 * N, f"{okA}/{N}")
 ok_empty = 0
 for s in range(N):
     ch = CSIChannel(base_paths(), snr_db=25, seed=200+s)
@@ -52,10 +64,12 @@ for s in range(N):
     det, lvl = detect_presence(ts, H, pkt_hz=ch.pkt_hz)
     ok_empty += bool(det.any())
 print(f"[SIM] habitacion vacia (tag soltado), 50 Hz: falsa presencia {ok_empty}/{N}")
+check("A vacia 50Hz: <=10% falsas", ok_empty <= 0.1 * N, f"{ok_empty}/{N}")
 
 print("== B. Tasa de paquetes (enlace domestico ahorro energia: 10-20 pkt/s) ==")
 for hz in (50, 20, 10):
-    run(f"persona 2.5 m LOS, {hz} pkt/s", lambda s: [human_path(2.5, seed=s)], pkt_hz=hz)
+    ok_hz = run(f"persona 2.5 m LOS, {hz} pkt/s", lambda s: [human_path(2.5, seed=s)], pkt_hz=hz)
+    check(f"B persona 2.5m {hz} pkt/s: >=90%", ok_hz >= 0.9 * N, f"{ok_hz}/{N}")
 ok = 0
 for s in range(N):
     ch = CSIChannel(base_paths(), snr_db=25, seed=200+s, pkt_hz=10)
@@ -63,24 +77,44 @@ for s in range(N):
     det, lvl = detect_presence(ts, H, pkt_hz=ch.pkt_hz)
     ok += bool(det.any())
 print(f"[SIM] habitacion vacia, 10 pkt/s: falsa presencia {ok}/{N}")
+check("B vacia 10 pkt/s: <=10% falsas", ok <= 0.1 * N, f"{ok}/{N}")
 
 print("== C. Distancia LOS (donde muere la confirmacion por alcance) ==")
 for d in (1.5, 2.5, 4.0, 6.0):
-    run(f"persona {d} m LOS", lambda s, d=d: [human_path(d, seed=s)])
+    ok_d = run(f"persona {d} m LOS", lambda s, d=d: [human_path(d, seed=s)])
+    if d <= 2.5:
+        check(f"C persona {d} m LOS: >=90%", ok_d >= 0.9 * N, f"{ok_d}/{N}")
+    else:
+        # HALLAZGO [medido en sim]: la confirmacion por respiracion muere a
+        # partir de 4 m LOS con estos parametros; queda declarado.
+        check(f"C persona {d} m LOS: NO detectable (declarado)", ok_d <= 0.2 * N, f"{ok_d}/{N}")
 
 print("== D. Pared entre el nodo CSI y la persona (2.5 m) ==")
 for w in ("pladur", "ladrillo"):
-    run(f"persona 2.5 m tras {w}", lambda s, w=w: [human_path(2.5, wall=w, seed=s)])
+    ok_w = run(f"persona 2.5 m tras {w}", lambda s, w=w: [human_path(2.5, wall=w, seed=s)])
+    if w == "pladur":
+        check("D persona tras pladur: >=90%", ok_w >= 0.9 * N, f"{ok_w}/{N}")
+    else:
+        # HALLAZGO [medido en sim]: ladrillo (-10 dB) + solo respiracion no
+        # detectable, coherente con test_csi_scenarios.py. Declarado.
+        check("D persona tras ladrillo: NO detectable (declarado)", ok_w <= 0.2 * N, f"{ok_w}/{N}")
 
 print("== E. SNR (2.5 m LOS) ==")
 for snr in (15, 35):
-    run(f"persona 2.5 m LOS, SNR {snr} dB", lambda s: [human_path(2.5, seed=s)], snr_db=snr)
+    ok_s = run(f"persona 2.5 m LOS, SNR {snr} dB", lambda s: [human_path(2.5, seed=s)], snr_db=snr)
+    check(f"E persona SNR {snr} dB: >=90%", ok_s >= 0.9 * N, f"{ok_s}/{N}")
 
 print("== F. Respiracion superficial (4 mm; anciano dormido boca arriba) ==")
-run("persona 2.5 m LOS, respiracion 4 mm", lambda s: [human_path(2.5, seed=s, depth_mm=4.0)])
+okF = run("persona 2.5 m LOS, respiracion 4 mm", lambda s: [human_path(2.5, seed=s, depth_mm=4.0)])
+check("F respiracion 4 mm: >=90%", okF >= 0.9 * N, f"{okF}/{N}")
 
 print("== G. Negativo duro: ventilador (movimiento periodico NO humano) ==")
-run("ventilador 1.5 m, habitacion sin persona", lambda s: [fan_path(1.5, seed=s)])
+okG = run("ventilador 1.5 m, habitacion sin persona", lambda s: [fan_path(1.5, seed=s)])
+# HALLAZGO [medido en sim]: la puerta Doppler de presencia NO distingue un
+# ventilador de una persona (falso positivo conocido, declarado). El
+# discriminante por banda respiratoria de la seccion J (#125) es el
+# candidato a separarlos, SIN validar aun con datos reales.
+check("G ventilador: falso positivo conocido (declarado)", okG >= 0.9 * N, f"{okG}/{N}")
 
 print("== H. Ventana de observacion minima para la confirmacion (post-alarma UWB) ==")
 # La fusion necesita saber a los cuantos segundos de escucha el nodo CSI
@@ -104,6 +138,10 @@ for hz in (50, 20, 10):
                 det, _ = detect_presence(ts[:nW], H[:nW], pkt_hz=hz)
                 ok += bool(det.any())
             line.append(f"W={W}s:{ok}/{N}")
+            if seed0 == 100 and W == 5:
+                check(f"H persona {hz} pkt/s W=5s: >=90%", ok >= 0.9 * N, f"{ok}/{N}")
+            if seed0 == 200 and W == 30:
+                check(f"H vacia {hz} pkt/s W=30s: <=10% falsas", ok <= 0.1 * N, f"{ok}/{N}")
         print(f"[SIM] {hz:2d} pkt/s {tag}: " + "  ".join(line))
 
 print("== I. Cadena del FIRMWARE (fase de subportadora primaria) vs AMPLITUD, con ruido de fase ==")
@@ -151,6 +189,17 @@ for hz in (50, 10):
                 fw, _ = fw_presence(ts, Hn, hz)                 # fase (cadena fw)
                 fw_ok += fw
             print(f"[SIM+SUPUESTO] {hz:2d} pkt/s fase_ruido={str(sigma):5s} {tag}: fw-fase {fw_ok}/{N} | amplitud {amp_ok}/{N}")
+            if seed0 == 100:
+                # la amplitud es inmune a rotaciones comunes de fase: invariante
+                check(f"I amplitud persona {hz} pkt/s ruido={sigma}: >=90%", amp_ok >= 0.9 * N, f"{amp_ok}/{N}")
+            else:
+                check(f"I amplitud vacia {hz} pkt/s ruido={sigma}: <=10% falsas", amp_ok <= 0.1 * N, f"{amp_ok}/{N}")
+                # HALLAZGO [SIM+SUPUESTO declarado]: la cadena de FASE del
+                # firmware dispara falsas alarmas en habitacion vacia incluso
+                # con fase limpia, y peor con ruido CFO: no es usable sin
+                # calibracion. Si se arregla, actualizar este check.
+                check(f"I fw-fase vacia {hz} pkt/s ruido={sigma}: falsas >=50% (declarado)",
+                      fw_ok >= 0.5 * N, f"{fw_ok}/{N}")
 
 print("== J. Discriminante ventilador/persona por banda respiratoria ==")
 # SOLO SIM, acotado a lo medible en el tunel: la seccion G mostro que un
@@ -182,3 +231,17 @@ for hz in (50, 20, 10):
         print(f"[SIM] {hz:2d} pkt/s {tag}: presencia {pres}/{N} | "
               f"persona-confirmada(pres+banda>{THR_BR:.0f}) {disc}/{N} | "
               f"snr_banda min={min(snrs):.1f} med={sorted(snrs)[N//2]:.1f} max={max(snrs):.1f}")
+        if tag.startswith("persona"):
+            # medido #125: confirmada 20/20 a 50/20/10 pkt/s (7 y 4 mm)
+            check(f"J {tag} {hz} pkt/s: confirmada >=90%", disc >= 0.9 * N, f"{disc}/{N}")
+        elif tag.startswith("ventilador"):
+            # medido #125: el discriminante rechaza al ventilador (0-4/20
+            # confirmadas). Candidato NO validado con datos reales (leer la
+            # cabecera de la seccion J): como mucho baja prioridad, nunca suprime.
+            check(f"J ventilador {hz} pkt/s: confirmada <=25% (declarado, sin validar en real)",
+                  disc <= 0.25 * N, f"{disc}/{N}")
+        else:
+            check(f"J vacia {hz} pkt/s: confirmada <=10%", disc <= 0.1 * N, f"{disc}/{N}")
+
+print(f"\n{len(fails)} fallos")
+raise SystemExit(1 if fails else 0)

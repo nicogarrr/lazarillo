@@ -139,6 +139,48 @@ static inline uint8_t edge_evidence_person_count(bool presence, uint8_t active_c
 #define EDGE_CALIB_SIGMA_MULT 3.0f  /**< Threshold = mean + 3*sigma of ambient. */
 #define EDGE_AMP_CALIB_SIGMA_MULT 5.0f  /**< Amplitude presence: mean + 5*sigma (2 s window correlates noise bumps). */
 
+/* Lote 50: automatic amplitude-threshold recalibration (rolling floor).
+ * s_amp_floor_est follows s_amp_motion asymmetrically (fast down, slow up),
+ * so a baseline calibrated on an occupied room recovers after a few seconds
+ * of quiet, and a falling noise floor is tracked. Candidate threshold =
+ * EDGE_AMP_RECAL_SAFETY * floor_est (3.0 matches the calibrated mean+5*sigma
+ * level: measured empty-room amp_motion has sd/mean=0.146 and (mean+5sd)/min
+ * = 2.5 over 400 frames, so 3x the rolling floor sits at/above the old 5sd
+ * threshold with margin; host-measured). Adopted every ~2 s when it differs
+ * from the active threshold by more than the hysteresis band. Upward moves
+ * only apply while presence is NOT asserted, so a detected person's own
+ * motion can never raise the threshold and mask them. A slow noise-floor
+ * RISE under continuous occupancy is not tracked yet (needs the breathing-
+ * band discriminator to tell drift from a person); documented limit. */
+#ifndef EDGE_AMP_AUTO_RECAL
+#define EDGE_AMP_AUTO_RECAL 1       /**< 0 = static lote-49 threshold (A/B). */
+#endif
+#define EDGE_AMP_RECAL_SAFETY     3.0f   /**< candidate = SAFETY * floor_est. */
+#define EDGE_AMP_RECAL_FALL_TAU_S 2.0f   /**< floor falls fast toward quiet. */
+#define EDGE_AMP_RECAL_RISE_TAU_S 60.0f  /**< floor rises slowly (anti-creep). */
+#define EDGE_AMP_RECAL_HYST_LO    0.75f  /**< adopt lower if cand < LO * cur. */
+#define EDGE_AMP_RECAL_HYST_HI    2.5f   /**< adopt higher if cand > HI * cur. */
+
+/* Lote 51: breathing-band discriminator on the amplitude signal. A
+ * decimated (~10 Hz) ring of the normalised amplitude feeds a small
+ * Goertzel bank; the person-confirm flag requires presence_amp AND band
+ * SNR (0.15-0.45 Hz) above EDGE_AMP_BAND_SNR_MIN. Periodic non-breathing
+ * motion (fans) and white drift score low (measured in the repo simulator:
+ * person min 5.5 vs fan/empty max 3.8 -> default 5.0). Needs ~25 s of
+ * history before the SNR is valid (edge_get_amp_band_snr() returns 0). */
+#define EDGE_AMP_BAND_TARGET_HZ   10.0f  /**< decimated ring rate. */
+#define EDGE_AMP_BAND_RING_LEN    256    /**< ~25 s at the target rate. */
+#define EDGE_AMP_BAND_MIN_SAMPLES 150    /**< >= ~3 breathing cycles. */
+#define EDGE_AMP_BAND_SNR_MIN     5.0f   /**< person-confirm threshold. */
+#define EDGE_AMP_BAND_DRIFT_SNR   3.0f   /**< lote 52: presence + band SNR below this (sustained window) = drift, allow threshold raise. */
+/* Lote 52 is OPT-IN: the pilot evaluates lote 50 separately for changing
+ * the default adaptation, so the band-SNR-gated threshold raise ships OFF.
+ * With 1, a threshold raise is also allowed while presence is asserted IF
+ * the (valid, ~25 s) band SNR says the motion is not a person. */
+#ifndef EDGE_AMP_RECAL_BAND_GATE
+#define EDGE_AMP_RECAL_BAND_GATE 0
+#endif
+
 /* ---- Fall detection ---- */
 #define EDGE_FALL_COOLDOWN_MS 5000  /**< Minimum ms between fall alerts (debounce). */
 #define EDGE_FALL_CONSEC_MIN  3     /**< Consecutive frames above threshold to trigger. */
@@ -304,6 +346,9 @@ esp_err_t edge_processing_init(const edge_config_t *cfg);
  * See edge_processing.c step 3b/9b. */
 float edge_get_amp_motion(void);
 bool edge_get_presence_amp(void);
+float edge_get_amp_floor(void);
+float edge_get_amp_band_snr(void);
+bool edge_get_presence_confirmed(void);
 float edge_get_amp_threshold(void);
 
 bool edge_enqueue_csi(const uint8_t *iq_data, uint16_t iq_len,
