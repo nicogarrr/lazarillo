@@ -1,125 +1,77 @@
-=== AUTOCALIBRACION DE ANCLAS POR RANGING ANCLA-ANCLA (tests/sim/anchor_autocal.py) ===
-[idea de Nico 7:42: colocar anclas sin medirlas, que se midan entre ellas
-y deduzcan su geometria y zonas]
-
-METODO [simulado]: distancias ancla-ancla (media de 20 rangings DS-TWR por
-par) -> MDS clasico (init) -> refinado Levenberg-Marquardt robusto (Huber,
-6 arranques) -> alineado Procrustes a la verdad para evaluar -> propagacion
-al tag con el WLSQ del firmware (peso 1/dd^2, dd=max(d,2), post-lote14).
-Ruido sigma=0.06 m [medido CSV]. Dos niveles de bias por ancla [medido CSV]:
-sin calibrar (+-0.10..0.45 m) y con calibracion de retardo de antena
-(procedimiento estandar DW3000, residual +-0.05 m).
-
-RESULTADO HABITACION (6 anclas, todo LOS) [medido en sim]:
-  config                                   RMSE anclas   tag CEP95
-  ideal sin bias                           0.002 m       0.122  (= geometria conocida)
-  antena calibrada (residual +-0.05)       0.056 m       0.144
-  sin calibrar antena (bias CSV real)      2.10 m        0.404  -> INSERVIBLE
-  referencia mano +-0.05 m                 0.050 m       0.197
-  referencia mano +-0.10 m                 0.100 m       0.327
--> La autocalibracion CON antenas calibradas (0.056 m) GANA a medir a mano
-   con cinta (0.197/0.327 de CEP95 tag). SIN calibrar antenas es inservible:
-   el bias de ranging domina, no el ruido. Condicion: calibrar retardo de
-   antena de cada ancla primero (procedimiento conocido: distancia patron).
-   Estimar los biases a la vez que las posiciones NO funciona con 6 anclas
-   (sistema subdeterminado: RMSE 0.25-2.1 inestable).
-
-RESULTADO CASA (12 anclas, paredes pladur, pares tras pared con bias/15% drop):
-  ideal:  RMSE 0.915 m (peor que habitacion; los huecos por pared rompen MDS)
-  coplanar (todas z=2.2): RMSE_z 0.59 m -> la z NO es observable con
-  anclas a una sola altura + paredes.
--> La autocalibracion GLOBAL de la casa a traves de paredes NO es fiable.
-   Recomendacion [opinion]: calibrar POR HABITACION (anclas en LOS entre
-   si, 4+ por habitacion para que sobre) y coser habitaciones con el tag
-   como testigo movil al cruzar puertas (SLAM-lite) o con 1-2 distancias
-   conocidas entre habitaciones. Trabajo futuro, no bloqueante.
-
-AMBIGUEDADES Y REFERENCIA MINIMA [teoria]:
-  Escala: NO ambigua (el ranging UWB ya es metrico - ventaja sobre audio/camara).
-  Quedan 6 dof (rotacion+traslacion) + reflexion especular. Referencia
-  minima: 1 ancla declarada origen + una 2a que define +X + una 3a que
-  define el plano (y>0 / convencion z-arriba). Solo ETIQUETAS, ninguna
-  distancia conocida. Minimo de anclas: 3 no colineales en 2D,
-  4 no coplanares en 3D; cada ancla extra promedia ruido.
-  z: con anclas a 1 sola altura la z relativa sale solo por el ruido;
-  hacen falta 2 alturas (p.ej. 2.2 m y 0.4 m como ya hace Nico) para
-  z robusta [medido: casa coplanar RMSE_z 0.59 m vs habitacion 2 alturas OK].
-
-ZONAS/HABITACIONES DESDE LA NUBE DE ANCLAS [hipotesis]:
-  Las paredes no aparecen en la geometria, pero SI en las estadisticas
-  por par: un par ancla-ancla que cruza pared muestra +0.25 m de exceso y
-  15%/pared de no-respuesta en el modelo. Un mapa de "pares con exceso"
-  delimita segmentos de pared entre anclas. Sin medir, pero exploratorio.
-
-INTEGRACION CON EL FIRMWARE [medido inspeccion de codigo]:
-  Hoy las anclas son SOLO respondedoras (maquina de estados stage0..4,
-  nunca emiten poll) -> NO pueden medirse entre si sin cambio.
-  Cambio necesario: modo iniciador en el sketch de ancla reutilizando el
-  DS-TWR del tag (poll/resp/final, ya host-testable) en una fase de
-  calibracion dedicada: cada ancla pollea a las demas en sub-slots.
-  Coste de aire: N(N-1)/2 pares x ~2 ms = 12 anclas -> ~130-260 ms por
-  ronda; 20 rondas para medias -> ~5 s, una vez al instalar (o nocturno).
-  No compite con el TDMA de tags si se hace fuera de horario o en slot
-  reservado. Transporte: el TAG ya tiene WiFi+MQTT+HTTP (el sketch de
-  ancla no); las anclas envian sus distancias por la trama REPORT UWB al
-  tag, el tag reenvia por MQTT al servidor, el solver (este script,
-  portable, numpy+scipy) corre fuera del dispositivo y las posiciones
-  vuelven al tag por el canal de config existente. Cero coste de hardware.
+SIMULATED ONLY - no hardware validation or deployment recommendation.
+Reproduced 2026-10-30 against main839e5ec2 plus this patch.
+Noise averaged once, MDS diagonal zero, bias-aware refinement cost,
+known-geometry OLS without artificial zero-mean gauge.
+Python tag solver is approximate, not full sketch (no temporal filters).
+Height-only constraints and witness geometry remain assumptions.
 
 
-=== ADDENDUM (lote 16): CALIBRACION DE RETARDO DE ANTENA ===
-[pregunta de Nico: como calibrar el retardo de antena; hay autocalibrado en algun repo?]
+=== HABITACION 6 anclas (sketch) (6 anclas, 3D) ===
+config                                  MDS RMSE   LM RMSE   LM+bias tag CEP95 LM+bias
+ideal sigma=0.06 sin bias                 0.009    0.010    0.250            0.203   (LM sin bias -> tag 0.110)
+antena calibrada: bias residual +-0.05    0.051    0.059    0.250            0.203   (LM sin bias -> tag 0.132)
+real sigma=0.06 + bias CSV sin calibrar    2.108    2.099    2.098            0.410   (LM sin bias -> tag 0.187)
+mano +-0.05 m                                  -     0.050         -            0.152
+mano +-0.10 m                                  -     0.100         -            0.228
+coplanar (todas z=2.2): LM RMSE total=0.059  RMSE_z=0.058
 
-(1) PROCEDIMIENTO PRACTICO (APS014, Qorvo/Decawave) [verificado]:
-  App note oficial "Antenna Delay Calibration of DW1000-Based Products and
-  Systems" (qorvo.com/products/r/ra007040). Escrita para DW1000; soporte de
-  Qorvo confirma en su foro que los pasos son los mismos para DW3000/ESP32
-  (forum.qorvo.com/t/15390). Procedimiento: poner 2 dispositivos a una
-  distancia PATRON conocida (p.ej. 1-5 m medida con cinta/laser, LOS, sin
-  obstaculos cerca), medir N rangings, y ajustar TX_ANT_DLY/RX_ANT_DLY hasta
-  que la distancia reportada case con la patron. Una vez calibrado UN
-  dispositivo, ese sirve de REFERENCIA para calibrar todos los demas (ya no
-  hace falta la distancia patron: solo conocer que estan quietos y medir).
-  Coste practico: ~1-2 min por dispositivo con 100-1000 rangings por medicion
-  (el ruido promedia con sqrt(N)): 6 anclas + tags de una casa = ~15 min.
-  Es el metodo robusto recomendado: NO requiere optimizacion ni iteracion.
+=== CASA 12 anclas, paredes (12 anclas, 3D) ===
+config                                  MDS RMSE   LM RMSE   LM+bias tag CEP95 LM+bias
+ideal sigma=0.06 sin bias                 2.110    1.531    1.739            0.746   (LM sin bias -> tag 0.114)
+antena calibrada: bias residual +-0.05    1.864    1.457    1.455            0.656   (LM sin bias -> tag 0.107)
+real sigma=0.06 + bias CSV sin calibrar    1.858    0.541    1.515            0.731   (LM sin bias -> tag 0.179)
+mano +-0.05 m                                  -     0.050         -            0.078
+mano +-0.10 m                                  -     0.100         -            0.098
+coplanar (todas z=2.2): LM RMSE total=0.602  RMSE_z=0.585
+  [base] geometria exacta: RMSE delays=0.0065 m (limite ruido sigma/sqrt(reps))
 
-(2) REPOS OPEN SOURCE DE AUTOCALIBRACION [verificado]:
-  - ALADIn (U. Kiel/Chalmers 2023): "Autonomous Linear Antenna Delay
-    Inference on Resource-Constrained Ultra-Wideband Devices".
-    Paper: research.chalmers.se/en/publication/542354
-    Codigo MIT: github.com/ds-kiel/aladin-uwb (Zephyr, DWM1001/DW1000).
-    Metodo: con geometria CONOCIDA, todos-contra-todos + minimos cuadrados
-    ordinarios resuelven los delays de cada dispositivo. Real en 14
-    dispositivos: error medio 10.7 cm sin calibrar -> 6.7 cm autocalibrado
-    (mejor que la calibracion de fabrica, 8.1 cm). Portable: es OLS puro.
-  - decargroup/uwb_calibration (DECAR group, McGill): paquete Python MIT,
-    32 estrellas, para calibrar modulos UWB a partir de mediciones de
-    ranging. github.com/decargroup/uwb_calibration
+--- HABITACION 6 anclas: cinta +-0.1 m -> alternancia delays/geometria (3 rondas) ---
+  ronda 0: RMSE delays=0.103 m  RMSE posiciones=0.112 m  tag CEP95=0.196
+  ronda 1: RMSE delays=0.100 m  RMSE posiciones=0.109 m  tag CEP95=0.194
+  ronda 2: RMSE delays=0.098 m  RMSE posiciones=0.107 m  tag CEP95=0.192
+  ronda 3: RMSE delays=0.097 m  RMSE posiciones=0.105 m  tag CEP95=0.189
+  [base] geometria exacta: RMSE delays=0.0962 m (limite ruido sigma/sqrt(reps))
 
-(3) VALIDACION EN MI TESTBENCH [medido sim, anadido a anchor_autocal.py]:
-  - Identificabilidad: con posiciones conocidas, N(N-1)/2 pares vs N delays
-    -> sobredeterminado desde N=3 (los delays SI son estimables aunque las
-    posiciones no lo sean; gauge: solo la media comun no es separable de un
-    offset global de distancia). OLS con geometria EXACTA: RMSE delays =
-    0.0014 m (habitacion, 20 rangings/par) = el limite del ruido. Regimen
-    ALADIn confirmado.
-  - Arranque en frio SIN nada conocido (cinta burda +-0.10 m + alternancia
-    delays OLS <-> geometria LM, 3 rondas): habitacion CONVERGE:
-    tag CEP95 0.168 m, MEJOR que la cinta +-0.05 m de la que partiria
-    (0.197) y que +-0.10 m (0.327). O sea: midiendo a cinta MAL y dejando
-    3 rondas de alternancia, el sistema se autocalibra mejor que la cinta.
-  - Casa con paredes: la alternancia NO converge de forma fiable (oscila
-    1.0-1.7 m) - los pares que cruzan pared corrompen los delays. Para casa
-    sigue la recomendacion del lote 15 (por habitacion + costura) o APS014
-    con dispositivo de referencia, que es inmune a todo esto.
+--- CASA 12 anclas paredes: cinta +-0.1 m -> alternancia delays/geometria (3 rondas) ---
+  ronda 0: RMSE delays=0.130 m  RMSE posiciones=1.361 m  tag CEP95=0.158
+  ronda 1: RMSE delays=0.142 m  RMSE posiciones=1.342 m  tag CEP95=0.175
+  ronda 2: RMSE delays=0.160 m  RMSE posiciones=1.324 m  tag CEP95=0.193
+  ronda 3: RMSE delays=0.179 m  RMSE posiciones=1.574 m  tag CEP95=0.156
+  cierre de lazo conjunto: residual medio testigos=0.021 m
 
-(4) ENCAJE EN EL FIRMWARE [diseno]:
-  APS014: modo calibracion por pares en el sketch de ancla (la misma fase
-  iniciadora del lote 15) + ajuste de TX/RX_ANT_DLY en el driver DW3000
-  (registro soportado por la libreria) + guardado en flash. Comando via
-  Serial o via tag+MQTT. ~1 dia de trabajo.
-  ALADIn/alternancia: el OLS son 20 lineas (ols_delays() en
-  anchor_autocal.py, numpy) y cabe en el servidor o hasta en el ESP32 del
-  tag (matrices 12x12); los rangings ancla-ancla son los de la fase de
-  calibracion del lote 15. Delays resultantes -> cada ancla por REPORT.
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 5, z_cinta_sigma=0.0, testigos/puerta=5) ===
+residuales de costura por puerta: SW-SE: 0.067 m, SW-NW: 0.025 m, SE-NE: 0.026 m
+RMSE mapa global (Procrustes, 12 anclas): 0.040 m [vs MDS global con paredes ~1.5-1.9 m]
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.107 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+  cierre de lazo conjunto: residual medio testigos=0.023 m
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 11, z_cinta_sigma=0.0, testigos/puerta=5) ===
+residuales de costura por puerta: SW-SE: 0.049 m, SW-NW: 0.028 m, SE-NE: 0.025 m
+RMSE mapa global (Procrustes, 12 anclas): 0.025 m [vs MDS global con paredes ~1.5-1.9 m]
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.129 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+  cierre de lazo conjunto: residual medio testigos=0.026 m
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 77, z_cinta_sigma=0.0, testigos/puerta=5) ===
+residuales de costura por puerta: SW-SE: 0.090 m, SW-NW: 0.029 m, SE-NE: 0.028 m
+RMSE mapa global (Procrustes, 12 anclas): 0.033 m [vs MDS global con paredes ~1.5-1.9 m]
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.201 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+  cierre de lazo conjunto: residual medio testigos=0.010 m
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 5, z_cinta_sigma=0.0, testigos/puerta=5) ===
+residuales de costura por puerta: SW-SE: 0.029 m, SW-NW: 0.030 m, SE-NE: 0.021 m
+RMSE mapa global (Procrustes, 16 anclas): 0.014 m [vs MDS global con paredes ~1.5-1.9 m]
+  hab SW: tag CEP95 aislado (anclas propias) = 0.141
+  hab SE: tag CEP95 aislado (anclas propias) = 0.146
+  hab NW: tag CEP95 aislado (anclas propias) = 0.136
+  hab NE: tag CEP95 aislado (anclas propias) = 0.136
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.096 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
+  cierre de lazo conjunto: residual medio testigos=0.010 m
+
+=== COSTURA POR HABITACIONES + TAG TESTIGO (seed 11, z_cinta_sigma=0.0, testigos/puerta=5) ===
+residuales de costura por puerta: SW-SE: 0.016 m, SW-NW: 0.028 m, SE-NE: 0.026 m
+RMSE mapa global (Procrustes, 16 anclas): 0.015 m [vs MDS global con paredes ~1.5-1.9 m]
+  hab SW: tag CEP95 aislado (anclas propias) = 0.141
+  hab SE: tag CEP95 aislado (anclas propias) = 0.140
+  hab NW: tag CEP95 aislado (anclas propias) = 0.140
+  hab NE: tag CEP95 aislado (anclas propias) = 0.139
+  tag CEP95 rejilla casa (6 anclas cercanas del mapa cosido): 0.156 m  [ref cinta +-0.05: 0.155, +-0.10: 0.245]
