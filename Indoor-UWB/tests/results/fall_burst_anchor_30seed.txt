@@ -1,0 +1,82 @@
+[SIMULADO EN EMULADOR] detector vigente, 30 semillas; PRE=primera alerta antes de t=20 s (no TP), POST=primera alerta >=20 s, NO_ALERT; lat solo de POST (t-20 s)
+baseline lab 6 anclas sin rafaga reproduce fall_current_30seed_stress.txt: OK (fall 0.71, slowfall 7.87)
+
+== (a) RAFAGA SORDA durante el descenso, perfil lab, 6 anclas ==
+fall     ini 19.8 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 0.67 p90 1.07 max 1.53 mean 0.77 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+fall     ini 19.8 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 5.88 p90 6.21 max 6.83 mean 5.99 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 19.8 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.37 p90 6.67 max 6.83 mean 6.46 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 19.8 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.88 p90 7.18 max 7.46 mean 6.94 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 19.8 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 7.88 p90 8.06 max 8.57 mean 7.93 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.0 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 0.67 p90 5.84 max 6.20 mean 1.57 | POST>5s 5 >10s 0 (+NO_ALERT: >5s 5 >10s 0) lenta 5
+fall     ini 20.0 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.07 p90 6.34 max 6.83 mean 6.15 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.0 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.58 p90 6.75 max 6.95 mean 6.62 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.0 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 7.07 p90 7.22 max 7.46 mean 7.11 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.0 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.07 p90 8.36 max 8.57 mean 8.12 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.3 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 0.84 p90 1.00 max 1.16 mean 0.88 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+fall     ini 20.3 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.37 p90 6.67 max 6.83 mean 6.46 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.3 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 6.88 p90 7.18 max 7.46 mean 6.94 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.3 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 7.36 p90 7.50 max 7.77 mean 7.39 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+fall     ini 20.3 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.37 p90 8.64 max 8.85 mean 8.44 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+slowfall ini 20.0 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 7.87 | POST>5s 28 >10s 1 (+NO_ALERT: >5s 28 >10s 1) lenta 28
+slowfall ini 20.0 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.08 | POST>5s 29 >10s 1 (+NO_ALERT: >5s 29 >10s 1) lenta 29
+slowfall ini 20.0 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.08 | POST>5s 29 >10s 1 (+NO_ALERT: >5s 29 >10s 1) lenta 29
+slowfall ini 20.0 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.26 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 20.0 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.29 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 21.0 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 7.87 | POST>5s 28 >10s 1 (+NO_ALERT: >5s 28 >10s 1) lenta 28
+slowfall ini 21.0 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.26 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 21.0 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.26 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 21.0 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.29 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 21.0 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 9.08 p90 9.39 max 11.07 mean 9.18 | POST>5s 30 >10s 1 (+NO_ALERT: >5s 30 >10s 1) lenta 30
+slowfall ini 22.0 b=0.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 7.87 | POST>5s 28 >10s 1 (+NO_ALERT: >5s 28 >10s 1) lenta 28
+slowfall ini 22.0 b=1.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.15 p90 8.45 max 11.07 mean 8.08 | POST>5s 29 >10s 1 (+NO_ALERT: >5s 29 >10s 1) lenta 29
+slowfall ini 22.0 b=1.5 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.57 p90 8.86 max 11.07 mean 8.47 | POST>5s 29 >10s 1 (+NO_ALERT: >5s 29 >10s 1) lenta 29
+slowfall ini 22.0 b=2.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 9.08 p90 9.39 max 11.07 mean 8.94 | POST>5s 29 >10s 1 (+NO_ALERT: >5s 29 >10s 1) lenta 29
+slowfall ini 22.0 b=3.0 s | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 10.06 p90 10.30 max 11.07 mean 9.89 | POST>5s 29 >10s 29 (+NO_ALERT: >5s 29 >10s 29) lenta 29
+
+FP bajo rafaga (ini 20.0), 30 semillas por escenario:
+lie      b=1.0 s | PRE  0 POST  1 NO_ALERT 29 (/30)
+lie      b=3.0 s | PRE  1 POST  0 NO_ALERT 29 (/30)
+pick     b=1.0 s | PRE  0 POST  0 NO_ALERT 30 (/30)
+pick     b=3.0 s | PRE  0 POST  0 NO_ALERT 30 (/30)
+sitfast  b=1.0 s | PRE  0 POST  0 NO_ALERT 30 (/30)
+sitfast  b=3.0 s | PRE  0 POST  0 NO_ALERT 30 (/30)
+
+== (b) ANCLA PERDIDA (5 de 6 activas), perfil lab ==
+ancla 0 perdida fall     | PRE  2 POST 28 NO_ALERT  0 (/30) | lat POST med 0.69 p90 0.93 max 5.87 mean 0.89 | POST>5s 1 >10s 0 (+NO_ALERT: >5s 1 >10s 0) lenta 0
+ancla 0 perdida slowfall | PRE  2 POST 28 NO_ALERT  0 (/30) | lat POST med 8.16 p90 8.48 max 10.40 mean 7.46 | POST>5s 24 >10s 2 (+NO_ALERT: >5s 24 >10s 2) lenta 24
+ancla 0 perdida FP lie 2/30 pick 0/30 sitfast 0/30
+ancla 1 perdida fall     | PRE  1 POST 29 NO_ALERT  0 (/30) | lat POST med 0.67 p90 0.97 max 1.08 mean 0.71 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 1 perdida slowfall | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.10 p90 8.33 max 8.69 mean 7.94 | POST>5s 29 >10s 0 (+NO_ALERT: >5s 29 >10s 0) lenta 29
+ancla 1 perdida FP lie 0/30 pick 0/30 sitfast 0/30
+ancla 2 perdida fall     | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 0.76 p90 0.98 max 19.84 mean 1.39 | POST>5s 1 >10s 1 (+NO_ALERT: >5s 1 >10s 1) lenta 1
+ancla 2 perdida slowfall | PRE  0 POST 29 NO_ALERT  1 (/30) | lat POST med 8.65 p90 13.91 max 23.76 mean 9.79 | POST>5s 25 >10s 11 (+NO_ALERT: >5s 26 >10s 12) lenta 25
+ancla 2 perdida FP lie 4/30 pick 0/30 sitfast 0/30
+ancla 3 perdida fall     | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 0.69 p90 1.00 max 1.15 mean 0.72 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 3 perdida slowfall | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.18 p90 10.27 max 18.31 mean 8.86 | POST>5s 30 >10s 4 (+NO_ALERT: >5s 30 >10s 4) lenta 30
+ancla 3 perdida FP lie 0/30 pick 0/30 sitfast 0/30
+ancla 4 perdida fall     | PRE  1 POST 29 NO_ALERT  0 (/30) | lat POST med 0.67 p90 0.95 max 1.07 mean 0.72 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 4 perdida slowfall | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.13 p90 8.53 max 12.70 mean 8.22 | POST>5s 29 >10s 2 (+NO_ALERT: >5s 29 >10s 2) lenta 29
+ancla 4 perdida FP lie 3/30 pick 0/30 sitfast 0/30
+ancla 5 perdida fall     | PRE  1 POST 29 NO_ALERT  0 (/30) | lat POST med 0.66 p90 0.96 max 1.09 mean 0.72 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 5 perdida slowfall | PRE  0 POST 30 NO_ALERT  0 (/30) | lat POST med 8.14 p90 8.37 max 8.67 mean 8.16 | POST>5s 30 >10s 0 (+NO_ALERT: >5s 30 >10s 0) lenta 30
+ancla 5 perdida FP lie 1/30 pick 0/30 sitfast 0/30
+
+== (b) ANCLA PERDIDA (5 de 6 activas), perfil s8 ==
+ancla 0 perdida fall     | PRE  7 POST 19 NO_ALERT  4 (/30) | lat POST med 0.71 p90 10.02 max 17.26 mean 2.84 | POST>5s 4 >10s 2 (+NO_ALERT: >5s 8 >10s 6) lenta 1
+ancla 0 perdida slowfall | PRE  4 POST 23 NO_ALERT  3 (/30) | lat POST med 8.05 p90 13.56 max 20.80 mean 7.56 | POST>5s 16 >10s 4 (+NO_ALERT: >5s 19 >10s 7) lenta 13
+ancla 0 perdida FP lie 12/30 pick 0/30 sitfast 1/30
+ancla 1 perdida fall     | PRE  3 POST 27 NO_ALERT  0 (/30) | lat POST med 0.71 p90 1.17 max 8.12 mean 1.27 | POST>5s 2 >10s 0 (+NO_ALERT: >5s 2 >10s 0) lenta 1
+ancla 1 perdida slowfall | PRE  1 POST 29 NO_ALERT  0 (/30) | lat POST med 8.02 p90 13.26 max 18.45 mean 9.35 | POST>5s 28 >10s 9 (+NO_ALERT: >5s 28 >10s 9) lenta 28
+ancla 1 perdida FP lie 8/30 pick 0/30 sitfast 0/30
+ancla 2 perdida fall     | PRE  5 POST 24 NO_ALERT  1 (/30) | lat POST med 0.76 p90 0.98 max 1.16 mean 0.75 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 1 >10s 1) lenta 0
+ancla 2 perdida slowfall | PRE  0 POST 23 NO_ALERT  7 (/30) | lat POST med 8.52 p90 18.17 max 20.86 mean 9.20 | POST>5s 14 >10s 10 (+NO_ALERT: >5s 21 >10s 17) lenta 13
+ancla 2 perdida FP lie 5/30 pick 0/30 sitfast 0/30
+ancla 3 perdida fall     | PRE  1 POST 29 NO_ALERT  0 (/30) | lat POST med 0.65 p90 0.81 max 1.10 mean 0.65 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 3 perdida slowfall | PRE  0 POST 22 NO_ALERT  8 (/30) | lat POST med 8.77 p90 16.13 max 20.03 mean 9.53 | POST>5s 17 >10s 9 (+NO_ALERT: >5s 25 >10s 17) lenta 16
+ancla 3 perdida FP lie 5/30 pick 0/30 sitfast 0/30
+ancla 4 perdida fall     | PRE  6 POST 24 NO_ALERT  0 (/30) | lat POST med 0.68 p90 0.76 max 1.21 mean 0.67 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 4 perdida slowfall | PRE  0 POST 25 NO_ALERT  5 (/30) | lat POST med 7.94 p90 15.37 max 22.74 mean 8.61 | POST>5s 14 >10s 11 (+NO_ALERT: >5s 19 >10s 16) lenta 14
+ancla 4 perdida FP lie 10/30 pick 0/30 sitfast 0/30
+ancla 5 perdida fall     | PRE  5 POST 25 NO_ALERT  0 (/30) | lat POST med 0.64 p90 0.81 max 1.06 mean 0.66 | POST>5s 0 >10s 0 (+NO_ALERT: >5s 0 >10s 0) lenta 0
+ancla 5 perdida slowfall | PRE  0 POST 23 NO_ALERT  7 (/30) | lat POST med 2.87 p90 15.13 max 22.21 mean 6.50 | POST>5s 11 >10s 6 (+NO_ALERT: >5s 18 >10s 13) lenta 8
+ancla 5 perdida FP lie 3/30 pick 0/30 sitfast 0/30
