@@ -15,6 +15,18 @@ g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.
 g++ -std=c++17 -Wall -Wextra -I mock test_tag.cpp -o /tmp/test_tag
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o /tmp/test_rtinfo
 g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o /tmp/test_lib_constants
+awk '/static bool deltaTs40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
+LIBCPP="$HOST/DW3000/src/DW3000.cpp"
+awk '/^int DW3000Class::ds_processRTInfo\(/,/^}/' "$LIBCPP" | sed 's/^int DW3000Class::ds_processRTInfo(/static int ds_real(/' > ds_real.inc
+[ -s ds_real.inc ] || { echo "ds_processRTInfo not found in lib"; exit 1; }
+g++ -std=c++17 -O2 -Wall -Wextra test_wrap_drift.cpp -o /tmp/test_wrap_drift
+# Mutation: flip the sign of the Da*Db term in a COPY; the test must fail
+MUT_DIR=$(mktemp -d)
+trap 'rm -rf "$MUT_DIR"' EXIT
+cp deltats40.inc test_wrap_drift.cpp "$MUT_DIR/"
+sed 's/- (long long)t_replyA \* t_replyB/+ (long long)t_replyA * t_replyB/' ds_real.inc > "$MUT_DIR/ds_real.inc"
+cmp -s ds_real.inc "$MUT_DIR/ds_real.inc" && { echo "mutation did not apply"; exit 1; }
+g++ -std=c++17 -O2 -w -I"$MUT_DIR" "$MUT_DIR/test_wrap_drift.cpp" -o /tmp/test_wrap_drift_mut
 # Full-sketch harness: the WHOLE uwb_tag.ino (tasks included) against mocks.
 TAG_FULL_INC="/home/sandbox/Arduino/libraries/ArduinoJson/src"
 if [ -f "${ARDUINOJSON_SRC:-$TAG_FULL_INC}/ArduinoJson.h" ]; then
@@ -35,6 +47,8 @@ echo "===== anchor ($ANCHOR_SKETCH) ====="; /tmp/test_anchor
 echo "===== tag helpers ====="; /tmp/test_tag
 echo "===== rtinfo formula (lib DW3000, APS013) ====="; /tmp/test_rtinfo
 echo "===== lib constants vs driver oficial Qorvo ====="; /tmp/test_lib_constants
+echo "===== cadena timestamps 40 bit + drift (simulado host) ====="; /tmp/test_wrap_drift
+if /tmp/test_wrap_drift_mut >/dev/null 2>&1; then echo "FAIL  mutacion de la formula NO detectada"; exit 1; else echo "PASS  mutacion (signo Da*Db) detectada: el test falla al romper la formula"; fi
 if [ "${RUN_TAG_FULL:-0}" = 1 ]; then echo "===== tag full sketch ====="; stdbuf -oL /tmp/test_tag_full | grep -E 'PASS|FAIL' || true; [ "${PIPESTATUS[0]}" -eq 0 ]; fi
 if [ "${RUN_JSON:-0}" = 1 ]; then echo "===== json sizes ====="; /tmp/test_json_sizes; fi
 echo "===== floor fix A/B ====="
