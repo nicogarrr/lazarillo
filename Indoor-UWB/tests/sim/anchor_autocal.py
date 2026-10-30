@@ -9,6 +9,7 @@ alineado Procrustes a la verdad -> RMSE de posicion de ancla -> propagacion
 al error del tag (WLSQ python mismo peso que firmware) vs anclas medidas a
 mano +-0.05 / +-0.10 m.
 """
+import os
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
@@ -504,6 +505,323 @@ def stitch_demo(seed=5, reps=50, witness_per_door=3, z_tape_sigma=0.0,
     return rmse_map, cep95_out, A_all
 
 
+# === LOTE 20: A/B calibracion por REFERENCIAS CONOCIDAS vs AUTOCAL (layout
+# actual), ruido 4col explicito, falta de 1 ancla, semilla holdout ===
+_TRACE_4COL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "host", "emu", "traces",
+                                "link_noise_bias_diag_x1_4col.txt")
+
+def load_trace_4col(path=_TRACE_4COL_PATH):
+    """Trace 4col por ancla [ajuste de laboratorio, lote z10 / #137]:
+    (p_outlier, sigma_outlier_m, p_cero, frac_pos). Fail-closed."""
+    rows = []
+    try:
+        f = open(path)
+    except OSError as e:
+        raise RuntimeError(f"trace 4col no accesible: {path}: {e}") from e
+    with f:
+        for ln, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            try:
+                vals = tuple(float(v) for v in line.split())
+            except ValueError as e:
+                raise ValueError(f"trace 4col: fila {ln} no numerica: "
+                                 f"{line!r}") from e
+            if len(vals) != 4:
+                raise ValueError(f"trace 4col: fila {ln} con {len(vals)} "
+                                 f"columnas (esperaba 4): {line!r}")
+            if not all(np.isfinite(vals)):
+                raise ValueError(f"trace 4col: fila {ln} no finita: {line!r}")
+            if not (0 <= vals[0] <= 1 and 0 <= vals[2] <= 1 and 0 <= vals[3] <= 1 and 0 <= vals[1] <= 10):
+                raise ValueError(f"trace 4col: fila {ln} fuera de rango")
+            rows.append(vals)
+    if len(rows) != 6:
+        raise ValueError(f"trace 4col: {len(rows)} filas (esperaba 6)")
+    if not rows:
+        raise ValueError(f"trace 4col vacio: {path}")
+    return rows
+
+TRACE_4COL_X1 = load_trace_4col()
+
+def range_4col(rng, d, i, j=None, core_sigma=SIGMA, trace=TRACE_4COL_X1,
+               bias=None):
+    """Una medicion con ruido 4col explicito por ancla; None = drop (p_cero).
+
+    i, j son los IDs ORIGINALES de ancla (el perfil NO se reindexa al
+    eliminar anclas). Enlace tag<->ancla: perfil de la ancla i. Enlace
+    ancla<->ancla: media de una extraccion por extremo [aproximacion
+    declarada: el residual DS-TWR del par se reparte entre ambos].
+    Signo de outlier positivo con frac_pos (NLOS: camino reflejado mas
+    largo, lote z2). bias (opcional, indexado por ID original): retardo
+    de antena por ancla en metros; entra como bias[k] en cada enlace de
+    la ancla k (par ancla-ancla: media de ambos, misma aproximacion)."""
+    def one(k):
+        p_out, s_out, p_zero, fpos = trace[k]
+        if rng.random() < p_zero:
+            return None
+        e = rng.normal(0, core_sigma)
+        if bias is not None:
+            e += bias[k]
+        if rng.random() < p_out:
+            mag = (0.5 + rng.random()) * s_out
+            e += mag if rng.random() < fpos else -mag
+        return e
+    ei = one(i)
+    if ei is None:
+        return None
+    if j is None:
+        return d + ei
+    ej = one(j)
+    if ej is None:
+        return None
+    return d + (ei + ej) / 2.0
+
+def pair_dists_4col(A, reps=50, seed=1, ids=None, trace=TRACE_4COL_X1,
+                    bias=None):
+    """pair_dists con ruido 4col explicito. ids = IDs originales de las
+    filas de A (por defecto 0..n-1); conservar al eliminar anclas.
+    bias: retardos de antena por ID original (m)."""
+    rng = np.random.default_rng(seed); n = len(A)
+    if ids is None:
+        ids = list(range(n))
+    if len(ids) != n:
+        raise ValueError(f"ids ({len(ids)}) no casan con filas de A ({n})")
+    A = np.array(A, float); D = np.zeros((n, n)); M = np.zeros((n, n), bool)
+    W = np.ones((n, n))
+    for i in range(n):
+        for j in range(i + 1, n):
+            d = np.linalg.norm(A[i] - A[j])
+            vals = []
+            for _ in range(reps):
+                m = range_4col(rng, d, ids[i], ids[j], trace=trace, bias=bias)
+                if m is not None:
+                    vals.append(m)
+            if not vals:
+                continue
+            D[i, j] = D[j, i] = float(np.mean(vals)); M[i, j] = M[j, i] = True
+    return D, M, W
+
+def room_autocal_2d_4col(A_room, reps=50, seed=1, z_known=None, ids=None,
+                         bias=None):
+    """Brazo B (layout actual): room_autocal_2d pero con ruido 4col.
+    SIN estimacion de bias: si se inyecta bias, degrada la forma."""
+    A = np.array(A_room, float); n = len(A)
+    z_use = np.asarray(z_known, float) if z_known is not None else A[:, 2]
+    D, M, W = pair_dists_4col(A, reps=reps, seed=seed, ids=ids, bias=bias)
+    dz = z_use[:, None] - z_use[None, :]
+    Dxy = np.sqrt(np.clip(D**2 - dz**2, 0, None))
+    P2 = mds_init(Dxy, M, dim=2)
+    pairs = [(i, j) for i in range(n) for j in range(i + 1, n) if M[i, j]]
+    def resid(x):
+        P = x.reshape(n, 2)
+        r = [np.linalg.norm(P[i] - P[j]) - Dxy[i, j] for i, j in pairs]
+        r += [10.0*P[0, 0], 10.0*P[0, 1], 10.0*P[1, 1]]
+        return np.array(r)
+    sol = least_squares(resid, P2.ravel(), loss='huber', f_scale=0.05,
+                        method='trf', max_nfev=4000)
+    return np.column_stack([sol.x.reshape(n, 2), z_use])
+
+def refcal_known(A, K=6, reps=50, seed=1, dead=None, z_tag=1.2,
+                 estimate_bias=True, sigma_ref=0.05, bias=None):
+    """Brazo A: calibracion por REFERENCIAS CONOCIDAS.
+
+    El instalador replantea K puntos: el tag pisa el punto fisico y el
+    instalador declara su (x,y) medida a cinta (ruido sigma_ref entre el
+    punto fisico y lo declarado; z=z_tag conocida). El sistema resuelve (x,y) de las anclas vivas
+    (+bias por ancla opcional) por LS robusto; z de ancla EXACTA supuesta
+    (no se modela la cinta en z; afecta igual a ambos brazos).
+    Marco ABSOLUTO (los puntos estan en el marco de la casa).
+    bias (opcional): retardos de antena por ID original inyectados en la
+    generacion; con estimate_bias=True se estiman (gauge: media ~0).
+    Devuelve (A_est completa con las muertas intactas, n_rangings,
+    bias_est por ID)."""
+    A = np.array(A, float); n = len(A)
+    alive = [i for i in range(n) if i != dead]
+    rng = np.random.default_rng(seed)
+    xs = np.linspace(A[:, 0].min() + 0.8, A[:, 0].max() - 0.8, 3)
+    ys = np.linspace(A[:, 1].min() + 0.8, A[:, 1].max() - 0.8, 3)
+    # replanteo a cinta: el punto FISICO donde pisa el tag (refs_true) y
+    # la coordenada que el instalador DECLARA haber medido (refs_declared
+    # = true + ruido de cinta) NO coinciden. El ranging se genera contra
+    # el punto fisico y el ajuste usa la coordenada declarada: el error
+    # de replanteo entra en la solucion, no se cancela.
+    refs_true = [np.array([x, y, z_tag]) for y in ys for x in xs][:K]
+    refs_declared = [p + np.array([rng.normal(0, sigma_ref),
+                                   rng.normal(0, sigma_ref), 0.0])
+                     for p in refs_true]
+    meas = {}; n_rng = 0
+    for ri, p in enumerate(refs_true):
+        for i in alive:
+            d = np.linalg.norm(A[i] - p)
+            vals = []
+            for _ in range(reps):
+                n_rng += 1
+                m = range_4col(rng, d, i, bias=bias)
+                if m is not None:
+                    vals.append(m)
+            if vals:
+                meas[(ri, i)] = float(np.mean(vals))
+    def resid(x):
+        P = x[:2*len(alive)].reshape(-1, 2)
+        off = 2*len(alive)
+        r = []
+        for (ri, i), dm in meas.items():
+            k = alive.index(i)
+            pi = np.array([P[k, 0], P[k, 1], A[i, 2]])
+            pred = np.linalg.norm(pi - refs_declared[ri]) + (x[off + k] if estimate_bias else 0.0)
+            r.append(pred - dm)
+        if estimate_bias:
+            r.append(0.1 * float(np.mean(x[off:])))  # gauge: bias medio ~0
+        return np.array(r)
+    x0 = np.concatenate([A[alive, :2].ravel() + rng.normal(0, 0.3, 2*len(alive)),
+                         np.zeros(len(alive))])
+    sol = least_squares(resid, x0, loss='huber', f_scale=0.05,
+                        method='trf', max_nfev=6000)
+    out = A.copy()
+    P = sol.x[:2*len(alive)].reshape(-1, 2)
+    for k, i in enumerate(alive):
+        out[i, :2] = P[k]
+    bias_est = {i: float(sol.x[2*len(alive) + k])
+                for k, i in enumerate(alive)} if estimate_bias else {}
+    return out, n_rng, bias_est
+
+def _orient2d(a, b, c):
+    """Orientacion (2*area con signo) del triangulo a,b,c en 2D."""
+    return float((b[0] - a[0]) * (c[1] - a[1])
+                 - (b[1] - a[1]) * (c[0] - a[0]))
+
+def frame_from_declared_refs(P_local, A_true, rows=(0, 1, 2), sigma_ref=0.05,
+                             rng=None):
+    """Brazo B al marco de la casa via 3 ANCLAS DECLARADAS a cinta.
+
+    El instalador declara las (x,y) de 3 anclas no colineales: origen,
+    direccion y LADO de la habitacion (ruido de cinta sigma_ref por
+    coordenada). La quiralidad la fija la orientacion del triangulo
+    DECLARADO, nunca la verdad: si el mapa local sale con la orientacion
+    opuesta a la declarada, se refleja (desplegable: el instalador ve de
+    que lado queda la habitacion). Ajuste Kabsch restringido a rotacion
+    propia + traslacion (escala fija 1: el autocal ya mide en metros) de
+    los 3 pares declarados, aplicado a todas las anclas.
+    A_true solo SORTEA la declaracion ruidosa (el instalador mide la
+    realidad con cinta) y sirve para evaluar; no entra en el ajuste.
+    Devuelve A_est en marco casa."""
+    rng = rng or np.random.default_rng(0)
+    A_true = np.asarray(A_true, float)
+    rows = list(rows)
+    if len(rows) != 3:
+        raise ValueError("la referencia declarada exige 3 anclas")
+    P = np.asarray(P_local, float)[:, :2].copy()
+    D = A_true[rows, :2] + rng.normal(0.0, sigma_ref, (3, 2))
+    o_loc = _orient2d(P[rows[0]], P[rows[1]], P[rows[2]])
+    o_dec = _orient2d(D[0], D[1], D[2])
+    if abs(o_loc) < 1e-9 or abs(o_dec) < 1e-9:
+        raise ValueError("anclas declaradas colineales: no fijan quiralidad")
+    if o_loc * o_dec < 0:
+        P[:, 1] *= -1  # el LADO declarado manda (sin mirar la verdad)
+    Ql = P[rows]
+    pc = Ql.mean(axis=0); dc = D.mean(axis=0)
+    U, _, Vt = np.linalg.svd((Ql - pc).T @ (D - dc))
+    R = Vt.T @ U.T
+    if np.linalg.det(R) < 0:  # Kabsch restringido a rotacion propia
+        U[:, -1] *= -1
+        R = Vt.T @ U.T
+    W = P @ R.T + (dc - pc @ R.T)
+    return np.column_stack([W, A_true[:, 2]])
+
+BIAS6_HIP = np.array([0.12, -0.09, 0.15, -0.06, 0.08, -0.11])
+# retardos de antena por ancla [HIPOTETICOS, NO VERIFICADOS en hardware:
+# magnitudes ~ decimetro, plausibles para DW3000 sin calibrar]
+
+def bias_case_demo(seed=777, reps=50, sigma_ref=0.05, bias=BIAS6_HIP):
+    """Caso con BIAS DE ANCLA conocido no-cero (retardos de antena).
+
+    range_4col baseline NO inyecta retardos: este caso los anade para
+    comparar brazos cuando existen. A los estima (estimate_bias=True,
+    gauge media ~0); B no los modela y su forma degrada. Devuelve
+    (rmse_bias_A, forma_A, marco_A, cep_A, forma_B, marco_B, cep_B)."""
+    A = np.array(ROOM6, float)
+    print(f"\n=== CASO BIAS DE ANCLA no-cero (seed {seed}, reps={reps}, "
+          f"bias hipotetico {np.max(np.abs(bias)):.2f} m pico) ===")
+    A_ref, n_rng, b_est = refcal_known(A, K=6, reps=reps, seed=seed,
+                                       sigma_ref=sigma_ref, bias=bias)
+    b_true = {i: float(bias[i] - bias.mean()) for i in range(len(A))}
+    rmse_b = float(np.sqrt(np.mean([(b_est[i] - b_true[i])**2
+                                    for i in b_est])))
+    _, e_f = procrustes_rmse(A_ref, A)
+    f_A = float(np.sqrt((e_f**2).mean()))
+    m_A = float(np.sqrt((np.linalg.norm(A_ref[:, :2] - A[:, :2],
+                                        axis=1)**2).mean()))
+    # Geometria-only: rangos tag nuevos sin bias; no end-to-end con retardos.
+    cep_A = tag_error(A, A_ref, seed=seed + 1)
+    A_auto = room_autocal_2d_4col(A, reps=reps, seed=seed, bias=bias)
+    _, e_b = procrustes_rmse(A_auto, A)
+    f_B = float(np.sqrt((e_b**2).mean()))
+    rng_fr = np.random.default_rng(seed + 2)
+    A_auto_w = frame_from_declared_refs(A_auto, A, rows=(0, 1, 2),
+                                        sigma_ref=sigma_ref, rng=rng_fr)
+    m_B = float(np.sqrt((np.linalg.norm(A_auto_w[:, :2] - A[:, :2],
+                                        axis=1)**2).mean()))
+    cep_B = tag_error(A, A_auto_w, seed=seed + 1)
+    print(f"  A (estima bias): bias RMSE {rmse_b:.3f} m | forma {f_A:.3f} "
+          f"| marco {m_A:.3f} | CEP95 {cep_A:.3f}")
+    print(f"  B (sin modelo de bias):  forma {f_B:.3f} | marco {m_B:.3f} "
+          f"| CEP95 mapa-only {cep_B:.3f}  <- degrada: el bias contamina sus "
+          f"distancias ancla-ancla")
+    return rmse_b, f_A, m_A, cep_A, f_B, m_B, cep_B
+
+def refcal_ab_demo(seed=777, reps=50, dead=None, sigma_ref=0.05):
+    """A/B con SEMILLA HOLDOUT: protocolo fijado con seeds 5/11.
+
+    Metricas SEPARADAS (comparables): error de FORMA (Procrustes) para
+    ambos brazos y error de MARCO: A es absoluto por construccion y su
+    replanteo entra con ruido (punto fisico vs declarado); B usa 3 anclas
+    declaradas a cinta CON su ruido (sigma_ref), su coste (6 coordenadas)
+    y la quiralidad fijada por el LADO declarado, no por la verdad.
+    Condiciones: ruido 4col x1 explicito (trace real de
+    #137); falta de 1 ancla conservando IDs originales (dead).
+    LIMITES: nivel habitacion (ROOM6); NO se transfieren cifras a la casa;
+    gates sin tocar; 4col x1 es ajuste de laboratorio, no de casa; z de
+    ancla EXACTA supuesta en ambos brazos (sin ruido de cinta en z)."""
+    A = np.array(ROOM6, float)
+    n = len(A)
+    alive = [i for i in range(n) if i != dead]
+    A_al = A[alive]
+    tag_cond = "" if dead is None else f", FALTA ancla {dead} (IDs conservados)"
+    print(f"\n=== A/B REF-CAL vs AUTOCAL (seed {seed}, reps={reps}, "
+          f"ruido 4col x1 real{tag_cond}) ===")
+    # brazo A: referencias conocidas (con ruido de replanteo sigma_ref)
+    A_ref, n_rng, _ = refcal_known(A, K=6, reps=reps, seed=seed, dead=dead,
+                                   sigma_ref=sigma_ref)
+    _, e_ref_f = procrustes_rmse(A_ref[alive], A_al)
+    rmse_ref_f = float(np.sqrt((e_ref_f**2).mean()))
+    rmse_ref_m = float(np.sqrt((np.linalg.norm(
+        A_ref[alive, :2] - A_al[:, :2], axis=1)**2).mean()))
+    cep_ref = tag_error(A_al, A_ref[alive], seed=seed + 1)
+    # brazo B: autocal actual con ruido 4col (IDs originales)
+    A_auto = room_autocal_2d_4col(A_al, reps=reps, seed=seed, ids=alive)
+    _, e_auto_f = procrustes_rmse(A_auto, A_al)
+    rmse_auto_f = float(np.sqrt((e_auto_f**2).mean()))
+    rng_fr = np.random.default_rng(seed + 2)
+    A_auto_w = frame_from_declared_refs(A_auto, A_al, rows=(0, 1, 2),
+                                        sigma_ref=sigma_ref, rng=rng_fr)
+    rmse_auto_m = float(np.sqrt((np.linalg.norm(
+        A_auto_w[:, :2] - A_al[:, :2], axis=1)**2).mean()))
+    cep_auto = tag_error(A_al, A_auto_w, seed=seed + 1)
+    n_pairs = len(alive) * (len(alive) - 1) // 2
+    print(f"  brazo A (K=6 refs a cinta): forma {rmse_ref_f:.3f} m | "
+          f"marco (absoluto) {rmse_ref_m:.3f} m | tag CEP95 {cep_ref:.3f} m | "
+          f"coste: 6 replanteos + {n_rng} rangings + {len(alive)} z (EXACTA supuesta)")
+    print(f"  brazo B (autocal actual):   forma {rmse_auto_f:.3f} m | "
+          f"marco (ref declarada) {rmse_auto_m:.3f} m | tag CEP95 "
+          f"{cep_auto:.3f} m | coste: {n_pairs*reps} rangings + "
+          f"{len(alive)} z (EXACTA supuesta) + 3 anclas declaradas a "
+          f"cinta (6 coord)")
+    return (rmse_ref_f, rmse_ref_m, cep_ref,
+            rmse_auto_f, rmse_auto_m, cep_auto)
+
+
 if __name__ == "__main__":
     if RUN_SCENARIO:
         run_scenario("HABITACION 6 anclas (sketch)", ROOM6)
@@ -522,3 +840,8 @@ if __name__ == "__main__":
         # lote 19b: estres con deriva lenta hipotetica (NO VERIFICADA en CSV)
         stitch_demo(seed=5, slow_wander=0.2, meas_T=0.3)
         stitch_demo(seed=5, slow_wander=0.2, meas_T=2.0)
+        # lote 20: A/B ref-cal vs autocal con ruido 4col x1, semilla holdout
+        for s in (777, 888):
+            refcal_ab_demo(seed=s)
+            refcal_ab_demo(seed=s, dead=2)
+            bias_case_demo(seed=s)
