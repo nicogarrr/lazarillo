@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <vector>
 #include <array>
+#include <stdexcept>
 
 namespace anchormat {
 
@@ -25,10 +26,13 @@ static constexpr double UNKNOWN = -1.0;  // distancia aun no observada
 // extremos y los demas nodos: la misma medicion puede llegar repetida).
 class Book {
 public:
-    explicit Book(int n) : n_(n), d_(n * n, UNKNOWN), w_(n * n, 0.0) {}
+    explicit Book(int n) : n_(n) {
+        if(n<2 || n>64) throw std::invalid_argument("anchor count must be2..64");
+        d_.assign(n*n,UNKNOWN);w_.assign(n*n,0.0);
+    }
     int n() const { return n_; }
     void observe(int i, int j, double dist, double quality = 1.0) {
-        if (i == j || i < 0 || j < 0 || i >= n_ || j >= n_ || !(dist > 0)) return;
+        if (i == j || i < 0 || j < 0 || i >= n_ || j >= n_ || !(dist > 0) || !std::isfinite(dist) || !std::isfinite(quality) || quality<=0 || quality>1) return;
         double& d = d_[i * n_ + j];
         double& w = w_[i * n_ + j];
         // alpha 0.3 [SUPUESTO]: histéresis frente a ruido, afinable con datos.

@@ -1,8 +1,9 @@
 # anchor-matrix: matriz de distancias ancla-ancla y autocalibracion
 
-Modulo propio de Lazarillo: cada ancla escucha los intercambios de ranging
-ajenos y el sistema acaba con la **matriz de distancias completa entre
-anclas**, de la que se estiman sus posiciones sin medir a mano
+Modulo propio de Lazarillo: el algoritmo host recibe observaciones entre anclas y construye una
+matriz de distancias. NO existe aún protocolo radio implementado para que
+cada ancla escuche intercambios ajenos. La reconstrucción tiene libertad de
+rotación/traslación/reflexión y necesita marco/controles independientes
 (autocalibracion, una de las metas de Nico del 29-oct).
 
 ## Procedencia y licencia
