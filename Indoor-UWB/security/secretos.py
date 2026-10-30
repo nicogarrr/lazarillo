@@ -16,6 +16,7 @@ import stat
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if REPO_ROOT.name == "Indoor-UWB": REPO_ROOT = REPO_ROOT.parent
 ALLOW_FILE = ".lazarillo-secrets-allow"
 
 
