@@ -11,8 +11,7 @@ no claimed new measurement or clinical use. README/upstream attribution retained
 Not integrated into live alarm or linked to DW3000 firmware.
 
 Measurement scripts refer to Zenodo20359063, CC-BY-4.0, not bundled recordings.
-See scripts/medicion/RESULTADOS.md for original data description. Data attribution
-completion pending source verification. Do not redistribute data without it.
+See scripts/medicion/RESULTADOS.md for original data description. Full author/DOI/license and analysis changes: DATASETS.md.
 
 DW3000 GPLv3 driver stays in UWB firmware. CSI remains a separate binary/host
 process, communicating data via explicit IPC. This is not a license change.
