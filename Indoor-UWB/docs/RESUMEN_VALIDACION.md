@@ -1,4 +1,49 @@
-# Resumen de validación (lotes 9-26) — qué está medido, qué es sim y qué es leído
+# Estado de validación y archivo de resultados
+
+## Estado actual: main f4026fc, 2026-10-30
+
+No hay hardware nuevo ni validación clínica. El banco host ejecuta código del
+firmware con mocks; el emulador usa un canal simulado. Compilar ESP32 no
+verifica radio, SPI, coexistencia WiFi ni comportamiento temporal en placa.
+GitHub CI se informa por separado del banco local. La UI sigue en PR118
+pendiente de aprobación, fuera de main.
+
+Fuentes actuales dentro del repositorio:
+
+| Tema | Evidencia vigente | Límite |
+|---|---|---|
+| Banco local | host, web y run_all en cada head integrado hasta137 | No equivale a hardware o CI remota verde |
+| Caídas, 30 semillas | `tests/results/fall_current_30seed_stress.txt` | Laboratorio calibrado y perfil S8 hipotético, no vivienda medida |
+| Caída lenta S8 |25/30 detectadas, p90 condicional19.31s y máximo23.31s |5 misses; no porcentaje de cobertura real |
+| Caída rápida S8 |30/30, mediana0.69s, máximo13.95s | No resumir toda la distribución como latencia menor de1s |
+| Cadencia | `tests/results/fall_vs_ntags*.txt` | Un tag a periodo N*slot, no prueba capacidad multitag o slot16ms |
+| Colisiones | `tests/results/crosstalk_collision_corrected.txt` y `emulador_multitag.txt` | Airtime corregido; offsets pueden causar starvation. No recomendación de despliegue |
+| Sesgo online | `tests/results/bias_online_diag*.txt` | LS batch no es online; EWMA puede perjudicar estático; proxy z no es precisión corregida |
+| Holdout | `tests/results/holdout_validation.txt`, `holdout_replay_validation.txt`, `holdout_burst_validation.txt` | Brechas por métrica; replay condicionado a trayectoria del test; filtros históricos desconocidos |
+| CSI | Tests de amplitud/banda y `ruview-lite/README.md` | Resultados sintéticos; no sustituyen presencia publicada ni justifican suprimir alarmas |
+| Entrega CSI lite | `ruview-lite/README.md` | cJSON1.7.19 permite config_recovery; faltan snapshot y workflow propios. Suite completa no verde |
+| Capturas futuras | `docs/PROTOCOLO_CAPTURAS.md` | Protocolo/verificador de formato, no captura realizada ni prueba de exactitud |
+
+La fidelidad global no está medida como95%. El error relativo de desviación
+estándar en el holdout no condicionado fue0.47/0.61 frente a0.10/0.19 de la
+comparación real-real en ese informe. Son métricas específicas, no un índice
+global de realismo. Ver `FIDELIDAD_TUNEL.md`.
+
+Los perfiles de ruido NO son intercambiables. El trace antiguo de3 columnas
+asume signos positivos; el x1 de4 columnas de137 incluye `frac_pos` ajustada.
+El x10 de ese diagnóstico fuerza todos los signos positivos además de
+multiplicar probabilidad. S8 es un supuesto de estrés. Cambiar de perfil exige
+rerun y nueva etiqueta, no reinterpretar un informe anterior.
+
+## Archivo histórico, no estado actual ni recomendaciones de despliegue
+
+Lo siguiente conserva resultados de lotes anteriores para trazabilidad.
+Las cifras no reejecutadas después de cambios de airtime/filtros/canal no
+son evidencia vigente. Los apartados de repos, datasets, precios, versiones,
+licencias y normas son apuntes de investigación fechados, no verificación
+actual. No usar los veredictos históricos para compras o despliegues.
+
+### Resumen histórico de lotes9-26
 
 Documento único para el TFG. Etiquetas:
 **[medido emu]** = emulador full-stack con el firmware real de tag y anclas (canal simulado calibrado con CSVs reales de Nico).
@@ -35,9 +80,9 @@ Ciclo = N_tags × slot. Firmware actual: slot 33 ms, NUM_TAGS=2.
 
 | Caso | Config | Hz/tag | CEP95 sprint | Veredicto |
 |---|---|---|---|---|
-| Casa-mayores | 5 tags, 33 ms | 6.1 Hz | 1.93 m (solo en sprints; casa no hay sprints) | BASTA tal cual |
-| Deporte 1 equipo | 4-6 tags, 16 ms | 10.4-15.6 Hz | 0.82-1.17 m | RECOMENDADO (slot 16 ms + NUM_TAGS=6) |
-| Deporte mínimo | 4-6 tags, 33 ms | 5.1-7.6 Hz | 1.57-2.30 m | usable MVP |
+| Casa-mayores | 5 tags, 33 ms | 6.1 Hz | 1.93 m (solo en sprints; casa no hay sprints) | Retirado: no establece idoneidad para mayores |
+| Deporte 1 equipo | 4-6 tags, 16 ms | 10.4-15.6 Hz | 0.82-1.17 m | Retirado: capacidad de slot16ms no validada |
+| Deporte mínimo | 4-6 tags, 33 ms | 5.1-7.6 Hz | 1.57-2.30 m | Sin recomendación vigente |
 | 10+ tags, 33 ms | 3.3 Hz | 3.7-4.7 m | inservible en sprints |
 | Slot 8 ms | 20-31 Hz | 0.48-0.82 m | aire 75% ocupado: justo en HW real [hipótesis despliegue] |
 
@@ -65,7 +110,7 @@ Detector UWB (vz<-0.65 m/s + z_post<0.35 m + quietud xy 3 s; lote 36), firmware 
 - Caída: TP 6/6, latencia 0.71 s (límite: suavizado Kalman de z).
 - Caída lenta (arrastre/desmayo, vz max -0.24 m/s): regla lenta z<0.35 m sostenido ≥5 s + quietud xy → TP 6/6, latencia 8.2 s (margen: tumbarse en sofá aguanta máx 3.1 s bajo 0.35 m). **FP conocido [medido emu]: dormir en suelo/colchón bajo da firma idéntica (6/6 FP) y el CSI no lo salva (respira) → la regla lenta requiere zonas inhibidas o alarma suave con escalado.**
 - Confusores humanos (sentarse rápido, agacharse, tumbarse): 0/18 FP.
-- Tag soltado: 6/6 FP ← único punto ciego.
+- Tag soltado: 6/6 FP ← punto ciego adicional a dormir en el suelo y otros límites.
 Fusión: CSI confirma respiración en la habitación que UWB indica (SIM: 20/20 persona en suelo, 0/20 habitación vacía → FP tag-soltado 6/6 → 0/6). **Con datos reales (lote 43/46, CSI-Bench): la confirmación acierta vacía 66-78% / persona 66-84% (rango por ventana/semilla/submuestra) → usar como priorizador, NUNCA para suprimir alarmas.**
 Alarma rápida UWB (~1 s), confirmación definitiva CSI: ventana medida suficiente ~200 paquetes (≤30 s es cota conservadora) [medido real lote 37]. Pendiente: presencia-CSI-en-suelo con datos reales.
 
