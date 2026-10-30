@@ -1,7 +1,8 @@
 #!/bin/sh
 
 #VERBOSE=x
-set -eu"$VERBOSE"
+set -eu
+VERBOSE=${VERBOSE:-}
 
 BUILD_DIR=./build
 

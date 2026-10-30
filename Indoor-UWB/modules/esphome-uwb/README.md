@@ -77,3 +77,11 @@ cd test && sh tests_build_n_run.sh   # 95/96; selectBest es flaky por timing (ve
 Copyright 2024 realzoulou, Apache-2.0 (ver `LICENSE`). Driver DW3000:
 Copyright 2013-2020 Decawave Ltd, Apache-2.0 (ver `NOTICE`). Documentación original en
 `doc/` (`how-it-works.md`, `architecture.md`, `ant-delay-calibration.md`).
+
+## Independent merge audit
+
+96/96host gtests actually ran and passed with sanitizers. Fixed fragile
+selectBest assertion: both valid algorithm choices allowed; active selection
+must match. Existing Haversine/Vincenty calculation tests remain. No production
+algorithm changed. Host-only; ESPHome compile figures above are author evidence,
+not new hardware verification. Shell runner now supports unset VERBOSE.

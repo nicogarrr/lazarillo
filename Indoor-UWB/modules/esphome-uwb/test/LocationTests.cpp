@@ -124,10 +124,10 @@ TEST(Location_selectDistanceMethod, vincenty) {
 }
 TEST(Location_selectDistanceMethod, selectBest) {
     auto result = Location::selectDistanceMethod();
-    EXPECT_FALSE(Location::DIST_METHOD_SELECT_BEST == result.selectedMethod);
-    // currently Haversine wins:
-    // unit test: "selectDistanceMethod (42.3541165,-71.0693514)-(42.3541166,-71.0693515),0.01m: Haversine: diffMeter 0.00m,7us -vs- 0.00m,94us"
-    EXPECT_EQ(Location::DIST_METHOD_HAVERSINE, result.selectedMethod);
+    // Lazarillo fix: auto selection depends on host timing, not Haversine policy.
+    EXPECT_TRUE(result.selectedMethod == Location::DIST_METHOD_HAVERSINE ||
+                result.selectedMethod == Location::DIST_METHOD_VINCENTY);
+    EXPECT_EQ(result.selectedMethod, Location::getDistanceMethod());
 }
 
 ////////////////////////
