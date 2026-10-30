@@ -18,6 +18,7 @@ import json
 import argparse
 import signal
 import sys
+import math
 from threading import Lock
 
 # ===== OPTIMIZED CONFIGURATIONS =====
@@ -53,7 +54,9 @@ class UWBDataCollector:
             "anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp,"
             "sigma_x,sigma_y,sigma_z,fix_valid,fix_age_ms,z_clamped,seq,utc_s,"
             "anchor_1_rssi,anchor_2_rssi,anchor_3_rssi,anchor_4_rssi,anchor_5_rssi,anchor_6_rssi,"
-            "anchor_1_fp,anchor_2_fp,anchor_3_fp,anchor_4_fp,anchor_5_fp,anchor_6_fp")
+            "anchor_1_fp,anchor_2_fp,anchor_3_fp,anchor_4_fp,anchor_5_fp,anchor_6_fp,"
+            "boot_id,utc_ms,"
+            "anchor_1_nlos,anchor_2_nlos,anchor_3_nlos,anchor_4_nlos,anchor_5_nlos,anchor_6_nlos")
         
         # File handles
         self.ranging_handle = None
@@ -75,8 +78,18 @@ class UWBDataCollector:
             'last_timestamp': None,
             'start_time': time.time(),
             'anchor_stats': {str(i): {'total': 0, 'responses': 0, 'rssi_sum': 0} for i in [1, 2, 3, 4, 5, 6]},
-            'session_id': timestamp
+            'session_id': timestamp,
+            # Contrato MQTT: perdidas / reinicios / datos no validos (antes invisibles)
+            'positions_valid': 0,     # payload valido (incluye stale)
+            'stale_fixes': 0,         # fix_valid == False (posicion retenida, no medida)
+            'z_clamped': 0,
+            'invalid_payloads': 0,    # JSON roto o posicion no finita/nula: NO se escribe fila
+            'lost_msgs': 0,           # huecos de seq dentro del mismo boot_id
+            'dup_or_reordered': 0,    # seq <= ultimo visto en el mismo boot_id
+            'delayed_old_boot': 0,    # mensaje retrasado de un boot_id ya retirado (sin cambio de estado)
+            'reboots': 0,             # cambios de boot_id por tag
         }
+        self._seq_state = {}  # tag_id -> {boot, seq, retired[]}
         
         # MQTT client (API v2)
         client_id = f"uwb-collector-{timestamp}-{os.getpid()}"
@@ -233,85 +246,160 @@ class UWBDataCollector:
         except Exception as e:
             print(f"Error ranging data: {e}")
 
+    # ---- validacion estructural (ANTES de tocar estadisticas o escribir) ----
+    @staticmethod
+    def _is_num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    @staticmethod
+    def _is_u32(v):
+        return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2**32
+
+    def _validate_position(self, data):
+        """Devuelve dict normalizado o None si el payload es estructuralmente invalido.
+        Campos opcionales: ausentes OK; presentes con tipo erroneo (incl. null donde no
+        se admite) -> invalido. No muta nada."""
+        isnum, isu32 = self._is_num, self._is_u32
+        if not isinstance(data, dict) or not isinstance(data.get('position'), dict):
+            return None
+        pos = data['position']
+        vals = [pos.get(k) for k in ('x', 'y', 'z')]
+        if not all(isnum(v) for v in vals):
+            return None
+        tag_id = data.get('tag_id', 0)
+        if not isinstance(tag_id, int) or isinstance(tag_id, bool):
+            return None
+        out = {'tag_id': tag_id, 'x': float(vals[0]), 'y': float(vals[1]), 'z': float(vals[2])}
+        for k in ('fix_valid', 'z_clamped'):
+            if k in data:
+                if not isinstance(data[k], bool):
+                    return None
+                out[k] = data[k]
+        for k in ('seq', 'boot_id'):
+            if k in data:
+                if not isu32(data[k]):
+                    return None
+                out[k] = data[k]
+        for k in ('timestamp_ms', 'utc_ms'):
+            if k in data and not (isnum(data[k]) and data[k] >= 0):
+                return None
+        for k in ('utc_s', 'fix_age_ms'):   # null legitimo
+            if k in data and data[k] is not None and not (isnum(data[k]) and data[k] >= 0):
+                return None
+        if 'sigma_m' in data:
+            sg = data['sigma_m']
+            if not isinstance(sg, list) or len(sg) > 3 or not all(v is None or isnum(v) for v in sg):
+                return None
+        for k in ('anchor_distances', 'anchor_rssi', 'anchor_fp', 'anchor_nlos'):
+            if k in data:
+                d = data[k]
+                if not isinstance(d, dict):
+                    return None
+                for kk, vv in d.items():
+                    ok = isnum(vv) or (k == 'anchor_nlos' and isinstance(vv, bool))
+                    if not isinstance(kk, str) or not ok:
+                        return None
+        return out
+
     def process_position_data(self, payload, timestamp_system):
-        """Process position JSON data - already in meters, no conversion needed"""
+        """Procesa un status MQTT. Orden: contar recibido -> validar TODO -> (si valido)
+        estadisticas + fila. Un payload invalido solo incrementa invalid_payloads."""
         try:
             with self.file_lock:
                 self.stats['position_messages'] += 1
-            
-            data = json.loads(payload)
-            tag_id = data.get('tag_id', 0)
-            device_timestamp = data.get('timestamp_ms', 0)
-            
-            if 'position' in data:
-                pos = data['position']
-                x = pos.get('x', 0.0)
-                y = pos.get('y', 0.0)
-                z = pos.get('z', 0.0)
-
-                # Position statistics (informative)
+            try:
+                data = json.loads(payload)
+            except ValueError:
+                data = None
+            v = self._validate_position(data)
+            if v is None:
                 with self.file_lock:
-                    if -1.0 <= x <= 11.6 and -1.0 <= y <= 7.35:  # room 10.60x6.35 + 1 m de margen
-                        self.stats['positions_in_bounds'] += 1
-                    else:
-                        self.stats['positions_out_bounds'] += 1
-                    self.stats['last_position'] = [x, y, z]
-                    self.stats['last_timestamp'] = timestamp_system
+                    self.stats['invalid_payloads'] += 1
+                return
+            tag_id, x, y, z = v['tag_id'], v['x'], v['y'], v['z']
+            device_timestamp = data.get('timestamp_ms', 0)
+            fv = v.get('fix_valid')   # True / False / None(ausente: firmware antiguo)
 
-                # Get distances to anchors (flexible mapping)
-                ad = data.get('anchor_distances', {})
-                anchor_distances = {}
+            ad = data.get('anchor_distances', {})
+            anchor_distances = {str(i): ad.get(str(i), ad.get(str(i * 10), 0.0)) for i in range(1, 7)}
+            sg = (data.get('sigma_m', []) + [None, None, None])[:3]
+            ar = data.get('anchor_rssi', {})
+            af = data.get('anchor_fp', {})
+            an = data.get('anchor_nlos', {})
+            fix_age = data.get('fix_age_ms')
+            utc_s = data.get('utc_s')
+            dt_timestamp = datetime.datetime.fromtimestamp(timestamp_system)
+            row = [
+                dt_timestamp.strftime('%Y-%m-%d %H:%M:%S.%f')[:-3], tag_id, x, y, z,
+                anchor_distances['1'], anchor_distances['2'], anchor_distances['3'],
+                anchor_distances['4'], anchor_distances['5'], anchor_distances['6'],
+                device_timestamp,
+                sg[0] if sg[0] is not None else '',
+                sg[1] if sg[1] is not None else '',
+                sg[2] if sg[2] is not None else '',
+                data.get('fix_valid', ''),
+                fix_age if fix_age is not None else '',
+                data.get('z_clamped', ''),
+                data.get('seq', ''),
+                utc_s if utc_s is not None else '',
+                ar.get('1', ''), ar.get('2', ''), ar.get('3', ''),
+                ar.get('4', ''), ar.get('5', ''), ar.get('6', ''),
+                af.get('1', ''), af.get('2', ''), af.get('3', ''),
+                af.get('4', ''), af.get('5', ''), af.get('6', ''),
+                data.get('boot_id', ''),
+                data.get('utc_ms', ''),
+            ] + [an.get(str(i), '') for i in range(1, 7)]
+            line = ','.join(str(c) for c in row) + '\n'
 
-                for i in range(1, 7):
-                    key = str(i)
-                    # Direct assignment - no conversion needed
-                    distance = ad.get(key, ad.get(str(i*10), 0.0))
-                    anchor_distances[key] = distance
-                
-                # Telemetria opcional del firmware (ausente en firmwares antiguos)
-                sg = data.get('sigma_m', [])
-                sg = (sg + [None, None, None])[:3]
-                ar = data.get('anchor_rssi', {})
-                af = data.get('anchor_fp', {})
-                fix_age = data.get('fix_age_ms')  # puede ser null legitimo
-                utc_s = data.get('utc_s')
-
-                # Timestamp readable format
-                dt_timestamp = datetime.datetime.fromtimestamp(timestamp_system)
-
-                # Write to positions file
+            self._track_seq(tag_id, v.get('boot_id'), v.get('seq'))
+            with self.file_lock:
+                self.stats['positions_valid'] += 1
+                if v.get('z_clamped') is True:
+                    self.stats['z_clamped'] += 1
+                if fv is False:
+                    self.stats['stale_fixes'] += 1      # retenida: no cuenta como medida
+                elif -1.0 <= x <= 11.6 and -1.0 <= y <= 7.35:  # room 10.60x6.35 + 1 m
+                    self.stats['positions_in_bounds'] += 1
+                else:
+                    self.stats['positions_out_bounds'] += 1
+                self.stats['last_position'] = [x, y, z]
+                self.stats['last_timestamp'] = timestamp_system
                 if self.positions_handle:
-                    row = [
-                        dt_timestamp.strftime('%Y-%m-%d %H:%M:%S.%f')[:-3],
-                        tag_id,
-                        x,
-                        y,
-                        z,
-                        anchor_distances.get('1', 0),
-                        anchor_distances.get('2', 0),
-                        anchor_distances.get('3', 0),
-                        anchor_distances.get('4', 0),
-                        anchor_distances.get('5', 0),
-                        anchor_distances.get('6', 0),
-                        device_timestamp,
-                        sg[0] if sg[0] is not None else '',
-                        sg[1] if sg[1] is not None else '',
-                        sg[2] if sg[2] is not None else '',
-                        data.get('fix_valid', ''),
-                        fix_age if fix_age is not None else '',
-                        data.get('z_clamped', ''),
-                        data.get('seq', ''),
-                        utc_s if utc_s is not None else '',
-                        ar.get('1', ''), ar.get('2', ''), ar.get('3', ''),
-                        ar.get('4', ''), ar.get('5', ''), ar.get('6', ''),
-                        af.get('1', ''), af.get('2', ''), af.get('3', ''),
-                        af.get('4', ''), af.get('5', ''), af.get('6', ''),
-                    ]
-                    with self.file_lock:
-                        self.positions_handle.write(','.join(str(v) for v in row) + '\n')
-                        
+                    self.positions_handle.write(line)
         except Exception as e:
             print(f"Error position data: {e}")
+
+    def _track_seq(self, tag_id, boot_id, seq):
+        """Perdidas por huecos de seq (uint32, wrap). boot_id es aleatorio (esp_random):
+        sin orden. Por tag se guarda el boot actual y los RETIRADOS: un mensaje retrasado
+        de un boot retirado se clasifica 'delayed_old_boot' sin cambiar estado (no es un
+        reinicio ni corrompe seq). Sin boot_id/seq no se afirma reinicio ni perdida."""
+        if seq is None:
+            return
+        known = boot_id is not None
+        if not known:
+            return  # no mezclar secuencias legacy con un boot identificado
+        with self.file_lock:
+            st = self._seq_state.get(tag_id)
+            if st is None:
+                self._seq_state[tag_id] = {'boot': boot_id if known else None, 'seq': seq, 'retired': []}
+                return
+            if known and st['boot'] is not None and boot_id != st['boot']:
+                if boot_id in st['retired']:
+                    self.stats['delayed_old_boot'] += 1
+                    return
+                self.stats['reboots'] += 1
+                st['retired'] = (st['retired'] + [st['boot']])[-64:]
+                st['boot'], st['seq'] = boot_id, seq
+                return
+            if known and st['boot'] is not None:    # mismo boot
+                d = (seq - st['seq']) % 2**32
+                if d == 0 or d >= 2**31:
+                    self.stats['dup_or_reordered'] += 1
+                    return
+                self.stats['lost_msgs'] += d - 1
+            st['boot'] = boot_id if known else st['boot']
+            st['seq'] = seq
 
     def print_statistics(self):
         """Print comprehensive real-time statistics"""
@@ -324,10 +412,15 @@ class UWBDataCollector:
         print(f"Positions: {self.stats['position_messages']} ({self.stats['position_messages']/max(1,uptime):.1f}/s)")
         
         # Data quality
-        if self.stats['position_messages'] > 0:
-            in_bounds_pct = self.stats['positions_in_bounds'] / self.stats['position_messages'] * 100
-            print(f"In valid area: {in_bounds_pct:.1f}%")
+        measured = self.stats['positions_in_bounds'] + self.stats['positions_out_bounds']
+        if measured > 0:
+            in_bounds_pct = self.stats['positions_in_bounds'] / measured * 100
+            print(f"In valid area: {in_bounds_pct:.1f}% of {measured} measured fixes (excl. stale/invalid)")
         
+        st = self.stats
+        print(f"Stale fixes: {st['stale_fixes']}  z_clamped: {st['z_clamped']}  invalid: {st['invalid_payloads']}")
+        print(f"Lost (seq gaps): {st['lost_msgs']}  dup/reorder: {st['dup_or_reordered']}  reboots: {st['reboots']}  delayed-old-boot: {st['delayed_old_boot']}")
+
         if self.stats['weak_signals'] + self.stats['strong_signals'] > 0:
             strong_pct = self.stats['strong_signals'] / (self.stats['weak_signals'] + self.stats['strong_signals']) * 100
             print(f"Strong signals: {strong_pct:.1f}%")
@@ -393,6 +486,9 @@ class UWBDataCollector:
 
     def cleanup(self):
         """Cleanup resources"""
+        if getattr(self, '_cleaned', False):
+            return
+        self._cleaned = True
         print("\nCleaning up resources...")
         
         if self.client.is_connected():

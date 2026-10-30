@@ -65,6 +65,103 @@ c2.positions_handle.close()
 row2 = open(c2.positions_file).read().strip().split("\n")[1].split(",")
 check("legacy: fila completa sin excepcion", len(row2) == len(hdr))
 
+# --- contrato MQTT: perdidas, reinicios, payloads invalidos, stale fixes ---
+c3 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+def msg(seq, boot=1, **kw):
+    m = {"tag_id": 1, "timestamp_ms": seq*66, "seq": seq, "boot_id": boot,
+         "position": {"x": 4.0, "y": 2.0, "z": 1.2}, "fix_valid": True,
+         "anchor_distances": {"1": 3.0}, "anchor_nlos": {"1": 1}, "utc_s": 1700000000, "utc_ms": 250}
+    m.update(kw); return json.dumps(m)
+for sq in (1, 2, 5):                      # hueco: faltan 3 y 4
+    c3.process_position_data(msg(sq), 1700000000.0)
+check("perdidas por hueco de seq = 2", c3.stats['lost_msgs'] == 2)
+c3.process_position_data(msg(5), 1700000000.0)
+check("seq duplicado contado", c3.stats['dup_or_reordered'] == 1)
+c3.process_position_data(msg(1, boot=2), 1700000000.0)   # reinicio: seq vuelve a 1
+check("reinicio (boot_id) no es perdida", c3.stats['reboots'] == 1 and c3.stats['lost_msgs'] == 2)
+c3.process_position_data(msg(2, boot=2, fix_valid=False), 1700000000.0)
+c3.positions_handle.flush()
+n_rows = len(open(c3.positions_file).read().strip().split("\n"))
+check("fix_valid=False contado como stale y fuera de area", c3.stats['stale_fixes'] == 1
+      and c3.stats['positions_in_bounds'] + c3.stats['positions_out_bounds'] == c3.stats['position_messages'] - 1)
+for bad in ('{"tag_id":1,"position":{"x":null,"y":1,"z":1}}', '{"tag_id":1,"position":{"x":NaN,"y":1,"z":1}}',
+            '{"tag_id":1}', '[1,2]'):
+    c3.process_position_data(bad, 1700000000.0)
+check("payloads invalidos descartados y contados (4)", c3.stats['invalid_payloads'] == 4)
+for bad in ('{"tag_id":1,"position":{}}', '{"tag_id":1,"position":{"x":"4","y":1,"z":1}}',
+            '{"tag_id":1,"position":{"x":true,"y":1,"z":1}}', '{"tag_id":1,"position":{"x":1,"y":1}}',
+            '{rota', ''):
+    c3.process_position_data(bad, 1700000000.0)
+check("{} / x='4' / x=true / z ausente / JSON roto / vacio -> invalidos (+6)", c3.stats['invalid_payloads'] == 10)
+c3.positions_handle.flush()
+rows3 = open(c3.positions_file).read().strip().split("\n")
+check("payload invalido no escribe fila", len(rows3) == n_rows)
+h3 = rows3[0].split(","); d3 = dict(zip(h3, rows3[1].split(",")))
+check("boot_id/utc_ms/nlos escritos", d3["boot_id"] == "1" and d3["utc_ms"] == "250" and d3["anchor_1_nlos"] == "1" and d3["anchor_2_nlos"] == "")
+check("todas las filas tienen igual numero de columnas", all(len(r.split(",")) == len(h3) for r in rows3))
+# --- v3: validacion estructural previa, boots retirados, fix_valid tipado ---
+c6 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+for sq, bt in ((1, 10), (2, 10), (1, 20), (3, 10), (4, 10), (2, 20)):   # A -> B -> retrasados de A -> B
+    c6.process_position_data(msg(sq, boot=bt), 1700000000.0)
+check("A->B->retrasado de A: 1 solo reinicio", c6.stats['reboots'] == 1)
+check("retrasados de A clasificados, sin cambiar estado", c6.stats['delayed_old_boot'] == 2)
+check("seq de B intacto (B:1,2 sin perdida ni duplicado)", c6.stats['lost_msgs'] == 0 and c6.stats['dup_or_reordered'] == 0
+      and c6._seq_state[1]['boot'] == 20 and c6._seq_state[1]['seq'] == 2)
+c6.positions_handle.flush()
+base = len(open(c6.positions_file).read().strip().split("\n"))
+before = dict(c6.stats); before['anchor_stats'] = None
+def ovr(**kw):
+    m = json.loads(msg(9)); m.update(kw); return json.dumps(m)
+bads = [msg(9, fix_valid="false"), msg(9, fix_valid=0), msg(9, fix_valid=1), msg(9, fix_valid=None),
+        msg(9, anchor_nlos=None), msg(9, anchor_nlos=[1]), msg(9, anchor_nlos={"1": "x"}),
+        msg(9, anchor_distances={"1": "3"}), msg(9, anchor_rssi=5), msg(9, sigma_m=[0.1, "a"]), msg(9, sigma_m=0.1),
+        msg(9, fix_age_ms="5"), msg(9, utc_s="x"), msg(9, utc_ms=-1), msg(9, z_clamped="False"),
+        ovr(seq="9"), ovr(seq=True), ovr(boot_id="a"), msg(9, tag_id="1"), msg(9, timestamp_ms="1")]
+for b in bads:
+    c6.process_position_data(b, 1700000000.0)
+check("%d payloads mal tipados -> invalid_payloads, sin excepcion" % len(bads), c6.stats['invalid_payloads'] == len(bads))
+c6.positions_handle.flush()
+check("invalidos no escriben fila", len(open(c6.positions_file).read().strip().split("\n")) == base)
+check("invalidos no tocan estadisticas de validos",
+      all(c6.stats[k] == before[k] for k in ('positions_valid', 'stale_fixes', 'positions_in_bounds', 'positions_out_bounds', 'lost_msgs', 'reboots', 'delayed_old_boot', 'dup_or_reordered')))
+# fix_valid False tipado bool: stale, no medido
+c6.process_position_data(msg(3, boot=20, fix_valid=False), 1700000000.0)
+check("fix_valid=False (bool) cuenta stale y no medido", c6.stats['stale_fixes'] == 1
+      and c6.stats['positions_in_bounds'] + c6.stats['positions_out_bounds'] == c6.stats['positions_valid'] - 1)
+# nlos con valores validos (bool/int/ausente) no lanza
+c6.process_position_data(msg(4, boot=20, anchor_nlos={"1": True, "2": 0}), 1700000000.0)
+check("anchor_nlos bool/int valido aceptado", c6.stats['invalid_payloads'] == len(bads))
+
+# denominador del % de area: solo fixes medidos (sin stale ni invalidos)
+meas = c3.stats['positions_in_bounds'] + c3.stats['positions_out_bounds']
+check("medidos = validos - stale", meas == c3.stats['positions_valid'] - c3.stats['stale_fixes'] and meas == 5)
+check("position_messages incluye invalidos (16) pero no es el denominador", c3.stats['position_messages'] == 16)
+# wrap uint32, boot_id ausente, seq invalido
+c4 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+for sq in (2**32 - 2, 2**32 - 1, 0, 1, 3):
+    c4.process_position_data(msg(sq, boot=7), 1700000000.0)
+check("wrap 2^32 sin perdida falsa; hueco real tras wrap = 1", c4.stats['lost_msgs'] == 1 and c4.stats['dup_or_reordered'] == 0)
+c4.process_position_data(msg(1, boot=7), 1700000000.0)
+check("seq atras tras wrap = reordered", c4.stats['dup_or_reordered'] == 1 and c4.stats['lost_msgs'] == 1)
+c5 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+def nb(seq):
+    m = json.loads(msg(seq)); m.pop("boot_id"); return json.dumps(m)
+for sq in (1, 9, 2):
+    c5.process_position_data(nb(sq), 1700000000.0)
+check("boot_id ausente: ni reinicio ni perdida inventados", c5.stats['reboots'] == 0 and c5.stats['lost_msgs'] == 0)
+c5.process_position_data(msg(10, boot=5), 1700000000.0); c5.process_position_data(msg(20, boot=5), 1700000000.0)
+check("boot_id aparece tras ausente: sin reinicio; luego hueco real = 9", c5.stats['reboots'] == 0 and c5.stats['lost_msgs'] == 9)
+c5.process_position_data(msg(21, boot=4), 1700000000.0)
+check("boot_id menor (aleatorio) = reinicio, no orden", c5.stats['reboots'] == 1)
+c5.process_position_data(msg(2**32, boot=4), 1700000000.0); c5.process_position_data(msg(-1, boot=4), 1700000000.0)
+check("seq fuera de uint32 ignorado", c5.stats['reboots'] == 1 and c5.stats['lost_msgs'] == 9)
+c6 = col.UWBDataCollector(output_dir=tmp, mqtt_server="127.0.0.1")
+c6.process_position_data(msg(10, boot=8), 1700000000.0)
+c6.process_position_data(nb(1000), 1700000000.0)
+c6.process_position_data(msg(11, boot=8), 1700000000.0)
+check("mensaje legacy entre paquetes con boot no corrompe secuencia", c6.stats['lost_msgs'] == 0 and c6.stats['dup_or_reordered'] == 0)
+c3.cleanup(); c3.cleanup()
+
 # --- precision_analysis: filtrado z_clamped ---
 import pandas as pd
 csv_path = os.path.join(tmp, "synth.csv")
