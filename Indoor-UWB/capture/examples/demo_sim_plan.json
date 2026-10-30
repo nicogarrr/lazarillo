@@ -1,0 +1,18 @@
+{
+  "rate_hz": 2.0,
+  "segments": [
+    {
+      "type": "dwell",
+      "t0": "2026-10-31T00:00:00+01:00",
+      "duration_s": 20,
+      "xyz_m": [
+        2.0,
+        3.0,
+        1.0
+      ],
+      "source": "tape",
+      "tolerance_m": 0.02,
+      "condition": "los"
+    }
+  ]
+}
