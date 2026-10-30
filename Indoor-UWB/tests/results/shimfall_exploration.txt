@@ -1,0 +1,36 @@
+EXPLORATORY REAL PUBLIC DATA, assumptions in script docstring. Not validation
+of our detector, target IMU, elderly population, or clinical safety. Thresholds
+are explored on the same dataset, no held-out performance estimate.
+No raw third-party dataset redistributed. Source https://zenodo.org/records/3901285
+Archive SHA256: f2a3188889db754759fe573ff3da5190a447015e504720a1993831aa22722342
+
+[DATOS REALES, exploracion] eventos validos=525 omitidos=0 []; 1 g inferido=39.30 unidades
+clase                       n ff<0.25g,imp>2.55g  ff<0.50g,imp>2.25g  ff<0.60g,imp>2.00g  ff<0.70g,imp>2.50g  
+adl_bendingandpickingup    35    0/35 =  0%          0/35 =  0%          0/35 =  0%          0/35 =  0%       
+adl_jump                   35   12/35 = 34%         34/35 = 97%         35/35 =100%         13/35 = 37%       
+adl_liedown                35    0/35 =  0%          1/35 =  3%          1/35 =  3%          0/35 =  0%       
+adl_sittingonchair         35    0/35 =  0%          0/35 =  0%          0/35 =  0%          0/35 =  0%       
+adl_standingfromchair      35    0/35 =  0%          0/35 =  0%          0/35 =  0%          0/35 =  0%       
+adl_walk                   35    0/35 =  0%          0/35 =  0%          0/35 =  0%          0/35 =  0%       
+backfall_hard              35   11/35 = 31%         30/35 = 86%         30/35 = 86%         28/35 = 80%       
+backfall_soft              35    1/35 =  3%         11/35 = 31%         17/35 = 49%          6/35 = 17%       
+frontfall_hard             35   21/35 = 60%         32/35 = 91%         35/35 =100%         32/35 = 91%       
+frontfall_soft             35    4/35 = 11%         18/35 = 51%         25/35 = 71%         15/35 = 43%       
+leftfall_hard              35   13/35 = 37%         30/35 = 86%         34/35 = 97%         31/35 = 89%       
+leftfall_soft              35    1/35 =  3%          6/35 = 17%         18/35 = 51%          5/35 = 14%       
+rightfall_hard             35   14/35 = 40%         30/35 = 86%         34/35 = 97%         29/35 = 83%       
+rightfall_soft             35    3/35 =  9%         14/35 = 40%         25/35 = 71%         18/35 = 51%       
+steepfall_hard             35   19/35 = 54%         30/35 = 86%         33/35 = 94%         28/35 = 80%       
+caidas (todas)            315   87/315= 28%        201/315= 64%        251/315= 80%        192/315= 61%       
+ADL (todas)               210   12/210=  6%         35/210= 17%         36/210= 17%         13/210=  6%       
+ADL sin salto             175    0/175=  0%          1/175=  1%          1/175=  1%          0/175=  0%       
+
+Regla B (con duracion, 50 Hz; ndur muestras = ndur*20 ms por conteo, (ndur-1)*20 ms primera-ultima): ndur muestras consecutivas |a|<ff*g antes del pico, pico>imp*g
+clase                       n ff<0.5,imp>2.25,3m  ff<0.5,imp>2.25,6m  ff<0.7,imp>2.00,3m  ff<0.7,imp>2.00,6m  ff<0.8,imp>2.00,6m  
+caidas (todas)            315 158/315= 50%     104/315= 33%     253/315= 80%     227/315= 72%     262/315= 83%     
+caidas blandas            140  34/140= 24%      22/140= 16%      86/140= 61%      71/140= 51%      95/140= 68%     
+caidas duras              175 124/175= 71%      82/175= 47%     167/175= 95%     156/175= 89%     167/175= 95%     
+ADL (todas)               210  33/210= 16%      30/210= 14%      35/210= 17%      35/210= 17%      35/210= 17%     
+ADL salto                  35  32/35 = 91%      29/35 = 83%      34/35 = 97%      34/35 = 97%      34/35 = 97%     
+ADL sin salto             175   1/175=  1%       1/175=  1%       1/175=  1%       1/175=  1%       1/175=  1%     
+indice del pico: mediana 48, min 0, max 97 (segun la segmentacion declarada se esperaria ~50; excepciones observadas)
