@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "units": "m",
+  "label": "[medido host] Open3D 0.20.0 sobre Redwood apt_subsampled.ply real (ver SOURCE.md); candidatas, NO semanticas",
+  "source_sha256": "76202054c8f45257189432cd34d29a0f248329d3391922f6b77af2e730ff15d0",
+  "walls": [
+    [
+      [
+        -1.4575,
+        -7.5932
+      ],
+      [
+        0.2361,
+        1.2298
+      ]
+    ],
+    [
+      [
+        -1.459,
+        -7.5606
+      ],
+      [
+        0.2778,
+        1.4394
+      ]
+    ],
+    [
+      [
+        -1.4626,
+        -7.4015
+      ],
+      [
+        0.2622,
+        1.3268
+      ]
+    ]
+  ],
+  "transform": {
+    "up": "Z",
+    "meters_per_unit": 1,
+    "floor_input": null
+  },
+  "open3d_report": {
+    "points_in": 1604918,
+    "points_downsampled": 123419,
+    "t_load_s": 0.157,
+    "t_downsample_s": 0.148,
+    "t_planes_s": 5.682,
+    "planes": [
+      {
+        "inliers": 20298,
+        "normal": [
+          0.002,
+          -0.001,
+          1.0
+        ],
+        "vertical": false
+      },
+      {
+        "inliers": 17770,
+        "normal": [
+          -0.0,
+          -0.0,
+          1.0
+        ],
+        "vertical": false
+      },
+      {
+        "inliers": 7561,
+        "normal": [
+          0.982,
+          -0.189,
+          -0.002
+        ],
+        "vertical": true,
+        "span_m": 8.984
+      },
+      {
+        "inliers": 6752,
+        "normal": [
+          -0.004,
+          -0.065,
+          0.998
+        ],
+        "vertical": false
+      },
+      {
+        "inliers": 6801,
+        "normal": [
+          0.982,
+          -0.189,
+          0.003
+        ],
+        "vertical": true,
+        "span_m": 9.166
+      },
+      {
+        "inliers": 5780,
+        "normal": [
+          -0.001,
+          -0.0,
+          1.0
+        ],
+        "vertical": false
+      },
+      {
+        "inliers": 5018,
+        "normal": [
+          0.981,
+          -0.194,
+          0.001
+        ],
+        "vertical": true,
+        "span_m": 8.897
+      },
+      {
+        "inliers": 4524,
+        "normal": [
+          0.006,
+          -0.064,
+          0.998
+        ],
+        "vertical": false
+      }
+    ],
+    "floor_ceiling_span": 2.677
+  }
+}
