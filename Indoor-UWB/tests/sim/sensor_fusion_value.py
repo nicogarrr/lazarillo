@@ -190,3 +190,41 @@ if __name__ == '__main__':
                 cells.append('%.2f' % np.mean(v))
         print('%-13s %-9.3f %-9.3f | %-19s %-19s %-19s %-19s' % (
             k, np.mean(a['rmse_u']), np.mean(a['rmse_b']), *cells))
+
+    # ---- umbrales fail-closed (carril 8) ----
+    # Este informe era solo informativo (rc=0 siempre). Ahora rc=1 si se
+    # rompe una propiedad de seguridad de la fusion de caidas. Semillas
+    # fijas -> deterministico; margenes ~2x sobre lo medido [todo SIMULADO
+    # parametrico 1D]. Los "declarado" fijan limites conocidos: si el sim
+    # mejora y los rompe, se actualizan AQUI explicitamente.
+    fails = []
+    def check(name, cond, extra=""):
+        print(("OK   " if cond else "FAIL ") + name + (f"  [{extra}]" if extra else ""))
+        if not cond: fails.append(name)
+
+    def mean(v):
+        return float(np.mean(v)) if v else float('nan')
+
+    for k in kinds:
+        a = agg[k]
+        rmse_u, rmse_b = mean(a['rmse_u']), mean(a['rmse_b'])
+        # medido: rmse_u 0.104-0.135, rmse_b 0.050-0.087 (~0.65x)
+        check(f"{k}: RMSE z UWB <= 0.30 m", rmse_u <= 0.30, f"{rmse_u:.3f}")
+        check(f"{k}: baro mejora RMSE z >=20%", rmse_b <= 0.8 * rmse_u,
+              f"{rmse_b:.3f} vs {rmse_u:.3f}")
+    for k in ('caida', 'tag_soltado'):
+        a = agg[k]
+        check(f"{k}: UWB detecta >=11/12", len(a['uwb']) >= 11, f"{len(a['uwb'])}/12")
+        check(f"{k}: latencia UWB <= 2 s", mean(a['uwb']) <= 2.0, f"{mean(a['uwb']):.2f} s")
+        check(f"{k}: IMU detecta >=11/12", len(a['imu']) >= 11, f"{len(a['imu'])}/12")
+        check(f"{k}: latencia IMU <= 1.5 s", mean(a['imu']) <= 1.5, f"{mean(a['imu']):.2f} s")
+    for k in ('sentarse', 'agacharse', 'sofa'):
+        a = agg[k]
+        # medido: 0/12 FP en UWB e IMU
+        check(f"{k}: UWB sin falsa alarma (<=1/12)", len(a['uwb']) <= 1, f"{len(a['uwb'])}/12")
+        check(f"{k}: IMU sin falsa alarma (<=1/12)", len(a['imu']) <= 1, f"{len(a['imu'])}/12")
+        # HALLAZGO [SIMULADO]: el barometro SOLO no discrimina sentarse/
+        # agacharse/sofa de una caida (dispara en 10-12/12). Declarado.
+        check(f"{k}: baro solo dispara (declarado)", len(a['baro']) >= 8, f"{len(a['baro'])}/12")
+    print(f"\n{len(fails)} fallos")
+    raise SystemExit(1 if fails else 0)

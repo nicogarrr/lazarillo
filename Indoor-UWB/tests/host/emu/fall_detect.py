@@ -1,5 +1,27 @@
+import os
 import numpy as np
 from collections import defaultdict
+
+# fail-closed (carril 8): sin fall_fixes.txt no hay analisis que valga;
+# antes moria con un traceback de FileNotFoundError
+if not os.path.exists('fall_fixes.txt'):
+    raise SystemExit("FALLO: falta fall_fixes.txt (ejecuta antes: "
+                     "./generated/emu_fall > fall_fixes.txt)")
+
+# Umbrales de regresion [medido emu full-fidelity, main 8af5843 (SIM)].
+# Semillas fijas del emulador -> deterministico. Los "declarado" fijan
+# ambiguedades conocidas del detector (NO se relajan ni se ocultan: si el
+# detector mejora y los rompe, se actualizan AQUI explicitamente).
+fails = []
+# Opt-out explicito para barridos que cambian la cadencia a proposito
+# (run_fall_vs_ntags.sh): con cadencia baja por tag los umbrales de latencia
+# y fix-rate se rompen POR DISEÑO (es lo que se mide); igual que el
+# --no-check de montecarlo.py, los checks se imprimen pero no tumban.
+NO_CHECK = os.environ.get("EMU_FALL_NO_CHECK") == "1"
+def check(name, cond, extra=""):
+    print(("OK   " if cond else "FAIL ") + name + (f"  [{extra}]" if extra else ""))
+    if not cond: fails.append(name)
+
 runs = defaultdict(list)
 for line in open('fall_fixes.txt'):
     n, s, t, x, y, z = line.split()
@@ -96,4 +118,40 @@ for n, ds in res.items():
 # frecuencia de fix
 f0 = runs[("fall", "1")] if ("fall", "1") in runs else runs[("fall_a5", "1")]
 ts = [p[0] for p in f0]
-print(f"\nfix rate real: {1/np.median(np.diff(ts)):.1f} Hz (firmware actual, NUM_TAGS=2)")
+fix_hz = 1/np.median(np.diff(ts))
+print(f"\nfix rate real: {fix_hz:.1f} Hz (firmware actual, NUM_TAGS=2)")
+
+# ---- veredicto fail-closed (carril 8) ----
+def stats(name):
+    ds = res.get(name, [])
+    det = [x for x in ds if x is not None]
+    lat = [x - 20 for x in det]
+    return len(ds), len(det), (float(np.mean(lat)) if lat else None)
+
+n_fall, tp_fall, lat_fall = stats("fall")
+check("fall: TP >= 6/6", n_fall >= 6 and tp_fall >= 6, f"{tp_fall}/{n_fall}")          # medido 6/6
+check("fall: latencia media <= 2 s", lat_fall is not None and lat_fall <= 2.0, f"{lat_fall:.2f} s")  # medido 0.70
+n_slow, tp_slow, lat_slow = stats("slowfall")
+check("slowfall: TP >= 6/6 (regla lenta)", n_slow >= 6 and tp_slow >= 6, f"{tp_slow}/{n_slow}")     # medido 6/6
+check("slowfall: latencia media <= 12 s", lat_slow is not None and lat_slow <= 12.0, f"{lat_slow:.2f} s")  # medido 8.20
+for name in ("lie", "pick", "sitfast"):
+    n_k, fp_k, _ = stats(name)
+    check(f"{name}: FP <= 1/{max(n_k,1)}", fp_k <= 1, f"{fp_k}/{n_k}")                 # medido 0/6
+# tag soltado: DISPARA (caida libre pura) pero la heuristica tag-en-suelo
+# debe marcarlo [medido: sospecha 6/6]
+n_dt, det_dt, _ = stats("droptag")
+tg_dt = sum(1 for (nn, ss) in tags if nn == "droptag")
+check("droptag: dispara >= 5/6", det_dt >= 5, f"{det_dt}/{n_dt}")                     # medido 6/6
+check("droptag: sospecha tag-en-suelo >= 5/6", tg_dt >= 5, f"{tg_dt}/{n_dt}")         # medido 6/6
+# dormir en el suelo/colchon bajo: DISPARA la regla lenta (declarado: una
+# persona en el suelo quieta es indistinguible por UWB; la confirmacion es
+# del CSI) y NO debe marcarse como tag-en-suelo (z_post 0.146-0.158 > 0.10)
+n_sf, det_sf, _ = stats("sleepfloor")
+tg_sf = sum(1 for (nn, ss) in tags if nn == "sleepfloor")
+check("sleepfloor: dispara regla lenta >= 5/6 (declarado)", det_sf >= 5, f"{det_sf}/{n_sf}")  # medido 6/6
+check("sleepfloor: NO sospecha tag-en-suelo <= 1/6", tg_sf <= 1, f"{tg_sf}/{n_sf}")   # medido 0/6
+check("fix rate >= 10 Hz", fix_hz >= 10.0, f"{fix_hz:.1f} Hz")                        # medido 15.2
+print(f"\n{len(fails)} fallos")
+if fails and NO_CHECK:
+    print("AVISO: EMU_FALL_NO_CHECK=1: no se tumba pese a los fallos (barrido)")
+raise SystemExit(1 if (fails and not NO_CHECK) else 0)

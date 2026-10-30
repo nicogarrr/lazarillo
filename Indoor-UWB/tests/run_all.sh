@@ -80,6 +80,16 @@ python3 csi_sim/test_pkt_rate.py
 echo "--- Tests analyze_performance ---"
 python3 host/test_analyze_performance.py
 python3 csi_sim/test_csi_scenarios.py
+# Parametric diagnostics, not the firmware's deployed fall detector.
+python3 sim/sensor_fusion_value.py
+python3 sim/tag_comfort.py
+python3 csi_sim/csi_vitals_sweep.py
+# Current host fall detector on a fresh default emulator trace.
+FALL_TMP=$(mktemp -d)
+./generated/emu_fall > "$FALL_TMP/fall_fixes.txt" 2> "$FALL_TMP/trace.log"
+(cd "$FALL_TMP" && python3 "$OLDPWD/host/emu/fall_detect.py")
+rm -rf "$FALL_TMP"
+
 
 if [ "$REPLAY_RC" != 0 ]; then
   echo "run_all: replay FALLO (rc=$REPLAY_RC); el resto del banco si se ejecuto"
