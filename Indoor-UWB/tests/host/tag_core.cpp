@@ -254,7 +254,7 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
   // refinement: GN can legitimately start inside the guard (WLSQ |x|<50)
   // and walk far past it on adversarial ranges (measured in the T8 fuzz:
   // fixes at x~122 m, compressed by the soft limits to 21.8 m and accepted
-  // into the Kalman). Out -> false: the caller keeps the WLSQ point.
+  // into the Kalman). Out -> false: the caller skips this fix.
   if (fabs(*x) > 50.0f || fabs(*y) > 50.0f || fabs(*z) > 50.0f) return false;
   return true;
 }

@@ -17,12 +17,13 @@ solo identifica los sesgos DIFERENCIALES (media 0); el modo comun se confunde
 con z y NO se corrige (el pipeline con los sesgos auto-ajustados reproduce el
 mismo bias de z: el ajuste es autoconsistente). Para corregir la z hay que
 capturar con el tag a una altura conocida (cinta metrica) y pasar --pos o
---z. Las capturas 20251125 tienen posiciones y disponibilidad distintas;
+--z (solo ajuste parcial; preferir xyz medido). Las capturas 20251125 tienen posiciones y disponibilidad distintas;
 no demuestran deriva ni transferencia de sesgos. Calibrar con geometria
 y altura conocidas, y comprobar la captura antes de aplicar sesgos.
 """
 import csv as csvmod
 import json
+import math
 import sys
 
 import numpy as np
@@ -37,8 +38,9 @@ def load_rows(csv_path):
             d = []
             for i in range(1, 7):
                 try:
-                    d.append(float(row[f"anchor_{i}_dist"]))
-                except (KeyError, ValueError):
+                    v = float(row[f"anchor_{i}_dist"])
+                    d.append(v if math.isfinite(v) and v > 0 else 0.0)
+                except (KeyError, ValueError, TypeError):
                     d.append(0.0)
             if sum(1 for v in d if v > 0) >= 4:
                 rows.append(d)
@@ -84,6 +86,12 @@ def _rms_with(rows, anchors, b):
 
 
 def fit(csv_path, anchors, fix_pos=None, fix_z=None):
+    if fix_pos is not None and fix_z is not None:
+        raise ValueError("--pos y --z son mutuamente excluyentes")
+    if fix_pos is not None and (len(fix_pos) != 3 or not all(math.isfinite(v) for v in fix_pos)):
+        raise ValueError("posicion conocida no finita o incompleta")
+    if fix_z is not None and not math.isfinite(fix_z):
+        raise ValueError("altura conocida no finita")
     rows_all = load_rows(csv_path)
     rows = rows_all[:: max(1, len(rows_all)//400)]
     n = len(rows)
@@ -153,9 +161,11 @@ def fit(csv_path, anchors, fix_pos=None, fix_z=None):
     # y transferible dentro de la propia captura)
     half_a, half_b = rows[::2], rows[1::2]
     b_half = np.zeros(6)
-    r0 = _rms_with(half_b, anchors, np.zeros(6))
+    r0 = _rms_with(half_b, anchors, np.zeros(6)) if len(half_b) else None
     # re-ajusta sesgos sobre la mitad A (mismo gauge/reglas que el fit principal)
     pos_h = np.tile(np.array([5.3, 3.2, 1.2]), (len(half_a), 1))
+    if fix_pos is not None:
+        pos_h[:] = np.array(fix_pos, float)
     for _ in range(20):
         for k in range(len(half_a)):
             p = pos_h[k].copy()
@@ -187,20 +197,20 @@ def fit(csv_path, anchors, fix_pos=None, fix_z=None):
             b_half[i] = np.mean(res) if res else 0.0
         if fix_pos is None and fix_z is None:
             b_half -= b_half.mean()
-    rb = _rms_with(half_b, anchors, b_half)
-    xval_gain = round(r0 - rb, 4)
-    recommended = bool(min(avail) >= 0.95 and xval_gain > 0.2 * r0)
+    rb = _rms_with(half_b, anchors, b_half) if len(half_b) else None
+    xval_gain = round(r0 - rb, 4) if r0 is not None else None
+    recommended = bool(len(half_b) >= 20 and min(avail) >= 0.95 and xval_gain is not None and math.isfinite(xval_gain) and xval_gain > 0.2 * r0)
     return dict(bias_anchor=[round(float(v), 4) for v in b],
                 sigma_anchor=[round(float(v), 4) for v in sigma],
                 p_out=round(outliers / max(total, 1), 4), n_rows=int(n),
                 quality=dict(
                     avail=avail,
                     skew_p95_p5=skew,
-                    xval_rms_sin=round(r0, 4),
-                    xval_rms_con=round(rb, 4),
+                    xval_rms_sin=round(r0, 4) if r0 is not None else None,
+                    xval_rms_con=round(rb, 4) if rb is not None else None,
                     xval_gain=xval_gain,
                     calibration_recommended=recommended,
-                    nota="sin --pos/--z los sesgos son DIFERENCIALES (media 0): el modo comun sigue en z" if (fix_pos is None and fix_z is None) else "con referencia de altura: sesgos absolutos"))
+                    nota="sin --pos/--z los sesgos son DIFERENCIALES (media 0): el modo comun sigue en z" if (fix_pos is None and fix_z is None) else ("posicion xyz conocida: sesgos absolutos" if fix_pos is not None else "solo z conocida: ajuste parcial, no garantiza identificabilidad")))
 
 
 def main():
@@ -211,7 +221,7 @@ def main():
     ap.add_argument("--pos", nargs=3, type=float, metavar=("X", "Y", "Z"),
                     help="posicion conocida del tag durante la captura (medida con cinta): hace identificables TODOS los sesgos, incluido el modo comun que se proyecta a z")
     ap.add_argument("--z", type=float,
-                    help="solo la altura es conocida; x/y se ajustan. Suficiente para identificar el modo comun (z)")
+                    help="solo altura conocida; x/y se ajustan. No identifica por si sola todos los sesgos; preferir --pos")
     args = ap.parse_args()
     anchors = load_anchors(args.sketch)
     out = {}

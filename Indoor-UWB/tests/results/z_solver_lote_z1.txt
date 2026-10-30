@@ -43,8 +43,8 @@ c) Fallo de GN => fix SALTADO (antes se conservaba el punto WLSQ). Un punto
    WLSQ que GN no puede refinar es sospechoso: fuzz T8 host (20k ciclos
    adversarios) tenia 10 fixes fuera de cota (p.ej. WLSQ (29,19,-32) -> soft
    limits -> x=15.4 m integrada al Kalman); ahora 0. En la bateria normal no
-   cambia nada (E1-E8), en movimiento+NLOS RMSE_xy 0.112 -> 0.053 (medido con
-   harness corregido, ver 4). Selftest host: TODO PASS (T1-T12); suite
+   cambia nada (E1-E8), en movimiento+NLOS el cambio 0.112 -> 0.053 procede principalmente
+   del harness corregido, NO de esta guardia (ver 4). Selftest host: TODO PASS (T1-T12); suite
    run_tests.sh y emulador full-stack (test_emu, scenarios, fall) verdes.
 d) Mediana por ancla de ventana 5 -> 3 [sim]: mas rapida (readq caida 3 vs 5
    ciclos, lag z 0 vs 1) pero mas ruido en TODO (E1 z 0.196 vs 0.167, E4 NLOS
@@ -104,3 +104,17 @@ no recompilar; el sketch lo sigue llevando compilado).
 | E4 NLOS15% RMSE z            | .273  | .273  |
 | E6 mov NLOS+drop RMSE xy/z   | .111/.366 (harness viejo) | .053/.318 |
 | E7 caida readq/RMSE tumbado  | 5/.085 | 5/.084 |
+
+## Integration audit (2026-10-30, host only)
+
+27 historical CSVs replayed using (1) main909bc43b old harness, (2) same
+firmware with corrected backoff harness, (3) z1 with corrected harness.
+Baseline matched all 27 original goldens. z1 vs corrected-harness baseline:
+fix-rate never decreases; max 3D output change across all rows 0.05369m.
+Median CSV xy disagreement sometimes rises and sometimes falls (up to ~27mm
+per capture); historical CSV xy is not independent ground truth and filter
+version is unknown. No claim of improved real-world accuracy. Full numerical
+audit: z1_replay_audit.json. Goldens explicitly updated only after this audit.
+E6 gain .112->.053m primarily comes from corrected harness, not firmware.
+Known-height-only calibration is underconstrained for arbitrary per-anchor
+biases; use measured xyz when absolute biases matter.

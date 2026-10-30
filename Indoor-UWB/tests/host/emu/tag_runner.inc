@@ -311,11 +311,11 @@ struct TRUNNER : ITagNode {
       ok = NS::calculateWLSQPosition(responded_idx, nresp, &x, &y, &z,
                                      local_anchor_distance, local_pot_sig);
 #endif
-      if (ok) {
 #if WLSQ_NEEDS_QUALITY
-        NS::refineGaussNewton(responded_idx, nresp, &x, &y, &z,
+      if (ok) ok = NS::refineGaussNewton(responded_idx, nresp, &x, &y, &z,
                               local_anchor_distance, local_pot_sig, local_quality, 1);
 #endif
+      if (ok) {
         // smooth limits + kalman posicion + floor fix (TaskUWB)
         if (x < 0.0f) x = x * 0.1f; else if (x > 10.6f) x = 10.6f + (x - 10.6f) * 0.1f;
         if (y < 0.0f) y = y * 0.1f; else if (y > 6.40f) y = 6.40f + (y - 6.40f) * 0.1f;
