@@ -34,3 +34,11 @@ placas reales; el detalle de licencias esta en `docs/PROCEDENCIA_Y_LICENCIAS.md`
 - Radio-Vision (mariobro-3) NO esta en el repo: no tiene licencia publicada,
   asi que solo se reimplementan sus ideas con codigo propio citandolo
   [leido: `docs/referencias/radio-vision.md`, `docs/TFM-PLAN.md`].
+
+## Actualización final de layout
+
+El árbol paralelo RuView y los10gitlinks se retiraron después de extraer y
+probar firmwareCSI/DSP/config/solver/vitals/ADRs/HAseleccionados. No hay.gitmodules.
+No se eliminaron repos remotos ni historia. Fuenteimport3686bc77 recuperable
+por git; LICENSE/NOTICE e inventario en Indoor-UWB/modules/csi/provenance.
+Referencias históricas RuView anteriores son procedencia, no rutasvigentes.

@@ -32,5 +32,5 @@
   ],
   "hardware_validation": false,
   "imu": "OPTIONAL_DESIGN_ONLY_NO_DRIVER_NO_LIVE_FUSION",
-  "legacy_pending": "RuView removal deferred until selection audit and tests complete"
+  "upstream_provenance": "Indoor-UWB/modules/csi/provenance; full source recoverable in git history"
 }
