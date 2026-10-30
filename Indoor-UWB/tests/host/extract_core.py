@@ -110,6 +110,18 @@ def extract_block(src: str, start_pat: str, end: str = "};") -> str:
     return src[m.start() : e]
 
 
+def display_path(p: str) -> str:
+    """Ruta para la cabecera: relativa a Indoor-UWB/ si es posible.
+
+    Una ruta absoluta haria que el fichero generado dependiera de la maquina
+    (diff espurio al regenerar desde otro checkout); con la relativa el
+    resultado es byte-identico en cualquier clone.
+    """
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    rel = os.path.relpath(os.path.abspath(p), root)
+    return rel if not rel.startswith("..") else os.path.basename(p)
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         sys.exit("uso: extract_core.py <uwb_tag.ino> <salida.cpp>")
@@ -151,7 +163,7 @@ def main() -> None:
         "TDMA_NUM_TAGS" in c for c in chunks
     )
 
-    header = f"""// GENERADO por tests/host/extract_core.py desde {sketch_path}
+    header = f"""// GENERADO por tests/host/extract_core.py desde {display_path(sketch_path)}
 // NO EDITAR A MANO: regenerar con run_all.sh.
 // Todo el codigo dentro de namespace tag es texto VERBATIM del sketch
 // (funciones completas + estado global + anchorsPos + constantes).

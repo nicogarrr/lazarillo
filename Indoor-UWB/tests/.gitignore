@@ -1,3 +1,7 @@
 generated/
 __pycache__/
 .coverage
+
+# Extracted verbatim for timestamp-chain host tests
+host/deltats40.inc
+host/ds_real.inc
