@@ -1,4 +1,48 @@
-# Fidelidad del túnel de viento (emulador) — auditoría y plan de calibración (lote 48)
+# Fidelidad del emulador: estado actual y archivo de calibración
+
+## Lectura actual tras main f4026fc (2026-10-30)
+
+No se ha establecido una fidelidad global de95% ni equivalencia con placas.
+El banco local, CSV históricos, simulación y compilación ESP32 son evidencias
+distintas. No hay capturas nuevas de hardware. Los filtros y geometrías de
+las sesiones antiguas no están identificados con suficiente detalle para
+validar una cadena z histórica o una precisión absoluta actual.
+
+- `net.h` ya incluye colas impulsivas, ceros de fallo y signo configurable.
+  Por eso los apartados históricos que dicen que no existen no describen
+  el código actual. Los perfiles3col/4col y supuestos x10 se distinguen
+  en `tests/results/bias_online_diag_lote_z10.txt`.
+- El reloj ya tiene wander opcional (`UWB_WANDER=1`), como prueba de
+  robustez sintética. No está calibrado contra wander medido en placa.
+- El timestamp RX conserva RMARKER y la entrega espera al fin del airtime.
+  La duración fija de trama sigue siendo supuesto, no medida de RF.
+  Cifras antiguas de colisiones/capacidad deben regenerarse tras este cambio.
+- Reproducir timestamps del host no identifica SPI/FreeRTOS/WiFi ni cierra
+  por sí solo una brecha de timing interno. El host puede introducir jitter.
+- Un ajuste afín por sesión o el uso de trayectoria del test es diagnóstico
+  condicionado, no predicción ciega ni prueba de que se recuperó la geometría.
+- Holdout: `holdout_validation.txt` conserva brechas de sd0.47/0.61 frente
+  a real-real0.10/0.19. Replay y burst tienen informes separados, con sus
+  límites; no convertir un ajuste in-sample en validación global.
+- Con30 semillas, S8 hipotético produce5 misses de caída lenta y colas
+  de23.31s; incluso caída rápida llega a13.95s en una semilla. Ver
+  `fall_current_30seed_stress.txt`. Los resultados6semillas no acotan colas.
+
+Siguiente evidencia necesaria: capturas con versión exacta de firmware,
+geometría/revisión del chip, timestamps de origen y rangos antes de filtros,
+con verdad-terreno. `docs/PROTOCOLO_CAPTURAS.md` es un protocolo pendiente,
+no una afirmación de haberlo realizado. No se compra ni se conecta hardware
+como parte de este lote.
+
+## Archivo histórico de lote48
+
+Conservado para trazabilidad. Las frases en presente y los resultados de
+este archivo se refieren al momento de cada lote, no al estado actual.
+Los nombres “full-fidelity” son etiquetas históricas de configuración,
+no una certificación de realismo completo. Las hipótesis de placa y compra
+no son recomendaciones actuales ni decisiones tomadas.
+
+### Auditoría y plan histórico (lote48)
 
 Objetivo (Nico, 29-oct): que los tests del emulador coincidan con la realidad.
 Regla: la fidelidad solo sube con EVIDENCIA por ítem; nada de "%" sin medir.
@@ -148,8 +192,7 @@ outliers 2.6% en deltas (≈2x p_outlier por trama, esperado), drops 0.37%
 
 ## Lote 48c: cadencia real trace-driven [medido emu con trazas reales]
 
-La mayor brecha de fidelidad del punto 1 (timing de ciclo) queda cerrada para
-validacion: la traza de periodos entre ciclos se extrae de los deltas de
+Se reproduce una parte del timing agregado del host, sin demostrar equivalencia del timing interno: la traza de periodos entre ciclos se extrae de los deltas de
 host-timestamp de un CSV real (`extract_cadence.py`) y el harness la puede
 rejugar (`emu_fall 6 -1 host/emu/traces/cadence_<sesion>.txt`). Cuando la
 traza esta activa sustituye a la puerta TDMA ideal del tag-runner; por defecto
