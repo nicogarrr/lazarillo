@@ -143,6 +143,7 @@ class Channel {
   double now = 0; // DTU global
   long tx_frames = 0, corrupted_frames = 0, dropped_frames = 0; // airtime/colisiones
   double airtime_dtu = 0;
+  double stage_drop[8] = {0,0,0,0,0,0,0,0}; // prob. de perder CUALQUIER trama de esa etapa (1=poll,2=resp,3=final,4=report), independiente por receptor
   double frame_sigma_dtu = 0.10 / C_M_S / DTU_S / 2.0; // ruido por trama (~la mitad del ToF) [calibrado: da sigma ranging ~6 cm]
   std::mt19937_64 rng;
 
@@ -180,6 +181,7 @@ class Channel {
       if (L.bad) { if (u(rng) > L.p_stay_bad) L.bad = false; }
       else if (u(rng) < L.p_enter_bad) L.bad = true;
       if (L.bad && u(rng) < L.p_drop_bad) { dropped_frames++; continue; }
+      if (f.stage >= 0 && f.stage < 8 && stage_drop[f.stage] > 0 && u(rng) < stage_drop[f.stage]) { dropped_frames++; continue; }
       if (L.p_zero > 0 && u(rng) < L.p_zero) { dropped_frames++; continue; } // ranging fallido (CSV: dist=0)
       double d = dist(s, *nodes[j]);
       double bias = L.bias_m + (L.nlos ? L.nlos_bias_m : 0.0);
