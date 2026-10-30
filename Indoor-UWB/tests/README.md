@@ -27,17 +27,31 @@ SKETCH=/ruta/a/uwb_tag.ino ./run_all.sh   # contra otro (p. ej. la rama de la PR
 ```
 
 Notas:
-- Contra `main` los tests T2/T7/T8 **fallan a propósito**: reproducen los bugs
-  que corrige la PR #5 (TDMA sin turno para TAG_ID≥2, WLSQ NaN/salidas fuera de
-  cota con geometría degenerada). Contra `fix/uwb-tag-firmware-hardening` todo
-  pasa.
-- Los golden de `replay/golden/` se generaron con el código de la PR #5. Si se
-  ejecuta sobre `main` la regresión marcará diferencia esperada; bórralos para
-  regenerar.
+- `main` incluye las correcciones de la antigua PR #5. En la línea base
+  `09a374c2` el banco completo pasa. T2/T7/T8 son regresiones de bugs ya
+  corregidos, no fallos esperados de `main`.
+- Los golden de `replay/golden/` son expectativas de regresión: una diferencia
+  requiere diagnóstico y revisión. No borrarlos ni regenerarlos solo para
+  hacer pasar una ejecución.
 - Los CSV de julio-2025 tienen 5 anchors (A6 no respondía) y se tratan así.
+- `run_all.sh` omite dos tests Python si sus módulos externos
+  (`uwb_data_collector` y `analyze_performance`) no son importables. Una salida
+  verde no acredita esos módulos; comprobar los avisos de omisión.
+- Los tests host adicionales necesitan ArduinoJson 6.21.5 mediante
+  `ARDUINOJSON_SRC`; la web necesita Node.js. Ver los comandos del
+  [README raíz](../../README.md#ejecutar-las-pruebas-sin-hardware).
 
-## Resultados medidos en el sandbox
+## Resultados medidos en host
 
 Ver `INFORME.md` (misma carpeta): resultados completos, notas por pieza,
 comparativa de estimadores, qué NO es verificable sin hardware y checklist
 físico mínimo.
+
+## Qué no acredita este banco
+
+El código se ejecuta en host con mocks o con radio simulada, no en una placa
+ESP32. El replay usa capturas históricas, pero no crea una nueva medición
+física. Los resultados de caídas o CSI sintético son de escenarios simulados,
+no una validación clínica o una prueba de transferencia entre hogares.
+Tampoco hay un porcentaje global de fidelidad validado frente a hardware;
+ver [FIDELIDAD_TUNEL.md](../docs/FIDELIDAD_TUNEL.md).
