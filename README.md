@@ -2,6 +2,8 @@
 
 Lazarillo parte del TFG de localización UWB y de RuView para investigar localización indoor y sensado WiFi CSI. El objetivo del TFM es mejorar la altura z y estudiar autocalibración de anclas y fusión UWB + CSI. Son objetivos, no capacidades validadas en una instalación real.
 
+Tres escenarios objetivo sobre el mismo montaje ESP32: hogar con Home Assistant, personas mayores que viven solas y pista deportiva indoor (ver [arquitectura unificada](docs/ARQUITECTURA.md)).
+
 Los historiales de origen se conservan. Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
 
 ## Integración en curso
@@ -22,6 +24,20 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `Indoor-UWB/modules/csi/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
 | `Indoor-UWB/tests/` | Banco host, simulación, emulador y replay | Desarrollo de Lazarillo | No aplica | Ver archivos y avisos de origen |
 | `Indoor-UWB/docs/` | Resultados, límites y arquitectura propuesta | Desarrollo de Lazarillo | No aplica | Documentación del proyecto |
+
+
+## Documentación
+
+| Documento | Contenido |
+|---|---|
+| [Arquitectura unificada](docs/ARQUITECTURA.md) | Cómo encajan UWB, CSI, fusión, escaneo de sala y los tres usos; qué está integrado y qué no |
+| [Mapa de módulos](docs/MAPA_MODULOS.md) | Cada directorio: qué es, procedencia, licencia y estado de validación |
+| [Procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md) | MIT/NOTICE de RuView, GPLv3 del driver DW3000, código propio, Radio-Vision y datasets |
+| [Guía de arranque](docs/GUIA_ARRANQUE.md) | De cero al banco de pruebas verde sin hardware; qué falta para las placas |
+| [Plan del TFM](docs/TFM-PLAN.md) | Pregunta de investigación, experimentos E1-E6 y decisiones abiertas |
+| [Resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Qué está medido, dónde y con qué límites |
+| [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |
+| [Banco de pruebas](Indoor-UWB/tests/README.md) | Cómo se prueba el firmware sin hardware |
 
 ## Estado de validación (2026-10-30)
 
@@ -68,6 +84,8 @@ Los scripts pueden regenerar salidas locales. No actualizar los golden para ocul
 - **RuView** es de **ruvnet** y se distribuye bajo licencia **MIT**. Su `LICENSE` y `NOTICE` originales se conservan dentro de `RuView/`. La atribución al autor original se mantiene.
 - **Indoor-UWB** contiene la librería **DW3000** (`Indoor-UWB/DW3000/`), que está bajo **GPLv3** (de su autor original). Eso significa que cualquier obra derivada del firmware que la use queda sujeta a GPLv3. El resto del código propio del TFG no tiene licencia explícita: trátalo como "todos los derechos reservados" del autor.
 - Al estar en directorios separados, cada subproyecto conserva sus propios términos; no se mezclan licencias.
+
+Detalle completo, incluidos Radio-Vision y los datasets públicos: [procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md).
 
 ## Alcance de la importación
 

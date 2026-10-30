@@ -1,0 +1,133 @@
+# Arquitectura unificada de Lazarillo
+
+Estado: describe `main` en `3f7f34d5` (2026-10-31). Distingue lo integrado hoy
+de lo propuesto. Nada de lo aqui descrito esta validado en hardware real: las
+placas del TFM aun no se han comprado y toda la evidencia es de banco host,
+emulador, simulacion calibrada o datasets publicos.
+
+Etiquetas de evidencia usadas en este documento:
+- `[leido: archivo]` = comprobado leyendo ese archivo del repo.
+- `[medido ...]` = banco propio (host, emulador, replay o dataset publico).
+- `[sim]` = simulacion, incluso calibrada con datos reales.
+- `[pendiente]` = no existe todavia en el repo.
+
+Lazarillo es un unico sistema de localizacion y sensado indoor que junta:
+
+1. **UWB (primario, con tag):** posicion 3D metrica de la persona o jugador.
+2. **WiFi CSI (contexto, sin tag):** presencia, movimiento y respiracion por
+   habitacion.
+3. **Fusion:** el CSI se acota con los rangos UWB (ADR-144) y el UWB usa el
+   CSI como confirmacion o priorizador, nunca para suprimir alarmas
+   [leido: `Indoor-UWB/docs/ARQUITECTURA_FUSION.md`].
+4. **Escaneo de la sala:** laboratorio local que convierte un escaneo
+   LiDAR/fotogrametria (PLY) en paredes, zonas y anclas registradas a mano,
+   para calibrar el simulador y preparar el despliegue
+   [leido: `Indoor-UWB/tools/scan-room/README.md`].
+
+## Diagrama de flujo
+
+```
+            TAG (en la persona)                          ANCLAS (6, fijas)
+  Indoor-UWB/firmware/tag/uwb_tag/uwb_tag.ino   Indoor-UWB/firmware/anchors/
+  DS-TWR con las anclas, WLSQ + Kalman,         anchor/anchor.ino (un unico
+  FreeRTOS dual-core, IMU opcional [sim]        firmware; ID_PONG 1-6)
+        |  rangos UWB  ^                                ^
+        v______________|________________________________|
+        |
+        |-- MQTT :1883 --> uwb/tag/<ID>/status (JSON con posicion)
+        |                  uwb/tag/<ID>/diag            [leido: uwb_tag.ino]
+        |-- HTTP :80 (/, /data, /config) y WebSocket /ws:
+        |   la web UI la sirve el propio tag            [leido: uwb_tag.ino]
+        v
+  Indoor-UWB/mqtt/uwb_data_collector.py
+  (suscribe uwb/tag/logs, uwb/tag/+/status, uwb/indoor/logs,
+   uwb/tag/+/raw)                                     [leido: uwb_data_collector.py]
+        |-- CSV en uwb_data/ --> replay/movement_replay.py,
+        |   analyze_performance.py, scripts/precision_analysis.py
+        v
+  Indoor-UWB/tests/: replay golden, emulador, simulacion, host
+
+  NODO CSI (ESP32-S3/C6, ruview-lite/firmware/esp32-csi-node)
+        |-- tramas CSI por UDP (formato ADR-018)   [leido: docs/adr/ADR-018]
+        v
+  Servidor/agregador CSI  [pendiente en lite: el pipeline v1 de RuView se
+  midio roto y no se copio; la reconstruccion lite forma parte de la
+  integracion en curso. Ver ruview-lite/README.md]
+        |-- MQTT con autodiscovery --> Home Assistant (21 entidades/nodo)
+        [leido: ruview-lite/docs/integrations/home-assistant.md, documento
+         upstream conservado como referencia; no validado contra un
+         servidor lite]
+
+  FUSION: ruview-lite/fusion/range-constraint
+  Crate Rust autonomo (ADR-144 con 3 arreglos Lazarillo: tag_id, pesos por
+  calidad/edad, gate adaptativo con prior debil + multilateracion UWB-only
+  de respaldo). 9/9 tests verdes. Modelo de dominio + refinamiento con
+  gating Mahalanobis; el driver UART llega con hardware
+  [leido: ruview-lite/README.md y fusion/range-constraint/src/lib.rs]
+
+  SCAN-ROOM: Indoor-UWB/tools/scan-room
+  Visor PLY 100% local (three.js 0.180.0 vendored bajo MIT, sin backend ni
+  subidas). Paredes y anclas marcadas a mano; zonas sinteticas de hogar y
+  pista; genera preview MQTT lazarillo/sim/... pero NUNCA conecta ni envia
+  [leido: Indoor-UWB/tools/scan-room/README.md]
+        |-- room-walls.json / anchors JSON --> alimentan el simulador
+            ("tunel de viento") y la preparacion del despliegue real
+```
+
+## Los tres usos sobre el mismo montaje
+
+Un solo hardware ESP32 sirve los tres escenarios (decision del proyecto,
+WhatsApp 29-oct-2026). Lo que cambia es la configuracion, no la plataforma.
+
+| Uso | Que aporta cada capa | Estado real |
+|---|---|---|
+| **Hogar con Home Assistant** | UWB da posicion por zonas; CSI da presencia sin tag; todo confluye en MQTT hacia HA con autodiscovery | Zonas sinteticas `fixtures/home.json` y preview MQTT simulado en scan-room [leido]; servidor CSI lite y flujo MQTT unificado [pendiente] |
+| **Personas mayores que viven solas** | UWB primario: candidato de caida por z en 0.71 s [medido emu lote 36]; IMU en el tag: alarma candidata en ~0.5 s [sim lote 32]; CSI de respiracion como PRIORIZADOR (confirmada / por verificar), nunca para suprimir [medido real lotes 37/43] | Arquitectura propuesta y medida en emu/sim/datasets [leido: `Indoor-UWB/docs/ARQUITECTURA_FUSION.md`]. NO es una alarma medica validada; sin hardware |
+| **Pista deportiva indoor** (futbol sala y similares) | Un solo equipo lleva tags (~4 jugadores en futbol sala; el portero no lo necesita, decision del proyecto 29-oct); posicion por zonas de pista; CSI no es necesario | Zonas de pista sinteticas `fixtures/court.json`, dimensiones declaradas por el usuario, no reglamentarias [leido: scan-room README] |
+
+## IMU opcional (de momento solo simulada)
+
+- No hay IMU fisico integrado; la rama `15-implementar-imu` del TFG no se
+  importo a este repo [leido: README raiz, "Alcance de la importacion"].
+- Simulacion: `Indoor-UWB/tests/sim/imu_fall_rules_sim.py` e
+  `imu_shimfall_explore.py` (exploracion con el dataset publico ShimFall,
+  Zenodo 3901285, CC BY-NC-ND 4.0, no redistribuido en el repo) [leido].
+- Rol propuesto en la fusion: alarma candidata mas rapida que el UWB y
+  continuidad fuera de cobertura; NO distingue "tag soltado" de "persona
+  caida" (FP 12/12 en sim) [leido: `Indoor-UWB/docs/ARQUITECTURA_FUSION.md`].
+
+## Capas de prueba (todo sin hardware)
+
+| Capa | Donde | Que prueba | Limite |
+|---|---|---|---|
+| Host | `Indoor-UWB/tests/host/` | Codigo real del sketch extraido verbatim y compilado con g++ y mocks Arduino | Mocks; no prueba SPI, radio ni tiempos [leido: tests/README.md] |
+| Emulador DW3000 | `Indoor-UWB/tests/host/emu/` | Firmware real del tag contra un DW3000 emulado con canal simulado | Canal simulado, aunque el ruido se calibre con CSV reales |
+| Simulacion Python | `Indoor-UWB/tests/sim/` | "Tunel de viento": Monte Carlo, CRLB, calibracion desde CSV, autocalibracion de anclas, IMU/baro | Simulado; la fidelidad global del 95% NO esta medida [leido: FIDELIDAD_TUNEL.md] |
+| Replay | `Indoor-UWB/tests/replay/` | CSV historicos reales por el pipeline, regresion golden | Reejecutar datos viejos no es una prueba nueva en hardware |
+| Web UI | `Indoor-UWB/tests/host/webui/` | Invariantes de la web del tag con Node 22 | Navegador contra mocks |
+| Crate de fusion | `ruview-lite/fusion/range-constraint/` | 9/9 tests Rust | Modelo de dominio; sin driver UART |
+| Compilacion ESP32 | `Indoor-UWB/tests/build/` | Tag y anchor compilan para ESP32 WROVER (core 2.0.17) | Compilar no verifica radio, coexistencia ni tiempos en placa |
+| CI | `.github/workflows/host-tests.yml` | Todo lo anterior en cada push/PR | El job de deriva del emulador es informativo, no bloqueante |
+
+## Que esta integrado hoy y que no
+
+Integrado:
+- Repo unico con los historiales de ambos origenes intactos.
+- Crate de fusion extraido de RuView, corregido y testeado.
+- Firmware del nodo CSI extraido (con sus avisos MIT) y auditado por
+  medicion propia; la capa comercial y lo que midio no funcionar, fuera.
+- Scan-room con zonas sinteticas de los tres usos y validacion con un PLY
+  real licenciado (no iPhone) [leido: tools/scan-room/evidence/SOURCE.md].
+- CI ejecutando el banco completo en cada PR.
+
+Pendiente (parte de la integracion en curso):
+- Servidor/agregador CSI lite (el v1 de RuView se midio roto: decia "hay
+  persona" el 98.5% del tiempo incluso con ruido puro) [leido:
+  ruview-lite/README.md].
+- Flujo MQTT unificado UWB + CSI hacia Home Assistant (hoy los topics
+  `lazarillo/...` son solo preview simulado del scan-room).
+- Driver UART de ADR-144 para conectar rangos UWB reales al crate
+  [leido: lib.rs, "lands when hardware is added"].
+- Licencia del TFM: decision de Nico pendiente antes de publicar
+  [leido: docs/TFM-PLAN.md].
+- Validacion en placas reales: todo lo anterior es host/emu/sim.
