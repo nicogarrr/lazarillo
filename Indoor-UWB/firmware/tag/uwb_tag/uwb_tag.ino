@@ -485,6 +485,7 @@ const LOST_AFTER_S = 4;        // sin posicion fiable continua durante esto = SI
 const ROOM_HOLD_S = 1.5;       // histeresis: cambio de habitacion solo si se mantiene
 const NO_DATA_MS = 3000;       // sin mensajes del tag durante esto = sin datos
 const S = { room: undefined, roomSince: 0, cand: undefined, candSince: 0, lastMsg: 0, freshSince: 0, staleSince: 0, lost: false, fall: false, fallSince: 0, fallAcked: false, hadFix: false, outside: false, z: null, ever: false };
+let lastPacketSeq = null, lastPacketBoot = null;
 const logs = [];
 const fmt = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function logEv(msg, bad) { logs.unshift({ t: Date.now(), msg, bad: !!bad }); logs.length = Math.min(logs.length, 30); renderLog(); }
@@ -498,6 +499,14 @@ const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 6
 
 function onData(d, now) {
   if (!d || typeof d !== 'object' || d.error) { S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return; }
+  // /data may return the same cached packet repeatedly after UWB stops.
+  // Repeated packets are not new measurements or renewed freshness.
+  if (!Number.isSafeInteger(d.seq) || d.seq < 0 || d.seq > 0xFFFFFFFF || (!Number.isSafeInteger(d.boot_id) || d.boot_id < 0 || d.boot_id > 0xFFFFFFFF)) {
+    S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return;
+  }
+  if (d.seq === lastPacketSeq && d.boot_id === lastPacketBoot) return;
+  if (d.boot_id !== lastPacketBoot) S.fallSince = 0;
+  lastPacketSeq = d.seq; lastPacketBoot = d.boot_id;
   if (S.lastMsg && now - S.lastMsg > STALE_FIX_MS) S.fallSince = 0;
   S.lastMsg = now; window.currentAnchorsData = d.anchors; renderAnchors(d);
   const p = d.position, stale = isStaleFix(d), pos = p && Number.isFinite(p.x) && Number.isFinite(p.y);

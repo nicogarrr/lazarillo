@@ -12,7 +12,7 @@ window.WebSocket = class { constructor(){ window.__ws=this; this.readyState=1; t
 window.WebSocket.OPEN = 1; window.__errs = []; window.addEventListener('error', e => window.__errs.push(String(e.message)));
 window.__cur = null; window.__seq = 0;
 const A = () => [1,2,3,4,5,6].map(id => ({id, dist: 300+id, rssi: -60-id, resp: true, nlos: false}));
-window.feed = (x, y, z, extra) => { window.__cur = x === null ? null : Object.assign({position:{x,y,z}, anchors:A(), fix_valid:true, fix_age_ms:60, z_clamped:false, units:{position:'m',dist:'cm'}}, extra||{}); };
+window.feed = (x, y, z, extra) => { window.__cur = x === null ? null : Object.assign({position:{x,y,z}, anchors:A(), boot_id:7, fix_valid:true, fix_age_ms:60, z_clamped:false, units:{position:'m',dist:'cm'}}, extra||{}); };
 setInterval(() => { if (window.__cur && window.__ws) { window.__cur.seq = ++window.__seq; try { window.__ws.l.message({data: JSON.stringify(window.__cur)}); } catch(e) { window.__errs.push('send:'+e.message); } } }, 66);
 </script>`;
 const dir = mkdtempSync(path.join(tmpdir(), 'ui-')); const f = path.join(dir, 'index.html');
@@ -84,18 +84,29 @@ const guards = await ev(`(() => {
   window.__cur=null; cfg.fallOn=true; cfg.fallSecs=4;
   const base={position:{x:8,y:1,z:0.2},fix_valid:true,fix_age_ms:60,anchors:[]};
   let t=Date.now()+10000; const out=[];
+  const send=(d,now)=>onData({...d,boot_id:8,seq:++window.__seq},now);
   for (const bad of [{fix_valid:false},{z_clamped:true},{fix_age_ms:'60'},{position:{x:'8',y:1,z:0.2}},{position:{x:8,y:1,z:Infinity}},{error:'json_overflow'}]) {
     S.fall=false;S.fallAcked=false;S.fallSince=0;S.lastMsg=t-66;
-    onData(base,t); onData({...base,...bad},t+2500); onData(base,t+4500);
+    send(base,t); send({...base,...bad},t+2500); send(base,t+4500);
     out.push(!S.fall && S.fallSince===t+4500); t+=10000;
   }
-  S.fall=false;S.fallSince=0;S.lastMsg=t-66;onData(base,t);onData(base,t+4500);
+  S.fall=false;S.fallSince=0;S.lastMsg=t-66;send(base,t);send(base,t+4500);
   out.push(!S.fall && S.fallSince===t+4500);
   const last=S.lastMsg;onData({error:'json_overflow'},t+4600);out.push(S.lastMsg===last);
   onData(null,t+4700);out.push(S.lastMsg===last);
   return out;
 })()`);
 check('low-z interrupted by invalid/clamped/nonfinite/error/gap resets dwell', guards.every(Boolean), JSON.stringify(guards));
+const replayGuards=await ev(`(() => {
+  S.fall=false;S.fallAcked=false;S.fallSince=0;
+  const t=Date.now()+200000, p={position:{x:8,y:1,z:0.2},anchors:[],fix_valid:true,fix_age_ms:10,seq:100,boot_id:9};
+  onData(p,t);onData(p,t+4500);render(t+4500);
+  const repeated=!S.fall && S.lastMsg===t && S.lost;
+  onData({...p,boot_id:10},t+4600);
+  return repeated && S.lastMsg===t+4600;
+})()`);
+check('same boot/seq never refreshes stale data or triggers fall; new boot accepted', replayGuards);
+
 const r = await ev(`JSON.stringify({sw: document.scrollingElement.scrollWidth, iw: window.innerWidth, errs: window.__errs, fs: parseFloat(getComputedStyle(document.body).fontSize), minBtn: Math.min(...[...document.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height))})`).then(JSON.parse);
 check(`sin scroll horizontal (${r.sw} <= ${VW})`, r.sw <= VW && r.iw <= VW);
 check('texto base >= 18 px', r.fs >= 18, String(r.fs)); check('botones visibles >= 48 px de alto', r.minBtn >= 48, String(r.minBtn));
