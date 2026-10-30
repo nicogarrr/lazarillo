@@ -1,0 +1,45 @@
+=== CAPACIDAD DEL SLOT DE 16 ms CON 6 RANGINGS [carril 5 v2, SIMULADO] ===
+Modelo: airtime250us corregido #124. Peor caso de5semillas en B/C; no hardware.
+
+--- A) ocupacion del slot de 16 ms con 6 rangings (1 tag, airtime=250 us) ---
+ventana:2 slots de arranque excluidos; 185 slots enteros evaluados; 1 final censurado excluido
+slots completos: 185   incompletos (declarados): 0   colisiones: 0
+inicio del barrido en el slot: media 0.32 ms
+fin del ranging por ancla (media, ms desde inicio de slot): 1:1.42 2:2.92 3:4.42 4:5.92 5:7.42 6:8.92
+fin del intercambio completo: media 8.92  p95 8.95  max 8.95 ms (duracion media 8.60 ms)
+ocupacion del slot: media 55.7%  p95 55.9%   margen peor caso: 7.05 ms
+
+--- B) 2 tags, slot=16 ms, fase del tag 2 desplazada (30 s x offset x 5 semillas) ---
+offset=  0.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  1.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  2.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  3.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  4.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  5.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  6.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  7.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0
+offset=  8.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=1190
+offset=  9.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=2380
+offset= 10.0 ms  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=2380
+offset= 11.0 ms  fix_peor[tag1/tag2]=0.00/0.00  col_total5semillas=3570
+offset= 12.0 ms  fix_peor[tag1/tag2]=0.00/0.00  col_total5semillas=4760
+offset= 13.0 ms  fix_peor[tag1/tag2]=0.00/0.00  col_total5semillas=4760
+offset= 14.0 ms  fix_peor[tag1/tag2]=0.00/0.00  col_total5semillas=5950
+offset= 15.0 ms  fix_peor[tag1/tag2]=0.00/0.00  col_total5semillas=8330
+
+--- C) 2 tags, slot=16 ms, reloj TDMA del tag 2 con deriva (60 s x 5 semillas) ---
+deriva=   +20 ppm  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0  (desfase final 1.2 ms)
+deriva=   -20 ppm  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0  (desfase final -1.2 ms)
+deriva=  +100 ppm  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0  (desfase final 6.0 ms)
+deriva=  -100 ppm  fix_peor[tag1/tag2]=1.00/1.00  col_total5semillas=0  (desfase final -6.0 ms)
+deriva=  +200 ppm  fix_peor[tag1/tag2]=0.88/0.92  col_total5semillas=4515  (desfase final 12.0 ms)
+deriva=  -200 ppm  fix_peor[tag1/tag2]=0.87/0.87  col_total5semillas=2100  (desfase final -12.0 ms)
+deriva=  +500 ppm  fix_peor[tag1/tag2]=0.55/0.75  col_total5semillas=7875  (desfase final 30.0 ms)
+deriva=  -500 ppm  fix_peor[tag1/tag2]=0.61/0.61  col_total5semillas=5215  (desfase final -30.0 ms)
+
+Lectura: informe de simulacion, no garantia de margen fisico. ExpA mide
+REPORT entregado, no mera RESP. Incluye slots vacios y excluye el ultimo
+truncado por fin de simulacion. B/C usa T1/T2 y minimo individual de5semillas,
+no necesariamente la misma semilla para los dos minimos. fix=1.00 redondeado
+no prueba todos los rangings completos; colisiones pueden coexistir con fix.
+No se cambia el slot ni se extrapola capacidad para mas anclas/tags.
