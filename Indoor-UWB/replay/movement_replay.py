@@ -18,6 +18,8 @@ from datetime import datetime, timedelta
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import WhiteKernel, Matern
 import warnings
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clean_rows import drop_unmeasured_rows, gap_report
 
 class KalmanPositionFilter:
     """
@@ -322,17 +324,30 @@ class UWBHexagonReplaySystem:
             print(f"Original rows: {num_rows:,}")
             print(f"Current DataFrame memory: {memory_usage_mb:.1f} MB")
             
-            self.original_df['timestamp'] = pd.to_datetime(self.original_df['timestamp'])
-            
             required_columns = ['timestamp', 'x', 'y', 'tag_id']
             # Check for Z column, if not present create it with 0.0
             if 'z' not in self.original_df.columns:
-                print("Note: 'z' column not found, initializing with 0.0")
-                self.original_df['z'] = 0.0
+                print("Note: 'z' not measured in this CSV (NaN; replay uses xy)")
+                self.original_df['z'] = np.nan
             missing_cols = [col for col in required_columns if col not in self.original_df.columns]
             if missing_cols:
                 raise ValueError(f"Missing columns: {missing_cols}")
             
+            self.original_df, _ci = drop_unmeasured_rows(self.original_df)
+            if _ci['fix_invalid'] or _ci['non_finite_xy'] or _ci['bad_timestamp'] or _ci['reordered']:
+                print(f"Cleaned rows: {_ci['fix_invalid']} fix_valid=false, {_ci['non_finite_xy']} non-finite x/y, "
+                      f"{_ci['bad_timestamp']} bad timestamp, reordered={_ci['reordered']} (kept {_ci['kept']}/{_ci['total']})")
+            if len(self.original_df) == 0:
+                raise ValueError("no measured rows left after cleaning")
+            if self.original_df['tag_id'].nunique(dropna=False) != 1:
+                raise ValueError("mixed tag_id CSV: select one tag before replay; never connect different people")
+            _t = (self.original_df['timestamp'] - self.original_df['timestamp'].iloc[0]).dt.total_seconds().to_numpy() * 1000.0
+            _g = gap_report(_t, self.interpolation_threshold)
+            if _g['n_gaps']:
+                print(f"NOTE: {_g['n_gaps']} gaps > {self.interpolation_threshold} ms (max {_g['gap_max_ms']:.0f} ms, "
+                      f"total {_g['gap_total_ms']:.0f} of {_g['span_ms']:.0f} ms) are filled with ESTIMATED positions (GPR/linear), not measured")
+            if _ci['fix_unknown']:
+                print(f"NOTE: {_ci['fix_unknown']} rows have unknown fix status (legacy), not verified fresh measurements")
             print(f"Original data loaded: {len(self.original_df)} rows")
             
             self.apply_advanced_filtering()
@@ -1201,8 +1216,10 @@ class UWBHexagonReplaySystem:
 
 def generate_movement_report(csv_file):
     """Generate movement analysis report"""
-    df = pd.read_csv(csv_file)
-    df['timestamp'] = pd.to_datetime(df['timestamp'])
+    df, _ci = drop_unmeasured_rows(pd.read_csv(csv_file))
+    if len(df) == 0:
+        print("Report: no measured rows")
+        return
     
     # Calculate statistics
     total_time = (df['timestamp'].iloc[-1] - df['timestamp'].iloc[0]).total_seconds()
