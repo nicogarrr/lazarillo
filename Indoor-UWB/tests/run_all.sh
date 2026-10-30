@@ -76,6 +76,7 @@ python3 -c "import numpy, pandas" 2>/dev/null || {
 echo "--- Tests pipeline: collector / precision_analysis ---"
 python3 host/test_pipeline_py.py
 python3 host/test_clean_rows.py
+python3 host/test_capture_session.py
 python3 csi_sim/test_pkt_rate.py
 echo "--- Tests analyze_performance ---"
 python3 host/test_analyze_performance.py

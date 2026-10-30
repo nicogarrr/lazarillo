@@ -58,10 +58,12 @@ class T(unittest.TestCase):
         def m(r):
             for k in range(350, 700): r[k].update(seq=k - 350, boot_id=2)
         self.good(m); r = self.check(); self.assertEqual(r.returncode, 0, r.stdout); self.assertIn("boot_id", r.stdout)
-    def test_boot_decreases(self):
+    def test_fractional_seq_rejected(self): self.bad(lambda r: r[20].update(seq=20.5), "uint32")
+    def test_negative_boot_rejected(self): self.bad(lambda r: r[20].update(boot_id=-1), "uint32")
+    def test_random_boot_can_decrease(self):
         def m(r):
             for k in range(350, 700): r[k].update(boot_id=0)
-        self.bad(m, "boot_id decrece")
+        self.good(m); self.assertEqual(self.check().returncode, 0)
     def test_rssi_out_of_range(self): self.bad(lambda r: r[5].update(anchor_1_rssi=40), "fuera de")
     def test_nlos_not_binary(self): self.bad(lambda r: r[5].update(anchor_1_nlos=7), "nlos")
     def test_dist_zero_majority(self):
