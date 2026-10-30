@@ -1,0 +1,120 @@
+# z solver y filtros - lote z1 (2026-10-30)
+
+Carril 1: auditoria del solver z y filtros del tag. TODO MEDIDO EN SIMULACION
+(pipeline host con el nucleo VERBATIM del sketch / emulador full-stack) o en
+CSV REALES estaticos (parte D). No hay hardware; nada de esto valida en real.
+
+## 1. El sesgo de z del emulador (-0.15 m) NO es del solver [emulador + teoria]
+
+El carril 3 observo zbias=-0.146 m en S1 estatico del emulador. Hipotesis y
+verificacion: S1-S7 inyectan sesgos de ranging por anchor
+(csv_bias={0.12,-0.08,0.15,-0.05,-0.13,0.09}). Con esos sesgos a CERO
+(build sin bias del emulador): zbias=+0.004 m, RMSE z=0.038 m. La proyeccion
+lineal (H'WH)^-1 H'W b de csv_bias en el punto de S1 (3.9,2.0,1.2) da
+dz=-0.215 m. Conclusion: el sesgo de z observado es la PROYECCION de los
+sesgos de ranging inyectados a traves de la geometria (~4.5x mas en z que en
+xy), no un bug del solver. Con rangos limpios el stack completo da z exacta.
+
+## 2. Calibracion de sesgos: la captura estatica SOLA nunca puede arreglar z
+##    [sim end-to-end + CSV reales]
+
+- Sin referencia de altura, el ajuste posicion+sesgos solo identifica los
+  sesgos DIFERENCIALES (media 0): el modo comun se confunde con z. Validado
+  end-to-end: captura simulada con sesgos conocidos, ANCHOR_BIAS_M auto-
+  ajustado -> el pipeline reproduce el MISMO bias de z (-0.308 -> -0.339; el
+  ajuste es autoconsistente). No es un fallo del fit: es inidentificabilidad.
+- Con referencia de altura (tag a una z conocida, cinta metrica):
+  calibrate_from_csv.py --pos X Y Z recupera los 6 sesgos con error <= 0.01 m
+  [sim]; aplicados al firmware: RMSE z 0.375 -> 0.149, bias z -0.308 -> +0.011.
+  --z Z (solo altura) recupera parcialmente (errores hasta 0.12 m por anchor).
+- Las capturas reales comparadas tienen posiciones y disponibilidad distintas.
+  No permiten atribuir diferencias a deriva ni demostrar transferencia entre
+  sesiones. Ver apartado 5; calibrar con geometria y altura medidas.
+
+## 3. Cambios de firmware (uwb_tag.ino) [todo sim]
+
+a) kalmanFilterPosition3D: q adaptativo POR EJE (antes el dist_moved 3D dejaba
+   que el ruido de la z medida, ~6.7x el de xy por CRLB, abriera el q de x/y
+   en estatico). Estatico LOS: RMSE x/y 0.027 -> 0.023. Sin cambio en z, en
+   movimiento ni en readquisicion de caida (5 ciclos).
+b) refineGaussNewton: guardia |x|,|y|,|z|>50 DESPUES del refinamiento (la
+   guardia del WLSQ solo actua antes; GN podia alejar el punto mas alla).
+c) Fallo de GN => fix SALTADO (antes se conservaba el punto WLSQ). Un punto
+   WLSQ que GN no puede refinar es sospechoso: fuzz T8 host (20k ciclos
+   adversarios) tenia 10 fixes fuera de cota (p.ej. WLSQ (29,19,-32) -> soft
+   limits -> x=15.4 m integrada al Kalman); ahora 0. En la bateria normal no
+   cambia nada (E1-E8), en movimiento+NLOS el cambio 0.112 -> 0.053 procede principalmente
+   del harness corregido, NO de esta guardia (ver 4). Selftest host: TODO PASS (T1-T12); suite
+   run_tests.sh y emulador full-stack (test_emu, scenarios, fall) verdes.
+d) Mediana por ancla de ventana 5 -> 3 [sim]: mas rapida (readq caida 3 vs 5
+   ciclos, lag z 0 vs 1) pero mas ruido en TODO (E1 z 0.196 vs 0.167, E4 NLOS
+   0.348 vs 0.273, E6 z 0.403 vs 0.318). Descartada: la ventana 5 es mejor
+   compromiso; si la latencia de z importa (deporte) que lo decida el caso de
+   uso, no el solver.
+e) Resultados NEGATIVOS (probados y descartados): IRLS-Huber en el solver (sin
+   efecto: el sesgo NLOS llega sub-umbral tras mediana+Kalman, residual
+   repartido); gating de innovacion en el Kalman de distancia a 0.40 m (sin
+   efecto en la bateria y ROMPE T12: readquisicion 9 ciclos); kalman_r_z
+   0.15/0.30/0.60 (z -5..15% pero readquisicion 6-10 ciclos, rompe T12 <=5).
+
+## 4. Fix del harness (tests/host/pipeline.cpp)
+
+El port del "dynamic anchor skipping" usaba RETRY_INTERVAL (2 s fijos) pero el
+sketch sondea con backoff por ancla (250 ms x2 hasta 2 s). El harness viejo
+SUBESTIMABA al firmware real: con el port corregido, el sketch de main sin
+tocar da en E6 (lissajous NLOS15%+drop5%) RMSE_xy 0.053 (no 0.112) y
+fix_rate 0.99 (no 0.90). Tambien resetea anchor_backoff_ms en reset y al
+reactivar. NOTA: los numeros de lotes anteriores hechos con el pipeline viejo
+tienden a ser pesimistas en escenarios con dropouts.
+
+## 5. Calidad de captura para calibrar [CSV REALES]
+
+- Las dos capturas estaticas de 20251125 NO son comparables: 124316 tiene A5
+  muerto (0% disponibilidad) y el tag en (7.42, 4.82); 120726 tiene los 6 y el
+  tag en (2.34, 4.02). La "no transferencia" de sesgos entre ellas es en gran
+  parte eso, no deriva real.
+- Con un anchor muerto el ajuste de sesgos SOBREAJUSTA (validacion cruzada
+  mitad/mitad: puede empeorar la otra mitad). Con los 6 anchors mejora mucho
+  (residual 0.257 -> 0.112).
+- A4 muestra cola positiva en ambas capturas (p99-p50 0.42-0.43 m; skew
+  +0.17 en 120726): NLOS parcial / reflejos en esa esquina.
+- calibrate_from_csv.py reporta ahora quality{} por captura: disponibilidad
+  por anchor, skew (p95-p50)-(p50-p5) por anchor, validacion cruzada
+  mitad/mitad (xval_rms_sin/con) y calibration_recommended (todos los anchors
+  >=95% disponibles y mejora cruzada >20%). En los CSV reales: 124316 -> NO
+  recomendada (A5 muerto), 120726 -> recomendada.
+- AVISO: --pos/--z con una altura MAL medida inyecta un modo comun erroneo
+  (peor que no calibrar). Medir la altura del tag con cinta en cada captura
+  de calibracion.
+- Estimar sesgos con MEDIANA en vez de media: sin efecto material en los CSV
+  reales (0.153 vs 0.162 y 0.102 vs 0.099 en cruzada). Descartado.
+
+## Bateria A/B (tests/sim/battery_z.py, sim; pipeline host, semillas fijas)
+
+E9 (nuevo, calibracion como paso estandar): captura estatica a altura conocida
+-> calibrate_from_csv.fit(fix_pos) -> linea BIAS del pipeline -> RMSE z
+0.375 -> 0.163, bias z -0.308 -> +0.010, RMSE x 0.056 -> 0.023. El pipeline
+acepta ahora lineas `BIAS,b0..b5` (override en runtime de ANCHOR_BIAS_M para
+no recompilar; el sketch lo sigue llevando compilado).
+
+| escenario                    | main  | z1    |
+|------------------------------|-------|-------|
+| E1 estatico LOS RMSE x/y/z   | .027/.026/.168 | .023/.022/.167 |
+| E3 sesgos anchor RMSE z      | .431  | .431 (ver 2: calibracion --pos -> .149) |
+| E4 NLOS15% RMSE z            | .273  | .273  |
+| E6 mov NLOS+drop RMSE xy/z   | .111/.366 (harness viejo) | .053/.318 |
+| E7 caida readq/RMSE tumbado  | 5/.085 | 5/.084 |
+
+## Integration audit (2026-10-30, host only)
+
+27 historical CSVs replayed using (1) main909bc43b old harness, (2) same
+firmware with corrected backoff harness, (3) z1 with corrected harness.
+Baseline matched all 27 original goldens. z1 vs corrected-harness baseline:
+fix-rate never decreases; max 3D output change across all rows 0.05369m.
+Median CSV xy disagreement sometimes rises and sometimes falls (up to ~27mm
+per capture); historical CSV xy is not independent ground truth and filter
+version is unknown. No claim of improved real-world accuracy. Full numerical
+audit: z1_replay_audit.json. Goldens explicitly updated only after this audit.
+E6 gain .112->.053m primarily comes from corrected harness, not firmware.
+Known-height-only calibration is underconstrained for arbitrary per-anchor
+biases; use measured xyz when absolute biases matter.

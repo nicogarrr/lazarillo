@@ -706,6 +706,12 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
     // 0.216 undamped vs 0.163 damped, with nearly the same motion gain).
     *x -= delta[0] * 0.7f; *y -= delta[1] * 0.7f; *z -= delta[2] * 0.7f;
   }
+  // Same guardrail as the WLSQ |theta|>50 rejection, re-checked AFTER the
+  // refinement: GN can legitimately start inside the guard (WLSQ |x|<50)
+  // and walk far past it on adversarial ranges (measured in the T8 fuzz:
+  // fixes at x~122 m, compressed by the soft limits to 21.8 m and accepted
+  // into the Kalman). Out -> false: the caller skips this fix.
+  if (fabs(*x) > 50.0f || fabs(*y) > 50.0f || fabs(*z) > 50.0f) return false;
   return true;
 }
 
@@ -742,15 +748,21 @@ float kalmanFilterDistance(float measurement, int anchor_id) {
 }
 
 void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z) {
-  float dist_moved = sqrt(pow(measured_x - kalman_x, 2) + pow(measured_y - kalman_y, 2) + pow(measured_z - kalman_z, 2));
-  // Continuous innovation-scaled process noise: the stepped Q lagged ~1 m
-  // behind a 4.5 m/s futsal sprint (emulator A/B: CEP95 1.11 m with the
-  // steps). Q ~ dist_moved^2 tracks velocity smoothly; the cap keeps a
-  // garbage fix from blowing the covariance open.
-  float adaptive_q = 0.005f + 4.0f * dist_moved * dist_moved;
-  if (adaptive_q > 0.5f) adaptive_q = 0.5f;
+  // Continuous innovation-scaled process noise, PER AXIS: the stepped Q
+  // lagged ~1 m behind a 4.5 m/s futsal sprint (emulator A/B: CEP95 1.11 m
+  // with the steps), but the shared 3D dist_moved let the noisy z
+  // measurement (~6.7x the x/y noise) blow the q of x and y open when
+  // static. Q ~ innov_axis^2 tracks velocity smoothly per axis; the cap
+  // keeps a garbage fix from blowing the covariance open.
+  float inx = measured_x - kalman_x, iny = measured_y - kalman_y, inz = measured_z - kalman_z;
+  float q_x = 0.005f + 4.0f * inx * inx;
+  float q_y = 0.005f + 4.0f * iny * iny;
+  float q_z = 0.005f + 4.0f * inz * inz;
+  if (q_x > 0.5f) q_x = 0.5f;
+  if (q_y > 0.5f) q_y = 0.5f;
+  if (q_z > 0.5f) q_z = 0.5f;
   
-  kalman_p_x += adaptive_q; kalman_p_y += adaptive_q; kalman_p_z += adaptive_q;
+  kalman_p_x += q_x; kalman_p_y += q_y; kalman_p_z += q_z;
   float k_x = kalman_p_x / (kalman_p_x + kalman_r);
   float k_y = kalman_p_y / (kalman_p_y + kalman_r);
   float k_z = kalman_p_z / (kalman_p_z + kalman_r);
@@ -1217,12 +1229,17 @@ void TaskUWB(void *pvParameters) {
                 bool z_clamped = false;
                 if (responding_anchors >= 4) {
                     float x, y, z;
-                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)) {
-                        // 1 damped Gauss-Newton iteration on the true range
-                        // cost (measured best trade-off: 2 undamped iterations
-                        // win more in motion but cost static z variance).
-                        // If the refinement fails we keep the WLSQ point.
-                        refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality, 1);
+                    // 1 damped Gauss-Newton iteration on the true range cost
+                    // (measured best trade-off: 2 undamped iterations win more
+                    // in motion but cost static z variance). GN failure => the
+                    // fix is SKIPPED, we no longer keep the WLSQ point: a WLSQ
+                    // point that GN cannot refine is itself suspect (fuzz T8:
+                    // WLSQ (29,19,-32) kept on GN divergence, compressed by
+                    // the soft limits to x=15.4 m and integrated into the
+                    // Kalman; the |theta|>50 guard cannot see it, it passes at
+                    // <50). [medido: fuzz T8 host 10 fixes fuera de cota -> 0]
+                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)
+                        && refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality, 1)) {
                         // Smooth Limits (derivados de anchorsPos; con la sala
                         // actual identicos a los valores cableados originales)
                         applySoftLimits(x, y, z);
