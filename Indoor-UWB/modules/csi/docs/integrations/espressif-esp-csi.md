@@ -4,7 +4,7 @@ Evaluado el 31-oct-2026 contra `modules/csi` (extraccion RuView ya integrada).
 Repo: https://github.com/espressif/esp-csi @ `8633d67` (22-abr-2026, activo).
 Licencia **Apache-2.0** (compatible; conservar cabeceras SPDX si se copia algo).
 
-## Que se probo [MEDIDO en sandbox]
+## Que se probo [MEDIDO host por autor de la evaluación]
 
 Toolchain: ESP-IDF **v5.4.1** (clone 590 MB, install esp32s3 ~56 s), target
 **esp32s3** (el chip que Nico cree usar). Los 5 ejemplos compilan:
@@ -20,8 +20,8 @@ Toolchain: ESP-IDF **v5.4.1** (clone 590 MB, install esp32s3 ~56 s), target
 Notas del build: un ELF truncado por matar el proceso a mitad de link da
 `Failed to read a valid ELF header` — se arregla borrando el `.elf` y
 recompilando (no hace falta `rm -rf build`). El parseador GUI
-`tools/csi_data_read_parse.py` NO se probo: requiere PyQt5 y display, y
-Lazarillo ya tiene parser propio con tests (`esp32_parser.rs`, 7 tests).
+`tools/csi_data_read_parse.py` NO se probo: requiere PyQt5 y display, el consumidor local actual sólo parsea paquetes UDP de vitales de32bytes;
+no se importó aquí el parser general upstream.
 
 ## Comparativa con la base actual [LEIDO]
 
@@ -30,7 +30,7 @@ Lazarillo ya tiene parser propio con tests (`esp32_parser.rs`, 7 tests).
 modo promiscuo (sin asociarse al AP), bitfields WiFi 6 para C6
 (`wifi_csi_acquire_config_t`), filtro MAC, ESP-NOW sync propio, LP-core, TWT.
 Sustituir la base por esp-csi seria un retroceso en funciones y en tests
-(la base actual tiene banco host amplio y CI verde).
+(la base actual tiene banco core host amplio; entregaCSI incompleta).
 
 | Aspecto | esp-csi | modules/csi actual |
 |---|---|---|
@@ -38,7 +38,7 @@ Sustituir la base por esp-csi seria un retroceso en funciones y en tests
 | Config CSI S3 | `wifi_csi_config_t` legacy (lltf/htltf/stbc) | Igual + rama WiFi 6 C6 |
 | Adquisicion | ESP-NOW par / ping al router | Promiscua + ESP-NOW sync |
 | Algoritmos | componente `esp-radar` (presencia/movimiento) | DSP propio medido + IDEAS.md |
-| Tests host | No (solo CI de formato) | Banco amplio verde |
+| Tests host | No (solo CI de formato) | Core host probado, entrega incompleta |
 
 ## Recomendacion
 
