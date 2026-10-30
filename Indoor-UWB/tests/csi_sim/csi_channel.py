@@ -86,6 +86,27 @@ def fidget_disp(rng, amp_mm=15.0, rate_hz=0.4):
                                           + 0.5 * np.sin(2 * np.pi * r2 * t + ph2))
 
 # ---------- detectores de referencia (amplitud, estilo ESP32-CSI) ----------
+
+def _resolve_pkt_hz(ts, pkt_hz):
+    """Tasa de paquetes efectiva. Si no se pasa explicita, la INFIERE de ts
+    (mediana de diffs). Antes el default era 50 Hz aunque el canal se hubiera
+    grabado a otra tasa (CSIChannel(pkt_hz=...)): acoplamiento oculto que
+    rompia ventanas y suavizados en segundos sin avisar. Fallback 50 Hz."""
+    if pkt_hz is not None:
+        hz = float(pkt_hz)
+        if not np.isfinite(hz) or hz <= 0:
+            raise ValueError("pkt_hz must be positive and finite")
+        return hz
+    if ts is not None and len(ts) > 1:
+        dt = float(np.median(np.diff(ts)))
+        if dt > 0:
+            # redondeo a 1e-6 Hz: ts = arange(n)/50 da dt=0.020000000000000004
+            # y 49.99999999999999 truncaba int(0.5*pkt_hz) a 24 en vez de 25,
+            # cambiando todas las ventanas en una muestra
+            return round(1.0 / dt, 6)
+    return 50.0
+
+
 def amp_matrix(H):
     """Amplitud por subportadora normalizada por su propia media temporal.
     OJO: no promediar subportadoras ANTES: cada una tiene fase estatica
@@ -144,22 +165,52 @@ def detect_motion_doppler(H, pkt_hz=50, band=(2.0, 20.0), thr_ratio=15.0):
     ratio = S[b].max() / (np.median(S[b]) + 1e-18)
     return ratio > thr_ratio, float(ratio)
 
-def detect_presence(ts, H, win_s=2.0, pkt_hz=50, thr=2e-4, doppler=True):
+def noise_floor(H, pkt_hz=50, smooth_s=0.5):
+    """Suelo de ruido de la serie de movimiento, estimado del propio registro.
+    Tras el suavizado de media movil (sm muestras), el ruido blanco queda
+    correlacionado: var(diff(y)) = 2*sigma_y^2/sm -> sigma_y^2 = var(diff)*sm/2.
+    La respiracion (0.15-0.45 Hz) es lenta y apenas pasa al diff. Necesario
+    porque el suelo crece como 1/pkt_hz (menos promediado): medido en sim
+    6e-5 a 50 Hz, 1.5e-4 a 20 Hz, 3e-4 a 10 Hz; un umbral absoluto calibrado
+    a 50 Hz da 20/20 falsas presencias en habitacion vacia a 10 pkt/s."""
+    pkt_hz = float(pkt_hz)
+    A = amp_matrix(H)
+    sm = max(1, int(smooth_s * pkt_hz))
+    if sm > 1:
+        k = np.ones(sm) / sm
+        A = np.apply_along_axis(lambda x: np.convolve(x, k, mode="valid"), 0, A)
+    d = np.diff(A, axis=0)
+    if d.shape[0] < 4:
+        return 0.0
+    return float(d.var(axis=0).mean() * sm / 2.0)
+
+def detect_presence(ts, H, win_s=2.0, pkt_hz=None, thr=1.4e-4, doppler=True, adaptive=True):
     """Presencia: nivel medio de la serie de movimiento (respirar ya mueve).
-    Umbral absoluto calibrado en el simulador: ruido solo ~8e-5, respiracion
-    LOS ~1.8e-3, tras pladur ~7e-4, tras ladrillo ~2e-4 (caso duro: declarado
-    en los resultados)."""
+    Umbral ADAPTATIVO por defecto (lote 47): deteccion si el nivel supera
+    noise_floor(H) + thr, con thr el margen de senal. Equivalencia con la
+    calibracion anterior: a 50 Hz el suelo es ~6e-5, asi que thr=1.4e-4
+    reproduce el viejo absoluto 2e-4. El absoluto fijo daba 20/20 falsas
+    presencias en vacio a 10 pkt/s [SIM lote 47]. Niveles de referencia SIM
+    (senal sobre suelo): respiracion 7 mm 2.5 m LOS ~5.6e-4, 4 mm ~2e-4,
+    4 m LOS ~2e-5 (bajo el margen: 0/20, limite de alcance declarado).
+    adaptive=False recupera el umbral absoluto antiguo (thr interpretado
+    como nivel, no como margen)."""
+    pkt_hz = _resolve_pkt_hz(ts, pkt_hz)
     v = motion_series(H, pkt_hz, win_s=4.0, smooth_s=0.5)
     lvl = np.array([v[i:i+int(win_s*pkt_hz)].mean() for i in range(0, len(v), int(win_s*pkt_hz/2))])
-    det = lvl > thr
+    if adaptive:
+        det = lvl > noise_floor(H, pkt_hz) + thr
+    else:
+        det = lvl > thr
     if doppler and not det.any():
         d2, _ = detect_motion_doppler(H, pkt_hz)
         det = det | d2
     return det, lvl
 
-def detect_fall(ts, H, pkt_hz=50, spike=8.0, quiet=0.75, post_s=3.0):
+def detect_fall(ts, H, pkt_hz=None, spike=8.0, quiet=0.75, post_s=3.0):
     """Caida: pico de movimiento (>= spike x baseline) seguido de quietud
     (<= quiet x baseline) sostenida post_s despues."""
+    pkt_hz = _resolve_pkt_hz(ts, pkt_hz)
     v = motion_series_coherent(H, pkt_hz, win_s=0.4)
     vt = ts[:len(v)]
     base = np.median(v[:int(3 * pkt_hz)]) + 1e-12
@@ -194,8 +245,9 @@ def detect_fall(ts, H, pkt_hz=50, spike=8.0, quiet=0.75, post_s=3.0):
                         return vt[i] + post_s, v
     return None, v
 
-def breathing_rate(ts, H, band=(0.15, 0.45), pkt_hz=50):
+def breathing_rate(ts, H, band=(0.15, 0.45), pkt_hz=None):
     """Respiracion: subportadora con mas potencia en banda -> FFT -> pico."""
+    pkt_hz = _resolve_pkt_hz(ts, pkt_hz)
     A = amp_matrix(H)
     A = A - A.mean(axis=0, keepdims=True)
     n = len(A)
@@ -210,10 +262,11 @@ def breathing_rate(ts, H, band=(0.15, 0.45), pkt_hz=50):
     snr_spec = Sk[m].max() / (np.median(Sk[m]) + 1e-18)
     return f0, snr_spec
 
-def count_people(ts, H, band=(0.15, 0.45), pkt_hz=50, sep_hz=0.05, ratio=0.3, top_k=6):
+def count_people(ts, H, band=(0.15, 0.45), pkt_hz=None, sep_hz=0.05, ratio=0.3, top_k=6):
     """1 vs >1: cuenta picos respiratorios distintos fusionando las top_k
     subportadoras por potencia de banda (dos personas raramente comparten
     frecuencia ni fase en todas las subportadoras)."""
+    pkt_hz = _resolve_pkt_hz(ts, pkt_hz)
     A = amp_matrix(H)
     A = A - A.mean(axis=0, keepdims=True)
     n = len(A)

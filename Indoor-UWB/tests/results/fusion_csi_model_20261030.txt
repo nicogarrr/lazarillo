@@ -1,0 +1,50 @@
+SIMULATED ONLY. Not medical validation. CSI absence must not suppress UWB alarms.
+Python phase chain is an approximation, not device execution.
+
+== A. Baseline lote 25 (referencia de continuidad) ==
+[SIM] persona caida respirando 2.5 m LOS, 50 Hz: presencia 20/20
+[SIM] habitacion vacia (tag soltado), 50 Hz: falsa presencia 0/20
+== B. Tasa de paquetes (enlace domestico ahorro energia: 10-20 pkt/s) ==
+[SIM] persona 2.5 m LOS, 50 pkt/s: presencia 20/20
+[SIM] persona 2.5 m LOS, 20 pkt/s: presencia 20/20
+[SIM] persona 2.5 m LOS, 10 pkt/s: presencia 20/20
+[SIM] habitacion vacia, 10 pkt/s: falsa presencia 0/20
+== C. Distancia LOS (donde muere la confirmacion por alcance) ==
+[SIM] persona 1.5 m LOS: presencia 20/20
+[SIM] persona 2.5 m LOS: presencia 20/20
+[SIM] persona 4.0 m LOS: presencia 0/20
+[SIM] persona 6.0 m LOS: presencia 0/20
+== D. Pared entre el nodo CSI y la persona (2.5 m) ==
+[SIM] persona 2.5 m tras pladur: presencia 20/20
+[SIM] persona 2.5 m tras ladrillo: presencia 0/20
+== E. SNR (2.5 m LOS) ==
+[SIM] persona 2.5 m LOS, SNR 15 dB: presencia 20/20
+[SIM] persona 2.5 m LOS, SNR 35 dB: presencia 20/20
+== F. Respiracion superficial (4 mm; anciano dormido boca arriba) ==
+[SIM] persona 2.5 m LOS, respiracion 4 mm: presencia 20/20
+== G. Negativo duro: ventilador (movimiento periodico NO humano) ==
+[SIM] ventilador 1.5 m, habitacion sin persona: presencia 20/20
+== H. Ventana de observacion minima para la confirmacion (post-alarma UWB) ==
+[SIM] 50 pkt/s persona 2.5 m LOS: W=5s:20/20  W=10s:20/20  W=15s:20/20  W=20s:20/20  W=30s:20/20
+[SIM] 50 pkt/s habitacion vacia   : W=5s:0/20  W=10s:1/20  W=15s:0/20  W=20s:0/20  W=30s:0/20
+[SIM] 20 pkt/s persona 2.5 m LOS: W=5s:20/20  W=10s:20/20  W=15s:20/20  W=20s:20/20  W=30s:20/20
+[SIM] 20 pkt/s habitacion vacia   : W=5s:0/20  W=10s:0/20  W=15s:0/20  W=20s:0/20  W=30s:0/20
+[SIM] 10 pkt/s persona 2.5 m LOS: W=5s:20/20  W=10s:20/20  W=15s:20/20  W=20s:20/20  W=30s:20/20
+[SIM] 10 pkt/s habitacion vacia   : W=5s:1/20  W=10s:0/20  W=15s:0/20  W=20s:0/20  W=30s:0/20
+== I. Cadena del FIRMWARE (fase de subportadora primaria) vs AMPLITUD, con ruido de fase ==
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.0   persona 2.5 m: fw-fase 13/20 | amplitud 20/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.0   vacia       : fw-fase 12/20 | amplitud 0/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.02  persona 2.5 m: fw-fase 18/20 | amplitud 20/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.02  vacia       : fw-fase 19/20 | amplitud 0/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.1   persona 2.5 m: fw-fase 19/20 | amplitud 20/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=0.1   vacia       : fw-fase 18/20 | amplitud 0/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=iid   persona 2.5 m: fw-fase 19/20 | amplitud 20/20
+[SIM+SUPUESTO] 50 pkt/s fase_ruido=iid   vacia       : fw-fase 19/20 | amplitud 0/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.0   persona 2.5 m: fw-fase 8/20 | amplitud 20/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.0   vacia       : fw-fase 12/20 | amplitud 0/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.02  persona 2.5 m: fw-fase 11/20 | amplitud 20/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.02  vacia       : fw-fase 13/20 | amplitud 0/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.1   persona 2.5 m: fw-fase 12/20 | amplitud 20/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=0.1   vacia       : fw-fase 14/20 | amplitud 0/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=iid   persona 2.5 m: fw-fase 15/20 | amplitud 20/20
+[SIM+SUPUESTO] 10 pkt/s fase_ruido=iid   vacia       : fw-fase 15/20 | amplitud 0/20
