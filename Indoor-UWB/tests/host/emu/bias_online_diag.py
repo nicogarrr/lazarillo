@@ -220,9 +220,9 @@ def write_outputs(texts, paths):
         for text, path in zip(texts + [payload], paths + [manifest_path]):
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)),
                                        prefix='.bias_diag_')
-            with os.fdopen(fd, 'w') as f:
-                f.write(text)
             tmps.append(tmp)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
         for tmp, path in zip(tmps, paths + [manifest_path]):
             os.replace(tmp, path)   # el manifest es el ultimo: commit
     except OSError as e:
@@ -245,7 +245,7 @@ def verify_outputs(paths):
         fail('manifest y salidas deben tener rutas distintas')
     try:
         m = json.loads(open(manifest_path).read())
-        if m.get('version') != 1 or len(m['outputs']) != 2:
+        if not isinstance(m, dict) or m.get('version') != 1 or m.get('tool') != 'bias_online_diag.py' or len(m['outputs']) != 2:
             raise ValueError('manifest version o numero de salidas invalido')
         entries = {e['path']: e['sha256'] for e in m['outputs']}
         if set(entries) != set(paths):

@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import math
 import os
 from pathlib import Path
@@ -128,6 +129,28 @@ class WriteOutputs(unittest.TestCase):
             with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
                 d.verify_outputs([t, h])
             self.assertEqual(e.exception.code, 2)
+
+class ManifestGuards(unittest.TestCase):
+    def test_malformed(self):
+        for payload in [[], None, 1, {}, {'version': 1, 'tool': 'wrong', 'outputs': []},
+                        {'version': 1, 'tool': 'bias_online_diag.py', 'outputs': [None,None]}]:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as tmp:
+                t,h = str(Path(tmp)/'t'),str(Path(tmp)/'h')
+                Path(t+'.manifest').write_text(json.dumps(payload))
+                with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
+                    d.verify_outputs([t,h])
+                self.assertEqual(e.exception.code,2)
+    def test_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t=str(Path(tmp)/'t')
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                d.write_outputs(['a','b'],[t,t+'.manifest'])
+            self.assertFalse(Path(t).exists())
+    def test_alias_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t,h = str(Path(tmp)/'t'),str(Path(tmp)/'h')
+            d.write_outputs(['a','b'],[t,h])
+            d.verify_outputs([tmp+'/./t',tmp+'/./h'])
 
 class CliGuards(unittest.TestCase):
     def case(self, extra):
