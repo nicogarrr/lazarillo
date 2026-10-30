@@ -19,6 +19,19 @@
 #include "DW3000Constants.h"
 
 
+// Diagnostico crudo por trama recibida (opt-in; no cambia ninguna escala ni valor existente).
+// Registros (direccion base:sub): IP_DIAG_1 0x0C:0x2C, IP_DIAG_2/3/4 0x0C:0x30/34/38, IP_DIAG_12 0x0C:0x58, DGC_DBG 0x03:0x60.
+// Campos verificados en fuente (ver tests/host/DIAG_RAW_SOURCES.md): PAC = IP_DIAG_12[11:0]; DGC_DECISION = DGC_DBG[30:28];
+// F1/F2/F3 = IP_DIAG_2/3/4[21:0] (con 2 bits fraccionarios). IP_DIAG_1 (channel area) mide 17 bits en C0 y 19 en D0/E0 segun
+// el driver Qorvo para Android: se guarda la palabra de 32 bits SIN enmascarar para decidir la mascara fuera de linea.
+struct DW3000RawDiag {
+	uint32_t ip_diag1_raw;
+	uint16_t pac;
+	uint8_t dgc;
+	uint32_t f1, f2, f3;
+	bool valid;
+};
+
 class DW3000Class {
 	public:
 		static int config[9]; 
@@ -70,6 +83,7 @@ class DW3000Class {
 		// Radio Analytics
 		static double getSignalStrength();
 		static double getFirstPathSignalStrength();
+		static void readRawDiag(DW3000RawDiag* d);
 		static int getTXAntennaDelay();
 		static long double getClockOffset();
 		static long double getClockOffset(int32_t ext_clock_offset);

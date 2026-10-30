@@ -16,6 +16,8 @@ struct MockFrame {
     bool error;   // mode == 7 (error frame)
 };
 
+struct DW3000RawDiag { uint32_t ip_diag1_raw; uint16_t pac; uint8_t dgc; uint32_t f1, f2, f3; bool valid; }; // espejo de DW3000.h
+
 struct MockDW3000Class {
     // On the real chip clearSystemStatus() clears the STATUS flags; the
     // received frame bytes stay readable in the RX buffer. So: `pending` is
@@ -100,11 +102,12 @@ struct MockDW3000Class {
     float convertToCM(int x) { return (float)x; } // distance = value/100 m (tag mode)
     float getSignalStrength() { return tag_script[cur_anchor].rssi; }
     float getFirstPathSignalStrength() { return tag_script[cur_anchor].fp; }
+    void readRawDiag(DW3000RawDiag* d) { const TagAnchor& a = tag_script[cur_anchor]; d->ip_diag1_raw = a.cir; d->pac = a.pac; d->dgc = a.dgc; d->f1 = a.f1; d->f2 = a.f2; d->f3 = a.f3; d->valid = a.pac != 0; }
 
 
     // ---- tag-side scripting (full-sketch harness; anchor tests untouched) ----
     bool tag_mode = false;
-    struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; bool err_rtinfo = false; };
+    struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; bool err_rtinfo = false; uint32_t cir = 200, pac = 100; uint8_t dgc = 2; uint32_t f1 = 4000, f2 = 3000, f3 = 2000; };
     TagAnchor tag_script[9];       // indexed by anchor ID (1..NUM_ANCHORS)
     int tx_dest = -1;              // setDestinationID records here
     int cur_anchor = 0;            // anchor of the in-flight exchange

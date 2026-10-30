@@ -90,3 +90,6 @@ python3 emu/test_fall_burst_anchor.py
 python3 emu/test_bias_online_diag.py
 python3 emu/test_trace_inventory.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
+
+# Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
+bash run_diag_tests.sh
