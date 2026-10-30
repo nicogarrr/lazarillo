@@ -1390,7 +1390,9 @@ void TaskComms(void *pvParameters) {
 
             // MQTT Publish
             if (client.connected()) {
-                StaticJsonDocument<1280> doc; // +anchor_rssi: 1024 quedaba al limite (truncamiento silencioso)
+                // Capacity follows ArduinoJson slot size (host 64-bit vs ESP32 32-bit).
+                // 17 top-level fields, 3 sigma values, xyz, 4 maps of 6 dynamic keys.
+                StaticJsonDocument<JSON_OBJECT_SIZE(17) + JSON_ARRAY_SIZE(3) + JSON_OBJECT_SIZE(3) + 4 * JSON_OBJECT_SIZE(NUM_ANCHORS) + 128> doc;
                 doc["tag_id"] = TAG_ID;
                 doc["timestamp_ms"] = packet.timestamp;  // uptime ms, not wall clock
                 doc["seq"] = packet.seq;
@@ -1426,8 +1428,12 @@ void TaskComms(void *pvParameters) {
                     mqtt_json_overflow++;
                     Serial.printf("[MQTT] doc overflow, dropped seq=%lu (total %lu)\n", (unsigned long)packet.seq, (unsigned long)mqtt_json_overflow);
                 } else {
-                    size_t n = serializeJson(doc, buffer);
-                    client.publish(status_topic, buffer, n);
+                    if (measureJson(doc) >= sizeof(buffer)) {
+                        mqtt_json_overflow++; // JSON text would truncate even if the pool fits
+                    } else {
+                        size_t n = serializeJson(doc, buffer, sizeof(buffer));
+                        client.publish(status_topic, buffer, n);
+                    }
                 }
             }
         }
