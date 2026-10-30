@@ -1,0 +1,37 @@
+{
+  "scenario": "moving_nlos",
+  "n": 1200,
+  "seed": 1,
+  "warmup": 200,
+  "label": "[sim] rangos simulados; [medido host] tiempos",
+  "gn_raw": {
+    "rmse": [
+      0.111,
+      0.126,
+      0.65
+    ],
+    "cep95": 0.326,
+    "fix": 0.996,
+    "t_s": 0.62
+  },
+  "ekf": {
+    "rmse": [
+      0.087,
+      0.095,
+      0.507
+    ],
+    "cep95": 0.235,
+    "fix": 1.0,
+    "t_s": 0.66
+  },
+  "gtsam": {
+    "rmse": [
+      0.077,
+      0.085,
+      0.336
+    ],
+    "cep95": 0.209,
+    "fix": 1.0,
+    "t_s": 39.39
+  }
+}

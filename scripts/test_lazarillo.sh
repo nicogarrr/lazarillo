@@ -6,11 +6,13 @@ case "${1:-quick}" in
   quick)
     cargo test --manifest-path Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml
     (cd Indoor-UWB/tools/scan-room && python3 test_geometry.py && python3 test_zones.py && node test_registration.mjs)
+    bash Indoor-UWB/tests/mqtt/run_mqtt_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
     cargo build --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml --bin lazarillo_refine
     LAZARILLO_SOLVER="$PWD/Indoor-UWB/modules/csi/fusion/range-constraint/target/debug/lazarillo_refine" python3 -m unittest discover -s Indoor-UWB/modules/fusion -p 'test_*.py'
     ;;
   full)
+    bash contracts/tests/run_contract_tests.sh
     bash scripts/test_lazarillo.sh quick
     bash Indoor-UWB/tests/host/run_tests.sh
     bash Indoor-UWB/tests/run_all.sh

@@ -17,6 +17,7 @@ extracción no encuentra una función, falla en voz alta (nunca testa una copia
 | Cotas teóricas | `sim/crlb.py` | CRLB (trilateración óptima) y covarianza teórica del estimador exacto del firmware, para la geometría real de `anchorsPos`. |
 | Monte Carlo | `sim/montecarlo.py` | S1 estático, S2 caída A3+A6 (coplanar), S3 los 15 subsets de 4 anchors, S4 movimiento + NLOS + dropouts. Compara medido vs teoría. |
 | Replay | `replay/replay_csv.py` | Mete los CSV reales de `uwb_data/` por el pipeline: invariantes, determinismo, regresión golden (`replay/golden/`) y plausibilidad contra lo grabado. |
+| Banco de escenarios | `sim/scenario_bench.py` | "Túnel de viento" por caso de uso: casa (domótica y persona mayor, 12 anclas, 12×8 m con paredes), pista de fútbol sala (6 anclas, 25×16 m, sprints de 4,5 m/s) y variantes NLOS con cuerpo cruzando, todo [SIMULADO] con el código real del sketch y semillas fijas. Métricas (fix, CEP95, RMSE x/y/z, reenganche, asentamiento de caída) comparables antes/después contra `results/scenario_bench_baseline.json` (`--check` en `run_all.sh`; regenerar solo a mano con `--update-baseline`). |
 | Alternativas | `sim/evaluate_alternatives.py` | Compara el firmware real contra Gauss-Newton, WLSQ+rechazo por residuo, EKF y z fija, con mismos rangos y métricas (RMSE x/y/z, CEP95, fix, excursiones). |
 
 ## Uso

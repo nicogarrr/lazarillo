@@ -1,0 +1,7 @@
+# Dia tipo SIMULADO del escenario ancianos (sin hardware).
+# Ningun umbral esta validado clinicamente [supuesto].
+dia 1: vigilancia=0 aviso=0 resueltos=0 [SIMULADO]
+dia 2: vigilancia=1 aviso=1 resueltos=1 [SIMULADO]
+  t= 136380 vigilancia zona=aseo      quietud=   900 s
+  t= 136980 aviso      zona=aseo      quietud=  1500 s
+  t= 137880 resuelto   zona=aseo      quietud=     0 s
