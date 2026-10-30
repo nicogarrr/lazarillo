@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lazarillo/uwb/tag_status/1",
+  "title": "uwb.tag.status v1 - mensaje MQTT del tag UWB",
+  "description": "Mensaje publicado por el firmware del tag en el topic uwb/tag/<tag_id>/status. Verificado contra Indoor-UWB/firmware/tag/uwb_tag/uwb_tag.ino (TaskComms) y contra bytes reales emitidos por el harness host (contracts/tests/emit_uwb_messages.cpp). Todas las distancias en metros.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tag_id", "timestamp_ms", "seq", "utc_s", "boot_id", "units", "sigma_m", "fix_valid", "fix_age_ms", "z_clamped", "position", "anchor_distances", "anchor_nlos", "anchor_rssi", "anchor_fp"],
+  "properties": {
+    "tag_id": {"type": "integer", "minimum": 0},
+    "timestamp_ms": {"type": "integer", "minimum": 0, "description": "Uptime del tag en ms; NO es hora de pared. Usar utc_s/utc_ms para tiempo absoluto."},
+    "seq": {"type": "integer", "minimum": 0},
+    "utc_s": {"type": ["integer", "null"], "minimum": 0, "description": "null = reloj aun no sincronizado (SNTP); no inferir hora de timestamp_ms."},
+    "utc_ms": {"type": "integer", "minimum": 0, "maximum": 999},
+    "boot_id": {"type": "integer", "minimum": 0, "description": "Cambia en cada reinicio del tag; con seq permite detectar reinicios."},
+    "units": {"const": "m"},
+    "sigma_m": {"type": "array", "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}], "minItems": 3, "maxItems": 3},
+    "fix_valid": {"type": "boolean", "description": "Por ciclo: true solo si ESTE ciclo produjo un fix WLSQ nuevo. false => position/sigma son retenidos del ultimo fix; mirar fix_age_ms."},
+    "fix_age_ms": {"type": ["integer", "null"], "minimum": 0, "description": "null = nunca hubo fix en este boot."},
+    "z_clamped": {"type": "boolean", "description": "true => una z fuera de rango fue rechazada este ciclo y se retuvo la anterior; no fiarse de z este ciclo."},
+    "position": {
+      "type": "object", "additionalProperties": false,
+      "required": ["x", "y", "z"],
+      "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}
+    },
+    "anchor_distances": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}, "additionalProperties": {"type": "number", "minimum": 0}, "description": "Solo anclas que respondieron este ciclo; puede venir recortado por el limite de la ranura TDMA."},
+    "anchor_nlos": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}, "additionalProperties": {"type": "boolean"}},
+    "anchor_rssi": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}, "additionalProperties": {"type": "number"}, "description": "dBm."},
+    "anchor_fp": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}, "additionalProperties": {"type": "number"}, "description": "dBm primera via; el margen total-fp alimenta la calibracion NLOS."}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"utc_s": {"type": "integer"}}},
+      "then": {"required": ["utc_ms"]},
+      "else": {"not": {"required": ["utc_ms"]}}
+    }
+  ]
+}
