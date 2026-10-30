@@ -48,9 +48,15 @@ rutina por estancias (dónde está y cuánto lleva). No infiere caídas:
 6. **El hint CSI prioriza, nunca suprime** [medido real lote 43: ~78 %
    vacía / ~70 % persona]. `csi_room_empty=True` marca el aviso
    `POR_VERIFICAR`; `False`, `CONFIRMADA_PRESENCIA`. El AVISO sale igual.
-7. **`tag_worn=False`** (contrato IMU simulado, pendiente del carril IMU):
-   estado `TAG_NO_PUESTO`; la quietud del tag en el cargador no genera
-   avisos de persona y resuelve los abiertos.
+7. **`tag_worn` (contrato IMU) es experimento separado, desactivado por
+   defecto y NO ruta de alarmas** (decisión del piloto, 2026-10-31): con
+   `tag_worn_suppresses=False` (defecto) un `tag_worn=False` jamás suprime
+   el baseline UWB — los avisos salen igual y solo se anota
+   `TAG_NO_PUESTO_SOSPECHA` (un tag olvidado en el cargador sigue siendo
+   información para el cuidador, no una persona inmóvil, pero mientras el
+   IMU no esté auditado no puede callar al UWB). La supresión
+   (`TAG_NO_PUESTO`, resuelve avisos de persona) es opt-in experimental
+   hasta que el IMU tenga evidencia propia.
 8. **Cooldown solo de VIGILANCIA** (`cooldown_watch_s`, 0 = desactivado
    por defecto): evita tormentas de VIGILANCIA en casos frontera tras
    resolverse una. El AVISO nunca se enfría: si la quietud alcanza el
@@ -62,7 +68,8 @@ rutina por estancias (dónde está y cuánto lleva). No infiere caídas:
 
 Rutina de 24 h sin avisos; sueño nocturno; siesta de 100 min (VIGILANCIA
 que se resuelve); inmovilidad en aseo/pasillo/dormitorio-de-día;
-inmovilidad en marco de puerta; flapping de puertas; tag en cargador;
+inmovilidad en marco de puerta; flapping de puertas; tag no puesto en
+ambos modos (anota sin suprimir por defecto / suprime solo opt-in);
 huecos (pausan, no reinician; `no_datos`); hint CSI en ambos sentidos;
 reloj no creciente; NaN; histeresis; cooldown con AVISO no enfriado.
 Escenario "día tipo" 48 h determinista en
@@ -81,5 +88,7 @@ Escenario "día tipo" 48 h determinista en
   `docs/PROTOCOLO_CAPTURAS.md`).
 - Noche = ventana horaria fija con `utc_offset_min` constante (sin DST ni
   horario propio de la persona). Simplificación deliberada [supuesto].
-- No publica MQTT ni llama a nadie: `ha_mqtt_preview` es solo vista previa
-  del topic. La entrega real (HA, Telegram…) es otro carril.
+- No publica MQTT ni llama a nadie: `ha_mqtt_preview` es solo vista
+  previa del topic. La entrega real encaja con el blueprint HA
+  `modules/csi/examples/ha-blueprints/04-alert-elderly-inactivity-anomaly.yaml`
+  (binary_sensor + notificación y escalado); cablearlo es otro carril.

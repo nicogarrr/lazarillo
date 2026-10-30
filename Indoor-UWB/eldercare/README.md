@@ -29,7 +29,9 @@ estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
   `csi_room_empty` (hint CSI de estancia vacía) y `tag_worn` (contrato IMU
   simulado). Solo posición 2D: la z no es fiable hoy.
 - **Salida**: estado + `ha_mqtt_preview` (vista previa del topic; este
-  módulo **nunca publica MQTT**).
+  módulo **nunca publica MQTT**). La entrega real encaja con el blueprint
+  HA `Indoor-UWB/modules/csi/examples/ha-blueprints/04-alert-elderly-inactivity-anomaly.yaml`
+  (un `binary_sensor` alimentado por este estado); cablearlo es otro carril.
 
 ## Reglas duras (de lo medido en el repo)
 
@@ -68,8 +70,11 @@ en VIGILANCIA tras resolverse una; **el AVISO nunca se enfría**.
   `radius_m`); huecos y fixes inválidos no suman ni reinician.
 - Reloj no creciente o no finito: muestra rechazada (`m.rejected`), el
   flujo no se rompe. NaN: muestra inválida.
-- `tag_worn=False` (tag en el cargador): estado `TAG_NO_PUESTO`, se
-  resuelven los avisos de persona.
+- `tag_worn=False` (contrato IMU **experimental, desactivado por
+  defecto**): con el valor por defecto NO suprime nada — el baseline UWB
+  sigue avisando y solo se anota `TAG_NO_PUESTO_SOSPECHA` en la salida. La
+  supresión (estado `TAG_NO_PUESTO`, resuelve avisos de persona) es opt-in
+  con `tag_worn_suppresses=True` y está etiquetada como experimental.
 - Ventana de noche configurable (`night_windows`, minutos locales;
   `utc_offset_min` fijo, sin DST — simplificación documentada).
 
@@ -79,7 +84,7 @@ en VIGILANCIA tras resolverse una; **el AVISO nunca se enfría**.
 python3 Indoor-UWB/tests/host/eldercare/test_eldercare_rules.py
 ```
 
-23 casos fail-closed + un "día tipo" determinista de 48 h (rutina normal =
+24 casos fail-closed + un "día tipo" determinista de 48 h (rutina normal =
 0 avisos; 40 min quieto en el aseo = 1 VIGILANCIA + 1 AVISO resueltos) en
 `Indoor-UWB/tests/results/eldercare_dia_tipo.txt`. Diseño y límites:
 `Indoor-UWB/docs/ELDERCARE_REGLAS.md`.

@@ -177,8 +177,20 @@ class TestAvisos(unittest.TestCase):
 
 
 class TestCasosLimite(unittest.TestCase):
-    def test_tag_no_puesto_no_es_aviso_de_persona(self):
+    def test_tag_no_puesto_no_suprime_baseline_por_defecto(self):
+        # contrato IMU (piloto): experimento separado, desactivado por
+        # defecto, NO ruta de alarmas; baseline UWB no suprimible.
         m = rules.ElderMonitor(PLAN)
+        r, _ = feed_still(m, 12 * 3600, 200, DORM, tag_worn=False)
+        self.assertEqual(r['state'], 'AVISO')           # el baseline avisa igual
+        self.assertIn('TAG_NO_PUESTO_SOSPECHA', r['tag_worn_note'])
+        self.assertEqual(len(events_of(m, 'aviso')), 1)
+        ev = events_of(m, 'tag_no_puesto_sospecha')
+        self.assertEqual(len(ev), 1)                    # una sola anotacion
+        self.assertFalse(ev[0]['supprime'])
+
+    def test_tag_no_puesto_supresion_solo_optin_experimental(self):
+        m = rules.ElderMonitor(PLAN, tag_worn_suppresses=True)
         r, _ = feed_still(m, 12 * 3600, 200, DORM, tag_worn=False)
         self.assertEqual(r['state'], 'TAG_NO_PUESTO')
         self.assertEqual(events_of(m, 'vigilancia'), [])

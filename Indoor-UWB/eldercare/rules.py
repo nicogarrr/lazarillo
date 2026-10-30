@@ -21,6 +21,11 @@ Reglas duras heredadas de lo medido en el repo:
   evalua con el perfil propio UNKNOWN.
 - Un tag = una persona. Multi-persona con un solo tag no se distingue
   (limitacion documentada en README.md y docs/ELDERCARE_REGLAS.md).
+- El contrato IMU (tag_worn) es un EXPERIMENTO separado, desactivado por
+  defecto y NO es ruta de alarmas: con el valor por defecto
+  (tag_worn_suppresses=False) jamas suprime el baseline UWB; solo anota
+  TAG_NO_PUESTO_SOSPECHA. La supresion es opt-in y esta etiquetada como
+  experimental en README.md y docs/ELDERCARE_REGLAS.md.
 
 Plano: formato v1 compartido con tools/scan-room/zones.py, importado por
 ruta (el directorio tiene guion y no es importable de forma normal). Si
@@ -92,7 +97,7 @@ class ElderMonitor:
     def __init__(self, plan, rules=None, night_windows=((22 * 60, 8 * 60),),
                  utc_offset_min=0, radius_m=0.25, max_gap_s=120,
                  no_data_s=900, unknown_grace_s=60, zone_confirm_s=10,
-                 cooldown_watch_s=0):
+                 cooldown_watch_s=0, tag_worn_suppresses=False):
         self.plan = validate_plan(plan)
         self.rules = {k: dict(v) for k, v in DEFAULT_RULES.items()}
         if rules:
@@ -119,6 +124,7 @@ class ElderMonitor:
             raise ValueError('cooldown_watch_s debe ser >= 0')
         if not isinstance(utc_offset_min, int):
             raise ValueError('utc_offset_min entero (simplificacion: sin DST)')
+        self.tag_worn_suppresses = bool(tag_worn_suppresses)
         self.utc_offset_min = utc_offset_min
         self.radius = radius_m
         self.max_gap = max_gap_s
@@ -206,7 +212,12 @@ class ElderMonitor:
         gap = self.last_t is not None and dt > self.max_gap
         self.last_t = t
         if tag_worn is not None:
-            self.worn = bool(tag_worn)
+            worn = bool(tag_worn)
+            if worn is False and self.worn is not False:
+                # anotacion informativa; con el default NO suprime el baseline
+                self._emit(t, 'tag_no_puesto_sospecha',
+                           supprime=self.tag_worn_suppresses)
+            self.worn = worn
         if csi_room_empty is not None:
             self.csi_empty = bool(csi_room_empty)
 
@@ -254,10 +265,10 @@ class ElderMonitor:
         data_ok = self.last_valid_t is not None and t - self.last_valid_t <= self.no_data
         if not data_ok:
             state = NO_DATOS
-        elif self.worn is False:
+        elif self.worn is False and self.tag_worn_suppresses:
+            # SOLO opt-in experimental: el baseline UWB nunca se suprime por defecto
             state = TAG_NO_PUESTO
             if self.level != OK:
-                # el tag quitado explica la quietud: se resuelve el aviso de persona
                 self._set_level(t, OK)
         else:
             rule_zone = self._rule_zone()
@@ -285,6 +296,8 @@ class ElderMonitor:
             'still_s': round(self.still_s, 3),
             'night': night,
             'tag_worn': self.worn,
+            'tag_worn_note': ('TAG_NO_PUESTO_SOSPECHA (experimento IMU; no suprime el baseline UWB)'
+                              if self.worn is False and not self.tag_worn_suppresses else None),
             'priority': priority,
             'fall': 'NOT_INFERRED',
             'ha_mqtt_preview': {
