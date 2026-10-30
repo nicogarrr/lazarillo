@@ -22,6 +22,13 @@
       "role": "isolated scan and manual registration lab",
       "origin": "Lazarillo development",
       "license": "Three.js vendored MIT; Redwood data attribution in evidence/SOURCE.md"
+    },
+    {
+      "path": "Indoor-UWB/modules/esphome-uwb",
+      "role": "optional ESPHome firmware path: DW3000 anchor/tag with Home Assistant integration and antenna-delay calibration",
+      "origin": "https://github.com/realzoulou/esphome-uwb-dw3000",
+      "import": "221aeb72859e19a0989b0b59a4d05788cb93f106",
+      "license": "Apache-2.0; LICENSE and NOTICE retained; bundled DW3000 driver is Decawave Apache-2.0"
     }
   ],
   "hardware_validation": false,
