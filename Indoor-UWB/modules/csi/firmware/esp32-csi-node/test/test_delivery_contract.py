@@ -10,7 +10,7 @@ import unittest
 
 
 FIRMWARE_ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY_ROOT = FIRMWARE_ROOT.parents[1]
+REPOSITORY_ROOT = next(p for p in FIRMWARE_ROOT.parents if (p / "components.json").is_file())
 
 
 def app_version(path: Path) -> str:
