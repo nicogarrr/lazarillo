@@ -57,6 +57,7 @@ def align(samples, truth, max_bracket_s):
     """Devuelve (alineadas [(t, xyz_sample, xyz_truth, cond)], excluidas)."""
     tt = [(_parse_t(r["t"]), r["xyz_m"], r.get("condition")) for r in truth]
     aligned, excluded = [], 0
+    if not tt: return [], len(samples)
     j = 0
     for s in samples:
         t = _parse_t(s.get("t"))
