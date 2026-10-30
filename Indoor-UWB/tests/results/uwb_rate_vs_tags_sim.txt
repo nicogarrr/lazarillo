@@ -1,9 +1,0 @@
-[CALCULADO+SIMULADO] N=40 semillas/celda; tasa = 1000/(n_tags*33 ms) (supuesto: 1 fix por ciclo)
-n_tags  tasa Hz   | caida: det / lat media | sentarse: FP          
-1       30.3      |  40/40   0.91 s       |   0/40 
-2       15.2      |  38/40   1.04 s       |   0/40 
-4       7.6       |  30/40   1.14 s       |   0/40 
-6       5.1       |  16/40   1.31 s       |   0/40 
-8       3.8       |  20/40   1.20 s       |   0/40 
-12      2.5       |  13/40   1.33 s       |   0/40 
-comprobacion: n_tags=2 detecta >=90 % de caidas simuladas: OK
