@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Tests del servicio en vivo (brecha 2). Todo SIMULADO en loopback/proceso;
+nada toca hardware, brokers reales, HA real ni personas."""
+import json
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+for p in (HERE, ROOT / 'product', ROOT / 'mqtt'):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import service
+from lazarillo import Product
+
+PRODUCT_CFG_PATH = ROOT / 'product' / 'config.sim.json'
+UDP_PORT = 50599
+
+
+def make_product():
+    return Product(json.loads(PRODUCT_CFG_PATH.read_text()), PRODUCT_CFG_PATH.parent)
+
+
+def svc_cfg(**over):
+    cfg = json.loads((HERE / 'examples' / 'service.sim.json').read_text())
+    cfg['udp'] = {'enabled': False}
+    cfg['timers']['tick_ms'] = 20
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+            cfg[k].update(v)
+        else:
+            cfg[k] = v
+    return cfg
+
+
+def env(t, tag=7, boot=1, seq=0, x=2.0, y=2.0, retained=False):
+    return {'received_s': t, 'frame_id': 'demo-meters-floor0',
+            'topic': 'uwb/tag/%d/status' % tag,
+            'payload': {'tag_id': tag, 'boot_id': boot, 'seq': seq, 'units': 'm',
+                        'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
+                        'position': {'x': x, 'y': y, 'z': 1.0}},
+            'retained': retained}
+
+
+def csi_env(t, node='1', seq=0, active=True):
+    return {'received_s': t, 'frame_id': 'demo-meters-floor0',
+            'topic': 'lazarillo/csi/%s/activity' % node,
+            'payload': {'active': active, 'seq': seq, 'boot_id': 1}}
+
+
+def udp_packet(node=1, flags=1, ts=1000, br=1500):
+    return struct.pack('<IBBH IbB2sffII', 0xC5110002, node, flags, br, 0,
+                       -60, 1, b'\0\0', 0.5, 0.9, ts, 0)
+
+
+class CoreTest(unittest.TestCase):
+    def setUp(self):
+        self.p = make_product()
+
+    def core(self, **timers):
+        t = {'no_data_s': 5, 'csi_expiry_ms': None, 'tick_ms': 20}
+        t.update(timers)
+        return service.ServiceCore(self.p, t)
+
+    def test_valid_flow_uses_validated_pipeline(self):
+        c = self.core()
+        r = c.handle_mqtt(env(0.0), 0.0)
+        self.assertEqual(r['external_notifications'], 'NONE')
+        self.assertEqual(r['position']['mode'], 'UWB_ONLY_CSI_ADVISORY')
+        self.assertIn('zone', r)  # el valor lo fija la entrada offline (paridad)
+        self.assertTrue(r['ha_simulated_messages'])
+        self.assertFalse(r['baseline_experiment']['imu']['enabled'])
+        self.assertEqual(c.health()['external_notifications'], 'NONE')
+
+    def test_no_data_timer_fires_without_messages_and_resumes(self):
+        c = self.core()
+        c.handle_mqtt(env(0.0), 0.0)
+        for t in (1.0, 2.0, 3.0, 4.0, 5.0):
+            c.on_tick(t)
+        self.assertEqual(c.events, [])  # aun dentro de la ventana
+        c.on_tick(6.0)
+        kinds = [e['type'] for e in c.events]
+        self.assertEqual(kinds, ['TAG_NO_DATA'])
+        self.assertEqual(c.events[0]['tag_id'], 7)
+        self.assertIn('NUNCA de persona', c.events[0]['note'])
+        c.on_tick(6.5)
+        self.assertEqual(len(c.events), 1)  # no repite mientras siga sin datos
+        c.handle_mqtt(env(7.0, seq=1), 7.0)
+        kinds = [e['type'] for e in c.events]
+        self.assertEqual(kinds, ['TAG_NO_DATA', 'TAG_DATA_RESUMED'])
+        self.assertAlmostEqual(c.events[1]['silent_s'], 7.0, places=3)
+        h = c.health()
+        self.assertEqual(h['tags_known'], [[7, 1]])
+        self.assertEqual(h['tags_no_data'], [])
+
+    def test_csi_advisory_expires_without_messages(self):
+        c = self.core()
+        c.handle_mqtt(csi_env(0.0), 0.0)
+        c.on_tick(0.4)
+        self.assertEqual(c.events, [])
+        c.on_tick(0.6)  # max_age_ms = 500 en config.sim.json
+        self.assertEqual([e['type'] for e in c.events], ['CSI_ADVISORY_EXPIRED'])
+        self.assertEqual(c.events[0]['node_id'], '1')
+        c.handle_mqtt(csi_env(1.0, seq=1), 1.0)  # dato fresco rearma
+        c.on_tick(1.1)
+        self.assertEqual(len(c.events), 1)
+        c.on_tick(1.6)
+        self.assertEqual(len(c.events), 2)
+
+    def test_reject_resilience(self):
+        c = self.core()
+        c.handle_mqtt(env(0.0), 0.0)
+        c.handle_mqtt(env(1.0, seq=1, retained=True), 1.0)      # retained
+        c.handle_mqtt(dict(env(2.0, seq=1), payload='no es json{'), 2.0)
+        c.handle_mqtt(env(3.0, seq=0), 3.0)                      # seq reordenado
+        e = env(4.0, seq=1)
+        e['payload']['fix_age_ms'] = 600                          # stale (>500)
+        c.handle_mqtt(e, 4.0)
+        self.assertEqual(c.rejected, 4)
+        self.assertEqual(len(c.results), 1)
+        r = c.handle_mqtt(env(5.0, seq=1), 5.0)                   # sigue vivo
+        self.assertIsNotNone(r)
+        self.assertEqual(c.rejected, 4)
+        reasons = [e['reason'] for e in c.events]
+        self.assertTrue(any('retained' in r for r in reasons))
+
+    def test_reboot_retires_old_boot(self):
+        c = self.core()
+        c.handle_mqtt(env(0.0, boot=1, seq=0), 0.0)
+        c.handle_mqtt(env(1.0, boot=2, seq=0), 1.0)   # reinicio del tag
+        c.handle_mqtt(env(2.0, boot=1, seq=1), 2.0)   # boot viejo: rechazado
+        self.assertEqual(c.rejected, 1)
+        self.assertIn('retired boot', c.events[0]['reason'])
+        self.assertEqual(len(self.p.elders), 2)       # estado separado por boot
+        self.assertEqual(sorted(c.last_fix), [(7, 1), (7, 2)])
+
+    def test_monotonic_per_tag(self):
+        c = self.core()
+        c.handle_mqtt(env(1.0, seq=0), 1.0)
+        c.handle_mqtt(env(1.0, seq=1), 1.0)           # mismo t, mismo tag: no
+        self.assertEqual(c.rejected, 1)
+        c.handle_mqtt(env(1.0, tag=8, seq=0), 1.0)    # mismo t, otro tag: si
+        self.assertEqual(len(c.results), 2)
+
+    def test_udp_observation_feeds_advisory_and_dup_rejected(self):
+        c = self.core()
+        self.assertTrue(c.handle_udp(udp_packet(ts=1000), '127.0.0.1', 1.0))
+        self.assertFalse(c.handle_udp(udp_packet(ts=1000), '127.0.0.1', 1.1))  # ts dup
+        self.assertFalse(c.handle_udp(udp_packet(ts=1001), '10.9.9.9', 1.2))   # ip no autorizada
+        r = c.handle_mqtt(env(1.3, seq=0), 1.3)
+        adv = r['position']['csi']
+        self.assertIn('1', adv)
+        self.assertEqual(adv['1']['zone'], 'salon')
+        self.assertEqual(r['position']['csi_person_association'], 'UNKNOWN')
+        self.assertEqual(r['position']['alarm_control'], 'NONE')
+        types = [e['type'] for e in c.events]
+        self.assertEqual(types, ['UDP_OBSERVATION', 'REJECTED_UDP', 'REJECTED_UDP'])
+
+    def test_backpressure_drop_oldest_counted(self):
+        tr = service.SingleTransport(3, clock=lambda: next(ticks))
+        ticks = iter([0.1, 0.2, 0.3, 0.4, 0.5])
+        for i in range(5):
+            tr.put(('mqtt', 'uwb/tag/7/status', '{}', False))
+        self.assertEqual(tr.dropped, 2)
+        c = self.core()
+        c.sync_drops(tr.dropped, 1.0)
+        self.assertEqual(c.events[0]['type'], 'BACKPRESSURE_DROP')
+        self.assertEqual(c.events[0]['dropped_total'], 2)
+        c.sync_drops(tr.dropped, 1.1)
+        self.assertEqual(len(c.events), 1)
+        first = tr.q.get_nowait()
+        self.assertEqual(first[0], 0.3)  # los dos mas viejos se descartaron
+
+    def test_loopback_guards(self):
+        with self.assertRaises(ValueError):
+            service.validate_service_config(
+                svc_cfg(mqtt={'mode': 'tcp', 'host': '192.168.1.10', 'port': 1883}))
+        with self.assertRaises(ValueError):
+            service.validate_service_config(
+                svc_cfg(udp={'enabled': True, 'bind': '0.0.0.0', 'port': 50550}))
+        with self.assertRaises(ValueError):
+            service.validate_service_config({'schema': 'otro'})
+
+    def test_extract_offline_input_format(self):
+        with tempfile.TemporaryDirectory() as d:
+            sess = Path(d) / 's.jsonl'
+            with open(sess, 'w') as f:
+                f.write(json.dumps({'kind': 'mqtt', 'received_s': 1.5,
+                                    'frame_id': 'f', 'topic': 'uwb/tag/7/status',
+                                    'payload': '{"a":1}', 'retained': False}) + '\n')
+                f.write(json.dumps({'kind': 'tick', 'received_s': 2.0}) + '\n')
+                f.write(json.dumps({'kind': 'udp', 'received_s': 2.5,
+                                    'source_ip': '127.0.0.1',
+                                    'packet_b64': 'AA=='}) + '\n')
+            out = Path(d) / 'in.jsonl'
+            self.assertEqual(service.extract_offline_input(sess, out), 1)
+            line = json.loads(out.read_text().strip())
+            for k in ('received_s', 'frame_id', 'topic', 'payload', 'retained'):
+                self.assertIn(k, line)
+
+
+class LiveParityTest(unittest.TestCase):
+    """Sesion en vivo limpia (hilo real, broker simulado + UDP loopback) ->
+    registro -> (a) replay del servicio: identico; (b) lazarillo.py offline
+    sobre las lineas mqtt extraidas: resultados byte a byte identicos."""
+
+    def test_live_replay_offline_parity(self):
+        with tempfile.TemporaryDirectory() as d:
+            record = str(Path(d) / 'session.jsonl')
+            cfg = svc_cfg(udp={'enabled': True, 'bind': '127.0.0.1', 'port': UDP_PORT})
+            svc = service.LiveService(make_product(), cfg, record_path=record)
+            svc.start()
+            try:
+                fw = svc.broker.connect('fw-sim')
+                udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                for i in range(4):
+                    fw.publish('uwb/tag/7/status', json.dumps(
+                        {'tag_id': 7, 'boot_id': 1, 'seq': i, 'units': 'm',
+                         'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
+                         'position': {'x': 2.0 + 0.1 * i, 'y': 2.0, 'z': 1.0}}))
+                    time.sleep(0.03)
+                fw.publish('lazarillo/csi/1/activity',
+                           json.dumps({'active': True, 'seq': 0, 'boot_id': 1}))
+                udp.sendto(udp_packet(ts=2000), ('127.0.0.1', UDP_PORT))
+                time.sleep(0.05)
+                fw.publish('uwb/tag/7/status', json.dumps(
+                    {'tag_id': 7, 'boot_id': 1, 'seq': 4, 'units': 'm',
+                     'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
+                     'position': {'x': 2.5, 'y': 2.2, 'z': 1.0}}))
+                time.sleep(0.3)
+                udp.close()
+            finally:
+                svc.stop()
+            live = svc.core
+            self.assertEqual(live.rejected, 0)
+            self.assertEqual(len(live.results), 6)  # 5 uwb + 1 csi advisory
+            adv = live.results[-1]['position']['csi']
+            self.assertIn('1', adv)  # la observacion UDP alimenta el advisory
+            self.assertIn('UDP_OBSERVATION', [e['type'] for e in live.events])
+
+            # (a) replay del servicio: resultados y eventos identicos
+            rep = service.replay_session(make_product(), cfg, record)
+            dump = lambda xs: [json.dumps(x, allow_nan=False) for x in xs]
+            self.assertEqual(dump(rep.results), dump(live.results))
+            self.assertEqual(dump(rep.events), dump(live.events))
+
+            # (b) paridad offline: las lineas mqtt son entrada de lazarillo.py
+            offline_in = Path(d) / 'offline.jsonl'
+            self.assertEqual(service.extract_offline_input(record, offline_in), 6)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / 'product' / 'lazarillo.py'),
+                 '--config', str(PRODUCT_CFG_PATH), '--input', str(offline_in)],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            offline_lines = [l for l in proc.stdout.splitlines() if l.strip()]
+            self.assertEqual(offline_lines, dump(live.results))  # byte a byte
+
+
+class LiveRejectTest(unittest.TestCase):
+    def test_live_service_survives_garbage(self):
+        cfg = svc_cfg()
+        svc = service.LiveService(make_product(), cfg)
+        svc.start()
+        try:
+            fw = svc.broker.connect('fw-sim')
+            fw.publish('uwb/tag/7/status', 'basura no json{')
+            fw.publish('uwb/tag/7/status', json.dumps(
+                {'tag_id': 7, 'boot_id': 1, 'seq': 0, 'units': 'm',
+                 'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
+                 'position': {'x': 2.0, 'y': 2.0, 'z': 1.0}}))
+            time.sleep(0.3)
+        finally:
+            svc.stop()
+        self.assertEqual(svc.core.rejected, 1)
+        self.assertEqual(len(svc.core.results), 1)
+        self.assertEqual(svc.core.results[0]['position']['tag_id'], 7)
+
+
+class LiveTcpTest(unittest.TestCase):
+    """Servicio completo sobre el cliente MQTT TCP loopback: conecta, recibe,
+    sobrevive a un corte del broker (reconexion con backoff + resuscripcion)
+    y sigue recibiendo. Broker de prueba local, nada real."""
+
+    def test_live_over_tcp_with_reconnect(self):
+        from test_mqtt_client import MiniBroker, wait_for
+        broker = MiniBroker()
+        try:
+            cfg = svc_cfg(mqtt={'mode': 'tcp', 'host': '127.0.0.1',
+                                'port': broker.port, 'keepalive_s': 1,
+                                'reconnect': {'initial_s': 0.1, 'max_s': 0.4}})
+            svc = service.LiveService(make_product(), cfg)
+            svc.start()
+            try:
+                wait_for(lambda: any(e['state'] == 'CONNECTED'
+                                     for e in svc.conn_events), what='CONNECT')
+                msg = lambda s: json.dumps(
+                    {'tag_id': 7, 'boot_id': 1, 'seq': s, 'units': 'm',
+                     'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
+                     'position': {'x': 2.0, 'y': 2.0, 'z': 1.0}})
+                broker.publish('uwb/tag/7/status', msg(0))
+                wait_for(lambda: len(svc.core.results) == 1, what='primer fix')
+                broker.drop_all()
+                wait_for(lambda: sum(1 for e in svc.conn_events
+                                     if e['state'] == 'CONNECTED') >= 2,
+                         timeout=5.0, what='reconexion')
+                broker.publish('uwb/tag/7/status', msg(1))
+                wait_for(lambda: len(svc.core.results) == 2,
+                         what='fix tras reconexion')
+                states = [e['state'] for e in svc.conn_events]
+                self.assertIn('DISCONNECTED', states)
+                self.assertIn('RECONNECTING', states)
+            finally:
+                svc.stop()
+        finally:
+            broker.close()
+
+
+if __name__ == '__main__':
+    unittest.main()
