@@ -12,6 +12,13 @@ sed 's/namespace tag /namespace tagA /' generated/tagA_core_raw.cpp > generated/
 sed 's/namespace tag /namespace tagB /' generated/tagB_core_raw.cpp > generated/tagB_core.cpp
 cp generated/tagA_core_raw.cpp generated/tag_core.cpp
 for i in $(seq 1 12); do sed "s/namespace tag /namespace tagT$i /" generated/tagA_core_raw.cpp > generated/tagT${i}_core.cpp; done
+# Guardia (carril 8): si el formato de extraccion cambia, un sed sin match es
+# un NO-OP SILENCIOSO y el A/B BEFORE/AFTER compararia tag contra tag (mismo
+# namespace o dos copias identicas) sin que nada falle. Falla en voz alta.
+for ns in tagA tagB $(seq -f 'tagT%.0f' 1 12); do
+  f="generated/${ns}_core.cpp"
+  grep -q "^namespace $ns {" "$f" || { echo "FAIL build_emu: 'namespace $ns' no aplicado en $f (cambio el formato de extraccion?)"; exit 1; }
+done
 python3 host/emu/gen_anchor_node.py "$ANCHOR_INO" host/emu/anchor_node.h
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/test_emu.cpp -o generated/emu_tests
 g++ -O2 -std=c++17 -Igenerated -Ihost/emu host/emu/scenarios.cpp -o generated/emu_scenarios

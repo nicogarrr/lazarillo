@@ -33,6 +33,11 @@ def fit(csv_path, anchors):
                     d.append(0.0)
             if sum(1 for v in d if v > 0) >= 4:
                 rows.append(d)
+    # fail-closed: un CSV sin filas validas no puede calibrar nada;
+    # antes seguia con 0 filas y devolvia una calibracion vacia con rc=0
+    if not rows:
+        raise SystemExit(f"FALLO: 0 filas validas en {csv_path} "
+                         "(CSV equivocado o sin columnas anchor_i_dist?)")
     rows = np.array(rows)[:: max(1, len(rows)//400)]
     n = len(rows)
     anchors = np.array(anchors, float)
