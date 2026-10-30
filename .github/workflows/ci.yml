@@ -17,6 +17,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Heuristic secret scan (not proof of absence)
+        run: python3 Indoor-UWB/security/secretos.py .
+
       - name: Dependencias Python del banco
         run: python3 -m pip install --user -r Indoor-UWB/tests/requirements-tests.txt
 
