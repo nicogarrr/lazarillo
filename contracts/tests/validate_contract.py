@@ -150,7 +150,7 @@ def main(real_dir):
                 ok = False
                 detalle.append(f"ancla {aid}: distancia invalida {dist!r}")
         check("contrato UWB->RangeConstraint: el status real aporta tag_id, "
-              "distancia(m), rssi, fp, nlos y sello temporal por ancla", ok,
+              "distancia(m), rssi, fp, nlos y sello temporal de paquete (NO edad por ancla)", ok,
               "; ".join(detalle[:3]))
         # La distancia MQTT esta en metros (units == 'm'): el crate trabaja
         # en metros; un error de unidades aqui romperia la fusion entera.
