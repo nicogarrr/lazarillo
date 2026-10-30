@@ -781,6 +781,15 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
 // Doc budget measured in host with ArduinoJson 6.21.5
 // (Indoor-UWB/tests/host/test_json_sizes.cpp).
 size_t getDataJson(char* out, size_t out_len) {
+  if (!out || out_len == 0) return 0;
+  out[0] = '\0';
+  // Never return partial JSON, including error and mutex-timeout responses.
+  const auto response = [out, out_len](const char* text) -> size_t {
+    const size_t n = strlen(text);
+    if (n >= out_len) return 0;
+    memcpy(out, text, n + 1);
+    return n;
+  };
   // Cache keyed by global_seq: the /ws loop serializes at 50 Hz but the fix
   // only advances at the TDMA rate (~15 Hz), so ~70% of the serializations
   // were byte-identical. StaticJsonDocument on the stack + serialize was the
@@ -795,6 +804,7 @@ size_t getDataJson(char* out, size_t out_len) {
   if (xSemaphoreTake(dataMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
       if (global_seq == json_cache_seq && json_cache_n > 0 && json_cache_n < out_len) {
         memcpy(out, json_cache, json_cache_n);
+        out[json_cache_n] = '\0';
         xSemaphoreGive(dataMutex);
         return json_cache_n;
       }
@@ -828,9 +838,11 @@ size_t getDataJson(char* out, size_t out_len) {
       doc["z_clamped"] = global_z_clamped;
       if (doc.overflowed()) {  // fields were dropped: say so instead of serving a partial doc
         xSemaphoreGive(dataMutex);
-        strncpy(out, "{\"error\":\"json_overflow\"}", out_len - 1);
-        out[out_len - 1] = '\0';
-        return strlen(out);
+        return response("{\"error\":\"json_overflow\"}");
+      }
+      if (measureJson(doc) >= out_len) {
+        xSemaphoreGive(dataMutex);
+        return response("{\"error\":\"buffer_too_small\"}");
       }
       size_t n = serializeJson(doc, out, out_len);
       // Cache update inside the mutex: a half-written cache could otherwise
@@ -844,9 +856,7 @@ size_t getDataJson(char* out, size_t out_len) {
       return n;
   }
   // Failed to take mutex, return empty object
-  strncpy(out, "{}", out_len - 1);
-  out[out_len - 1] = '\0';
-  return strlen(out);
+  return response("{}");
 }
 
 // Median Filter Function
