@@ -19,6 +19,7 @@ if ! command -v node >/dev/null; then
 fi
 
 if command -v google-chrome >/dev/null; then
+  node test_ui_a11y.mjs "$SKETCH"
   node test_ui_scenarios.mjs "$SKETCH"
   MOBILE=1 VW=390 VH=844 node test_ui_scenarios.mjs "$SKETCH"
 elif [ "${ALLOW_SKIP_BROWSER:-0}" = "1" ]; then

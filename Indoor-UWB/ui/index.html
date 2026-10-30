@@ -8,12 +8,12 @@
 <style>
 :root { --ink:#111; --bg:#f4f1ea; --card:#fff; --line:#222; --ok:#0b5d1e; --warn:#f2c200; --bad:#b00020; --info:#1a3d7c; --mute:#3a3a3a; }
 * { box-sizing: border-box; }
-html { font-size: 20px; }
-body { margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; line-height:1.35; padding-bottom:84px; }
+html { font-size: 125%; }  /* 20 px por defecto, pero respeta la preferencia de tamano de texto del navegador */
+body { overflow-wrap:anywhere; margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; line-height:1.35; padding-bottom:84px; }
 #banner { padding:18px 16px 16px; color:#fff; background:#333; border-bottom:4px solid var(--line); }
 #banner.st-ok { background:var(--ok); } #banner.st-lost { background:var(--warn); color:#000; }
 #banner.st-fall { background:var(--bad); } #banner.st-out { background:var(--info); } #banner.st-wait { background:#333; }
-#b-state { font-size:1.9rem; font-weight:800; letter-spacing:.02em; text-transform:uppercase; }
+#b-state { font-size:clamp(1rem, 8vw, 1.9rem); font-weight:800; letter-spacing:.02em; text-transform:uppercase; }
 #b-sub { font-size:1.1rem; margin-top:4px; font-weight:600; }
 #b-ack { display:none; margin-top:12px; width:100%; }
 #banner.st-fall #b-ack { display:block; }
@@ -53,8 +53,17 @@ textarea { min-height:7em; font-family: ui-monospace, Menlo, Consolas, monospace
 table { width:100%; border-collapse:collapse; font-size:.95rem; } td, th { text-align:left; padding:6px 4px; border-top:1px solid #999; }
 details > summary { font-weight:800; cursor:pointer; min-height:48px; display:flex; align-items:center; }
 .note { font-size:.9rem; color:var(--mute); }
-@media (min-width:760px) { .rooms { grid-template-columns:1fr 1fr; } html { font-size:19px; } }
+@media (min-width:760px) { .rooms { grid-template-columns:1fr 1fr; } html { font-size:118.75%; } }
 #banner.st-fall { border-bottom:12px solid #000; }
+/* reflow: con zoom 200 % o pantalla de 320 px nada debe salirse (sin scroll horizontal) */
+button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+nav button { min-width:0; padding:8px 2px; }
+.row { flex-wrap:wrap; } .row > * { min-width:min(100%, 8rem); }
+input, textarea { min-width:0; max-width:100%; }
+td, th { overflow-wrap:anywhere; }
+.rooms { grid-template-columns:minmax(0,1fr); } .rc { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:260px) { nav button { font-size:.62rem; border-right-width:1px; } .rc h3 { font-size:1rem; } .rc { padding:8px; } }
+@media (min-width:760px) { .rooms { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 </style>
 </head>
 <body>
@@ -272,7 +281,7 @@ function render(now) {
   if (lost !== S.lost && S.ever) { S.lost = lost; logEv(lost ? 'Sin señal' : 'Señal recuperada', lost); } else if (!S.ever) S.lost = lost;
   const who = cfg.name || 'Persona';
   let st, sub;
-  if (S.fall) { st = 'st-fall'; setBanner(st, 'Posible caída', who + ' · ' + (S.room || 'zona desconocida') + ' · altura baja ' + (S.z != null ? S.z.toFixed(2) + ' m' : '')); }
+  if (S.fall) { st = 'st-fall'; setBanner(st, 'Posible caída', who + ' · ' + (S.room || 'zona desconocida') + ' · aviso pendiente · z actual ' + (S.z != null ? S.z.toFixed(2) + ' m' : 'sin dato')); }
   else if (!S.lastMsg) { setBanner('st-wait', 'Conectando', 'Esperando datos del tag'); }
   else if (S.lost) { setBanner('st-lost', 'Sin señal', who + ' · última posición ' + (S.room || 'desconocida') + (isFinite(lostFor) ? ' · hace ' + dur(lostFor) : '')); }
   else if (S.room === null && S.roomSince) { setBanner('st-out', 'Fuera de las habitaciones', who + ' · posición fuera del plano'); }
