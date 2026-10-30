@@ -4,6 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-quick}" in
   quick)
+    python3 Indoor-UWB/tests/imu/test_imu_contract.py
+    python3 Indoor-UWB/tests/imu/test_imu_fusion.py
+    bash Indoor-UWB/modules/cir-quality/tests/host/run_tests.sh
+    bash Indoor-UWB/modules/anchor-matrix/tests/host/run_tests.sh
+    bash Indoor-UWB/LazarilloKalman/tests/run_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml
     (cd Indoor-UWB/tools/scan-room && python3 test_geometry.py && python3 test_zones.py && node test_registration.mjs && node test_ply_header.mjs)
     bash Indoor-UWB/tests/mqtt/run_mqtt_tests.sh
