@@ -52,6 +52,28 @@ int main() {{
   scen("never_fix", 0.0f, 0xFFFFFFFFUL, false, 3.0f, true, 2);
   scen("nan_pos", NAN, 60, true, 3.0f, true, 3);
   scen("anchor_nan_noresp", 4.0f, 60, true, NAN, false, 4);
+  global_seq = 50;
+  char full[4096]; const size_t expected = getDataJson(full, sizeof(full));
+  bool safe = getDataJson(nullptr, 1) == 0;
+  for (size_t cap : {{size_t(0), size_t(1), size_t(2), size_t(40), expected, expected+1}}) {{
+    char b[4098]; memset(b, 'Q', sizeof b);
+    const size_t n = getDataJson(b+1, cap);
+    safe = safe && b[0]=='Q' && b[cap+1]=='Q' && n < (cap ? cap : 1);
+    if (cap) safe = safe && b[n+1]=='\\0';
+    if (n) {{ DynamicJsonDocument parsed(8192); safe = safe && !deserializeJson(parsed, b+1, n); }}
+  }}
+  mock_sem_fail = true;
+  for (size_t cap : {{size_t(0), size_t(1), size_t(2), size_t(3), size_t(40)}}) {{
+    char b[64]; memset(b, 'Q', sizeof b); const size_t n=getDataJson(b+1,cap);
+    safe = safe && b[0]=='Q' && b[cap+1]=='Q';
+    if (cap) safe = safe && b[n+1]=='\\0';
+    if (n) {{ DynamicJsonDocument parsed(8192); safe = safe && !deserializeJson(parsed,b+1,n); }}
+  }}
+  mock_sem_fail = false;
+  printf("buffer_guards\\t{{\\"safe\\":%s}}\\n", safe ? "true" : "false");
+  // A short uncached response must not poison the next full response at this seq.
+  global_seq = 51; char shortbuf[8]; getDataJson(shortbuf, sizeof shortbuf);
+  char after[4096]; getDataJson(after, sizeof after); printf("after_short\\t%s\\n", after);
   return 0;
 }}
 '''
@@ -61,12 +83,14 @@ def run(n):
     exe = os.path.join(d, f"t{n}")
     r = subprocess.run(["g++", "-std=c++17", "-I", os.path.join(HERE, "../mock"), "-I", AJ, cpp, "-o", exe], capture_output=True, text=True)
     if r.returncode: print(r.stderr[:2000]); sys.exit(2)
-    return {l.split("\t")[0]: l.split("\t", 1)[1] for l in subprocess.run([exe], capture_output=True, text=True).stdout.strip().split("\n")}
+    return {l.split("\t")[0]: l.split("\t", 1)[1] for l in subprocess.run([exe], capture_output=True, text=True, check=True).stdout.strip().split("\n")}
 fails = []
 def check(name, ok, detail=""):
     print(f"TEST {name:<52} {'PASS' if ok else 'FAIL'}  {detail}")
     if not ok: fails.append(name)
 o = run(6)
+check("buffer boundaries and terminators", json.loads(o["buffer_guards"])["safe"])
+check("short response does not poison seq cache", json.loads(o["after_short"])["seq"] == 51 and "position" in json.loads(o["after_short"]))
 J = {k: json.loads(v) for k, v in o.items()}   # JSON estricto: 'NaN' haria fallar json.loads? (python lo acepta) -> se comprueba abajo
 check("W10 cada ancla trae resp (bool)", all(isinstance(a.get("resp"), bool) for a in J["normal"]["anchors"]))
 check("W10 resp=false propagado y dist null si no finita", J["anchor_nan_noresp"]["anchors"][0].get("resp") is False and J["anchor_nan_noresp"]["anchors"][0]["dist"] is None)
