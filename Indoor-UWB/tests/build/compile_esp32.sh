@@ -8,6 +8,7 @@
 # a internet la primera vez (core esp32 y librerias), pyserial (post-enlace de
 # esptool).
 #   ESP32_CORE   version del core (por defecto 2.0.17, la del 2.x estable)
+#   EXTRA_CXXFLAGS  flags extra de C++ (p.ej. -DUWB_DIAG_RAW para el diagnostico opt-in; por defecto vacio)
 #   FQBN         por defecto esp32:esp32:esp32wrover (README: ESP32 WROVER + PSRAM)
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # Indoor-UWB/
@@ -39,7 +40,7 @@ for sk in uwb_tag anchor; do
   echo "===== compilando $sk para $FQBN (core $ESP32_CORE) ====="
   rc=0
   OUT=$("$CLI" compile --fqbn "$FQBN" --library "$ROOT/DW3000" \
-    --build-property "compiler.cpp.extra_flags=-I$JSON_SRC" "$B/$sk" 2>&1) || rc=$?
+    --build-property "compiler.cpp.extra_flags=-I$JSON_SRC ${EXTRA_CXXFLAGS:-}" "$B/$sk" 2>&1) || rc=$?
   echo "$OUT" | grep -E "Sketch uses|Global variables|error|warning: " || true
   [ "$rc" -eq 0 ] || { echo "FAIL: $sk no compila (rc=$rc)"; exit 1; }
   echo "PASS: $sk compila y enlaza"

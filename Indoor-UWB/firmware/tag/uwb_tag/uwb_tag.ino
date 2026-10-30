@@ -103,6 +103,11 @@ struct TagDataPacket {
     float anchor_dist[NUM_ANCHORS];
     float anchor_rssi[NUM_ANCHORS];
     float anchor_fp[NUM_ANCHORS];   // first-path power dBm (para calibrar NLOS_MARGIN con capturas)
+#ifdef UWB_DIAG_RAW
+    float anchor_raw_m[NUM_ANCHORS];        // distancia DS-TWR antes de mediana/Kalman y antes del filtro de plausibilidad
+    DW3000RawDiag anchor_diag[NUM_ANCHORS]; // registros de diagnostico crudos
+    bool anchor_diag_ok[NUM_ANCHORS];       // el ancla contesto stage 4 este ciclo (aunque la distancia se rechace)
+#endif
     bool anchor_resp[NUM_ANCHORS]; // To know which ones are valid
     bool anchor_nlos[NUM_ANCHORS]; // first path much weaker than total power
     int last_anchor_id; // For legacy support if needed
@@ -975,6 +980,36 @@ static float rangingQuality(float total_dbm, float first_path_dbm) {
 }
 // END HOST-TESTABLE
 
+#ifdef UWB_DIAG_RAW
+// ===== DIAGNOSTICO CRUDO POR ANCLA (opt-in, -DUWB_DIAG_RAW; por defecto NO se compila) =====
+// BEGIN DIAG-HOST-TESTABLE
+// {"seq":N,"anchor_raw":{"<id>":{"d":m,"c1":..,"pac":..,"dgc":..,"f1":..,"f2":..,"f3":..,"v":0|1},..}}
+// Solo anclas que contestaron stage 4. d = null si no es finita. Devuelve 0 si no cabe en out (sin truncar).
+static size_t formatDiagJson(char* out, size_t n, uint32_t seq, uint32_t boot, const bool* ok, const float* raw_m, const DW3000RawDiag* dg, const int* ids, int count) {
+    size_t off = 0;
+    int w = snprintf(out, n, "{\"seq\":%lu,\"boot_id\":%lu,\"anchor_raw\":{", (unsigned long)seq, (unsigned long)boot);
+    if (w < 0 || (size_t)w >= n) return 0;
+    off = (size_t)w;
+    bool first = true;
+    for (int i = 0; i < count; i++) {
+        if (!ok[i]) continue;
+        char dbuf[64];
+        if (!isnan(raw_m[i]) && !isinf(raw_m[i])) snprintf(dbuf, sizeof dbuf, "%.9g", raw_m[i]); else snprintf(dbuf, sizeof dbuf, "null");
+        w = snprintf(out + off, n - off, "%s\"%d\":{\"d\":%s,\"c1\":%lu,\"pac\":%u,\"dgc\":%u,\"f1\":%lu,\"f2\":%lu,\"f3\":%lu,\"v\":%d}",
+                     first ? "" : ",", ids[i], dbuf, (unsigned long)dg[i].ip_diag1_raw, (unsigned)dg[i].pac, (unsigned)dg[i].dgc,
+                     (unsigned long)dg[i].f1, (unsigned long)dg[i].f2, (unsigned long)dg[i].f3, dg[i].valid ? 1 : 0);
+        if (w < 0 || (size_t)w >= n - off) return 0;
+        off += (size_t)w; first = false;
+    }
+    if (off + 3 > n) return 0;
+    out[off++] = '}'; out[off++] = '}'; out[off] = 0;
+    return off;
+}
+// END DIAG-HOST-TESTABLE
+static uint32_t mqtt_diag_overflow = 0;
+static char diag_topic[30];
+#endif
+
 // ===== LOW POWER POLICY =====
 // BEGIN HOST-TESTABLE
 // Enter low power after 5 min without ANY anchor answering (e.g. anchors off
@@ -1011,6 +1046,11 @@ void TaskUWB(void *pvParameters) {
     float local_anchor_quality[NUM_ANCHORS] = {0};
     bool local_anchor_nlos[NUM_ANCHORS] = {false};
     float local_anchor_fp[NUM_ANCHORS] = {0};
+#ifdef UWB_DIAG_RAW
+    float local_raw_m[NUM_ANCHORS] = {0};
+    DW3000RawDiag local_diag[NUM_ANCHORS] = {};
+    bool local_diag_ok[NUM_ANCHORS] = {false};
+#endif
 
     // Ranging state variables
     int curr_stage = 0;
@@ -1071,6 +1111,9 @@ void TaskUWB(void *pvParameters) {
                 
                 // Reset local status
                 for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
+#ifdef UWB_DIAG_RAW
+                for(int k=0; k<NUM_ANCHORS; k++) local_diag_ok[k] = false;
+#endif
 
                 // Ranging Loop
                 for (int ii = 0; ii < NUM_ANCHORS; ii++) {
@@ -1198,6 +1241,9 @@ void TaskUWB(void *pvParameters) {
                                 ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
                                 float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
                                 local_pot_sig[ii] = DW3000.getSignalStrength();
+#ifdef UWB_DIAG_RAW
+                                local_raw_m[ii] = distance_meters; DW3000.readRawDiag(&local_diag[ii]); local_diag_ok[ii] = true;
+#endif
 
                                 if (isPlausibleDistance(distance_meters)) {
                                     local_anchor_responded[ii] = true;
@@ -1318,6 +1364,9 @@ void TaskUWB(void *pvParameters) {
                     packet.anchor_fp[i] = local_anchor_fp[i];
                     packet.anchor_resp[i] = local_anchor_responded[i];
                     packet.anchor_nlos[i] = local_anchor_nlos[i];
+#ifdef UWB_DIAG_RAW
+                    packet.anchor_raw_m[i] = local_raw_m[i]; packet.anchor_diag[i] = local_diag[i]; packet.anchor_diag_ok[i] = local_diag_ok[i];
+#endif
                 }
                 
                 // Overwrite if full (we want latest data)
@@ -1387,6 +1436,9 @@ void TaskComms(void *pvParameters) {
     // MQTT Setup
     client.setServer(mqtt_server, mqtt_port);
     snprintf(status_topic, sizeof(status_topic), "uwb/tag/%d/status", TAG_ID);
+#ifdef UWB_DIAG_RAW
+    snprintf(diag_topic, sizeof(diag_topic), "uwb/tag/%d/diag", TAG_ID);
+#endif
 
     TagDataPacket packet;
     unsigned long lastMqttReconnect = 0;
@@ -1460,6 +1512,11 @@ void TaskComms(void *pvParameters) {
                     } else {
                         size_t n = serializeJson(doc, buffer, sizeof(buffer));
                         client.publish(status_topic, buffer, n);
+#ifdef UWB_DIAG_RAW
+                        { char dbuf[768];
+                          size_t dn = formatDiagJson(dbuf, sizeof dbuf, packet.seq, boot_id, packet.anchor_diag_ok, packet.anchor_raw_m, packet.anchor_diag, ID_PONG, NUM_ANCHORS);
+                          if (dn) client.publish(diag_topic, dbuf, dn); else mqtt_diag_overflow++; }
+#endif
                     }
                 }
             }

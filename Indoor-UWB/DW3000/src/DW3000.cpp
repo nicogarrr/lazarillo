@@ -731,6 +731,16 @@ double DW3000Class::getSignalStrength() {
  Calculates the First Path Signal Strength of the received frame in dBm. Useful to check if a ranging was NLOS or LOS by comparing it to the overall Signal Strength.
  @return The First Path Signal Strength of the received frame in dBm
 */
+void DW3000Class::readRawDiag(DW3000RawDiag* d) {
+    d->ip_diag1_raw = read(0x0C, 0x2C); // palabra completa: el ancho del campo depende de la revision de chip
+    d->pac = (uint16_t)(read(0x0C, 0x58) & 0xFFF);
+    d->dgc = (uint8_t)((read(0x03, 0x60) >> 28) & 0x7);
+    d->f1 = read(0x0C, 0x30) & 0x3FFFFF;
+    d->f2 = read(0x0C, 0x34) & 0x3FFFFF;
+    d->f3 = read(0x0C, 0x38) & 0x3FFFFF;
+    d->valid = d->pac != 0;
+}
+
 double DW3000Class::getFirstPathSignalStrength() {
     float f1 = (read(0x0C, 0x30) & 0x3FFFFF) >> 2;
     float f2 = (read(0x0C, 0x34) & 0x3FFFFF) >> 2;
