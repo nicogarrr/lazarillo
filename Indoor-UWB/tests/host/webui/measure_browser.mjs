@@ -1,10 +1,14 @@
 // measure_browser.mjs - ejecuta la INDEX_HTML real (vieja y parcheada) en
 // Chrome headless con WebSocket mockeado a 15.15 Hz y mide: fps de rAF,
 // coste de updateUI, y lag de suavizado ante saltos de 1 m.
-import {readFileSync, writeFileSync} from 'fs';
+import {readFileSync, writeFileSync, existsSync} from 'fs';
 import {execFileSync} from 'child_process';
 
-const sketchOld = readFileSync('/tmp/old_tag.ino','utf8');
+// Compara contra una copia del sketch ANTERIOR: no esta en el repo. Sin ella,
+// se omite con un mensaje claro (antes: stack trace ENOENT).
+const OLD = process.env.OLD_TAG_INO || '/tmp/old_tag.ino';
+if (!existsSync(OLD)) { console.log(`OMITIDO measure_browser: falta ${OLD} (exporta OLD_TAG_INO=<sketch anterior>)`); process.exit(0); }
+const sketchOld = readFileSync(OLD,'utf8');
 const sketchNew = readFileSync(process.argv[2] || '../../../firmware/tag/uwb_tag/uwb_tag.ino','utf8');
 const htmlOf = s => s.match(/R"rawliteral\(([\s\S]*?)\)rawliteral"/)[1];
 

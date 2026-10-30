@@ -234,7 +234,7 @@ void handleStage0_AwaitRanging() {
   t_roundB = 0;
   t_replyB = 0;
   
-  if (rx_status = DW3000.receivedFrameSucc()) {
+  if ((rx_status = DW3000.receivedFrameSucc())) {
     DW3000.clearSystemStatus();
 
     if (rx_status == 1) {
@@ -300,7 +300,7 @@ void handleStage1_SendResponse() {
 }
 
 void handleStage2_AwaitSecondResponse() {
-  if (rx_status = DW3000.receivedFrameSucc()) {
+  if ((rx_status = DW3000.receivedFrameSucc())) {
     DW3000.clearSystemStatus();
     
     if (rx_status == 1) {

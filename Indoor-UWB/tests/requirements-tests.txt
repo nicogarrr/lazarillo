@@ -1,0 +1,10 @@
+# Dependencias Python del banco de pruebas, versiones EXACTAS medidas el
+# 2026-10-30 en Python 3.10.12 (venv limpio, Ubuntu 22.04): run_tests.sh,
+# run_webui_tests.sh y run_all.sh pasan con estas. NO verificado con otras
+# versiones de Python (el runner de GitHub trae 3.12).
+#   python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.15.3
+scikit-learn==1.7.2
+matplotlib==3.10.9

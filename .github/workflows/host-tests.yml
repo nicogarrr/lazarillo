@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '22'
       - name: Python simulation and full replay dependencies
-        run: python3 -m pip install --user numpy pandas scipy scikit-learn matplotlib
+        run: python3 -m pip install --user -r Indoor-UWB/tests/requirements-tests.txt
 
       - name: ArduinoJson 6.21.5 (misma version que la instalada en placa)
         run: git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/arduinojson"
@@ -35,6 +35,32 @@ jobs:
 
       - name: Range constraint Rust regression tests
         run: cargo test --manifest-path ruview-lite/fusion/range-constraint/Cargo.toml
+
+  # INFORMATIVO, no bloquea (continue-on-error). Mide si el g++ del runner
+  # reproduce bit a bit los resultados committed del emulador (emulador_*.txt).
+  # Hasta ver varias ejecuciones estables NO se convierte en bloqueante: con
+  # g++ 11.4 local son deterministas, con el g++ del runner no esta medido.
+  emu-results-drift:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Python dependencies
+        run: python3 -m pip install --user -r Indoor-UWB/tests/requirements-tests.txt
+      - name: run_all.sh (regenera los resultados)
+        run: cd Indoor-UWB/tests && bash run_all.sh
+      - name: comparar emulador_*.txt con los committed
+        run: |
+          g++ --version | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          if git diff --exit-code -- 'Indoor-UWB/tests/results/emulador_*.txt'; then
+            echo "emulador_*.txt: IDENTICOS a los committed con este g++" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "emulador_*.txt: DIFIEREN de los committed con este g++ (ver diff arriba)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
   # Xtensa compile/link only. No device behavior validated.
   esp32-compile:
