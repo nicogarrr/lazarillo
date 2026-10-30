@@ -34,3 +34,10 @@ Scaniverse support describes PLY/LAS export and free on-device features, while
 new Niantic cloud plans use credits. Check the local app's export menu before
 scanning. No subscription or cloud processing authorized. No iPhone model
 capability verified by this prototype.
+
+Real data validation (not iPhone): see evidence/SOURCE.md and
+validate_real_scan.py. Requires numpy for that optional offline validation.
+The public derivative loaded200,615binaryPLY points. Axis/floor assumptions
+and lack of independently verified metric scale are preserved in evidence.
+Candidate plane extraction is NOT full wall segmentation: it can span gaps,
+include furniture and miss doors. It is not used automatically as an obstruction.
