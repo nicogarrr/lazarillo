@@ -14,7 +14,7 @@ por el IMU. Dos carriles con escritura unidireccional:
   CARRIL IMU (experimental, DESACTIVADO por defecto: enable_imu=False):
     Solo aporta pistas de prioridad (advisory): un impacto temprano o
     quietud/movimiento tras el. NUNCA emite veredicto de caida:
-    `imu.fall` es siempre "NOT_INFERRED" (la arquitectura aprobada reserva
+    `imu.fall` es siempre "NOT_INFERRED" (el diseño experimental de este módulo reserva
     la alarma al baseline UWB + priorizacion CSI; ver docs/ARQUITECTURA_FUSION.md).
     El movimiento IMU cancela SOLO su propio advisory; jamas un candidato
     del baseline. Con enable_imu=False el carril es inerte aunque lleguen
@@ -160,7 +160,9 @@ class FusionIMUUWB(object):
     def update_uwb(self, status, now_s):
         pos = status.get("position") or {}
         x, y, z = pos.get("x"), pos.get("y"), pos.get("z")
-        fix_valid = status.get("fix_valid", True)
+        fix_valid = status.get("fix_valid") is True
+        age = status.get("fix_age_ms")
+        fix_valid = fix_valid and type(age) is int and 0 <= age <= 1000 and status.get("z_clamped", False) is False
         nums = [v for v in (x, y, z)
                 if isinstance(v, (int, float)) and not isinstance(v, bool)
                 and math.isfinite(v)]
@@ -209,7 +211,7 @@ class FusionIMUUWB(object):
             # Pista de estancia (hint con edad del fix; NO es una
             # confirmacion CSI de nada: la presencia CSI es advisory).
             "room_id": c.get("room_id") if c else None,
-            "room_fix_age_s": 0.0 if c else None,
+            "room_fix_age_s": None,  # unknown, do not fabricate zero
             "tag_suspect": c["tag_suspect"] if c else False,
             # Carril IMU experimental: advisory de prioridad, nunca veredicto.
             "imu": {
