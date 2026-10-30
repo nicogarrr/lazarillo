@@ -30,6 +30,7 @@ struct ITagNode { // interfaz para barridos multi-tag heterogeneos
   virtual void cycle_if(World& w, double truth[3]) = 0;
   virtual net::EmuRadio* rad() = 0;
   virtual void set_tdma(int id, long cyc, long slot, double off) = 0;
+  virtual void set_interleave(bool v) = 0;
   virtual void advance(double dt) = 0;
   virtual double now() = 0;
   virtual int n_fixes() = 0;
@@ -51,6 +52,7 @@ struct TRUNNER : ITagNode {
   void set_tdma(int id, long cyc, long slot, double off) override {
     tag_id = id; cycle_ms = cyc; slot_ms = slot; slot_offset_ms = off;
   }
+  void set_interleave(bool v) override { interleave = v; }
   void advance(double) override {} // el tiempo lo lleva el mundo (epoch compartido)
   double now() override { return t_ms; }
   int n_fixes() override { return fixes; }
@@ -121,69 +123,116 @@ struct TRUNNER : ITagNode {
 
   // Un intercambio DS-TWR completo con un ancla, con anclas reales corriendo
   // su state machine en el mundo. Devuelve distancia o -1 (timeout).
-  // world_step avanza el canal y los anclas.
+  //
+  // [interleave] Maquina de estados REANUDABLE (ex_phase): cada llamada a
+  // exchange_step es un quantum; quien espera una trama devuelve false y
+  // cede. Asi, en bancos multi-tag, otros tags transmiten MIENTRAS este
+  // espera: el canal ve los solapes y cuenta colisiones reales. La version
+  // bloqueante exchange() (suites mono-tag) es un bucle sobre exchange_step
+  // con world.step(0.1), misma semantica que el codigo original.
+  int ex_phase = 0; // 0 = libre, 1 = respuesta (stage 2) pendiente, 2 = report (stage 4) pendiente
+  double ex_t0 = 0;
+  unsigned long long ex_tx = 0, ex_rx = 0;
+  long long ex_t_roundA = 0, ex_t_replyA = 0;
+  double ex_result = -1.0;
+
+  // Un quantum del intercambio. true = terminado (resultado en ex_result).
   template <typename WORLD>
-  double exchange(WORLD& world, int anchor_idx) {
+  bool exchange_step(WORLD& world, int anchor_idx) {
     const unsigned long RESPONSE_TIMEOUT = 3; // sketch
-    radio.setDestinationID(ID_PONG_ARR[anchor_idx]); // {1..6} como el sketch
-    // case 0
-    radio.ds_sendFrame(1);
-    unsigned long long tx = radio.readTXTimestamp();
-    double t0 = world.now_ms();
-    bool got = false;
-    while (world.now_ms() - t0 < RESPONSE_TIMEOUT) {
-      world.step(0.1); t_ms = world.now_ms();
+    if (ex_phase == 0) {
+      // case 0: Send Poll
+      radio.setDestinationID(ID_PONG_ARR[anchor_idx]); // {1..6} como el sketch
+      radio.ds_sendFrame(1);
+      ex_tx = radio.readTXTimestamp();
+      ex_t0 = world.now_ms();
+      ex_phase = 1;
+      return false;
+    }
+    if (ex_phase == 1) {
+      // case 1: Wait for Response
       if (radio.receivedFrameSucc()) {
         radio.clearSystemStatus();
         if (radio.ds_getStage() == 2 && radio.getDestinationID() == ID_PONG_ARR[anchor_idx]
-            && !radio.ds_isErrorFrame()) { got = true; break; }
+            && !radio.ds_isErrorFrame()) {
+          // case 2: Send Final
+          ex_rx = radio.readRXTimestamp();
+          radio.ds_sendFrame(3);
+          ex_t_roundA = (long long)(ex_rx - ex_tx);
+          ex_tx = radio.readTXTimestamp();
+          ex_t_replyA = (long long)(ex_tx - ex_rx);
+          ex_t0 = world.now_ms();
+          ex_phase = 2;
+          return false;
+        }
+      }
+      if (world.now_ms() - ex_t0 >= RESPONSE_TIMEOUT) { ex_result = -1.0; ex_phase = 0; return true; }
+      return false;
+    }
+    // ex_phase == 2: case 3: Wait for Report
+    if (radio.receivedFrameSucc()) {
+      radio.clearSystemStatus();
+      if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()) {
+        // case 4: Calculate
+        int clock_offset = radio.getRawClockOffset();
+        double ranging_time = radio.ds_processRTInfo(ex_t_roundA, ex_t_replyA,
+            radio.read(0x12, 0x04), radio.read(0x12, 0x08), clock_offset);
+        float d = radio.convertToCM(ranging_time) / 100.0f;
+        local_pot_sig[anchor_idx] = radio.getSignalStrength();
+        ex_result = d;
+        ex_phase = 0;
+        return true;
       }
     }
-    if (!got) return -1.0;
-    // case 2
-    unsigned long long rx = radio.readRXTimestamp();
-    radio.ds_sendFrame(3);
-    long long t_roundA = (long long)(rx - tx);
-    tx = radio.readTXTimestamp();
-    long long t_replyA = (long long)(tx - rx);
-    // case 3
-    t0 = world.now_ms(); got = false;
-    while (world.now_ms() - t0 < RESPONSE_TIMEOUT) {
+    if (world.now_ms() - ex_t0 >= RESPONSE_TIMEOUT) { ex_result = -1.0; ex_phase = 0; return true; }
+    return false;
+  }
+
+  // Version bloqueante (suites mono-tag): identica al codigo original.
+  template <typename WORLD>
+  double exchange(WORLD& world, int anchor_idx) {
+    ex_phase = 0;
+    exchange_step(world, anchor_idx); // envia el poll
+    while (true) {
       world.step(0.1); t_ms = world.now_ms();
-      if (radio.receivedFrameSucc()) {
-        radio.clearSystemStatus();
-        if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()) { got = true; break; }
-      }
+      if (exchange_step(world, anchor_idx)) return ex_result;
     }
-    if (!got) return -1.0;
-    // case 4
-    int clock_offset = radio.getRawClockOffset();
-    double ranging_time = radio.ds_processRTInfo(t_roundA, t_replyA,
-        radio.read(0x12, 0x04), radio.read(0x12, 0x08), clock_offset);
-    float d = radio.convertToCM(ranging_time) / 100.0f;
-    local_pot_sig[anchor_idx] = radio.getSignalStrength();
-    return d;
   }
 
 // Un ciclo de ranging completo (todos los anclas) + fix. Refleja TaskUWB.
+  // Modo interleave (bancos multi-tag, p.ej. emu_multitag): el ciclo es
+  // REANUDABLE, un intercambio de ancla por llamada, para que varios tags
+  // compartan el aire de verdad y el canal vea solapes y colisiones. Sin
+  // esto run_cycle corria el barrido de 6 anclas atomico: ningun tag
+  // transmitia mientras otro estaba activo y las colisiones salian siempre 0
+  // incluso con TDMA desalineado (medido en el barrido N x slot).
+  bool interleave = false; // multitag lo activa; las suites mono-tag no cambian
+  int pending_anchor = 0;
+  bool cycle_open = false;
+
   template <typename WORLD>
   void run_cycle(WORLD& world, double truth[3]) {
-    if (!g_cadence_trace_ms.empty()) { // [lote 48c] cadencia trace-driven
-      if (!cadence_started) { cadence_started = true; last_cadence_run_ms = world.now_ms(); }
-      else if (world.now_ms() - last_cadence_run_ms < g_cadence_trace_ms[g_cadence_idx]) return;
-      last_cadence_run_ms = world.now_ms();
-      g_cadence_idx = (g_cadence_idx + 1) % g_cadence_trace_ms.size();
-    } else { // un barrido por slot TDMA (guarda updateInterval del sketch)
-      long cyc = cycle_ms > 0 ? cycle_ms : (long)NS::TDMA_CYCLE_MS;
-      long slot_idx = (long)((world.now_ms() + slot_offset_ms) / cyc);
-      if (slot_idx == last_slot_idx) return;           // ya barri en este slot
-      if (!tdma_my_slot(world.now_ms())) { skipped_slots++; return; } // no es mi slot: el sketch espera
-      last_slot_idx = slot_idx;
+    if (!cycle_open) {
+      if (!g_cadence_trace_ms.empty()) { // [lote 48c] cadencia trace-driven
+        if (!cadence_started) { cadence_started = true; last_cadence_run_ms = world.now_ms(); }
+        else if (world.now_ms() - last_cadence_run_ms < g_cadence_trace_ms[g_cadence_idx]) return;
+        last_cadence_run_ms = world.now_ms();
+        g_cadence_idx = (g_cadence_idx + 1) % g_cadence_trace_ms.size();
+      } else { // un barrido por slot TDMA (guarda updateInterval del sketch)
+        long cyc = cycle_ms > 0 ? cycle_ms : (long)NS::TDMA_CYCLE_MS;
+        long slot_idx = (long)((world.now_ms() + slot_offset_ms) / cyc);
+        if (slot_idx == last_slot_idx) return;           // ya barri en este slot
+        if (!tdma_my_slot(world.now_ms())) { skipped_slots++; return; } // no es mi slot: el sketch espera
+        last_slot_idx = slot_idx;
+      }
+      cycles++;
+      t_ms = world.now_ms();
+      for (int k = 0; k < NUM_ANCHORS; k++) local_responded[k] = false;
+      pending_anchor = 0;
+      cycle_open = true;
     }
-    cycles++;
-    t_ms = world.now_ms();
-    for (int k = 0; k < NUM_ANCHORS; k++) local_responded[k] = false;
-    for (int ii = 0; ii < NUM_ANCHORS; ii++) {
+    for (int ii = pending_anchor; ii < NUM_ANCHORS; ii++) {
+      bool skipped_inactive = false;
       if (!anchor_is_active[ii]) {
 #if LOOP_BATCH4
         unsigned long retry_ms = anchor_backoff_ms[ii];
@@ -191,57 +240,64 @@ struct TRUNNER : ITagNode {
         unsigned long retry_ms = 2000; // legado: penalizacion fija RETRY_INTERVAL
 #endif
         if ((unsigned long)world.now_ms() - anchor_inactive_ts[ii] < retry_ms) {
-          local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f; continue;
+          local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
+          skipped_inactive = true;
         }
       }
-      if (g_cadence_trace_ms.empty() && !tdma_my_slot(world.now_ms())) break; // fin de slot: el sketch abandona el barrido
-      double d;
-      if (!g_replay_rows.empty()) {           // [lote 48d] replay CSV
-        if (g_replay_idx >= g_replay_rows.size()) return; // sesion agotada
-        d = g_replay_rows[g_replay_idx][ii];
-        if (d <= 0.01) d = -1.0;              // el CSV graba 0 = ranging fallido
-        radio.rssi = -65.0; radio.fp_rssi = -66.5; // sin RSSI en el CSV: LOS nominal -> quality 1.0
-      } else d = exchange(world, ii);
-      if (d < 0) { // timeout
-        timeouts++;
-        anchor_fail_count[ii]++;
-        consecutive_timeouts++;
-        if (anchor_fail_count[ii] >= NS::MAX_FAILURES) {
-          anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms();
-          anchor_fail_count[ii] = 0; deactivations++;
+      if (!skipped_inactive) {
+        if (g_cadence_trace_ms.empty() && !tdma_my_slot(world.now_ms()) && ex_phase == 0) break; // fin de slot: el sketch abandona el barrido (no a medio intercambio)
+        double d;
+        if (!g_replay_rows.empty()) {           // [lote 48d] replay CSV
+          if (g_replay_idx >= g_replay_rows.size()) { cycle_open = false; return; } // sesion agotada
+          d = g_replay_rows[g_replay_idx][ii];
+          if (d <= 0.01) d = -1.0;              // el CSV graba 0 = ranging fallido
+          radio.rssi = -65.0; radio.fp_rssi = -66.5; // sin RSSI en el CSV: LOS nominal -> quality 1.0
+        } else if (interleave) {
+          if (!exchange_step(world, ii)) return;  // intercambio en curso: cede hasta el proximo tick
+          d = ex_result;
+        } else d = exchange(world, ii);
+        if (d < 0) { // timeout
+          timeouts++;
+          anchor_fail_count[ii]++;
+          consecutive_timeouts++;
+          if (anchor_fail_count[ii] >= NS::MAX_FAILURES) {
+            anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms();
+            anchor_fail_count[ii] = 0; deactivations++;
 #if LOOP_BATCH4
-          anchor_backoff_ms[ii] = anchor_backoff_ms[ii]
-            ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
+            anchor_backoff_ms[ii] = anchor_backoff_ms[ii]
+              ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
 #endif
-        }
-        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
-        continue;
-      }
-      consecutive_timeouts = 0;
-      if (isPlausibleDistance((float)d)) {
-        local_responded[ii] = true;
-        anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
+          }
+          local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
+        } else {
+          consecutive_timeouts = 0;
+          if (isPlausibleDistance((float)d)) {
+            local_responded[ii] = true;
+            anchor_is_active[ii] = true; anchor_fail_count[ii] = 0;
 #if LOOP_BATCH4
-        anchor_backoff_ms[ii] = 0;
+            anchor_backoff_ms[ii] = 0;
 #endif
-        float fp = (float)radio.getFirstPathSignalStrength();
+            float fp = (float)radio.getFirstPathSignalStrength();
 #if WLSQ_NEEDS_QUALITY
-        local_quality[ii] = rangingQuality_R3(local_pot_sig[ii], fp);
+            local_quality[ii] = rangingQuality_R3(local_pot_sig[ii], fp);
 #else
-        (void)fp; local_quality[ii] = 1.0f;
+            (void)fp; local_quality[ii] = 1.0f;
 #endif
-        float median_dist = NS::calculateMedian((float)d, ii);
-        local_anchor_distance[ii] = NS::kalmanFilterDistance(median_dist, ii);
-      } else {
-        local_responded[ii] = false;
-        local_anchor_distance[ii] = 0;
-        anchor_fail_count[ii]++;
-        if (anchor_fail_count[ii] >= NS::MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms(); anchor_fail_count[ii] = 0;
+            float median_dist = NS::calculateMedian((float)d, ii);
+            local_anchor_distance[ii] = NS::kalmanFilterDistance(median_dist, ii);
+          } else {
+            local_responded[ii] = false;
+            local_anchor_distance[ii] = 0;
+            anchor_fail_count[ii]++;
+            if (anchor_fail_count[ii] >= NS::MAX_FAILURES) { anchor_is_active[ii] = false; anchor_inactive_ts[ii] = (unsigned long)world.now_ms(); anchor_fail_count[ii] = 0;
 #if LOOP_BATCH4
-          anchor_backoff_ms[ii] = anchor_backoff_ms[ii] ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
+              anchor_backoff_ms[ii] = anchor_backoff_ms[ii] ? (anchor_backoff_ms[ii] * 2 > 2000 ? 2000 : anchor_backoff_ms[ii] * 2) : 250;
 #endif
+            }
+          }
         }
       }
+      if (interleave) { pending_anchor = ii + 1; return; } // un ancla por llamada
     }
     int responded_idx[NUM_ANCHORS]; int nresp = 0;
     for (int k = 0; k < NUM_ANCHORS; k++)
@@ -277,6 +333,7 @@ struct TRUNNER : ITagNode {
         last_fix_ms = t_ms;
       }
     }
+    cycle_open = false;
     if (!g_replay_rows.empty()) g_replay_idx++;
   }
 };
