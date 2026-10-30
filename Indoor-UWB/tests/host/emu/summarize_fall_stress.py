@@ -26,7 +26,10 @@ def summarize(path, expected):
         p = tuple(map(float, raw))
         if len(p) != 4 or not all(map(math.isfinite, p)):
             raise ValueError('nonfinite or malformed fix')
-        key = n, int(seed)
+        s = int(seed)
+        if s < 1:  # emu_fall genera semillas >= 1; una negativa es corrupcion del fichero
+            raise ValueError('seed must be >= 1')
+        key = n, s
         if runs[key] and p[0] <= runs[key][-1][0]:
             raise ValueError('timestamps not strictly increasing')
         runs[key].append(p)

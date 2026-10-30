@@ -31,6 +31,8 @@ class StressSummary(unittest.TestCase):
         self.assertEqual(self.run_case('').returncode,2)
     def test_malformed(self):
         self.assertEqual(self.run_case('bad row').returncode,2)
+    def test_negative_seed(self):
+        self.assertEqual(self.run_case(self.fixture().replace('fall 1', 'fall -3')).returncode, 2)
     def test_seed_limit(self):
         self.assertEqual(self.run_case(self.fixture(),1001).returncode,2)
 

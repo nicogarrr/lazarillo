@@ -13,7 +13,7 @@
 #       --out-tabla tabla.txt --out-holdout holdout.txt \
 #       [--semillas-train 0,100] [--semillas-test 200,300]
 # Falla (exit != 0) si falta algun fichero, ancla, escenario o semilla.
-import argparse, glob, math, os, re, sys
+import argparse, glob, hashlib, io, json, math, os, re, sys, tempfile
 import numpy as np
 
 B_TRUE = np.array([0.12, -0.08, 0.15, -0.05, -0.13, 0.09])  # csv_bias inyectado (verdad emu)
@@ -109,6 +109,29 @@ def prep(scen, warmup=10000):
     return [f for f in fx if f[0] - t0 > warmup]
 
 
+
+# Minimos de fixes por escenario [medido SIM, main f4026fc, 12 volcados]:
+# S1 302, S2 1206, S3 1209, S6 755; umbrales = mitad del minimo medido.
+# Un volcado truncado a corte de linea dejaba >=50 fixes y colaba con el
+# guard global anterior sin que ninguna celda faltara.
+MIN_FIXES = {'S1 estatico': 150, 'S2 paseo': 600, 'S3 futsal': 600, 'S6 drift': 375}
+
+
+def check_scenario(nm, R, fp):
+    # Guards de integridad por celda (carril 8, auditoria mutacional z10):
+    # truncados que dejan >=50 fixes y anclas que casi no responden pasaban
+    # en silencio y contaminaban la tabla (b=0 y sens=0 sin aviso).
+    n = len(R)
+    if n < MIN_FIXES[nm]:
+        fail('escenario %s con %d fixes (< %d) en %s: volcado truncado o incompleto'
+             % (nm, n, MIN_FIXES[nm], fp))
+    for i in range(6):
+        c = sum(1 for k in range(n) if not np.isnan(R[k][i]))
+        if 2 * c < n:
+            fail('escenario %s: ancla %d responde en %d/%d fixes (<50%%) en %s: sesgo no estimable'
+                 % (nm, i, c, n, fp))
+
+
 def residuals(fx, anchors):
     R, U = [], []
     for t, raw, d in fx:
@@ -158,8 +181,15 @@ def sensitivity(R, U):
     H = np.array(rows); G = np.zeros((len(H), 6))
     for k, i in enumerate(idx):
         G[k, i] = 1.0
+    HtH = H.T @ H
+    cond = np.linalg.cond(HtH)
+    # [carril 8] inv() solo falla si la matriz es singular exacta; una
+    # geometria casi degenerada (anclas colineales) daba sensibilidades
+    # basura sin aviso. Medido SIM: cond<=45 en las 48 celdas -> 200 (~4x).
+    if not np.isfinite(cond) or cond > 200:
+        fail('matriz de geometria mal condicionada (cond=%.3g > 200)' % cond)
     try:
-        Win = np.linalg.inv(H.T @ H)
+        Win = np.linalg.inv(HtH)
     except np.linalg.LinAlgError:
         fail('matriz de geometria singular (sin diversidad suficiente)')
     sens = np.zeros(6)
@@ -167,6 +197,68 @@ def sensitivity(R, U):
     for i in range(6):
         sens[i] = ez @ Win @ H.T @ G[:, i]
     return sens
+
+
+
+def write_outputs(texts, paths):
+    # [carril 8] commit por marcador: N os.replace sucesivos NUNCA son atomicos
+    # (si falla el 2o queda tabla nueva con holdout viejo). Protocolo:
+    # 1) temporales de AMBAS salidas + manifest (sha256 de cada salida),
+    # 2) renames de las salidas, 3) rename del manifest = punto de commit.
+    # Un par de salidas solo es valido con un manifest que cubra ambos hashes;
+    # ausente u obsoleto invalida AMBAS (verify_outputs / --verify).
+    paths = [os.path.realpath(p) for p in paths]
+    manifest_path = paths[0] + '.manifest'
+    if len(set(paths + [manifest_path])) != 3:
+        fail('manifest y salidas deben tener rutas distintas')
+    entries = [{'path': p, 'sha256': hashlib.sha256(t.encode('utf-8')).hexdigest()}
+               for p, t in zip(paths, texts)]
+    payload = json.dumps({'version': 1, 'tool': 'bias_online_diag.py',
+                          'outputs': entries}, indent=1) + '\n'
+    tmps = []
+    try:
+        for text, path in zip(texts + [payload], paths + [manifest_path]):
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)),
+                                       prefix='.bias_diag_')
+            tmps.append(tmp)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
+        for tmp, path in zip(tmps, paths + [manifest_path]):
+            os.replace(tmp, path)   # el manifest es el ultimo: commit
+    except OSError as e:
+        for tmp in tmps:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        fail('error de escritura en salidas: %s (par no confirmado: invalido, verificar con --verify)'
+             % e)
+
+
+def verify_outputs(paths):
+    # Contrato de validez del par de salidas: manifest presente, que cubra
+    # exactamente estas rutas y cuyos sha256 coincidan con ambos ficheros.
+    # Cualquier desacuerdo invalida AMBAS salidas (rc=2), nunca una sola.
+    paths = [os.path.realpath(p) for p in paths]
+    manifest_path = paths[0] + '.manifest'
+    if len(set(paths + [manifest_path])) != 3:
+        fail('manifest y salidas deben tener rutas distintas')
+    try:
+        m = json.loads(open(manifest_path).read())
+        if not isinstance(m, dict) or m.get('version') != 1 or m.get('tool') != 'bias_online_diag.py' or len(m['outputs']) != 2:
+            raise ValueError('manifest version o numero de salidas invalido')
+        entries = {e['path']: e['sha256'] for e in m['outputs']}
+        if set(entries) != set(paths):
+            raise ValueError('manifest no cubre exactamente estas salidas')
+        for p in paths:
+            h = hashlib.sha256(open(p, 'rb').read()).hexdigest()
+            if h != entries[p]:
+                raise ValueError('sha256 no coincide: %s' % p)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        sys.stderr.write('FAIL: par de salidas invalido (%s): AMBAS salidas quedan invalidadas\n'
+                         % e)
+        sys.exit(2)
+    print('OK: par de salidas valido (manifest %s)' % manifest_path)
 
 
 def main():
@@ -220,8 +312,7 @@ def main():
                 fail('escenario %s sin fixes AFTER utiles en %s' % (nm, fp))
             nfix += len(fx)
             R, U = residuals(fx, anchors)
-            if len(R) < 50:
-                fail('escenario %s con <50 fixes en %s' % (nm, fp))
+            check_scenario(nm, R, fp)
             bA = est_ewma(R); bB = est_batch(R, U)
             sens = sensitivity(R, U)
             if (nm, nz, seed) in cells:
@@ -243,41 +334,50 @@ def main():
                 if (nm, nz, s) not in cells:
                     fail('celda ausente: %s %s sem %s' % (nm, nz, s))
 
-    with open(a.out_tabla, 'w') as f:
-        f.write('Tabla por celda [SIM, generado por bias_online_diag.py]\n')
-        f.write('zt = sesgo z proyectado sin corregir (proxy relativo, ver doc)\n')
-        f.write('%-14s %-5s %-4s | %-8s %-8s | %-8s %-8s %-8s\n' %
-                ('escenario', 'ruido', 'sem', 'RMSEewma', 'RMSEbatch', 'zt', 'zrEWMA', 'zrBatch'))
-        for nm in ESCEN:
-            for nz in RUIDOS:
-                for s in semillas:
-                    o = cells[(nm, nz, s)]
-                    f.write('%-14s %-5s %-4s | %8.4f %8.4f | %8.4f %8.4f %8.4f\n' %
-                            (nm, nz, s, o['eA'], o['eB'], o['zt'], o['zrA'], o['zrB']))
-
-    with open(a.out_holdout, 'w') as f:
-        f.write('Holdout [SIM, generado por bias_online_diag.py]\n')
-        f.write('== Semillas: batch entrenado en {%s}, evaluado en {%s}\n' %
-                (','.join(train), ','.join(test)))
-        f.write('%-14s %-5s | %-10s %-12s %-12s %s\n' % ('esc', 'ruido', 'z sin corr', 'z in-sample', 'z HOLDOUT', 'empeora?'))
-        for nm in ESCEN:
-            for nz in RUIDOS:
-                btr = np.mean([cells[(nm, nz, s)]['bB'] for s in train], axis=0)
-                zt = np.mean([cells[(nm, nz, s)]['zt'] for s in test])
-                zins = np.mean([cells[(nm, nz, s)]['zrB'] for s in test])
-                zho = np.mean([float(cells[(nm, nz, s)]['sens'] @ (B_TRUE - btr)) for s in test])
-                f.write('%-14s %-5s | %10.3f %12.3f %12.3f %s\n' %
-                        (nm, nz, zt, zins, zho, 'SI' if abs(zho) > abs(zt) else 'no'))
-        f.write('\n== Escenario: batch entrenado en una trayectoria, aplicado a otra (sem %s)\n' % train[0])
-        s0 = train[0]
+    f = io.StringIO()
+    f.write('Tabla por celda [SIM, generado por bias_online_diag.py]\n')
+    f.write('zt = sesgo z proyectado sin corregir (proxy relativo, ver doc)\n')
+    f.write('%-14s %-5s %-4s | %-8s %-8s | %-8s %-8s %-8s\n' %
+            ('escenario', 'ruido', 'sem', 'RMSEewma', 'RMSEbatch', 'zt', 'zrEWMA', 'zrBatch'))
+    for nm in ESCEN:
         for nz in RUIDOS:
-            for tr, te in [('S2 paseo', 'S3 futsal'), ('S3 futsal', 'S2 paseo'), ('S6 drift', 'S2 paseo')]:
-                btr = cells[(tr, nz, s0)]['bB']; o = cells[(te, nz, s0)]
-                zho = float(o['sens'] @ (B_TRUE - btr))
-                f.write('  train %-12s -> test %-12s %-5s: z %.3f -> %.3f %s\n' %
-                        (tr, te, nz, o['zt'], zho, 'EMPEORA' if abs(zho) > abs(o['zt']) else 'mejora'))
-    print('OK: %d celdas, tabla en %s, holdout en %s' % (len(cells), a.out_tabla, a.out_holdout))
+            for s in semillas:
+                o = cells[(nm, nz, s)]
+                f.write('%-14s %-5s %-4s | %8.4f %8.4f | %8.4f %8.4f %8.4f\n' %
+                        (nm, nz, s, o['eA'], o['eB'], o['zt'], o['zrA'], o['zrB']))
+
+    tabla_text = f.getvalue()
+    f = io.StringIO()
+    f.write('Holdout [SIM, generado por bias_online_diag.py]\n')
+    f.write('== Semillas: batch entrenado en {%s}, evaluado en {%s}\n' %
+            (','.join(train), ','.join(test)))
+    f.write('%-14s %-5s | %-10s %-12s %-12s %s\n' % ('esc', 'ruido', 'z sin corr', 'z in-sample', 'z HOLDOUT', 'empeora?'))
+    for nm in ESCEN:
+        for nz in RUIDOS:
+            btr = np.mean([cells[(nm, nz, s)]['bB'] for s in train], axis=0)
+            zt = np.mean([cells[(nm, nz, s)]['zt'] for s in test])
+            zins = np.mean([cells[(nm, nz, s)]['zrB'] for s in test])
+            zho = np.mean([float(cells[(nm, nz, s)]['sens'] @ (B_TRUE - btr)) for s in test])
+            f.write('%-14s %-5s | %10.3f %12.3f %12.3f %s\n' %
+                    (nm, nz, zt, zins, zho, 'SI' if abs(zho) > abs(zt) else 'no'))
+    f.write('\n== Escenario: batch entrenado en una trayectoria, aplicado a otra (sem %s)\n' % train[0])
+    s0 = train[0]
+    for nz in RUIDOS:
+        for tr, te in [('S2 paseo', 'S3 futsal'), ('S3 futsal', 'S2 paseo'), ('S6 drift', 'S2 paseo')]:
+            btr = cells[(tr, nz, s0)]['bB']; o = cells[(te, nz, s0)]
+            zho = float(o['sens'] @ (B_TRUE - btr))
+            f.write('  train %-12s -> test %-12s %-5s: z %.3f -> %.3f %s\n' %
+                    (tr, te, nz, o['zt'], zho, 'EMPEORA' if abs(zho) > abs(o['zt']) else 'mejora'))
+    write_outputs([tabla_text, f.getvalue()], [a.out_tabla, a.out_holdout])
+    print('OK: %d celdas, tabla en %s, holdout en %s (commit: %s.manifest)'
+          % (len(cells), a.out_tabla, a.out_holdout, a.out_tabla))
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == '--verify':
+        if len(sys.argv) != 4:
+            sys.stderr.write('uso: bias_online_diag.py --verify TABLA HOLDOUT\n')
+            sys.exit(2)
+        verify_outputs(sys.argv[2:4])
+    else:
+        main()
