@@ -1,0 +1,18 @@
+seed=0 noise=x1 exit=0
+seed=0 noise=x10 exit=1
+FAIL S7c RMSE z [0.281 <= 0.270]
+seed=0 noise=casa exit=0
+seed=100 noise=x1 exit=0
+seed=100 noise=x10 exit=0
+seed=100 noise=casa exit=0
+seed=200 noise=x1 exit=1
+FAIL S7 CEP95 [0.955 <= 0.900]
+seed=200 noise=x10 exit=1
+FAIL S6 RMSE z [0.275 <= 0.270]
+FAIL S7c RMSE z [0.301 <= 0.270]
+seed=200 noise=casa exit=1
+FAIL S7 fix_rate [0.143 >= 0.150]
+seed=300 noise=x1 exit=0
+seed=300 noise=x10 exit=1
+FAIL S7c RMSE z [0.278 <= 0.270]
+seed=300 noise=casa exit=0
