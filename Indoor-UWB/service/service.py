@@ -411,6 +411,8 @@ class LiveService:
                     self.core.handle_mqtt(
                         {'received_s': t, 'frame_id': self.p.cfg['frame_id'],
                          'topic': topic, 'payload': payload, 'retained': bool(retained)}, t)
+                    self.core.on_tick(t)
+                    self._rec({'kind':'tick','received_s':t})
                     self.core.sync_drops(self.transport.dropped, t)
                     return
             self._rec({'kind': 'mqtt', 'received_s': t,
@@ -429,7 +431,10 @@ class LiveService:
         self.core.sync_drops(self.transport.dropped, t)
 
     def _do_tick(self):
-        with self.state_lock:self._do_tick_locked()
+        # Serialize timestamp production with enqueue; never tick past queued input.
+        with self.transport.lock:
+            if not self.transport.q.empty():return
+            with self.state_lock:self._do_tick_locked()
 
     def _do_tick_locked(self):
         now = self.clock()

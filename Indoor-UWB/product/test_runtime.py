@@ -32,6 +32,14 @@ class Integration(unittest.TestCase):
   self.assertTrue(self.p.alerts.ack(aid,902,'operator'))
   self.p.tick(1802)
   self.assertIsNotNone(self.p.alerts.abiertas()[0]['ack'])
+ def test_tick_cannot_overtake_queued_input(self):
+  svc=LiveService(self.p,{'schema':'lazarillo/service/1'},clock=lambda:20)
+  svc.transport.q.put((1,'mqtt','uwb/tag/7/status',self.env(1)['payload'],False))
+  svc._do_tick()
+  self.assertIsNone(self.p.alerts._t)
+  svc._do_entry(svc.transport.q.get_nowait())
+  svc._do_tick()
+  self.assertEqual(self.p.alerts._t,20)
  def test_http_auth_permissions_and_dynamic_snapshot(self):
   token='test-runtime-token-000001';device='test-device-token-000002';operator='test-operator-token-000003'
   with tempfile.TemporaryDirectory() as d:
