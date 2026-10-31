@@ -5,8 +5,9 @@ Input is recorded JSONL envelopes, never interpreted as owner instructions.
 import argparse,json,math,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-for p in [ROOT/'modules'/'fusion',ROOT/'mqtt',ROOT/'modules',ROOT/'eldercare']:
+for p in [ROOT/'modules'/'fusion',ROOT/'mqtt',ROOT/'modules',ROOT/'eldercare',ROOT/'installer']:
     sys.path.insert(0,str(p))
+from installer import validate_config
 from consumer import Consumer
 from bridge import Bridge
 from sim_broker import SimBroker
@@ -17,6 +18,8 @@ class Product:
         if config.get('schema')!='lazarillo/product/1' or config.get('units')!='m' or config.get('network')!='DISABLED':raise ValueError('only validated offline meter config supported')
         if not isinstance(config.get('frame_id'),str) or not config['frame_id']:raise ValueError('frame required')
         if config.get('imu_enabled')is not False:raise ValueError('IMU experimental disabled in product entry')
+        ok,reasons,warnings,report=validate_config(config,base or Path(__file__).parent)
+        if not ok:raise ValueError('installer rejected configuration: '+'; '.join(reasons))
         self.cfg=config;self.frames={};self.elders={};self.last_time={};self.clock=0.0;self.active_boot={};self.retired_boots=set()
         solver=str(((base or Path(__file__).parent)/config['solver']).resolve())
         self.consumer=Consumer(config['anchors_m'],solver,config['zone_nodes'],config['max_age_ms'])
@@ -55,7 +58,7 @@ class Product:
         elder=self.elders[key].step(t,p[0],p[1],fix_valid=True,age_ms=d['fix_age_ms'])
         baseline=self.frames[key].update_uwb(clean,t)
         return {'evidence':'OFFLINE_REPLAY_NOT_HARDWARE','configuration_evidence':self.cfg['evidence'],
-                'frame_id':self.cfg['frame_id'],'position':result,'zone':self.bridge.tag_zone.get(str(tag)),
+                'frame_id':self.cfg['frame_id'],'position':result,'zone':self.bridge.tag_zone.get(tag),
                 'eldercare':elder,'baseline_experiment':baseline,'external_notifications':'NONE',
                 'ha_simulated_messages':[{'topic':m[1],'payload':m[2],'retain':m[3]} for m in self.broker.messages[start:] if m[0]=='ha-simulation']}
 def main():

@@ -4,7 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-quick}" in
   quick)
-    python3 -m unittest discover -s Indoor-UWB/product -p 'test_*.py'
+    bash Indoor-UWB/security/tests/run_tests.sh
+    python3 Indoor-UWB/capture/test_capture.py
     python3 Indoor-UWB/tests/imu/test_imu_contract.py
     python3 Indoor-UWB/tests/imu/test_imu_fusion.py
     bash Indoor-UWB/modules/cir-quality/tests/host/run_tests.sh
@@ -15,6 +16,9 @@ case "${1:-quick}" in
     bash Indoor-UWB/tests/mqtt/run_mqtt_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
     cargo build --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml --bin lazarillo_refine
+    bash Indoor-UWB/service/run_service_tests.sh
+    python3 -m unittest discover -s Indoor-UWB/product -p 'test_*.py'
+    python3 -m unittest discover -s Indoor-UWB/installer -p 'test_*.py'
     LAZARILLO_SOLVER="$PWD/Indoor-UWB/modules/csi/fusion/range-constraint/target/debug/lazarillo_refine" python3 -m unittest discover -s Indoor-UWB/modules/fusion -p 'test_*.py'
     ;;
   full)
