@@ -28,3 +28,36 @@ node/tag association, installer workflow, survey/config approval, wall/zone UI,
 real HA end-to-end, clinical/safety validation and release packaging. Missing
 or invalid fixes are rejected, not zero-motion evidence; this offline prototype
 still needs a scheduler for prolonged no-data alerts without incoming messages.
+
+## Una configuración y una entrada local
+
+`config.sim.json` incluye geometría/instalador, service y alerts. La entrada
+`lazarillo.py` sirve para replay y para el piloto vivo local:
+
+```
+python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --input Indoor-UWB/product/examples/demo.jsonl
+python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --serve --tokens-file /ruta/fuera-del-repo/hashes --duration-s 30
+```
+
+El archivo de tokens debe ser regular, fuera del repo y 0600, con líneas
+`principal:rol:sha256(token)`. Nunca poner el token en la URL ni en git.
+El panel local pide autenticación HTTP Basic (usuario libre, token como
+contraseña) o Bearer. Solo loopback. Basic aquí NO es seguridad de una red
+real: no hay TLS, no usar este piloto con túneles, proxy ni exposición LAN.
+
+La misma instancia Product pasa los eventos reales de ElderMonitor y el
+baseline UWB a MotorAlertas. Sus mensajes quedan en la cola SIMULADA,
+con destinatarios simbólicos, nunca personas. El servicio llama tick tanto
+con tráfico como en silencio. El HTTP expone `/health`, `/snapshot.json`,
+`/alerts` (lectura autorizada) y `/ack` (POST, operador/admin). Ack se
+registra como evento de sesión para replay. No hay API de configuración,
+provisionado de credenciales ni envío externo. El panel usa datos dinámicos
+de esta instancia, no el fixture del prototipo.
+
+MEDIDO host/local: tests de roles 401/403, snapshot caducado, eventos de
+estancia → cola, timer de falta de datos, escalado sin mensajes y acuse.
+MEDIDO navegador local: render Chrome desktop/390px de snapshot vivo
+sintético. SIMULADO: telemetría, personas, ocupación, alertas. NO PROBADO:
+hardware, HA real, cuentas reales, auth/TLS MQTT, despliegue multiusuario.
+Buffers de visualización acotados no sustituyen un registro de auditoría;
+estado por identidad y ventanas de rate-limit aún no tienen cuota global.

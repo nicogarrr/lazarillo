@@ -1,0 +1,357 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:1cff5b63-ca2c-5ec5-9d93-cdefea808750",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:generic/lazarillo",
+      "name": "lazarillo",
+      "version": "59c7dc57c558c5774718da64e88001592552879b"
+    },
+    "properties": [
+      {
+        "name": "lazarillo:evidence",
+        "value": "GENERADO desde manifiestos del \u00e1rbol; versiones declaradas, no resueltas"
+      },
+      {
+        "name": "lazarillo:regenerar",
+        "value": "python3 Indoor-UWB/security/sbom.py --out sbom/lazarillo-snapshot.cdx.json"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/criterion@0.5",
+      "name": "criterion",
+      "purl": "pkg:cargo/criterion@0.5",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "dev-dependencies"
+        },
+        {
+          "name": "lazarillo:crate-de",
+          "value": "wifi-densepose-vitals"
+        }
+      ],
+      "version": "0.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/serde@1.0",
+      "name": "serde",
+      "purl": "pkg:cargo/serde@1.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "dependencies"
+        },
+        {
+          "name": "lazarillo:crate-de",
+          "value": "wifi-densepose-vitals"
+        }
+      ],
+      "version": "1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/serde_json@1.0",
+      "name": "serde_json",
+      "purl": "pkg:cargo/serde_json@1.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "dev-dependencies"
+        },
+        {
+          "name": "lazarillo:crate-de",
+          "value": "wifi-densepose-vitals"
+        }
+      ],
+      "version": "1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:cargo/tracing@0.1",
+      "name": "tracing",
+      "purl": "pkg:cargo/tracing@0.1",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "dependencies"
+        },
+        {
+          "name": "lazarillo:crate-de",
+          "value": "wifi-densepose-vitals"
+        }
+      ],
+      "version": "0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/matplotlib@3.6.0",
+      "name": "matplotlib",
+      "purl": "pkg:pypi/matplotlib@3.6.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=3.6.0"
+        }
+      ],
+      "version": "3.6.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/numba@0.56.0",
+      "name": "numba",
+      "purl": "pkg:pypi/numba@0.56.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=0.56.0"
+        }
+      ],
+      "version": "0.56.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/numpy@1.21.0",
+      "name": "numpy",
+      "purl": "pkg:pypi/numpy@1.21.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=1.21.0"
+        }
+      ],
+      "version": "1.21.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/paho-mqtt@1.6.0",
+      "name": "paho-mqtt",
+      "purl": "pkg:pypi/paho-mqtt@1.6.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=1.6.0"
+        }
+      ],
+      "version": "1.6.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pandas@1.5.0",
+      "name": "pandas",
+      "purl": "pkg:pypi/pandas@1.5.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=1.5.0"
+        }
+      ],
+      "version": "1.5.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/python-dateutil@2.8.0",
+      "name": "python-dateutil",
+      "purl": "pkg:pypi/python-dateutil@2.8.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=2.8.0"
+        }
+      ],
+      "version": "2.8.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/scikit-learn@1.1.0",
+      "name": "scikit-learn",
+      "purl": "pkg:pypi/scikit-learn@1.1.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=1.1.0"
+        }
+      ],
+      "version": "1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/scipy@1.9.0",
+      "name": "scipy",
+      "purl": "pkg:pypi/scipy@1.9.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/requirements.txt"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=1.9.0"
+        }
+      ],
+      "version": "1.9.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/setuptools@45",
+      "name": "setuptools",
+      "purl": "pkg:pypi/setuptools@45",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/pyproject.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "build"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": ">=45"
+        }
+      ],
+      "version": "45"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/wheel",
+      "name": "wheel",
+      "purl": "pkg:pypi/wheel",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "lazarillo:evidence",
+          "value": "SIMULADO: versi\u00f3n declarada en manifiesto, no resuelta ni instalada"
+        },
+        {
+          "name": "lazarillo:fuente",
+          "value": "Indoor-UWB/pyproject.toml"
+        },
+        {
+          "name": "lazarillo:ambito",
+          "value": "build"
+        },
+        {
+          "name": "lazarillo:spec",
+          "value": "sin-version-declarada"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# Escenario determinista del motor de alertas (SIMULADO)
+t=     0 VIGILANCIA abrir      OBSERVADO cuidador-1
+t=   600 AVISO      subir      OBSERVADO cuidador-1
+t=  1500 AVISO      escalar    OBSERVADO cuidador-1,contacto-1
+t=  1600 INFO       resolver   OBSERVADO cuidador-1
+t=  2000 VIGILANCIA abrir      CANDIDATO cuidador-1
+t=  2005 CRITICO    subir      OBSERVADO cuidador-1
+t=  2125 CRITICO    escalar    OBSERVADO cuidador-1
+t=  3100 INFO       resolver   OBSERVADO cuidador-1
+t=  4000 INFO       abrir      OBSERVADO cuidador-1
+t=  4300 INFO       abrir      OBSERVADO cuidador-1

@@ -1,0 +1,96 @@
+{
+  "schema": "lazarillo/operator-snapshot/1",
+  "evidence": "SIMULADO",
+  "generated_at_s": 130.0,
+  "bridge": {
+    "availability": "online"
+  },
+  "health_thresholds_s": {
+    "fresh": 2.0,
+    "stale": 10.0,
+    "label": "SUPUESTO: a calibrar con captura real"
+  },
+  "tags": [
+    {
+      "id": 1,
+      "zone": "salon",
+      "x": 2.0,
+      "y": 2.0,
+      "z": null,
+      "fix_valid": true,
+      "age_s": 0.0,
+      "health": "FRESCO"
+    },
+    {
+      "id": 2,
+      "zone": "cocina",
+      "x": 6.0,
+      "y": 2.0,
+      "z": null,
+      "fix_valid": true,
+      "age_s": 130.0,
+      "health": "SIN_DATOS"
+    }
+  ],
+  "zones": [
+    {
+      "id": "salon",
+      "name": "Salón",
+      "occupied": true,
+      "count": 1,
+      "stale_count": 0
+    },
+    {
+      "id": "cocina",
+      "name": "Cocina",
+      "occupied": null,
+      "count": 0,
+      "stale_count": 1
+    }
+  ],
+  "eldercare": [
+    {
+      "label": "SIMULADO; NO es monitorizacion medica ni deteccion de caidas",
+      "state": "AVISO",
+      "zone": "salon",
+      "rule_zone": "salon",
+      "dwell_s": 130.0,
+      "still_s": 130.0,
+      "night": false,
+      "tag_worn": null,
+      "tag_worn_note": null,
+      "priority": "SIN_CSI",
+      "fall": "NOT_INFERRED",
+      "ha_mqtt_preview": {
+        "topic": "lazarillo/sim/ancianos/tag1/estado",
+        "payload": "AVISO",
+        "retain": false
+      },
+      "tag": 1
+    },
+    {
+      "label": "SIMULADO; NO es monitorizacion medica ni deteccion de caidas",
+      "state": "NO_DATOS",
+      "zone": "cocina",
+      "rule_zone": "cocina",
+      "dwell_s": 130.0,
+      "still_s": 0.0,
+      "night": false,
+      "tag_worn": null,
+      "tag_worn_note": null,
+      "priority": null,
+      "fall": "NOT_INFERRED",
+      "ha_mqtt_preview": {
+        "topic": "lazarillo/sim/ancianos/tag1/estado",
+        "payload": "NO_DATOS",
+        "retain": false
+      },
+      "tag": 2
+    }
+  ],
+  "notes": [
+    "Demo sintética: no es la casa de Nico ni anclas medidas.",
+    "Umbrales de salud de tag y de eldercare: SUPUESTOS por calibrar.",
+    "Sin notificaciones externas: este snapshot solo alimenta la UI."
+  ]
+}

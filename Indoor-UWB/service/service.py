@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+"""Servicio en vivo lazarillo (brecha 2 de docs/PRODUCTO_ESTADO.md).
+
+La MISMA tuberia validada del replay offline (product/lazarillo.py, clase
+Product, SIN modificarla) alimentada en vivo por adaptadores MQTT y UDP a
+traves de UN UNICO transporte interno:
+
+    adaptadores (MQTT sim/tcp loopback, UDP loopback)
+        -> SingleTransport (cola acotada, 1 esquema de item, 1 orden)
+        -> ServiceCore (sincrono, sin hilos ni reloj propio)
+        -> Product.step / Consumer.ingest_udp  (logica ya validada)
+
+Propiedades:
+- PARIDAD replay<->vivo: el registro de sesion (JSONL) captura cada item con
+  su received_s en el orden procesado; replay_session lo vuelve a ejecutar
+  sobre un Product nuevo y produce resultados/eventos identicos. Las lineas
+  kind="mqtt" del registro son, ademas, entrada valida de
+  product/lazarillo.py -> paridad con la entrada offline byte a byte.
+- TIMERS sin mensajes nuevos: el nucleo recibe ticks aunque no llegue nada y
+  emite TAG_NO_DATA / TAG_DATA_RESUMED (por tag+boot) y CSI_ADVISORY_EXPIRED
+  (por nodo, misma ventana de frescura que el consumer). NO toca ElderMonitor:
+  la quietud/inmovilidad solo avanza con muestras reales, como en el replay;
+  TAG_NO_DATA es un aviso de DATOS/dispositivo, nunca de persona.
+- RECHAZO fail-closed por mensaje: un mensaje malo se rechaza y se cuenta, el
+  servicio sigue (el replay offline aborta: diferencia deliberada documentada).
+- BACKPRESSURE: cola llena -> drop_oldest + contador + evento. Nunca silencioso.
+- REBOOT/SEQ/FRESHNESS por tag: heredados del consumer/Product validados
+  (seq estricto por (tag,boot), boot retirado rechazado, fix_age_ms acotado).
+
+LIMITES (etiquetados): solo loopback / broker simulado; QoS0 sin auth/TLS
+(brecha 3); frame_id lo afirma la configuracion, no el dispositivo; el
+SimBroker en proceso no propaga el bit retained a suscriptores (el cliente
+TCP si); sin publicacion ni egreso; NINGUNA alerta llega a personas: los
+eventos quedan en un flujo JSONL local. SIMULADO en loopback, NO PROBADO en
+hardware. CSI nunca suprime alarmas (ni aqui ni en la tuberia).
+"""
+import argparse
+import base64
+import json
+import math
+import queue
+import socket
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for _p in (ROOT / 'product', ROOT / 'mqtt', ROOT / 'modules' / 'fusion',
+           ROOT / 'modules', ROOT / 'eldercare', ROOT / 'security'):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lazarillo import Product            # tuberia offline validada (intacta)
+from sim_broker import SimBroker         # broker MQTT simulado en proceso
+from lazarillo_topics import FW_STATUS_FILTER
+from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
+
+CSI_ACTIVITY_FILTER = 'lazarillo/csi/+/activity'
+SERVICE_SCHEMA = 'lazarillo/service/1'
+EVIDENCE = 'SIMULATED_SERVICE_LOOPBACK_NOT_HARDWARE'
+
+
+def _positive(v, name):
+    if not (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v) and v > 0):
+        raise ValueError('%s debe ser positivo y finito' % name)
+    return v
+
+
+def validate_service_config(cfg):
+    """Contrato lazarillo/service/1. Devuelve config normalizada con defaults."""
+    if not isinstance(cfg, dict) or cfg.get('schema') != SERVICE_SCHEMA:
+        raise ValueError('schema %s requerido' % SERVICE_SCHEMA)
+    m = dict(cfg.get('mqtt') or {'mode': 'sim'})
+    mode = m.get('mode', 'sim')
+    if mode not in ('sim', 'tcp'):
+        raise ValueError('mqtt.mode debe ser sim o tcp')
+    if mode == 'tcp':
+        require_loopback(m.get('host', '127.0.0.1'))
+        if not (isinstance(m.get('port'), int) and 1 <= m['port'] <= 65535):
+            raise ValueError('mqtt.port invalido')
+        r = dict(m.get('reconnect') or {})
+        _positive(r.get('initial_s', 0.2), 'reconnect.initial_s')
+        _positive(r.get('max_s', 5.0), 'reconnect.max_s')
+        if r.get('max_s', 5.0) < r.get('initial_s', 0.2):
+            raise ValueError('reconnect.max_s >= initial_s')
+        _positive(m.get('keepalive_s', 30), 'keepalive_s')
+        m['reconnect'] = r
+    u = dict(cfg.get('udp') or {})
+    if u.get('enabled'):
+        require_loopback(u.get('bind', '127.0.0.1'))
+        if not (isinstance(u.get('port'), int) and 1 <= u['port'] <= 65535):
+            raise ValueError('udp.port invalido')
+    t = dict(cfg.get('transport') or {})
+    cap = t.get('capacity', 1024)
+    if not (isinstance(cap, int) and cap > 0):
+        raise ValueError('transport.capacity entero positivo')
+    if t.get('drop_policy', 'oldest') != 'oldest':
+        raise ValueError('unica politica soportada: drop oldest')
+    ti = dict(cfg.get('timers') or {})
+    if not (isinstance(ti.get('tick_ms', 100), int) and ti.get('tick_ms', 100) > 0):
+        raise ValueError('timers.tick_ms entero positivo')
+    _positive(ti.get('no_data_s', 900), 'timers.no_data_s')
+    cem = ti.get('csi_expiry_ms')
+    if cem is not None and not (isinstance(cem, int) and cem > 0):
+        raise ValueError('timers.csi_expiry_ms entero positivo o null (= max_age_ms)')
+    h = dict(cfg.get('history') or {})
+    for k in ('max_results', 'max_events'):
+        v = h.get(k, 10000)
+        if not (isinstance(v, int) and v > 0):
+            raise ValueError('history.%s entero positivo' % k)
+        h[k] = v
+    return {'mqtt': m, 'udp': u, 'transport': t, 'timers': ti, 'history': h}
+
+
+class ServiceCore:
+    """Nucleo sincrono y deterministico: sin hilos, sin reloj propio. El
+    llamador (runtime en vivo o replay) da `now` monotonico en segundos.
+    results guarda los dicts EXACTOS de Product.step (flujo de paridad con el
+    replay offline); events guarda rechazos, timers y salud del servicio."""
+
+    def __init__(self, product, timers, history=None):
+        self.p = product
+        self.no_data_s = timers.get('no_data_s', 900)
+        self.csi_expiry_ms = timers.get('csi_expiry_ms') or product.cfg['max_age_ms']
+        h = history or {}
+        # Historial ACOTADO (ring buffer): memoria constante en sesiones
+        # largas. Los totales siempre cuentan todo; el buffer guarda los
+        # ultimos N. La paridad replay<->vivo se mantiene: ambos acotan igual.
+        self.results = deque(maxlen=h.get('max_results', 10000))
+        self.events = deque(maxlen=h.get('max_events', 10000))
+        self.results_total = 0
+        self.events_total = 0
+        self.last_fix = {}      # (tag_id, boot_id) -> received_s ultimo fix aceptado
+        self.no_data = set()    # claves (tag,boot) actualmente sin datos
+        self.csi_expired = set()
+        self.accepted = 0
+        self.rejected = 0
+        self._seen_dropped = 0
+
+    def _event(self, t, type_, **kw):
+        ev = {'kind': 'service' if type_.startswith(('REJECTED', 'BACKPRESSURE')) else 'timer',
+              't': t, 'type': type_, 'evidence': EVIDENCE}
+        ev.update(kw)
+        self.events_total += 1
+        self.events.append(ev)
+        if type_ in ('TAG_NO_DATA','TAG_DATA_RESUMED'):
+            self.p.data_event(kw['tag_id'],'no_datos' if type_=='TAG_NO_DATA' else 'datos_ok',t)
+
+    def handle_mqtt(self, envelope, now):
+        """Un sobre normalizado {received_s,frame_id,topic,payload,retained}."""
+        try:
+            r = self.p.step(envelope)
+        except (ValueError, KeyError, TypeError) as e:
+            self.rejected += 1
+            self._event(now, 'REJECTED_MQTT', reason=str(e),
+                        topic=envelope.get('topic'))
+            return None
+        self.accepted += 1
+        pos = r.get('position')
+        if pos:
+            key = (pos['tag_id'], pos['boot_id'])
+            # Reboot: el boot nuevo SUPERSIDE al viejo. Sin esto, el last_fix
+            # del boot viejo seguiria generando TAG_NO_DATA aunque el tag
+            # viviera en el boot nuevo.
+            for old in [k for k in self.last_fix if k[0] == key[0] and k != key]:
+                del self.last_fix[old]
+                was_silent = old in self.no_data
+                self.no_data.discard(old)
+                self._event(now, 'TAG_BOOT_SUPERSEDED', tag_id=key[0],
+                            old_boot_id=old[1], new_boot_id=key[1],
+                            old_boot_was_no_data=was_silent,
+                            note='el boot viejo deja de vigilarse; vive el nuevo')
+            prev = self.last_fix.get(key)
+            self.last_fix[key] = now
+            if key in self.no_data:
+                self.no_data.discard(key)
+                self._event(now, 'TAG_DATA_RESUMED', tag_id=key[0], boot_id=key[1],
+                            silent_s=round(now - prev, 3) if prev is not None else None)
+        self.results_total += 1
+        self.results.append(r)
+        return r
+
+    def handle_udp(self, packet, source_ip, now):
+        """Paquete CSI edge de 32B: MISMA logica validada (Consumer.ingest_udp)
+        sobre la MISMA instancia de consumer que usa Product."""
+        try:
+            self.p.consumer.ingest_udp(packet, source_ip,
+                                       self.p.cfg.get('udp_sources', {}),
+                                       int(now * 1000))
+        except (ValueError, KeyError, TypeError) as e:
+            self.rejected += 1
+            self._event(now, 'REJECTED_UDP', reason=str(e), source_ip=source_ip)
+            return False
+        self.accepted += 1
+        node = packet[4]
+        self._event(now, 'UDP_OBSERVATION', node_id=node, source_ip=source_ip,
+                    presence=bool(packet[5] & 1))
+        return True
+
+    def on_tick(self, now):
+        """Timers que corren AUNQUE no lleguen mensajes. Solo salud de datos;
+        nunca fabrica evidencia de persona ni toca la dinamica de ElderMonitor."""
+        for key in sorted(self.last_fix):
+            silent = now - self.last_fix[key]
+            if silent > self.no_data_s and key not in self.no_data:
+                self.no_data.add(key)
+                self._event(now, 'TAG_NO_DATA', tag_id=key[0], boot_id=key[1],
+                            silent_s=round(silent, 3),
+                            note='aviso de datos/dispositivo, NUNCA de persona; no suprime nada')
+        self.p.tick(now)
+        csi = self.p.consumer.csi
+        for node in sorted(csi):
+            age_ms = now * 1000 - csi[node][0]
+            if age_ms > self.csi_expiry_ms:
+                if node not in self.csi_expired:
+                    self.csi_expired.add(node)
+                    self._event(now, 'CSI_ADVISORY_EXPIRED', node_id=node,
+                                age_ms=int(age_ms),
+                                note='aviso CSI caducado por edad de recepcion; solo prioriza, nunca suprime')
+            else:
+                self.csi_expired.discard(node)
+
+    def sync_drops(self, dropped_total, now):
+        if dropped_total > self._seen_dropped:
+            self._seen_dropped = dropped_total
+            self._event(now, 'BACKPRESSURE_DROP', dropped_total=dropped_total,
+                        policy='drop_oldest',
+                        note='cola llena: se descarta el item mas viejo; contado, nunca silencioso')
+
+    def health(self):
+        return {'schema': SERVICE_SCHEMA, 'evidence': EVIDENCE,
+                'accepted': self.accepted, 'rejected': self.rejected,
+                'dropped': self._seen_dropped,
+                'results_total': self.results_total,
+                'events_total': self.events_total,
+                'results_buffered': len(self.results),
+                'events_buffered': len(self.events),
+                'tags_known': sorted([list(k) for k in self.last_fix]),
+                'tags_no_data': sorted([list(k) for k in self.no_data]),
+                'csi_expired': sorted(self.csi_expired),
+                'external_notifications': 'NONE',
+                'alarm_control': 'NONE'}
+
+
+class SingleTransport:
+    """UN unico transporte interno: una cola acotada, un unico esquema de item
+    (received_s, kind, datos...), un unico orden. Los adaptadores estampan
+    received_s bajo candado para que el orden de la cola sea monotonico."""
+
+    def __init__(self, capacity, clock):
+        if not (isinstance(capacity, int) and capacity > 0):
+            raise ValueError('capacity entero positivo')
+        self.q = queue.Queue(maxsize=capacity)
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.dropped = 0
+
+    def put(self, item):
+        with self.lock:
+            t = self.clock()
+            while self.q.full():
+                try:
+                    self.q.get_nowait()
+                    self.dropped += 1
+                except queue.Empty:
+                    break
+            self.q.put_nowait((t,) + tuple(item))
+            return t
+
+
+def _jsonl_write(fh, obj):
+    fh.write(json.dumps(obj, allow_nan=False) + '\n')
+    fh.flush()
+
+
+class LiveService:
+    """Runtime en vivo: adaptadores en hilos -> SingleTransport -> bucle del
+    nucleo. Registra la sesion (JSONL) para replay/paridad. Solo loopback/sim."""
+
+    def __init__(self, product, service_cfg, record_path=None, clock=None):
+        self.cfg = validate_service_config(service_cfg)
+        self.p = product
+        self.clock = clock or time.monotonic
+        self.core = ServiceCore(product, self.cfg['timers'], self.cfg['history'])
+        self.transport = SingleTransport(self.cfg['transport'].get('capacity', 1024),
+                                         self.clock)
+        self.record_path = record_path
+        self._record = None
+        self._stop = threading.Event()
+        self._threads = []
+        self.broker = None        # SimBroker cuando mqtt.mode == sim
+        self.mqtt_client = None   # MqttClient cuando mqtt.mode == tcp
+        self.state_lock=threading.RLock()
+        self.conn_events = deque(maxlen=1000)     # CONNECTED/DISCONNECTED/RECONNECTING (fuera del registro)
+
+    # -- adaptadores ------------------------------------------------------
+    def _start_mqtt(self):
+        m = self.cfg['mqtt']
+        if m.get('mode', 'sim') == 'sim':
+            self.broker = SimBroker()
+            client = self.broker.connect('lazarillo-service')
+            # SimBroker no propaga el bit retained al suscriptor (limitacion
+            # etiquetada); retained se detecta en el cliente TCP.
+            client.subscribe(FW_STATUS_FILTER,
+                             lambda t, p: self.transport.put(('mqtt', t, p, False)))
+            client.subscribe(CSI_ACTIVITY_FILTER,
+                             lambda t, p: self.transport.put(('mqtt', t, p, False)))
+        else:
+            import mqtt_client as mc
+
+            def on_message(topic, payload, retained):
+                self.transport.put(('mqtt', topic, payload, bool(retained)))
+
+            rc = m.get('reconnect') or {}
+            self.mqtt_client = mc.MqttClient(
+                m.get('host', '127.0.0.1'), m['port'], 'lazarillo-service',
+                [FW_STATUS_FILTER, CSI_ACTIVITY_FILTER], on_message,
+                on_state=lambda s, d: self.conn_events.append(
+                    {'state': s, 'detail': d, 't': self.clock()}),
+                keepalive_s=m.get('keepalive_s', 30),
+                backoff_initial_s=rc.get('initial_s', 0.2),
+                backoff_max_s=rc.get('max_s', 5.0))
+            self.mqtt_client.start()
+
+    def _udp_loop(self, bind, port):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((bind, port))
+        s.settimeout(0.1)
+        try:
+            while not self._stop.is_set():
+                try:
+                    packet, src = s.recvfrom(65535)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                self.transport.put(('udp', packet, src[0]))
+        finally:
+            s.close()
+
+    # -- bucle principal --------------------------------------------------
+    def start(self):
+        if self.record_path:
+            self._record = open(self.record_path, 'w')
+        self._start_mqtt()
+        u = self.cfg['udp']
+        if u.get('enabled'):
+            th = threading.Thread(target=self._udp_loop, daemon=True,
+                                  args=(u.get('bind', '127.0.0.1'), u['port']),
+                                  name='lazarillo-udp')
+            th.start()
+            self._threads.append(th)
+        loop = threading.Thread(target=self._loop, daemon=True,
+                                name='lazarillo-core')
+        loop.start()
+        self._threads.append(loop)
+
+    def stop(self, timeout=5):
+        self._stop.set()
+        if self.mqtt_client is not None:
+            self.mqtt_client.close()
+        for th in self._threads:
+            th.join(timeout=timeout)
+
+    def _rec(self, obj):
+        if self._record is not None:
+            _jsonl_write(self._record, obj)
+
+    def _loop(self):
+        tick_s = self.cfg['timers'].get('tick_ms', 100) / 1000.0
+        while not self._stop.is_set():
+            try:
+                entry = self.transport.q.get(timeout=tick_s)
+            except queue.Empty:
+                self._do_tick()
+                continue
+            self._do_entry(entry)
+        while True:  # drenar lo pendiente al parar, en orden
+            try:
+                entry = self.transport.q.get_nowait()
+            except queue.Empty:
+                break
+            self._do_entry(entry)
+        self._do_tick()
+        if self._record is not None:
+            self._rec({'kind': 'end', 'received_s': self.clock()})
+            self._record.close()
+            self._record = None
+
+    def _do_entry(self, entry):
+        with self.state_lock:self._do_entry_locked(entry)
+
+    def _do_entry_locked(self, entry):
+        t = entry[0]
+        if entry[1] == 'mqtt':
+            _t, _k, topic, payload, retained = entry
+            if isinstance(payload, bytes):
+                try:
+                    payload = payload.decode('utf-8')
+                except UnicodeDecodeError:
+                    self._rec({'kind': 'mqtt', 'received_s': t,
+                               'frame_id': self.p.cfg['frame_id'], 'topic': topic,
+                               'payload_b64': base64.b64encode(payload).decode('ascii'),
+                               'retained': bool(retained)})
+                    self.core.handle_mqtt(
+                        {'received_s': t, 'frame_id': self.p.cfg['frame_id'],
+                         'topic': topic, 'payload': payload, 'retained': bool(retained)}, t)
+                    self.core.on_tick(t)
+                    self._rec({'kind':'tick','received_s':t})
+                    self.core.sync_drops(self.transport.dropped, t)
+                    return
+            self._rec({'kind': 'mqtt', 'received_s': t,
+                       'frame_id': self.p.cfg['frame_id'], 'topic': topic,
+                       'payload': payload, 'retained': bool(retained)})
+            self.core.handle_mqtt(
+                {'received_s': t, 'frame_id': self.p.cfg['frame_id'],
+                 'topic': topic, 'payload': payload, 'retained': bool(retained)}, t)
+        else:
+            _t, _k, packet, source_ip = entry
+            self._rec({'kind': 'udp', 'received_s': t, 'source_ip': source_ip,
+                       'packet_b64': base64.b64encode(packet).decode('ascii')})
+            self.core.handle_udp(packet, source_ip, t)
+        self.core.on_tick(t)
+        self._rec({'kind':'tick','received_s':t})
+        self.core.sync_drops(self.transport.dropped, t)
+
+    def _do_tick(self):
+        # Serialize timestamp production with enqueue; never tick past queued input.
+        with self.transport.lock:
+            if not self.transport.q.empty():return
+            with self.state_lock:self._do_tick_locked()
+
+    def _do_tick_locked(self):
+        now = self.clock()
+        self._rec({'kind': 'tick', 'received_s': now})
+        self.core.on_tick(now)
+        self.core.sync_drops(self.transport.dropped, now)
+
+
+def replay_session(product, service_cfg, session_path):
+    """Reejecuta una sesion registrada sobre un Product NUEVO con el mismo
+    nucleo. Mismo orden y mismos tiempos -> mismos resultados y eventos."""
+    cfg = validate_service_config(service_cfg)
+    core = ServiceCore(product, cfg['timers'], cfg['history'])
+    with open(session_path) as f:
+        for raw in f:
+            raw = raw.strip()
+            if not raw:
+                continue
+            r = json.loads(raw)
+            k = r.get('kind')
+            t = r['received_s']
+            if k == 'mqtt':
+                payload = r['payload'] if 'payload' in r \
+                    else base64.b64decode(r['payload_b64'])
+                core.handle_mqtt({'received_s': t, 'frame_id': r['frame_id'],
+                                  'topic': r['topic'], 'payload': payload,
+                                  'retained': r.get('retained', False)}, t)
+            elif k == 'udp':
+                core.handle_udp(base64.b64decode(r['packet_b64']),
+                                r['source_ip'], t)
+            elif k == 'tick':
+                core.on_tick(t)
+            elif k == 'ack':
+                product.alerts.ack(r['alerta_id'],t,r['principal'])
+            elif k == 'end':
+                break
+            else:
+                raise ValueError('linea de sesion desconocida: %r' % (k,))
+    return core
+
+
+def extract_offline_input(session_path, out_path):
+    """Extrae las lineas mqtt como fichero de entrada para
+    product/lazarillo.py (paridad offline). Solo tienen sentido sesiones sin
+    rechazos: lazarillo.py aborta en el primero (fail-fast documentado)."""
+    n = 0
+    with open(session_path) as f, open(out_path, 'w') as out:
+        for raw in f:
+            r = json.loads(raw)
+            if r.get('kind') != 'mqtt' or 'payload' not in r:
+                continue
+            out.write(json.dumps({'received_s': r['received_s'],
+                                  'frame_id': r['frame_id'],
+                                  'topic': r['topic'],
+                                  'payload': r['payload'],
+                                  'retained': r.get('retained', False)},
+                                 allow_nan=False) + '\n')
+            n += 1
+    return n
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Servicio en vivo lazarillo (loopback/sim)')
+    ap.add_argument('--product-config', required=True)
+    ap.add_argument('--service-config', required=True)
+    ap.add_argument('--record', help='ruta del registro de sesion JSONL')
+    ap.add_argument('--replay', help='reejecuta un registro de sesion y termina')
+    ap.add_argument('--duration-s', type=float, help='parada automatica en modo vivo')
+    ap.add_argument('--results', default='-', help="'-' = stdout")
+    ap.add_argument('--events', default='', help="'-' = stdout; por defecto stderr")
+    a = ap.parse_args()
+    ppath = Path(a.product_config)
+    product = Product(json.loads(ppath.read_text()), ppath.parent)
+    scfg = json.loads(Path(a.service_config).read_text())
+
+    results_fh = sys.stdout if a.results == '-' else open(a.results, 'w')
+    events_fh = (sys.stderr if a.events == '' else
+                 sys.stdout if a.events == '-' else open(a.events, 'w'))
+
+    if a.replay:
+        core = replay_session(product, scfg, a.replay)
+    else:
+        svc = LiveService(product, scfg, record_path=a.record)
+        svc.start()
+        try:
+            if a.duration_s:
+                time.sleep(a.duration_s)
+            else:
+                while True:
+                    time.sleep(3600)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            svc.stop()
+        core = svc.core
+    for r in core.results:
+        _jsonl_write(results_fh, r)
+    for e in core.events:
+        _jsonl_write(events_fh, e)
+    _jsonl_write(sys.stderr, {'health': core.health()})
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

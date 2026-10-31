@@ -1,0 +1,18 @@
+# EJEMPLO DE DISEÑO generado por security/mqtt_acl.py (tag 7 como ejemplo; sustituir por los tags instalados).
+# NO PROBADO contra un broker real. Denegacion por defecto: lo no listado queda rechazado.
+user tag7
+topic write uwb/tag/7/status
+topic write uwb/tag/7/diag
+user puente
+topic read uwb/tag/+/status
+topic read uwb/tag/+/diag
+topic write lazarillo/#
+topic write homeassistant/#
+user homeassistant
+topic read lazarillo/#
+topic write homeassistant/status
+user operador
+topic read #
+user admin
+topic read #
+topic write #
