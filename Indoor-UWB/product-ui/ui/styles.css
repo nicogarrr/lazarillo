@@ -1,0 +1,61 @@
+/* Prototipo móvil-first del panel de operación. Sin recursos externos (€0, offline). */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: #10151c; color: #e8edf2;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px; line-height: 1.45;
+}
+/* El banner de procedencia es fijo y siempre visible. */
+.banner {
+  position: sticky; top: 0; z-index: 10;
+  padding: 10px 14px; text-align: center; font-weight: 700; letter-spacing: .4px;
+}
+.banner-sim     { background: #8a5a00; color: #fff; }
+.banner-medido  { background: #146c2e; color: #fff; }
+.banner-mixto   { background: #6b3fa0; color: #fff; }
+.banner-error   { background: #8f1d1d; color: #fff; }
+.banner-cargando{ background: #33404f; color: #cdd6e0; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 12px 14px 40px; }
+h1 { font-size: 26px; margin: 10px 0 2px; }
+h2 { font-size: 19px; margin: 22px 0 6px; }
+.sub { color: #9fb0c0; font-size: 14px; margin-top: 0; }
+.hint { color: #9fb0c0; font-size: 14px; }
+.cards { display: flex; gap: 8px; }
+.card {
+  flex: 1; background: #1a2230; border-radius: 12px; padding: 12px;
+  min-height: 64px;
+}
+.card .k { color: #9fb0c0; font-size: 13px; }
+.card .v { font-size: 22px; font-weight: 700; margin-top: 2px; }
+.tag-card {
+  background: #1a2230; border-radius: 12px; padding: 12px; margin: 8px 0;
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+}
+.tag-card .who { font-size: 19px; font-weight: 700; min-width: 70px; }
+.chip {
+  display: inline-block; border-radius: 999px; padding: 4px 10px;
+  font-size: 14px; font-weight: 600; background: #33404f;
+}
+.chip-fresco    { background: #146c2e; }
+.chip-viejo     { background: #8a5a00; }
+.chip-sin_datos { background: #8f1d1d; }
+.chip-ok        { background: #146c2e; }
+.chip-vigilancia{ background: #8a5a00; }
+.chip-aviso     { background: #8f1d1d; }
+.chip-no_datos  { background: #5a6673; }
+.zones { display: flex; flex-wrap: wrap; gap: 8px; }
+.zone {
+  background: #1a2230; border-radius: 12px; padding: 10px 12px;
+  min-width: 46%;
+}
+.zone .occ { font-weight: 700; }
+.elder {
+  background: #1a2230; border-radius: 12px; padding: 12px; margin: 8px 0;
+}
+.controls { display: flex; gap: 14px; align-items: center; margin-top: 26px; }
+button {
+  font-size: 18px; padding: 12px 22px; border: 0; border-radius: 12px;
+  background: #2f6fed; color: #fff; font-weight: 700; min-height: 48px;
+}
+.auto { color: #9fb0c0; font-size: 15px; }
+footer { margin-top: 28px; color: #71808f; font-size: 13px; }
