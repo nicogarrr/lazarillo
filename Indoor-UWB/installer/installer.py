@@ -44,7 +44,8 @@ MAX_ANCHORS = 64
 MIN_PAIR_M = 0.30        # centros de antena físicamente distintos
 WARN_PAIR_M = 0.50
 MIN_XY_TRIANGLE_M2 = 0.25  # proyección XY casi colineal -> geometría débil
-MIN_Z_SPAN_M = 0.30      # anclas coplanares -> z no resoluble (lección del TFG)
+MIN_Z_SPAN_M = 0.30      # anclas a la misma altura -> z no resoluble (lección del TFG)
+MIN_TETRA_VOLUME_M3 = 0.01  # anclas en un plano INCLINADO -> z no resoluble aunque el span z pase
 ABS_XY_MAX_M = 200.0     # límite de cordura para vivienda/pista indoor
 Z_MAX_M = 10.0           # altura de centro de antena (mismo rango que scan-room)
 DEFAULT_TOLERANCE_M = 0.05  # cinta/láser de obra; ajustable con --tolerance-m
@@ -59,6 +60,40 @@ class Reject(Exception):
 
 def _dist(a, b):
     return math.dist(a, b)
+
+
+def _cross(u, v):
+    return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+
+
+def _max_tetra_volume(pts):
+    """Volumen máximo de tetraedro aproximado en O(n^2) (greedy: par más
+    lejano, punto que maximiza área, punto que maximiza altura sobre ese
+    plano). Cota inferior del máximo real: si ni este supera el umbral, las
+    anclas son casi coplanares (incluido un plano INCLINADO, que los chequeos
+    de span z y triángulo XY no detectan) y la z no es resoluble."""
+    if len(pts) < 4:
+        return 0.0
+    dmax, pair = -1.0, (0, 1)
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            d = _dist(pts[i], pts[j])
+            if d > dmax:
+                dmax, pair = d, (i, j)
+    a, b = pts[pair[0]], pts[pair[1]]
+    ab = [b[k] - a[k] for k in range(3)]
+
+    def area(c):
+        ac = [c[k] - a[k] for k in range(3)]
+        return math.sqrt(sum(x * x for x in _cross(ab, ac)))
+
+    c = max(pts, key=area)
+    n = _cross(ab, [c[k] - a[k] for k in range(3)])
+
+    def vol(p):
+        return abs(sum(n[k] * (p[k] - a[k]) for k in range(3))) / 6
+
+    return max((vol(p) for p in pts), default=0.0)
 
 
 def _anchor_geometry(anchors_m):
@@ -88,11 +123,16 @@ def _anchor_geometry(anchors_m):
     if pts:
         z_span = max(p[2] for p in pts) - min(p[2] for p in pts)
         if len(pts) >= MIN_ANCHORS and z_span < MIN_Z_SPAN_M:
-            reasons.append(f'anclas casi coplanares: span de alturas {z_span:.3f} m < {MIN_Z_SPAN_M} m; z no resoluble')
+            reasons.append(f'anclas a la misma altura: span z {z_span:.3f} m < {MIN_Z_SPAN_M} m; z no resoluble')
     else:
         z_span = 0.0
+    tetra = _max_tetra_volume(pts)
+    if len(pts) >= MIN_ANCHORS and tetra < MIN_TETRA_VOLUME_M3:
+        reasons.append(f'anclas casi coplanares (plano posiblemente inclinado): volumen máximo de tetraedro '
+                       f'{tetra:.4f} m^3 < {MIN_TETRA_VOLUME_M3} m^3; z no resoluble')
     metrics = {'min_pair_m': None if min_pair is math.inf else round(min_pair, 4),
-               'max_xy_triangle_m2': round(max_tri, 4), 'z_span_m': round(z_span, 4)}
+               'max_xy_triangle_m2': round(max_tri, 4), 'z_span_m': round(z_span, 4),
+               'max_tetra_volume_m3': round(_max_tetra_volume(pts), 4)}
     return reasons, warnings, metrics
 
 
@@ -231,7 +271,11 @@ def validate_config(cfg, base):
         reasons += ['zone_nodes/udp_sources: no verificables sin plan válido']
     reasons += _check_solver(cfg, base)
     prov = cfg.get('provenance')
-    if prov is not None:
+    if prov is None:
+        if ev == EVIDENCE_MEASURED:
+            reasons.append('provenance: obligatoria con evidence MEASURED_GEOMETRY_NOT_INSTALLATION '
+                           '(quién midió, cuándo, con qué controles); sin ella la config es de revisión')
+    else:
         reasons += _check_provenance(cfg, prov)
     report = {'geometry': metrics, 'evidence': ev}
     return not reasons, reasons, warnings, report
@@ -243,13 +287,20 @@ def _check_provenance(cfg, prov):
         return [f'provenance: bloque generado por {INSTALLER_ID} requerido']
     tol = prov.get('control_tolerance_m')
     if not is_finite(tol) or tol <= 0:
-        return ['provenance: control_tolerance_m positivo requerido']
-    if not isinstance(cfg.get('anchors_m'), dict):
-        return reasons  # ya reportado arriba
+        reasons.append('provenance: control_tolerance_m positivo requerido')
+        tol = None
     kind = prov.get('distance_kind', '3d')
     if kind not in ('3d', 'horizontal'):
-        return [f'provenance: distance_kind {kind!r} desconocido']
-    _, records = _check_controls(cfg['anchors_m'], _norm_controls(prov.get('controls', [])), tol, kind)
+        reasons.append(f'provenance: distance_kind {kind!r} desconocido')
+        kind = None
+    if not isinstance(cfg.get('anchors_m'), dict) or tol is None or kind is None:
+        return reasons
+    try:
+        controls = _norm_controls(prov.get('controls', []))
+    except Reject as e:
+        return reasons + [f'provenance: {r}' for r in e.args[0]]
+    r2, records = _check_controls(cfg['anchors_m'], controls, tol, kind)
+    reasons += [f'provenance: {r}' for r in r2]
     recorded = {(tuple(r['pair'])): r for r in prov.get('controls', []) if isinstance(r, dict)}
     for r in records:
         rec = recorded.get(tuple(r['pair']))
