@@ -18,6 +18,7 @@ case "${1:-quick}" in
     cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
     cargo build --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml --bin lazarillo_refine
     bash Indoor-UWB/service/run_service_tests.sh
+    (cd Indoor-UWB/tests && python3 host/tuning/test_tuning_bench.py)
     bash Indoor-UWB/product-ui/tests/run_tests.sh
     python3 -m unittest discover -s Indoor-UWB/product -p 'test_*.py'
     python3 -m unittest discover -s Indoor-UWB/installer -p 'test_*.py'
