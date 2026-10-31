@@ -25,8 +25,9 @@ adaptadores:  MQTT sim (SimBroker) | MQTT TCP loopback (mqtt_client.py) | UDP lo
   loopback, QoS0, sin auth/TLS: eso es la brecha 3), `udp` (bind loopback),
   `transport.capacity` + `drop_policy: oldest`, `timers.tick_ms /
   no_data_s / csi_expiry_ms` (null = `max_age_ms` del config de producto),
-  `reconnect.initial_s/max_s`, `keepalive_s`. Todo lo no loopback se
-  rechaza en validacion.
+  `reconnect.initial_s/max_s`, `keepalive_s`, `history.max_results /
+  max_events`. Todo lo no loopback se rechaza en validacion con la guarda
+  COMPARTIDA `security.require_loopback` (Indoor-UWB/security, #175).
 - **Registro de sesion** (`--record`, JSONL): una linea por item procesado:
   `{"kind":"mqtt","received_s","frame_id","topic","payload"|"payload_b64","retained"}`,
   `{"kind":"udp","received_s","source_ip","packet_b64"}`,
@@ -35,10 +36,15 @@ adaptadores:  MQTT sim (SimBroker) | MQTT TCP loopback (mqtt_client.py) | UDP lo
 - **Flujo de resultados**: los dicts EXACTOS de `Product.step`, uno por
   sobre aceptado (paridad byte a byte con la salida de `lazarillo.py`).
 - **Flujo de eventos**: `REJECTED_MQTT/UDP`, `TAG_NO_DATA`,
-  `TAG_DATA_RESUMED`, `CSI_ADVISORY_EXPIRED`, `UDP_OBSERVATION`,
-  `BACKPRESSURE_DROP`. `health()` devuelve contadores y estado.
-  `external_notifications: NONE` siempre: **ninguna alerta llega a
-  personas**; todo queda en flujo JSONL local.
+  `TAG_DATA_RESUMED`, `TAG_BOOT_SUPERSEDED`, `CSI_ADVISORY_EXPIRED`,
+  `UDP_OBSERVATION`, `BACKPRESSURE_DROP`. `health()` devuelve contadores
+  y estado. `external_notifications: NONE` siempre: **ninguna alerta
+  llega a personas**; todo queda en flujo JSONL local.
+- **Memoria acotada**: resultados y eventos son ring buffers
+  (`history.max_results/max_events`, 10000 por defecto) con contadores
+  totales (`results_total/events_total` en `health()`): una sesion de
+  dias no crece en RAM. Replay y vivo acotan igual, asi la paridad se
+  mantiene.
 
 ## Paridad replay <-> vivo (probada)
 
@@ -68,7 +74,10 @@ Heredados de `Consumer`/`Product` y probados en vivo: seq estrictamente
 creciente por (tag, boot); un `boot_id` nuevo retira el anterior y un sobre
 del boot retirado se rechaza (`retired boot replay`); estado de
 estancia/inmovilidad separado por boot; `fix_age_ms > max_age_ms` rechazado;
-`retained` rechazado (edad de captura no verificable).
+`retained` rechazado (edad de captura no verificable). Ademas, el boot nuevo
+**supersede** al viejo en los timers del servicio (`TAG_BOOT_SUPERSEDED`):
+el `last_fix` del boot viejo deja de generar `TAG_NO_DATA` en cuanto el tag
+vive en el boot nuevo.
 
 ## Backpressure y reconexion
 

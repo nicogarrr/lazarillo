@@ -84,7 +84,7 @@ class CoreTest(unittest.TestCase):
         c.handle_mqtt(env(0.0), 0.0)
         for t in (1.0, 2.0, 3.0, 4.0, 5.0):
             c.on_tick(t)
-        self.assertEqual(c.events, [])  # aun dentro de la ventana
+        self.assertEqual(list(c.events), [])  # aun dentro de la ventana
         c.on_tick(6.0)
         kinds = [e['type'] for e in c.events]
         self.assertEqual(kinds, ['TAG_NO_DATA'])
@@ -104,7 +104,7 @@ class CoreTest(unittest.TestCase):
         c = self.core()
         c.handle_mqtt(csi_env(0.0), 0.0)
         c.on_tick(0.4)
-        self.assertEqual(c.events, [])
+        self.assertEqual(list(c.events), [])
         c.on_tick(0.6)  # max_age_ms = 500 en config.sim.json
         self.assertEqual([e['type'] for e in c.events], ['CSI_ADVISORY_EXPIRED'])
         self.assertEqual(c.events[0]['node_id'], '1')
@@ -137,9 +137,13 @@ class CoreTest(unittest.TestCase):
         c.handle_mqtt(env(1.0, boot=2, seq=0), 1.0)   # reinicio del tag
         c.handle_mqtt(env(2.0, boot=1, seq=1), 2.0)   # boot viejo: rechazado
         self.assertEqual(c.rejected, 1)
-        self.assertIn('retired boot', c.events[0]['reason'])
+        types = [e['type'] for e in c.events]
+        self.assertEqual(types, ['TAG_BOOT_SUPERSEDED', 'REJECTED_MQTT'])
+        self.assertEqual(c.events[0]['old_boot_id'], 1)
+        self.assertEqual(c.events[0]['new_boot_id'], 2)
+        self.assertIn('retired boot', c.events[1]['reason'])
         self.assertEqual(len(self.p.elders), 2)       # estado separado por boot
-        self.assertEqual(sorted(c.last_fix), [(7, 1), (7, 2)])
+        self.assertEqual(sorted(c.last_fix), [(7, 2)])
 
     def test_monotonic_per_tag(self):
         c = self.core()
@@ -162,6 +166,47 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(r['position']['alarm_control'], 'NONE')
         types = [e['type'] for e in c.events]
         self.assertEqual(types, ['UDP_OBSERVATION', 'REJECTED_UDP', 'REJECTED_UDP'])
+
+    def test_reboot_supersede_stops_old_boot_no_data(self):
+        c = self.core()
+        c.handle_mqtt(env(0.0, boot=1, seq=0), 0.0)
+        c.on_tick(6.0)                                  # (7,1) sin datos
+        self.assertEqual([e['type'] for e in c.events], ['TAG_NO_DATA'])
+        self.assertEqual(c.events[0]['boot_id'], 1)
+        c.handle_mqtt(env(7.0, boot=2, seq=0), 7.0)     # reboot: supersede
+        ev = c.events[1]
+        self.assertEqual(ev['type'], 'TAG_BOOT_SUPERSEDED')
+        self.assertTrue(ev['old_boot_was_no_data'])
+        self.assertEqual(c.no_data, set())
+        self.assertEqual(sorted(c.last_fix), [(7, 2)])
+        for t in (8.0, 9.0, 10.0, 11.0):                # (7,1) nunca vuelve
+            c.on_tick(t)
+        self.assertEqual(len(c.events), 2)
+        c.on_tick(13.0)                                 # solo (7,2) puede caducar
+        self.assertEqual(c.events[2]['type'], 'TAG_NO_DATA')
+        self.assertEqual(c.events[2]['boot_id'], 2)
+        self.assertEqual(len(c.events), 3)
+
+    def test_bounded_history_ring_buffer(self):
+        c = self.core()
+        c.results = c.results.__class__(maxlen=3)       # acota para el test
+        c.events = c.events.__class__(maxlen=2)
+        for i in range(5):
+            c.handle_mqtt(env(float(i), seq=i), float(i))
+        self.assertEqual(len(c.results), 3)             # ring: ultimos 3
+        self.assertEqual(c.results_total, 5)            # total lo cuenta todo
+        self.assertEqual(c.results[0]['position']['seq'], 2)
+        for t in range(6, 12):
+            c.on_tick(float(t))                         # 1 TAG_NO_DATA
+        for i in range(5, 9):                           # 4 eventos mas
+            c.handle_mqtt(dict(env(float(i), seq=i), payload='mal{'), float(i))
+        self.assertEqual(len(c.events), 2)
+        self.assertEqual(c.events_total, 5)
+        h = c.health()
+        self.assertEqual(h['results_total'], 5)
+        self.assertEqual(h['results_buffered'], 3)
+        self.assertEqual(h['events_total'], 5)
+        self.assertEqual(h['events_buffered'], 2)
 
     def test_backpressure_drop_oldest_counted(self):
         tr = service.SingleTransport(3, clock=lambda: next(ticks))

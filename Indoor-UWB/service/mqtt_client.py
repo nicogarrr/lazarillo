@@ -13,8 +13,16 @@ Alcance HONESTO (todo lo demas queda fuera y se etiqueta):
 """
 import socket
 import struct
+import sys
 import threading
 import time
+from pathlib import Path
+
+# Guarda loopback compartida con todo el repo (Indoor-UWB/security).
+_SEC = Path(__file__).resolve().parents[1] / 'security'
+if str(_SEC) not in sys.path:
+    sys.path.insert(0, str(_SEC))
+from auth import require_loopback  # noqa: E402
 
 
 class MqttError(Exception):
@@ -76,13 +84,7 @@ class MqttClient:
     def __init__(self, host, port, client_id, filters, on_message, on_state=None,
                  keepalive_s=30, backoff_initial_s=0.2, backoff_max_s=5.0,
                  io_timeout_s=0.5):
-        import ipaddress
-        try:
-            ok = ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            ok = host == 'localhost'
-        if not ok:
-            raise ValueError('solo loopback permitido (sin broker real): %r' % (host,))
+        require_loopback(host)  # AuthError (ValueError) si no es loopback
         if not (isinstance(port, int) and 1 <= port <= 65535):
             raise ValueError('puerto invalido')
         if not filters:
