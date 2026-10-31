@@ -35,7 +35,7 @@ still needs a scheduler for prolonged no-data alerts without incoming messages.
 `lazarillo.py` sirve para replay y para el piloto vivo local:
 
 ```
-python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --input Indoor-UWB/product/examples/replay.jsonl
+python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --input Indoor-UWB/product/examples/demo.jsonl
 python3 Indoor-UWB/product/lazarillo.py --config Indoor-UWB/product/config.sim.json --serve --tokens-file /ruta/fuera-del-repo/hashes --duration-s 30
 ```
 
