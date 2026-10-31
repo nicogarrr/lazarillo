@@ -1,0 +1,51 @@
+# Blueprint de Home Assistant para Lazarillo.
+# Estado: DISEÑO; NO PROBADO en una instalación real de HA (sintaxis YAML
+# verificada en test_blueprint.py; la semántica de ejecución en HA, no).
+# Este blueprint es INERTE hasta que Nico lo importe y configure en su HA:
+# Lazarillo no lo instala ni envía notificaciones por sí solo.
+blueprint:
+  name: "Lazarillo: aviso de zona ocupada (informativo)"
+  description: >-
+    Aviso informativo cuando una zona de Lazarillo lleva ocupada más de X
+    minutos. NO es monitorización médica, NO detecta caídas y NUNCA suprime
+    o retrasa otras alarmas: solo envía UNA notificación al servicio que
+    elija quien lo instala. La entidad de entrada es un binary_sensor de
+    ocupación de zona que publica el puente de Lazarillo.
+  domain: automation
+  input:
+    zone_occupied:
+      name: "Zona ocupada (binary_sensor de Lazarillo)"
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: occupancy
+    wait_minutes:
+      name: "Minutos ocupada antes de avisar"
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: "min"
+    notify_service:
+      name: "Servicio de notificación (sin 'notify.')"
+      description: "Nombre del servicio de notificación de TU Home Assistant. Lazarillo no conoce ni elige destinatarios."
+      selector:
+        text:
+trigger:
+  - platform: state
+    entity_id: !input zone_occupied
+    to: "on"
+    for:
+      minutes: !input wait_minutes
+action:
+  - service: "notify.{{ notify_service }}"
+    data:
+      title: "Lazarillo (aviso informativo, no médico)"
+      message: >-
+        "{{ trigger.to_state.attributes.friendly_name }} lleva al menos
+        {{ wait_minutes }} min ocupada. Aviso informativo de Lazarillo:
+        sin validación médica, sin detección de caídas. Vacío de datos no
+        es quietud: comprueba el panel si dudas."
+mode: single

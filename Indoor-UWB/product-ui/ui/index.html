@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lazarillo — panel de operación (prototipo)</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- Regla dura del producto: este banner NUNCA se oculta. La UI no contiene
+     código que lo esconda; test_ui_static.py lo verifica. -->
+<div id="provenance-banner" class="banner banner-cargando">CARGANDO DATOS…</div>
+
+<main class="wrap">
+  <header>
+    <h1>Lazarillo</h1>
+    <p class="sub">Panel de operación — prototipo móvil-first (la UI #118 existente sigue cerrada; esto no la sustituye)</p>
+  </header>
+
+  <section class="cards" id="resumen" aria-label="Resumen">
+    <div class="card"><div class="k">Puente</div><div class="v" id="sum-bridge">—</div></div>
+    <div class="card"><div class="k">Tags activos</div><div class="v" id="sum-tags">—</div></div>
+    <div class="card"><div class="k">Zonas ocupadas</div><div class="v" id="sum-zones">—</div></div>
+  </section>
+
+  <section aria-label="Tags">
+    <h2>Tags</h2>
+    <p class="hint">SIN_DATOS = el tag no envía (problema de datos/dispositivo). No es quietud ni presencia: el sistema está ciego para ese tag.</p>
+    <div id="tags"></div>
+  </section>
+
+  <section aria-label="Zonas">
+    <h2>Zonas</h2>
+    <div id="zones" class="zones"></div>
+  </section>
+
+  <section aria-label="Avisos">
+    <h2>Avisos de estancia</h2>
+    <p class="hint" id="elder-label"></p>
+    <div id="eldercare"></div>
+    <p class="hint">Sin notificaciones externas: este panel no envía nada a nadie.</p>
+  </section>
+
+  <section aria-label="Notas">
+    <h2>Notas del snapshot</h2>
+    <ul id="notes"></ul>
+  </section>
+
+  <div class="controls">
+    <button id="refresh" type="button">Actualizar</button>
+    <label class="auto"><input type="checkbox" id="auto"> auto (5 s)</label>
+  </div>
+
+  <footer>
+    <p>Prototipo de panel de operación de Lazarillo (TFM). Datos según el marcador de procedencia de arriba.</p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
