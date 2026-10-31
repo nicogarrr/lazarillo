@@ -13,7 +13,7 @@
   "tags": [
     {
       "id": 1,
-      "zone": "UNKNOWN",
+      "zone": "salon",
       "x": 2.0,
       "y": 2.0,
       "z": null,
@@ -23,7 +23,7 @@
     },
     {
       "id": 2,
-      "zone": "UNKNOWN",
+      "zone": "cocina",
       "x": 6.0,
       "y": 2.0,
       "z": null,
@@ -37,13 +37,15 @@
       "id": "salon",
       "name": "Salón",
       "occupied": true,
-      "count": 1
+      "count": 1,
+      "stale_count": 0
     },
     {
       "id": "cocina",
       "name": "Cocina",
-      "occupied": true,
-      "count": 1
+      "occupied": null,
+      "count": 0,
+      "stale_count": 1
     }
   ],
   "eldercare": [

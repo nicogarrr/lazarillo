@@ -13,7 +13,7 @@ broker MQTT en **loopback** del sandbox.
 | `ha/ha_sim.py` | Home Assistant SIMULADO: consumidor mínimo de MQTT discovery (config retained, `state_topic`, `value_template {{ value_json.K }}`, `payload_on/off`, availability, borrado con config vacía) | [SIMULADO]: no es HA; Jinja completo, registro de dispositivos y UI de HA NO PROBADOS |
 | `ha/snapshot.py` | Contrato `lazarillo/operator-snapshot/1` entre backend y UI: tags con salud (FRESCO/VIEJO/SIN_DATOS), zonas, eldercare, procedencia | contrato [MEDIDO host]; umbrales de salud [SUPUESTO] |
 | `ha/blueprint_lazarillo_zona_ocupada.yaml` | Blueprint HA de aviso informativo de zona ocupada. INERTE hasta que Nico lo importe; sin claims médicos; nunca suprime alarmas; destinatario lo elige quien instala | sintaxis YAML [MEDIDO host]; ejecución en HA **NO PROBADO** |
-| `ui/` | Panel de operación móvil-first estático (sin dependencias ni CDN): banner de procedencia SIEMPRE visible, resumen, tags, zonas, avisos | chequeos estáticos [MEDIDO host]; render en navegador **NO PROBADO** en este PR |
+| `ui/` | Panel de operación móvil-first estático (sin dependencias ni CDN): banner de procedencia SIEMPRE visible, resumen, tags, zonas, avisos | chequeos estáticos + render en Chrome headless 390px [MEDIDO navegador local]; datos del fixture [SIMULADO] |
 | `tools/make_demo_snapshot.py` | Regenera `ui/demo_snapshot.json` pasando un escenario sintético de verdad por Bridge + SimBroker + ElderMonitor | [SIMULADO]: no es la casa de Nico ni anclas medidas |
 
 ## Contratos de interfaz
@@ -25,8 +25,15 @@ broker MQTT en **loopback** del sandbox.
   (`?src=` ruta relativa same-origin; por defecto `demo_snapshot.json`).
   Campos: `evidence` (SIMULADO|MEDIDO|MIXTO), `bridge.availability`,
   `tags[]` (id, zone, x/y/z, fix_valid, age_s, health), `zones[]`,
-  `eldercare[]`, `notes[]`. El carril del servicio vivo (brecha 2) servirá
-  este mismo contrato con datos reales; la UI no cambia.
+  `eldercare[]`, `notes[]`. La ocupación de zona se DERIVA de los tags y su
+  frescura (nunca se confía en un `occupied` del llamador):
+  `occupied` = true (confirmada con datos frescos) / false (sin tags) /
+  null (UNKNOWN: última ocupación stale, sin confirmar; la UI la muestra
+  como "ocupación sin confirmar" y NO la cuenta en el resumen), con
+  `count` (tags frescos) y `stale_count` (tags ciegos). Un snapshot cuya
+  ocupación declarada no coincide con la derivada se rechaza. El carril del
+  servicio vivo (brecha 2) servirá este mismo contrato con datos reales;
+  la UI no cambia.
 - **HA real**: las entidades son las que ya emite `mqtt/bridge.py`; aquí no
   se añaden entidades de caída ni vitales (Lazarillo no las mide).
 
@@ -49,5 +56,8 @@ bash Indoor-UWB/product-ui/tests/run_tests.sh                      # base (stdli
 bash Indoor-UWB/product-ui/tests/run_tests.sh --with-live-broker   # + broker MQTT real en loopback (requiere: pip install amqtt paho-mqtt)
 ```
 
-El test base nunca se salta el live en silencio: sin el flag lo dice
-explícitamente. Estado en sandbox 2026-10-31: ambos bancos verdes.
+El runner nunca se salta nada en silencio: sin el flag o sin node/Chrome
+lo dice explícitamente. Incluye `test_ui_browser.mjs` (Chrome headless real
+a 390x844 por CDP, sin puppeteer: banner visible y sticky, sin scroll
+horizontal, SIN_DATOS ≠ quietud, ocupación sin confirmar). Estado en
+sandbox 2026-10-31: todos los bancos verdes.

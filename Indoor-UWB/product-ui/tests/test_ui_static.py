@@ -52,6 +52,11 @@ class Estatico(unittest.TestCase):
         self.assertEqual(snap["evidence"], "SIMULADO")
         self.assertEqual(snap["schema"], "lazarillo/operator-snapshot/1")
 
+    def test_ocupacion_sin_confirmar_visible(self):
+        js = leer("app.js")
+        self.assertIn("ocupación sin confirmar", js)  # UNKNOWN, no "ocupada" a ciegas
+        self.assertIn("occupied === true", js)        # el resumen solo cuenta confirmadas
+
     def test_banner_error_si_procedencia_desconocida(self):
         # evidence fuera de catálogo -> banner de ERROR, nunca silencio
         self.assertIn("PROCEDENCIA DESCONOCIDA", leer("app.js"))

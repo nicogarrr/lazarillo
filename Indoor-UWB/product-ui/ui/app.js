@@ -52,8 +52,9 @@ function render(snap) {
     {online: "en línea", offline: "caído", unknown: "desconocido"}[snap.bridge.availability] || "desconocido";
   const frescos = snap.tags.filter(t => t.health !== "SIN_DATOS").length;
   document.getElementById("sum-tags").textContent = frescos + " / " + snap.tags.length;
+  // Solo zonas con ocupación CONFIRMADA (tag con datos frescos) cuentan.
   document.getElementById("sum-zones").textContent =
-    String(snap.zones.filter(z => z.occupied).length);
+    String(snap.zones.filter(z => z.occupied === true).length);
 
   const tags = document.getElementById("tags");
   tags.textContent = "";
@@ -91,8 +92,16 @@ function render(snap) {
     n.textContent = z.name;
     const o = document.createElement("div");
     o.className = "occ";
-    o.textContent = z.occupied ? ("ocupada · " + z.count) : "libre";
-    o.style.color = z.occupied ? "#7fd08a" : "#9fb0c0";
+    if (z.occupied === true) {
+      o.textContent = "ocupada · " + z.count;
+      o.style.color = "#7fd08a";
+    } else if (z.occupied === null) {
+      o.textContent = "ocupación sin confirmar · " + z.stale_count + " tag sin datos";
+      o.style.color = "#e0a63f";
+    } else {
+      o.textContent = "libre";
+      o.style.color = "#9fb0c0";
+    }
     d.appendChild(n); d.appendChild(o);
     zones.appendChild(d);
   }

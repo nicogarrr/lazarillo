@@ -27,10 +27,26 @@ class Contrato(unittest.TestCase):
                            bridge_availability="online",
                            tags=[{"id": 1, "zone": "salon", "x": 1.0, "y": 2.0,
                                   "z": None, "fix_valid": True, "age_s": 0.5}],
-                           zones=[{"id": "salon", "occupied": True, "count": 1}],
+                           zones=[{"id": "salon"}],
                            eldercare=[{"tag": 1, "state": "OK"}])
         self.assertEqual(s["schema"], SCHEMA)
         self.assertEqual(s["tags"][0]["health"], "FRESCO")
+        self.assertEqual(s["zones"][0]["occupied"], True)
+        self.assertEqual(s["zones"][0]["count"], 1)
+
+    def test_ocupacion_expira_con_tag_ciego(self):
+        # Auditoría del piloto: un tag SIN_DATOS NO confirma ocupación.
+        s = build_snapshot(evidence="SIMULADO", generated_at_s=130.0,
+                           bridge_availability="online",
+                           tags=[{"id": 1, "zone": "salon", "age_s": 0.0},
+                                 {"id": 2, "zone": "cocina", "age_s": 130.0}],
+                           zones=[{"id": "salon"}, {"id": "cocina"}, {"id": "bano"}])
+        por_id = {z["id"]: z for z in s["zones"]}
+        self.assertIs(por_id["salon"]["occupied"], True)    # confirmada
+        self.assertIsNone(por_id["cocina"]["occupied"])     # UNKNOWN: stale, sin confirmar
+        self.assertEqual(por_id["cocina"]["stale_count"], 1)
+        self.assertEqual(por_id["cocina"]["count"], 0)
+        self.assertIs(por_id["bano"]["occupied"], False)    # sin tags: libre
 
     def test_rechazos(self):
         with self.assertRaises(ValueError):  # procedencia obligatoria y cerrada
@@ -54,6 +70,9 @@ class Contrato(unittest.TestCase):
         estados = {e["state"] for e in snap["eldercare"]}
         self.assertIn("AVISO", estados)     # quietud CON datos
         self.assertIn("NO_DATOS", estados)  # vacío de datos: distinto de quietud
+        por_id = {z["id"]: z for z in snap["zones"]}
+        self.assertIsNone(por_id["cocina"]["occupied"])  # tag ciego: sin confirmar
+        self.assertIs(por_id["salon"]["occupied"], True)
 
 
 if __name__ == "__main__":

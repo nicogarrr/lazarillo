@@ -13,6 +13,9 @@ el protocolo de captura de la brecha 4):
 - SIN_DATOS: age_s > stale_s o el tag nunca ha enviado (age_s None)
 SIN_DATOS es un problema de datos/dispositivo, NUNCA evidencia sobre la
 persona: vacío de datos no es quietud (regla heredada de eldercare).
+Por eso la ocupación de zona expira con la frescura del tag: un tag ciego
+no confirma ocupación (occupied=None = UNKNOWN) y el resumen de la UI
+solo cuenta zonas con ocupación confirmada.
 """
 import json
 import math
@@ -70,18 +73,26 @@ def build_snapshot(*, evidence, generated_at_s, bridge_availability,
             "age_s": age,
             "health": health_of(age, fresh_s, stale_s),
         })
+    # La ocupación se DERIVA de los tags y su frescura, nunca se confía en
+    # un occupied/count del llamador: un tag ciego (SIN_DATOS) no confirma
+    # ocupación. occupied: True (confirmada), False (sin tags), None
+    # (UNKNOWN: la última ocupación conocida quedó stale; no hay dato
+    # fresco que la confirme ni la desmienta).
     out_zones = []
+    seen_z = set()
     for z in zones:
-        if not isinstance(z.get("id"), str) or not z["id"]:
-            raise ValueError("zona: id requerido")
-        count = z.get("count", 0)
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-            raise ValueError("zona: count entero >= 0 requerido")
+        if not isinstance(z.get("id"), str) or not z["id"] or z["id"] in seen_z:
+            raise ValueError(f"zona: id único requerido: {z.get('id')!r}")
+        seen_z.add(z["id"])
+        fresh = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] != "SIN_DATOS")
+        stale = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] == "SIN_DATOS")
+        occupied = True if fresh > 0 else (None if stale > 0 else False)
         out_zones.append({
             "id": z["id"],
             "name": z.get("name") if isinstance(z.get("name"), str) else z["id"],
-            "occupied": z.get("occupied") is True,
-            "count": count,
+            "occupied": occupied,
+            "count": fresh,
+            "stale_count": stale,
         })
     out_elder = []
     for e in eldercare:
@@ -120,4 +131,14 @@ def validate_snapshot(snap):
         fresh_s=(snap.get("health_thresholds_s") or {}).get("fresh", FRESH_S),
         stale_s=(snap.get("health_thresholds_s") or {}).get("stale", STALE_S),
     )
+    # La ocupación guardada debe coincidir con la derivada de los tags:
+    # un snapshot que afirma ocupación con tags ciegos se rechaza.
+    der = {z["id"]: z for z in rebuild["zones"]}
+    for z in snap.get("zones", []):
+        d = der.get(z.get("id"))
+        if d is None:
+            continue
+        for k in ("occupied", "count", "stale_count"):
+            if z.get(k) != d[k]:
+                raise ValueError(f"zona {z['id']}: {k} declarado {z.get(k)!r} != derivado {d[k]!r}")
     return rebuild
