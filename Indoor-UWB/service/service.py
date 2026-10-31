@@ -148,6 +148,8 @@ class ServiceCore:
         ev.update(kw)
         self.events_total += 1
         self.events.append(ev)
+        if type_ in ('TAG_NO_DATA','TAG_DATA_RESUMED'):
+            self.p.data_event(kw['tag_id'],'no_datos' if type_=='TAG_NO_DATA' else 'datos_ok',t)
 
     def handle_mqtt(self, envelope, now):
         """Un sobre normalizado {received_s,frame_id,topic,payload,retained}."""
@@ -210,6 +212,7 @@ class ServiceCore:
                 self._event(now, 'TAG_NO_DATA', tag_id=key[0], boot_id=key[1],
                             silent_s=round(silent, 3),
                             note='aviso de datos/dispositivo, NUNCA de persona; no suprime nada')
+        self.p.tick(now)
         csi = self.p.consumer.csi
         for node in sorted(csi):
             age_ms = now * 1000 - csi[node][0]
@@ -292,7 +295,8 @@ class LiveService:
         self._threads = []
         self.broker = None        # SimBroker cuando mqtt.mode == sim
         self.mqtt_client = None   # MqttClient cuando mqtt.mode == tcp
-        self.conn_events = []     # CONNECTED/DISCONNECTED/RECONNECTING (fuera del registro)
+        self.state_lock=threading.RLock()
+        self.conn_events = deque(maxlen=1000)     # CONNECTED/DISCONNECTED/RECONNECTING (fuera del registro)
 
     # -- adaptadores ------------------------------------------------------
     def _start_mqtt(self):
@@ -390,6 +394,9 @@ class LiveService:
             self._record = None
 
     def _do_entry(self, entry):
+        with self.state_lock:self._do_entry_locked(entry)
+
+    def _do_entry_locked(self, entry):
         t = entry[0]
         if entry[1] == 'mqtt':
             _t, _k, topic, payload, retained = entry
@@ -417,9 +424,14 @@ class LiveService:
             self._rec({'kind': 'udp', 'received_s': t, 'source_ip': source_ip,
                        'packet_b64': base64.b64encode(packet).decode('ascii')})
             self.core.handle_udp(packet, source_ip, t)
+        self.core.on_tick(t)
+        self._rec({'kind':'tick','received_s':t})
         self.core.sync_drops(self.transport.dropped, t)
 
     def _do_tick(self):
+        with self.state_lock:self._do_tick_locked()
+
+    def _do_tick_locked(self):
         now = self.clock()
         self._rec({'kind': 'tick', 'received_s': now})
         self.core.on_tick(now)
@@ -450,6 +462,8 @@ def replay_session(product, service_cfg, session_path):
                                 r['source_ip'], t)
             elif k == 'tick':
                 core.on_tick(t)
+            elif k == 'ack':
+                product.alerts.ack(r['alerta_id'],t,r['principal'])
             elif k == 'end':
                 break
             else:

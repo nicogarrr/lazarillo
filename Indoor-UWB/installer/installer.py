@@ -36,7 +36,7 @@ EVIDENCE_MEASURED = 'MEASURED_GEOMETRY_NOT_INSTALLATION'
 ALLOWED_EVIDENCE = (EVIDENCE_SIM, EVIDENCE_MEASURED)
 ALLOWED_KEYS = {'schema', 'evidence', 'frame_id', 'units', 'plan', 'anchors_m',
                 'zone_nodes', 'udp_sources', 'max_age_ms', 'imu_enabled',
-                'network', 'solver', 'provenance'}
+                'network', 'solver', 'provenance', 'alerts', 'service'}
 
 # Umbrales de contrato (heurísticos, SUPUESTO documentado; no miden precisión).
 MIN_ANCHORS = 4          # multilateración 3D necesita >= 4 no coplanares
