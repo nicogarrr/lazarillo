@@ -141,7 +141,7 @@ class TestEscalado(unittest.TestCase):
         m.procesar(ev_elder('aviso', 0.0, zone='aseo', still_s=1600), 0.0)
         self.assertFalse(m.ack('A-9999', 10.0, 'cuidador-1'))
         with self.assertRaises(ValueError):
-            m.ack('A-0001', 10.0, '+34640503025')
+            m.ack('A-0001', 10.0, '+34600000000')
 
     def test_critico_escala_y_repite(self):
         m = motor()
@@ -398,7 +398,7 @@ class TestTextosYCanal(unittest.TestCase):
             m.procesar(ev_elder('aviso', 100.0, zone='aseo', still_s=1600), 100.0)
 
     def test_destinatario_real_rechazado_en_config(self):
-        for malo in ('+34640503025', '612345678', 'nico@gmail.com',
+        for malo in ('+34600000000', '612345678', 'nico@gmail.com',
                      'https://wa.me/123', 'Cuidador Uno'):
             with self.assertRaises(ValueError):
                 policy.MotorAlertas({'recipients': {'cuidador_principal': [malo]}})
