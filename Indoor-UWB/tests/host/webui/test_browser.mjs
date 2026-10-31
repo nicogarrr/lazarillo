@@ -30,14 +30,54 @@ const dir = mkdtempSync(path.join(tmpdir(), 'ui-'));
 const page = html.replace('<script>', pre + '<script>').replace('</body>', driver + '</body>');
 const f = path.join(dir, 'index.html'); writeFileSync(f, page);
 // CDP minimo (sin puppeteer): Chrome headless en TIEMPO REAL (rAF a 60 Hz de verdad).
+// Arranque determinista: puerto 0 (Chrome elige uno libre y lo publica en
+// <perfil>/DevToolsActivePort; sin colisiones entre las dos pasadas de este
+// script ni con otros procesos del runner), espera acotada con salida
+// anticipada si Chrome muere, stderr capturado para diagnostico y cierre del
+// arbol de procesos completo (un kill al lider deja zygotes/crashpad huerf-
+// fanos que en CI se veian como "Terminate orphan process").
 import { spawn } from 'child_process';
-const port = 9300 + Math.floor(Math.random() * 500);
+import { openSync, existsSync } from 'fs';
+const errFd = openSync(path.join(dir, 'chrome.err'), 'w');
 const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', '--window-size=700,500',
-  `--remote-debugging-port=${port}`, `--user-data-dir=${dir}/prof`, 'about:blank'], { stdio: 'ignore' });
+  '--remote-debugging-port=0', `--user-data-dir=${dir}/prof`, 'about:blank'],
+  { stdio: ['ignore', 'ignore', errFd], detached: true });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let chromeExit = null;
+chrome.on('exit', (code, signal) => { chromeExit = { code, signal }; });
+const killTree = () => {
+  try { process.kill(-chrome.pid, 'SIGKILL'); } catch { try { chrome.kill('SIGKILL'); } catch {} }
+};
+const failChrome = (msg) => {
+  killTree();
+  let tail = '';
+  try { tail = readFileSync(path.join(dir, 'chrome.err'), 'utf8').slice(-2000); } catch {}
+  console.log(`FAIL: Chrome no arranco (${msg}; exit=${JSON.stringify(chromeExit)})`);
+  if (tail.trim()) console.log('--- stderr de Chrome (cola) ---\n' + tail);
+  process.exit(2);
+};
+// DevToolsActivePort aparece cuando el servidor CDP ya escucha; 60 s de
+// margen para runners cargados (el presupuesto anterior de 10 s era la
+// mitad del fallo intermitente en CI).
+const deadline = Date.now() + 60000;
+let port = 0;
+while (Date.now() < deadline && !port) {
+  if (chromeExit) failChrome('proceso terminado antes de abrir CDP');
+  const f = path.join(dir, 'prof', 'DevToolsActivePort');
+  if (existsSync(f)) {
+    const first = readFileSync(f, 'utf8').split('\n')[0].trim();
+    if (/^\d+$/.test(first)) port = +first;
+  }
+  if (!port) await sleep(250);
+}
+if (!port) failChrome('sin DevToolsActivePort en 60 s');
 let target;
-for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch {} }
-if (!target) { chrome.kill(); console.log('FAIL: Chrome no arranco'); process.exit(2); }
+while (Date.now() < deadline && !target) {
+  if (chromeExit) failChrome('proceso terminado tras abrir CDP');
+  try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch {}
+  if (!target) await sleep(200);
+}
+if (!target) failChrome('CDP sin target pagina en 60 s');
 const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
 let id = 0; const pend = new Map();
 ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m.result); pend.delete(m.id); } });
@@ -49,7 +89,7 @@ await cdp('Page.navigate', { url: 'file://' + f });
 await sleep(7000);
 const ev = await cdp('Runtime.evaluate', { expression: "document.getElementById('res').textContent", returnByValue: true });
 if (png) { await cdp('Runtime.evaluate', {expression: "document.getElementById('viz-wrap').scrollIntoView({block:'center'})"}); await sleep(100); const shot = await cdp('Page.captureScreenshot', { format: 'png' }); writeFileSync(png, Buffer.from(shot.data, 'base64')); }
-ws.close(); chrome.kill(); await new Promise(r => chrome.once('exit', r));
+ws.close(); killTree(); await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(5000)]);
 const txt = ev.result && ev.result.value;
 if (!txt) { console.log('FAIL: sin resultado del driver'); process.exit(2); }
 const R = JSON.parse(txt);
