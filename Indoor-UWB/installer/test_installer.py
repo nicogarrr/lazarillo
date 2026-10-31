@@ -31,7 +31,13 @@ def make_config(**over):
            'frame_id': 'test-frame', 'units': 'm', 'plan': json.loads(json.dumps(PLAN)),
            'anchors_m': json.loads(json.dumps(ANCHORS)), 'zone_nodes': {'1': 'salon'},
            'udp_sources': {'1': '127.0.0.1'}, 'max_age_ms': 500, 'imu_enabled': False,
-           'network': 'DISABLED', 'solver': 'solver-bin'}
+           'network': 'DISABLED', 'solver': 'solver-bin',
+           'provenance': {'installer': installer.INSTALLER_ID,
+                          'created_utc': '2026-10-31T00:00:00+00:00',
+                          'source': 'measured-build', 'distance_kind': '3d',
+                          'controls': [{'pair': ['1', '2'], 'measured_m': 5.0,
+                                        'geometry_m': 5.0, 'residual_m': 0.0}],
+                          'control_tolerance_m': 0.05}}
     cfg.update(over)
     return cfg
 
@@ -113,6 +119,81 @@ class TestValidate(Base):
         self.assertFalse(ok)
         ok, reasons, _, _ = self.validate(make_config(solver='/abs/path'))
         self.assertFalse(ok)
+
+
+class TestTiltedPlane(Base):
+    def test_tilted_coplanar_plane_rejected(self):
+        # Plano inclinado z = 0.2x + 0.2y: span z grande (1.8 m) y triángulo XY
+        # grande pasan los chequeos antiguos, pero las anclas son coplanares.
+        tilted = {'1': [0, 0, 0.0], '2': [5, 0, 1.0], '3': [0, 4, 0.8],
+                  '4': [5, 4, 1.8], '5': [2.5, 0, 0.5], '6': [2.5, 4, 1.3]}
+        cfg = make_config(anchors_m=tilted, evidence=installer.EVIDENCE_SIM)
+        del cfg['provenance']  # aísla el chequeo geométrico
+        ok, reasons, _, report = self.validate(cfg)
+        self.assertFalse(ok)
+        self.assertTrue(any('tetraedro' in r for r in reasons), reasons)
+        self.assertLess(report['geometry']['max_tetra_volume_m3'], 0.01)
+
+    def test_real_3d_layout_accepted(self):
+        # Misma planta pero con un ancla fuera del plano: volumen suficiente.
+        layout = {'1': [0, 0, 0.0], '2': [5, 0, 1.0], '3': [0, 4, 0.8],
+                  '4': [5, 4, 1.8], '5': [2.5, 0, 0.5], '6': [2.5, 4, 2.6]}
+        cfg = make_config(anchors_m=layout, evidence=installer.EVIDENCE_SIM)
+        del cfg['provenance']
+        ok, reasons, _, _ = self.validate(cfg)
+        self.assertTrue(ok, reasons)
+
+
+class TestProvenanceContract(Base):
+    def _prov(self, **over):
+        prov = {'installer': installer.INSTALLER_ID, 'created_utc': '2026-10-31T00:00:00+00:00',
+                'source': 'measured-build', 'distance_kind': '3d',
+                'controls': [{'pair': ['1', '2'], 'measured_m': 5.0, 'geometry_m': 5.0, 'residual_m': 0.0}],
+                'control_tolerance_m': 0.05}
+        prov.update(over)
+        return prov
+
+    def test_measured_evidence_requires_provenance(self):
+        ok, reasons, _, _ = self.validate(make_config(provenance=None))
+        # provenance=None es clave presente con valor None: sigue siendo ausencia
+        self.assertFalse(ok)
+        self.assertTrue(any('provenance' in r for r in reasons))
+        cfg = make_config()
+        del cfg['provenance']
+        ok, reasons, _, _ = self.validate(cfg)
+        self.assertFalse(ok)
+        self.assertTrue(any('provenance' in r for r in reasons))
+
+    def test_simulated_evidence_does_not_require_provenance(self):
+        cfg = make_config(evidence=installer.EVIDENCE_SIM)
+        del cfg['provenance']
+        ok, reasons, _, _ = self.validate(cfg)
+        self.assertTrue(ok, reasons)
+
+    def test_provenance_control_errors_not_swallowed(self):
+        # Ancla desconocida en un control: antes pasaba en silencio.
+        prov = self._prov(controls=[{'pair': ['1', '9'], 'measured_m': 5.0}])
+        ok, reasons, _, _ = self.validate(make_config(provenance=prov))
+        self.assertFalse(ok)
+        self.assertTrue(any('ancla desconocida' in r for r in reasons))
+        # Residuo fuera de tolerancia ya en la provenance registrada.
+        prov = self._prov(controls=[{'pair': ['1', '2'], 'measured_m': 5.4, 'residual_m': 0.4}])
+        ok, reasons, _, _ = self.validate(make_config(provenance=prov))
+        self.assertFalse(ok)
+        self.assertTrue(any('residuo' in r for r in reasons))
+        # Par con el mismo ID (1:1): mal formado, no excepción.
+        prov = self._prov(controls=[{'pair': ['1', '1'], 'measured_m': 5.0}])
+        ok, reasons, _, _ = self.validate(make_config(provenance=prov))
+        self.assertFalse(ok)
+        self.assertTrue(any('provenance' in r for r in reasons))
+        # Lista de controles vacía.
+        prov = self._prov(controls=[])
+        ok, reasons, _, _ = self.validate(make_config(provenance=prov))
+        self.assertFalse(ok)
+
+    def test_provenance_valid_accepted(self):
+        ok, reasons, _, _ = self.validate(make_config(provenance=self._prov()))
+        self.assertTrue(ok, reasons)
 
 
 class TestControls(Base):
