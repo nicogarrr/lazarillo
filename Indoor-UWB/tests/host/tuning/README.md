@@ -85,3 +85,15 @@ son gruesos; gtsam corre sobre una ventana truncada (1200 ciclos), no sobre la
 trayectoria completa; el afinado se hace sobre los MISMOS escenarios que la
 evaluación (sin conjunto retenido: riesgo de sobreajuste a la semilla, otra
 razón para no adoptar parámetros sin la brecha 4).
+
+## Mezcla de estimadores (blend/, 2026-10-31)
+
+A la pregunta "podemos crear una mezcla?": evaluada en `blend/` con
+protocolo afinado/retenido por semillas y variantes de escenario. Resultado
+[SIMULADO]: la mezcla ganadora del afinado (XY ponderada EKF/firmware por
+innovacion + Z del firmware) mejora el cep95_xy un 23.9% medio contra
+firmware en el retenido y gana al EKF en los 6 escenarios, pero NO GANA la
+regla pre-declarada: el fallback solo-EKF importa volcados de Z
+catastroficos en ~0.1% de ciclos de pista y rmse_z empeora >2%. El firmware
+queda como default. Detalle: `blend/README.md` y
+`blend/results/blend_compare.json`.
