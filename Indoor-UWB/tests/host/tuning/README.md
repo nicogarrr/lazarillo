@@ -63,6 +63,12 @@ modelo; el test valida que ambos filtros coinciden <2 cm en mediana).
 | pista | 0.494 / **0.166** | 0.260 / 0.257 | **0.165 / 0.127** |
 | pista_nlos | 0.611 / 0.415 | 0.419 / 0.556 | **0.367 / 0.405** |
 
+Comparación con cautela: GTSAM usa solo los primeros 1200 ciclos, mientras
+firmware/EKF usan la trayectoria completa. Estas columnas no son una
+comparación controlada a igual ventana; no seleccionar un ganador entre
+GTSAM y los filtros online a partir de esta tabla. El test GTSAM local
+solo verifica 300 ciclos y métricas finitas, no reproduce toda la tabla.
+
 Lectura (solo simulación): en casa el EKF afinado raspa unos puntos al
 firmware; en pista (movimiento rápido) un filtro pos+vel sobre GN gana mucho
 en xy pero PIERDE en z (el firmware conserva z mejor con sus límites y
