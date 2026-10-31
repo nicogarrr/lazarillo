@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-quick}" in
   quick)
+    python3 Indoor-UWB/alerts/tests/test_alerts_policy.py
     bash Indoor-UWB/security/tests/run_tests.sh
     python3 Indoor-UWB/capture/test_capture.py
     python3 Indoor-UWB/tests/imu/test_imu_contract.py
