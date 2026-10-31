@@ -53,6 +53,8 @@ def build_snapshot(*, evidence, generated_at_s, bridge_availability,
         raise ValueError("generated_at_s finito >= 0 requerido")
     if bridge_availability not in ("online", "offline", "unknown"):
         raise ValueError("bridge_availability: online|offline|unknown")
+    if not _finite(fresh_s) or not _finite(stale_s) or fresh_s < 0 or stale_s < fresh_s:
+        raise ValueError("ordered finite health thresholds required")
     out_tags = []
     seen = set()
     for t in tags:
@@ -84,8 +86,8 @@ def build_snapshot(*, evidence, generated_at_s, bridge_availability,
         if not isinstance(z.get("id"), str) or not z["id"] or z["id"] in seen_z:
             raise ValueError(f"zona: id único requerido: {z.get('id')!r}")
         seen_z.add(z["id"])
-        fresh = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] != "SIN_DATOS")
-        stale = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] == "SIN_DATOS")
+        fresh = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] != "SIN_DATOS" and t["fix_valid"])
+        stale = sum(1 for t in out_tags if t["zone"] == z["id"] and (t["health"] == "SIN_DATOS" or not t["fix_valid"]))
         occupied = True if fresh > 0 else (None if stale > 0 else False)
         out_zones.append({
             "id": z["id"],

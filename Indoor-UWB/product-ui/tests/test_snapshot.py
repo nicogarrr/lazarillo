@@ -38,7 +38,7 @@ class Contrato(unittest.TestCase):
         # Auditoría del piloto: un tag SIN_DATOS NO confirma ocupación.
         s = build_snapshot(evidence="SIMULADO", generated_at_s=130.0,
                            bridge_availability="online",
-                           tags=[{"id": 1, "zone": "salon", "age_s": 0.0},
+                           tags=[{"id": 1, "zone": "salon", "fix_valid": True, "age_s": 0.0},
                                  {"id": 2, "zone": "cocina", "age_s": 130.0}],
                            zones=[{"id": "salon"}, {"id": "cocina"}, {"id": "bano"}])
         por_id = {z["id"]: z for z in s["zones"]}
@@ -47,6 +47,14 @@ class Contrato(unittest.TestCase):
         self.assertEqual(por_id["cocina"]["stale_count"], 1)
         self.assertEqual(por_id["cocina"]["count"], 0)
         self.assertIs(por_id["bano"]["occupied"], False)    # sin tags: libre
+
+    def test_invalid_fix_never_confirms_occupancy(self):
+        s = build_snapshot(evidence="SIMULADO", generated_at_s=1, bridge_availability="online",
+            tags=[{"id": 1, "zone": "room", "age_s": 0, "fix_valid": False}], zones=[{"id": "room"}])
+        self.assertIsNone(s["zones"][0]["occupied"])
+        self.assertEqual(s["zones"][0]["count"], 0)
+        with self.assertRaises(ValueError):
+            build_snapshot(evidence="SIMULADO", generated_at_s=1, bridge_availability="online", fresh_s=float("nan"))
 
     def test_rechazos(self):
         with self.assertRaises(ValueError):  # procedencia obligatoria y cerrada
