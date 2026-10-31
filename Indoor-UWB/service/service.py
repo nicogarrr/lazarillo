@@ -36,7 +36,6 @@ hardware. CSI nunca suprime alarmas (ni aqui ni en la tuberia).
 """
 import argparse
 import base64
-import ipaddress
 import json
 import math
 import queue
@@ -44,11 +43,12 @@ import socket
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 for _p in (ROOT / 'product', ROOT / 'mqtt', ROOT / 'modules' / 'fusion',
-           ROOT / 'modules', ROOT / 'eldercare'):
+           ROOT / 'modules', ROOT / 'eldercare', ROOT / 'security'):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -57,19 +57,11 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from lazarillo import Product            # tuberia offline validada (intacta)
 from sim_broker import SimBroker         # broker MQTT simulado en proceso
 from lazarillo_topics import FW_STATUS_FILTER
+from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
 
 CSI_ACTIVITY_FILTER = 'lazarillo/csi/+/activity'
 SERVICE_SCHEMA = 'lazarillo/service/1'
 EVIDENCE = 'SIMULATED_SERVICE_LOOPBACK_NOT_HARDWARE'
-
-
-def _require_loopback(host):
-    try:
-        ok = ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        ok = host == 'localhost'
-    if not ok:
-        raise ValueError('solo loopback permitido (sin broker ni red real): %r' % (host,))
 
 
 def _positive(v, name):
@@ -88,7 +80,7 @@ def validate_service_config(cfg):
     if mode not in ('sim', 'tcp'):
         raise ValueError('mqtt.mode debe ser sim o tcp')
     if mode == 'tcp':
-        _require_loopback(m.get('host', '127.0.0.1'))
+        require_loopback(m.get('host', '127.0.0.1'))
         if not (isinstance(m.get('port'), int) and 1 <= m['port'] <= 65535):
             raise ValueError('mqtt.port invalido')
         r = dict(m.get('reconnect') or {})
@@ -100,7 +92,7 @@ def validate_service_config(cfg):
         m['reconnect'] = r
     u = dict(cfg.get('udp') or {})
     if u.get('enabled'):
-        _require_loopback(u.get('bind', '127.0.0.1'))
+        require_loopback(u.get('bind', '127.0.0.1'))
         if not (isinstance(u.get('port'), int) and 1 <= u['port'] <= 65535):
             raise ValueError('udp.port invalido')
     t = dict(cfg.get('transport') or {})
@@ -116,7 +108,13 @@ def validate_service_config(cfg):
     cem = ti.get('csi_expiry_ms')
     if cem is not None and not (isinstance(cem, int) and cem > 0):
         raise ValueError('timers.csi_expiry_ms entero positivo o null (= max_age_ms)')
-    return {'mqtt': m, 'udp': u, 'transport': t, 'timers': ti}
+    h = dict(cfg.get('history') or {})
+    for k in ('max_results', 'max_events'):
+        v = h.get(k, 10000)
+        if not (isinstance(v, int) and v > 0):
+            raise ValueError('history.%s entero positivo' % k)
+        h[k] = v
+    return {'mqtt': m, 'udp': u, 'transport': t, 'timers': ti, 'history': h}
 
 
 class ServiceCore:
@@ -125,12 +123,18 @@ class ServiceCore:
     results guarda los dicts EXACTOS de Product.step (flujo de paridad con el
     replay offline); events guarda rechazos, timers y salud del servicio."""
 
-    def __init__(self, product, timers):
+    def __init__(self, product, timers, history=None):
         self.p = product
         self.no_data_s = timers.get('no_data_s', 900)
         self.csi_expiry_ms = timers.get('csi_expiry_ms') or product.cfg['max_age_ms']
-        self.results = []
-        self.events = []
+        h = history or {}
+        # Historial ACOTADO (ring buffer): memoria constante en sesiones
+        # largas. Los totales siempre cuentan todo; el buffer guarda los
+        # ultimos N. La paridad replay<->vivo se mantiene: ambos acotan igual.
+        self.results = deque(maxlen=h.get('max_results', 10000))
+        self.events = deque(maxlen=h.get('max_events', 10000))
+        self.results_total = 0
+        self.events_total = 0
         self.last_fix = {}      # (tag_id, boot_id) -> received_s ultimo fix aceptado
         self.no_data = set()    # claves (tag,boot) actualmente sin datos
         self.csi_expired = set()
@@ -142,6 +146,7 @@ class ServiceCore:
         ev = {'kind': 'service' if type_.startswith(('REJECTED', 'BACKPRESSURE')) else 'timer',
               't': t, 'type': type_, 'evidence': EVIDENCE}
         ev.update(kw)
+        self.events_total += 1
         self.events.append(ev)
 
     def handle_mqtt(self, envelope, now):
@@ -157,12 +162,24 @@ class ServiceCore:
         pos = r.get('position')
         if pos:
             key = (pos['tag_id'], pos['boot_id'])
+            # Reboot: el boot nuevo SUPERSIDE al viejo. Sin esto, el last_fix
+            # del boot viejo seguiria generando TAG_NO_DATA aunque el tag
+            # viviera en el boot nuevo.
+            for old in [k for k in self.last_fix if k[0] == key[0] and k != key]:
+                del self.last_fix[old]
+                was_silent = old in self.no_data
+                self.no_data.discard(old)
+                self._event(now, 'TAG_BOOT_SUPERSEDED', tag_id=key[0],
+                            old_boot_id=old[1], new_boot_id=key[1],
+                            old_boot_was_no_data=was_silent,
+                            note='el boot viejo deja de vigilarse; vive el nuevo')
             prev = self.last_fix.get(key)
             self.last_fix[key] = now
             if key in self.no_data:
                 self.no_data.discard(key)
                 self._event(now, 'TAG_DATA_RESUMED', tag_id=key[0], boot_id=key[1],
                             silent_s=round(now - prev, 3) if prev is not None else None)
+        self.results_total += 1
         self.results.append(r)
         return r
 
@@ -216,6 +233,10 @@ class ServiceCore:
         return {'schema': SERVICE_SCHEMA, 'evidence': EVIDENCE,
                 'accepted': self.accepted, 'rejected': self.rejected,
                 'dropped': self._seen_dropped,
+                'results_total': self.results_total,
+                'events_total': self.events_total,
+                'results_buffered': len(self.results),
+                'events_buffered': len(self.events),
                 'tags_known': sorted([list(k) for k in self.last_fix]),
                 'tags_no_data': sorted([list(k) for k in self.no_data]),
                 'csi_expired': sorted(self.csi_expired),
@@ -262,7 +283,7 @@ class LiveService:
         self.cfg = validate_service_config(service_cfg)
         self.p = product
         self.clock = clock or time.monotonic
-        self.core = ServiceCore(product, self.cfg['timers'])
+        self.core = ServiceCore(product, self.cfg['timers'], self.cfg['history'])
         self.transport = SingleTransport(self.cfg['transport'].get('capacity', 1024),
                                          self.clock)
         self.record_path = record_path
@@ -409,7 +430,7 @@ def replay_session(product, service_cfg, session_path):
     """Reejecuta una sesion registrada sobre un Product NUEVO con el mismo
     nucleo. Mismo orden y mismos tiempos -> mismos resultados y eventos."""
     cfg = validate_service_config(service_cfg)
-    core = ServiceCore(product, cfg['timers'])
+    core = ServiceCore(product, cfg['timers'], cfg['history'])
     with open(session_path) as f:
         for raw in f:
             raw = raw.strip()
