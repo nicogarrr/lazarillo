@@ -61,3 +61,23 @@ No automatic scan calibration, hidden defaults, cloud or tag-to-person guess.
 
 UI118 remains explicitly gated. Test PASS means local evidence with stated
 scope, not global fidelity95%, release completeness or a medical guarantee.
+
+## Integración de los siete carriles (2026-10-31)
+
+Los módulos ya no son solo carpetas: Product valida con installer, usa
+Consumer → Bridge/ElderMonitor/baseline → MotorAlertas; ServiceCore llama
+el mismo Product y sus ticks; snapshot alimenta el panel HTTP loopback con
+roles de security. La config sim única incluye service + alerts. Captura
+valida metadatos/verdad y mantiene el protocolo para medidas futuras, no
+inventa hardware. El runner quick incluye todos estos bancos y Chrome.
+
+Esto cierra cableado local, no valida el producto en vivienda. Permanecen:
+1. Capturas sincronizadas reales con verdad independiente y permiso.
+2. Firmware/radio reales: edades/sigma/frame y protocolo entre anclas.
+3. MQTT auth/TLS y despliegue con cuotas/durabilidad: el piloto es loopback.
+4. Home Assistant real y aceptación visual de la UI #118, aún bloqueada.
+5. Contactos/canal/textos de alertas aprobados, hoy solo cola simbólica.
+6. Calibración y evaluación fuera de muestra; umbrales SUPUESTOS.
+
+La evidencia es MEDIDO en host/navegador/TCP local, SIMULADO para datos y
+alarmas, NO PROBADO para hardware, vivienda, HA real y aviso a personas.

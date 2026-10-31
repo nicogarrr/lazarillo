@@ -236,6 +236,7 @@ class MotorAlertas:
                                  else 'SIN_CSI'),
                'fall': alerta['fall'], 'evidencia_origen': alerta.get('label')}
         reg = self.canal.encolar(msg)
+        self._limitado(key,t)  # prune rate history even for urgent, never rate-limit it
         self._envios_clave.setdefault(key, []).append(t)
         self._envios_global.append(t)
         alerta['msgs'] += 1
