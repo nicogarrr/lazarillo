@@ -1,8 +1,10 @@
 import json,unittest
+from pathlib import Path
 from zones import Monitor,validate,zone_at,inside,finite
 class Tests(unittest.TestCase):
     def setUp(self):
-        with open('fixtures/home.json') as f:self.plan=json.load(f)
+        fixture = Path(__file__).resolve().parent / 'fixtures' / 'home.json'
+        with fixture.open(encoding='utf-8') as f:self.plan=json.load(f)
     def test_zone(self):self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'salon')
     def test_boundary(self):self.assertEqual(Monitor(self.plan).step(0,4,2)['zone'],'UNKNOWN')
     def test_outside(self):self.assertEqual(Monitor(self.plan).step(0,20,2)['zone'],'UNKNOWN')
@@ -43,6 +45,6 @@ class Tests(unittest.TestCase):
     def test_bad_limit(self):
         with self.assertRaises(ValueError):Monitor(self.plan,immobile_s=-1)
     def test_court(self):
-        with open('fixtures/court.json') as f:p=json.load(f)
+        with (Path(__file__).resolve().parent / 'fixtures' / 'court.json').open(encoding='utf-8') as f:p=json.load(f)
         self.assertTrue(Monitor(p).step(0,10,5)['sport_position_valid'])
 if __name__=='__main__':unittest.main()

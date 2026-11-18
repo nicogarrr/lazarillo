@@ -83,7 +83,7 @@ class Contrato(unittest.TestCase):
                            tags=[{"id": 1}, {"id": 1}])
 
     def test_fixture_ui_valido(self):
-        snap = json.loads(FIXTURE.read_text())
+        snap = json.loads(FIXTURE.read_text(encoding="utf-8"))
         rebuild = validate_snapshot(snap)
         self.assertEqual(snap["evidence"], "SIMULADO")
         self.assertEqual([t["health"] for t in rebuild["tags"]],

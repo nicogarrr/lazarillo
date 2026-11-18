@@ -13,7 +13,9 @@ IDENTIFIERS = RAIZ / "contracts" / "identifiers.py"
 
 
 def leer(name):
-    return (UI / name).read_text()
+    # UTF-8 explícito: el locale por defecto en Windows es cp1252 y rompe
+    # los acentos del HTML/JS (los checks de texto son sensibles a ellos).
+    return (UI / name).read_text(encoding="utf-8")
 
 
 def schemas_del_contrato():

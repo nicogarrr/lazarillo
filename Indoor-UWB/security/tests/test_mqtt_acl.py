@@ -46,7 +46,7 @@ class TestReglas(unittest.TestCase):
 
     def test_deny_explícita_gana_por_orden(self):
         rules = [
-            mqtt_acl.AclRule("p", "deny", "write", mqtt_acl.ALERTAS_TOPIC),
+            mqtt_acl.AclRule("p", "deny", "write", mqtt_acl.ALERTAS_TOPIC + "/#"),
             mqtt_acl.AclRule("p", "allow", "write", "lazarillo/#"),
         ]
         self.assertFalse(mqtt_acl.check(rules, "p", "write", "lazarillo/alertas/caida"))
@@ -97,9 +97,11 @@ class TestExportadores(unittest.TestCase):
 
     def test_ejemplos_comprometidos_coinciden_con_generador(self):
         sec = Path(__file__).resolve().parents[1]
-        conf_ej = (sec / "mosquitto" / "mosquitto.conf.example").read_text()
+        # Los ejemplos pueden estar en CRLF (checkout Windows); el generador
+        # emite LF. Normalizamos solo el final de línea, no el contenido.
+        conf_ej = (sec / "mosquitto" / "mosquitto.conf.example").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertTrue(conf_ej.endswith(mqtt_acl.mosquitto_conf_text()))
-        acl_ej = (sec / "mosquitto" / "acl_file.example").read_text()
+        acl_ej = (sec / "mosquitto" / "acl_file.example").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertTrue(acl_ej.endswith(mqtt_acl.acl_file_text(mqtt_acl.default_policy(tag_ids=[7]))))
 
 

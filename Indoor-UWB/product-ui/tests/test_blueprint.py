@@ -13,7 +13,7 @@ BP = Path(__file__).resolve().parent.parent / "ha" / "blueprint_lazarillo_zona_o
 class Blueprint(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = BP.read_text()
+        cls.text = BP.read_text(encoding="utf-8")
 
     def test_estructura_yaml(self):
         try:

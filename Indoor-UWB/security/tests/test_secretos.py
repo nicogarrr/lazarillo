@@ -29,6 +29,7 @@ class TestLoadSecret(unittest.TestCase):
         os.environ["LAZARILLO_MQTT_PASSWORD"] = "del-entorno-1"
         self.assertEqual(secretos.load_secret("mqtt_password", self.base), "del-entorno-1")
 
+    @unittest.skipIf(os.name == "nt", "chmod 0600 no es efectivo en Windows (la guarda se verifica en POSIX/CI)")
     def test_fichero_externo_ok(self):
         self._fichero("mqtt_password")
         self.assertEqual(secretos.load_secret("mqtt_password", self.base), "secreto-x-123")

@@ -32,7 +32,11 @@ def sums_text(paths, base):
     lines = []
     for p in sorted((Path(p) for p in paths)):
         rel = p.relative_to(base).as_posix()
-        if "/" not in rel and "\\" in str(p):
+        # `as_posix()` ya normaliza separadores. La ruta es ambigua solo si
+        # escapa de `base`, es absoluta o conserva un separador Windows: el
+        # check antiguo ("/" not in rel and "\\" in str(p)) rechazaba CUALQUIER
+        # ruta absoluta de Windows aunque estuviera correctamente acotada.
+        if "\\" in rel or rel.startswith("/") or rel.startswith(".."):
             raise ChecksumError(f"ruta ambigua: {p}")
         lines.append(f"{sha256_file(p)}  {rel}")
     return "\n".join(lines) + "\n"
