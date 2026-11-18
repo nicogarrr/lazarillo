@@ -7,9 +7,22 @@ UWB (sketch completo compilado contra los mocks del banco host, sin
 hardware) mas los ejemplos de los mensajes nuevos (CSI y fusion).
 
 - Documento del contrato: [CONTRATO_DATOS.md](CONTRATO_DATOS.md)
+- IDs canonicos y etiquetas de evidencia: [identifiers.py](identifiers.py)
 - Schemas: [schemas/](schemas/)
 - Ejemplos validos e invalidos: [examples/](examples/)
 - Pruebas: [tests/](tests/)
+
+## Identificadores canonicos
+
+`identifiers.py` es la UNICA fuente de verdad de los IDs de esquema
+(`SCHEMA_PRODUCT`, `SCHEMA_SERVICE`, `SCHEMA_SNAPSHOT`,
+`SCHEMA_CSI_OBSERVATION`, `SCHEMA_UWB_STATUS`, `SCHEMA_UWB_WS`,
+`SCHEMA_FUSION_ALERT`) y de las etiquetas de evidencia
+(`SIMULADO` / `MEDIDO` / `MIXTO` y sus variantes cualificadas). Los modulos
+de installer/product/service IMPORTAN esas constantes; no escriben el literal
+por su cuenta. `validate_schema_id(value, kind)` permite comprobar un `schema`
+de una config contra su constante sin duplicar el texto. Es un modulo hoja:
+no importa nada de `mqtt/` (otro carril).
 
 ## Ejecutar las pruebas
 

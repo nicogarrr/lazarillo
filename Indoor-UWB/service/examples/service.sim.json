@@ -1,7 +1,12 @@
 {
   "schema": "lazarillo/service/1",
   "mqtt": {
-    "mode": "sim"
+    "mode": "sim",
+    "reconnect": {
+      "initial_s": 0.2,
+      "max_s": 5.0
+    },
+    "keepalive_s": 30
   },
   "udp": {
     "enabled": true,
@@ -14,13 +19,8 @@
   },
   "timers": {
     "tick_ms": 100,
-    "no_data_s": 900,
+    "no_data_s": 10,
     "csi_expiry_ms": null
-  },
-  "reconnect": {
-    "initial_s": 0.2,
-    "max_s": 5.0,
-    "keepalive_s": 30
   },
   "history": {
     "max_results": 10000,

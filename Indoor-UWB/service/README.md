@@ -25,8 +25,10 @@ adaptadores:  MQTT sim (SimBroker) | MQTT TCP loopback (mqtt_client.py) | UDP lo
   loopback, QoS0, sin auth/TLS: eso es la brecha 3), `udp` (bind loopback),
   `transport.capacity` + `drop_policy: oldest`, `timers.tick_ms /
   no_data_s / csi_expiry_ms` (null = `max_age_ms` del config de producto),
-  `reconnect.initial_s/max_s`, `keepalive_s`, `history.max_results /
-  max_events`. Todo lo no loopback se rechaza en validacion con la guarda
+  `mqtt.reconnect.initial_s/max_s` y `mqtt.keepalive_s` (**dentro de
+  `mqtt`**, que es donde los lee `validate_service_config`; en modo `sim`
+  no se usan pero la forma del config debe ser la misma),
+  `history.max_results / max_events`. Todo lo no loopback se rechaza con la guarda
   COMPARTIDA `security.require_loopback` (Indoor-UWB/security, #175).
 - **Registro de sesion** (`--record`, JSONL): una linea por item procesado:
   `{"kind":"mqtt","received_s","frame_id","topic","payload"|"payload_b64","retained"}`,
@@ -67,6 +69,17 @@ El nucleo recibe ticks aunque no llegue nada:
 - El nucleo **no toca `ElderMonitor`**: quietud/inmovilidad solo avanza con
   muestras reales, exactamente como en el replay (asi la paridad no se rompe
   y la pausa-por-hueco documentada en eldercare se conserva).
+
+**Por que `no_data_s: 10` en el ejemplo:** `examples/service.sim.json`
+declara `timers.no_data_s: 10` a proposito para coincidir con la configuracion
+de servicio embebida en `product/config.sim.json`
+(`service.timers.no_data_s = 10`), que es la que consume `lazarillo.py --serve`.
+Antes el ejemplo tenia 900 y existian dos copias divergentes de
+`lazarillo/service/1`: el demo en vivo avisaba `TAG_NO_DATA` a los 15 min
+mientras la config embebida lo hacia a los 10 s. Alinearlas evita que un mismo
+contrato tenga dos significados. El valor 10 es SUPUESTO de demo (no calibrado
+en hardware); el default del validador permanece en 900 s para configs que
+omitan el campo, por compatibilidad con el comportamiento historico.
 
 ## Reboot / seq / freshness por tag
 
