@@ -23,9 +23,9 @@ y 0.187 LM sin bias). Detalle en evidence/medicion.json.
 import argparse
 import json
 import math
-import os
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -37,6 +37,19 @@ except ImportError:
 
 X = symbol_shorthand.X if gtsam else None
 A = symbol_shorthand.A if gtsam else None
+
+# Raiz del repo derivada de __file__, NO del cwd: el benchmark debe correr
+# igual lanzado desde Indoor-UWB/, desde tests/ o desde un directorio temporal.
+ROOT_DIR = Path(__file__).resolve().parents[2]   # Indoor-UWB/
+SIM_PATH = ROOT_DIR / "tests" / "sim"
+
+
+def _require_sim():
+    """Guarda clara: sin el banco de simulacion no hay benchmark reproducible."""
+    if not SIM_PATH.is_dir():
+        sys.exit("FAIL: no existe %s (checkout incompleto?)" % SIM_PATH)
+    if str(SIM_PATH) not in sys.path:
+        sys.path.insert(0, str(SIM_PATH))
 
 
 def _require():
@@ -122,8 +135,7 @@ def autocal(D, M, P0, sigma=0.06, huber_k=1.345):
 def _benchmark(sketch, n, seed):
     """Comparativa con los estimadores del repo sobre el escenario
     moving_nlos (mismas semillas y metricas que evaluate_alternatives)."""
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__),
-                                    "..", "..", "tests", "sim"))
+    _require_sim()
     import evaluate_alternatives as ea
     from dw3000_sim import load_anchors
     anchors = load_anchors(sketch)

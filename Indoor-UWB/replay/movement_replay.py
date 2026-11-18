@@ -21,6 +21,12 @@ import warnings
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clean_rows import drop_unmeasured_rows, gap_report, kalman_filter_series, lerp_between
 
+# Directorio del plan de zonas v1 (mqtt/zones_plan.py, modulo de otro agente).
+# Se deriva de la ubicacion real de este archivo, nunca del directorio de
+# trabajo, para que el replay funcione igual lanzado desde repo/, tests/ o /tmp.
+MQTT_ZONES_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mqtt")
+
 class KalmanPositionFilter:
     """
     Implementation of the Kalman Filter for UWB indoor systems.
@@ -812,8 +818,24 @@ class UWBHexagonReplaySystem:
         # Connect keyboard events
         self.fig.canvas.mpl_connect('key_press_event', self.on_key_press)
         
-    def get_player_zone(self, x, y):
-        """Determine the current player zone in the indoor area"""
+    def get_player_zone(self, x, y, plan=None):
+        """Determine the current player zone in the indoor area.
+
+        ``plan`` es OPCIONAL: si se pasa un plan v1 (mqtt/zones_plan.py) se
+        delega en ``zone_at`` y se devuelve el id de la zona (o None si el
+        punto cae fuera / en un borde). Sin plan se conserva EXACTAMENTE el
+        comportamiento historico de zonas rectangulares
+        NORTH/SOUTH/EAST/WEST/CENTER: ningun golden ni resultado numerico
+        depende del nuevo camino.
+        """
+        if plan is not None:
+            # Import robusto: anadir el directorio mqtt/ derivado de __file__
+            # (una sola vez) y usar la funcion canonica del plan de zonas.
+            if MQTT_ZONES_DIR not in sys.path:
+                sys.path.insert(0, MQTT_ZONES_DIR)
+            from zones_plan import zone_at
+            return zone_at(plan, x, y)
+
         # === ZONES FOR INDOOR AREA ===
         # Verify if it is within the valid area
         # Room 10.60 x 6.35 (+1 m de margen). Antes: x<=7.0 e y<=8.5 -

@@ -4,8 +4,25 @@
 instalado (dependencia opcional; la rueda PyPI 4.2 exige numpy<2).
 
 Etiquetas: [simulado] rangos del simulador; [medido host] lo que corre."""
-import os
 import sys
+from pathlib import Path
+
+# Rutas derivadas de __file__ (resuelto): el test corre desde cualquier cwd,
+# no solo desde Indoor-UWB/. Las rutas se comprueban ANTES de los imports
+# opcionales para que un checkout incompleto falle con mensaje claro.
+ROOT_DIR = Path(__file__).resolve().parents[2]        # Indoor-UWB/
+HERE_PATH = ROOT_DIR / "modules" / "fusion_gtsam"
+SIM_PATH = ROOT_DIR / "tests" / "sim"
+SKETCH_PATH = ROOT_DIR / "firmware" / "tag" / "uwb_tag" / "uwb_tag.ino"
+
+for _path, _what in ((HERE_PATH, "modulo fusion_gtsam"),
+                     (SIM_PATH, "banco tests/sim"),
+                     (SKETCH_PATH, "sketch uwb_tag.ino")):
+    if not _path.exists():
+        sys.exit("FAIL: falta %s: %s (checkout incompleto?)" % (_what, _path))
+
+sys.path.insert(0, str(HERE_PATH))
+sys.path.insert(0, str(SIM_PATH))
 
 try:
     import numpy as np
@@ -14,16 +31,12 @@ except ImportError:
     print("SKIP: gtsam o numpy no instalados (dependencia opcional)")
     sys.exit(0)
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "..", "..", "tests", "sim"))
-
 import gtsam_smooth as gs
 import anchor_autocal as ac
 import evaluate_alternatives as ea
 from dw3000_sim import load_anchors
 
-SKETCH = os.path.join(HERE, "..", "..", "firmware", "tag", "uwb_tag", "uwb_tag.ino")
+SKETCH = str(SKETCH_PATH)
 
 
 def main():
