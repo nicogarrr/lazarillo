@@ -2,34 +2,50 @@
 No network by default, no alarms, no cloud, no credentials or clinical inference.
 CSI firmware is UDP ADR-018, NOT native MQTT. Its local optional UDP adapter is below.
 """
-import argparse,json,math,re,subprocess,sys,time,struct,threading,socket
+import argparse,json,math,re,subprocess,sys,time,threading,socket
 from pathlib import Path
+
+# Unica definicion de formato wire y de tópicos: nada de literales duplicados.
+from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, unpack_edge_vitals)
+_MQTT = Path(__file__).resolve().parents[2] / "mqtt"
+if str(_MQTT) not in sys.path:
+    sys.path.insert(0, str(_MQTT))
+from lazarillo_topics import (  # noqa: E402
+    ALERTAS_TOPIC, CSI_ACTIVITY_FILTER, csi_activity_topic,
+    parse_csi_activity_topic)
+
 class Consumer:
     def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000):
         self.anchors=anchors; self.solver=solver; self.zone_nodes=zone_nodes
         self.max_age_ms=max_age_ms; self.last={}; self.csi={};self.observations={}
     def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None):
-        # Actual packed LE edge_vitals_pkt_t,32bytes. No invented device boot ID.
-        if len(packet)!=32:raise ValueError('UDP length')
-        magic,node,flags,br,hr,rssi,count,res,motion,presence,ts,res2=struct.unpack('<IBBH IbB2sffII',packet)
-        node=str(node)
-        if magic!=0xC5110002 or allowed_sources.get(node)!=source_ip or node not in self.zone_nodes:raise ValueError('UDP source/magic')
-        if flags & ~7 or not math.isfinite(motion) or not math.isfinite(presence):raise ValueError('UDP values')
+        # Actual packed LE edge_vitals_pkt_t, 32 bytes. No invented device boot ID.
+        # Formato y validaciones de cable viven en csi_wire.py (unica copia).
+        v=unpack_edge_vitals(packet)
+        node=v.node
+        if allowed_sources.get(node)!=source_ip or node not in self.zone_nodes:raise ValueError('UDP source/magic')
         key=('udp',node)
         # No wire boot ID: reset/reorder/wrap is ambiguous. Fail closed until
         # operator restarts session, not fabricate association or reset epoch.
-        if ts<=self.last.get(key,-1):raise ValueError('UDP clock/reorder; operator must re-establish session')
-        self.last[key]=ts
+        if v.ts_ms<=self.last.get(key,-1):raise ValueError('UDP clock/reorder; operator must re-establish session')
+        self.last[key]=v.ts_ms
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
-        self.csi[node]=(now,bool(flags&1))
-        self.observations[node]={'schema':'lazarillo/csi/observation/1','node_id':int(node),'room_id':self.zone_nodes[node],'ts_ms':ts,'presence':bool(flags&1),'presence_confirmed':None,'fall':bool(flags&2),'motion':bool(flags&4),'breathing_bpm':br/100 if br else None,'heartrate_bpm':hr/10000 if hr else None,'rssi_dbm':rssi,'n_persons':count,'presence_score':presence,'motion_energy':motion,'evidence_path':'unknown'}
+        self.csi[node]=(now,bool(v.flags&1))
+        self.observations[node]={'schema':'lazarillo/csi/observation/1','node_id':int(node),'room_id':self.zone_nodes[node],'ts_ms':v.ts_ms,'presence':bool(v.flags&1),'presence_confirmed':None,'fall':bool(v.flags&2),'motion':bool(v.flags&4),'breathing_bpm':v.br/BREATHING_SCALE if v.br else None,'heartrate_bpm':v.hr/HEARTRATE_SCALE if v.hr else None,'rssi_dbm':v.rssi,'n_persons':v.count,'presence_score':v.presence,'motion_energy':v.motion,'evidence_path':'unknown'}
+    def get_csi_observations(self):
+        """Copia de las observaciones canonicas construidas desde el cable UDP.
+
+        Es evidencia advisory con ``evidence_path`` explicito: NO se usa para
+        inferir persona, confirmar presencia ni decidir alarmas.
+        """
+        return dict(self.observations)
     def ingest(self,topic,payload,received_ms=None):
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
         d=json.loads(payload) if isinstance(payload,(str,bytes)) else payload
         if not isinstance(d,dict):raise ValueError('object required')
-        m=re.fullmatch(r'lazarillo/csi/([A-Za-z0-9_-]+)/activity',topic)
-        if m:
-            node=m[1]
+        nodo_csi=parse_csi_activity_topic(topic)
+        if nodo_csi is not None:
+            node=str(nodo_csi)
             if node not in self.zone_nodes or type(d.get('active')) is not bool:raise ValueError('unknown node or activity')
             seq=d.get('seq');boot=d.get('boot_id')
             if type(seq)is not int or seq<0 or type(boot)is not int or boot<0:raise ValueError('CSI identity')
@@ -88,7 +104,7 @@ def main():
         def connected(client,userdata,flags,reason,properties):
             if reason==0:
                 client.subscribe('uwb/tag/+/status')
-                client.subscribe('lazarillo/csi/+/activity')
+                client.subscribe(CSI_ACTIVITY_FILTER)
         client.on_connect=connected
         def message(cl,ud,m):
             if m.retain:print('REJECTED retained message (capture age unknown)',file=sys.stderr);return

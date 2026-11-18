@@ -14,14 +14,16 @@ Modelo:
   no prometer una semántica que Mosquitto no cumple.
 - Un tag solo puede publicar en SUS tópicos; ni siquiera lee los de otros.
 - La CSI queda fuera de la autoridad de alarmas también en ACL: ningún
-  principal CSI recibe permiso sobre ``lazarillo/alertas/#``.
+  principal CSI recibe permiso sobre ``ALERTAS_TOPIC`` (filtro canónico,
+  definido en mqtt/lazarillo_topics.py; aquí no se copia el literal).
 """
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mqtt"))
-from lazarillo_topics import topic_match, valid_filter, valid_publish_topic  # noqa: E402
+from lazarillo_topics import (  # noqa: E402
+    ALERTAS_TOPIC, topic_match, valid_filter, valid_publish_topic)
 
 OPS = ("read", "write", "readwrite")
 EFFECTS = ("allow", "deny")

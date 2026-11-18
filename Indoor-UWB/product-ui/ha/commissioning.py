@@ -2,8 +2,8 @@
 """Comisionado de Home Assistant para Lazarillo (brecha 5 de docs/PRODUCTO_ESTADO.md).
 
 Lo que hace:
-1. Valida una configuración de producto (mismo esquema ``lazarillo/product/1``
-   que config.sim.json) ANTES de anunciar nada: esquema, unidades, frame,
+1. Valida una configuración de producto (mismo esquema ``SCHEMA_PRODUCT`` de
+   contracts/identifiers.py que config.sim.json) ANTES de anunciar nada: esquema, unidades, frame,
    etiqueta de evidencia, plano/zonas (validador compartido zones_plan de
    Indoor-UWB/mqtt, no una copia) y anclas finitas. Config inválida ->
    se rechaza; el comisionado nunca anuncia entidades desde datos sin validar.
@@ -27,16 +27,19 @@ import sys
 from pathlib import Path
 
 _MQTT = Path(__file__).resolve().parents[2] / "mqtt"
-if str(_MQTT) not in sys.path:
-    sys.path.insert(0, str(_MQTT))
+_CONTRACTS = Path(__file__).resolve().parents[3] / "contracts"
+for _ruta in (_MQTT, _CONTRACTS):
+    if str(_ruta) not in sys.path:
+        sys.path.insert(0, str(_ruta))
 
 from lazarillo_topics import (  # noqa: E402
     BRIDGE_AVAILABILITY, ONLINE, valid_publish_topic, topic_match)
 from zones_plan import validate_plan, is_finite  # noqa: E402
 from ha_discovery import plan_discovery, dumps  # noqa: E402
+from identifiers import SCHEMA_PRODUCT  # noqa: E402, contrato unico de schemas
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
-SCHEMA = "lazarillo/product/1"
+SCHEMA = SCHEMA_PRODUCT
 EVIDENCE_LABELS = ("SIMULADO", "MEDIDO", "SIMULATED_CONFIGURATION_NOT_INSTALLATION")
 
 
