@@ -1,8 +1,9 @@
-"""Plan de zonas de Lazarillo: carga, validación y localización de un punto.
+"""Plan de zonas de Lazarillo: ÚNICA implementación geométrica del repo.
 
-SIMULADO. Formato compatible con el plan compartido de
-Indoor-UWB/tools/scan-room/zones.py (version 1, metros, polígonos simples),
-ampliado con campos OPCIONALES que ese validador ignora y aquí tienen sentido:
+SIMULADO. Aquí viven `validate_plan`, `_inside` y `zone_at`; los demás módulos
+(tools/scan-room/zones.py, eldercare/rules.py, mqtt/bridge.py) importan de aquí
+en vez de reimplementar point-in-polygon. Formato v1 (metros, polígonos
+simples), ampliado con campos OPCIONALES:
 
 - ``name``         nombre legible (HA lo muestra); por defecto el id.
 - ``kind``         "room" | "furniture" | "track" | "other" (informativo).
@@ -18,12 +19,29 @@ ampliado con campos OPCIONALES que ese validador ignora y aquí tienen sentido:
 
 Sin inferencia automática de zonas: los polígonos los define/registra el
 usuario (a mano o desde un escaneo registrado, ver tools/scan-room).
+
+POLÍTICAS DE DESEMPATE (`zone_at(..., policy=...)`)
+---------------------------------------------------
+- ``"priority"`` (por defecto): entre varias zonas que contienen el punto
+  gana la de mayor ``priority`` (0 si falta). Empate a la máxima -> None.
+  La usa el puente MQTT y Home Assistant: permite cama (priority 1) dentro
+  de dormitorio (priority 0).
+- ``"unique"`` (modo estricto del escáner/eldercare): exige UNA ÚNICA
+  candidata e IGNORA ``priority``; dos polígonos solapados -> None aunque
+  uno tenga más prioridad. Conserva la semántica histórica de
+  tools/scan-room/zones.py, donde un dintel/solape es UNKNOWN.
+
+En ambas políticas el borde está excluido y la tangencia/colinealidad NO
+cuenta como cruce (frontera compartida = UNKNOWN). Un id de zona no es un
+hecho: el mismo id con polígonos distintos en dos planos es una decisión
+de configuración del llamador, no de esta geometría.
 """
 import math
 import re
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # el id va en tópicos MQTT y unique_ids de HA
 _KINDS = ("room", "furniture", "track", "other")
+POLICIES = ("priority", "unique")
 
 
 def is_finite(v):
@@ -113,21 +131,36 @@ def _inside(p, poly):
     return hit
 
 
-def zone_at(plan, x, y, z=None):
-    """Id de la zona que contiene (x, y), o None (fuera, borde o empate).
-
-    Con varias candidatas gana la de mayor ``priority``; empate a la máxima
-    -> None (UNKNOWN), igual que el solape sin prioridades de scan-room.
-    La franja z solo filtra cuando ``z`` es finita.
-    """
+def _candidates(plan, x, y, z=None):
+    """Zonas (no solo ids) que contienen el punto, borde excluido."""
     if not (is_finite(x) and is_finite(y)):
-        return None
-    best, best_pri = [], None
+        return []
+    hits = []
     for zn in plan["zones"]:
         if not _inside((x, y), zn["polygon"]):
             continue
         if is_finite(z) and zn.get("z_min") is not None and not (zn["z_min"] <= z <= zn["z_max"]):
             continue
+        hits.append(zn)
+    return hits
+
+
+def zone_at(plan, x, y, z=None, policy="priority"):
+    """Id de la zona que contiene (x, y), o None (fuera/borde/desempate).
+
+    ``policy='priority'`` (por defecto): gana la mayor ``priority``; empate
+    a la máxima -> None. ``policy='unique'``: exige una sola candidata e
+    ignora ``priority``; dos solapadas -> None aunque difieran en prioridad.
+    Ver el docstring del módulo. La franja z solo filtra si ``z`` es finita.
+    """
+    if policy not in POLICIES:
+        raise ValueError(f"policy debe ser una de {POLICIES}, recibido {policy!r}")
+    hits = _candidates(plan, x, y, z)
+    if policy == "unique":
+        # Modo estricto del escáner/eldercare: ni mira priority.
+        return hits[0]["id"] if len(hits) == 1 else None
+    best, best_pri = [], None
+    for zn in hits:
         pri = zn.get("priority", 0)
         if best_pri is None or pri > best_pri:
             best, best_pri = [zn["id"]], pri

@@ -1,5 +1,5 @@
 import json,unittest
-from zones import Monitor,validate
+from zones import Monitor,validate,zone_at,inside,finite
 class Tests(unittest.TestCase):
     def setUp(self):
         with open('fixtures/home.json') as f:self.plan=json.load(f)
@@ -21,6 +21,18 @@ class Tests(unittest.TestCase):
     def test_overlap_unknown(self):
         self.plan['zones'].append({'id':'overlap','polygon':[[1,1],[3,1],[3,3],[1,3]]})
         self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'UNKNOWN')
+
+    def test_adaptador_geometria_unica(self):
+        # zones.py ya no duplica point-in-polygon: re-exporta de zones_plan.
+        self.plan['zones'].append({'id':'cama','priority':1,
+                                   'polygon':[[1,1],[3,1],[3,3],[1,3]]})
+        validate(self.plan)
+        self.assertTrue(inside((2,2),self.plan['zones'][-1]['polygon']))
+        self.assertTrue(finite(2.5))
+        # Monitor sigue siendo estricto (unique): ignora priority.
+        self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'UNKNOWN')
+        self.assertEqual(zone_at(self.plan,2,2,policy='unique'),None)
+        self.assertEqual(zone_at(self.plan,2,2,policy='priority'),'cama')
     def test_clock_reject(self):
         m=Monitor(self.plan);m.step(1,2,2)
         with self.assertRaises(ValueError):m.step(1,2,2)

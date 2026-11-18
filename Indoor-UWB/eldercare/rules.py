@@ -27,41 +27,28 @@ Reglas duras heredadas de lo medido en el repo:
   TAG_NO_PUESTO_SOSPECHA. La supresion es opt-in y esta etiquetada como
   experimental en README.md y docs/ELDERCARE_REGLAS.md.
 
-Plano: formato v1 compartido con tools/scan-room/zones.py, importado por
-ruta (el directorio tiene guion y no es importable de forma normal). Si
-ese archivo se mueve, los tests de este modulo fallan en voz alta.
+Plano: formato v1 cuya UNICA geometria vive en mqtt/zones_plan.py. Se importa
+de forma normal (mqtt es directorio valido; tools/scan-room tiene guion y ya
+no se carga por importlib). La zona se resuelve con policy='unique', igual
+que el escanero: un marco/solape es UNKNOWN, no 'persona ausente'.
 """
 from __future__ import annotations
-import importlib.util
 import math
+import sys
 from pathlib import Path
+
+# Mismo patron que otros modulos del repo: mqtt al path sin depender del cwd.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'mqtt'))
+
+from zones_plan import validate_plan, zone_at as _zone_at, is_finite as _finite  # noqa: E402
+from lazarillo_topics import UNKNOWN_ZONE  # noqa: E402  ('UNKNOWN', centinela comun)
 
 LABEL = 'SIMULADO; NO es monitorizacion medica ni deteccion de caidas'
 
-UNKNOWN_ZONE = '_unknown'   # fixes validos fuera de toda zona (marcos, huecos)
 DEFAULT_RULE = '_default'
 
 OK, WATCH, ALERT = 'OK', 'VIGILANCIA', 'AVISO'
 NO_DATOS, TAG_NO_PUESTO = 'NO_DATOS', 'TAG_NO_PUESTO'
-
-
-def _load_zones():
-    p = Path(__file__).resolve().parent.parent / 'tools' / 'scan-room' / 'zones.py'
-    if not p.is_file():
-        raise ImportError('plano v1 no encontrado en %s' % p)
-    spec = importlib.util.spec_from_file_location('scan_room_zones', p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_z = _load_zones()
-validate_plan = _z.validate
-_point_in_zone = _z.inside
-
-
-def _finite(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 # [supuesto] hipotesis de partida, a calibrar por vivienda y persona; sin
@@ -79,7 +66,7 @@ DEFAULT_RULES = {
                    'night_watch_s': 2700, 'night_alert_s': 5400},
     'cocina':     {'watch_s': 3600, 'alert_s': 7200,
                    'night_watch_s': 1800, 'night_alert_s': 3600},
-    UNKNOWN_ZONE: {'watch_s': 1200, 'alert_s': 2700},
+    UNKNOWN_ZONE: {'watch_s': 1200, 'alert_s': 2700},  # 'UNKNOWN' (antes '_unknown')
     DEFAULT_RULE: {'watch_s': 5400, 'alert_s': 10800,
                    'night_watch_s': 2700, 'night_alert_s': 5400},
 }
@@ -163,8 +150,9 @@ class ElderMonitor:
         return False
 
     def _raw_zone(self, x, y):
-        hits = [z['id'] for z in self.plan['zones'] if _point_in_zone((x, y), z['polygon'])]
-        return hits[0] if len(hits) == 1 else None  # borde/solape = UNKNOWN
+        # Geometria unica; politica estricta (historica del escanero), sin
+        # prioridades: borde/solape = None -> UNKNOWN, nunca 'ausente'.
+        return _zone_at(self.plan, x, y, policy='unique')
 
     def _track_zone(self, t, raw):
         if raw is None:

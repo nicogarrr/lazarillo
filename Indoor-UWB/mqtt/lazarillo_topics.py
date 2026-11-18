@@ -7,7 +7,13 @@ Procedencia de cada familia:
   [diseño; probado únicamente contra el broker simulado, sim_broker.py].
 - ``homeassistant/...``: auto-discovery de Home Assistant
   [leído: doc MQTT discovery de HA y Indoor-UWB/modules/csi/docs/integrations/home-assistant.md].
+- ``lazarillo/csi/<node>/activity``: hint de actividad CSI por nodo
+  [leído: modules/fusion/consumer.py]. Solo construye/parsea: CSI NUNCA
+  suprime alarmas.
+- ``lazarillo/alertas``: canal de alertas a personas (expuesto para otros
+  carriles; este módulo no publica ni decide alertas).
 """
+import re
 
 # ---------- Existentes: los publica el firmware del tag ----------
 def fw_status_topic(tag):
@@ -41,6 +47,25 @@ def zone_occupied_topic(zone):
 def zone_occupancy_topic(zone):
     """JSON {"count": n, "tags": [...]}; retained."""
     return f"lazarillo/zone/{zone}/occupancy"
+
+# ---------- CSI / alertas: builders para otros carriles (sin publicar) ----------
+CSI_ACTIVITY_FILTER = "lazarillo/csi/+/activity"
+ALERTAS_TOPIC = "lazarillo/alertas"
+_CSI_NODE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+def csi_activity_topic(node):
+    """'lazarillo/csi/<node>/activity'; el mismo formato que consume fusion."""
+    node = str(node)
+    if not _CSI_NODE_RE.match(node):
+        raise ValueError(f"node CSI inválido: {node!r}")
+    return f"lazarillo/csi/{node}/activity"
+
+def parse_csi_activity_topic(topic):
+    """'lazarillo/csi/salon/activity' -> 'salon'; cualquier otra cosa -> None."""
+    if not isinstance(topic, str):
+        return None
+    m = re.fullmatch(r"lazarillo/csi/([A-Za-z0-9_-]{1,64})/activity", topic)
+    return m.group(1) if m else None
 
 def parse_fw_status_topic(topic):
     """'uwb/tag/7/status' -> 7; cualquier otra cosa -> None."""

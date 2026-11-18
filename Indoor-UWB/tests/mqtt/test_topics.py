@@ -4,8 +4,9 @@ import unittest
 import _path  # noqa: F401
 from lazarillo_topics import (fw_status_topic, fw_diag_topic, parse_fw_status_topic,
     tag_state_topic, tag_zone_topic, zone_occupied_topic, zone_occupancy_topic,
+    csi_activity_topic, parse_csi_activity_topic,
     discovery_topic, valid_publish_topic, valid_filter, topic_match,
-    BRIDGE_AVAILABILITY, FW_STATUS_FILTER)
+    BRIDGE_AVAILABILITY, FW_STATUS_FILTER, CSI_ACTIVITY_FILTER, ALERTAS_TOPIC)
 
 
 class Builders(unittest.TestCase):
@@ -18,6 +19,20 @@ class Builders(unittest.TestCase):
         self.assertEqual(tag_zone_topic(1), "lazarillo/tag/1/zone")
         self.assertEqual(zone_occupied_topic("salon"), "lazarillo/zone/salon/occupied")
         self.assertEqual(zone_occupancy_topic("salon"), "lazarillo/zone/salon/occupancy")
+
+    def test_csi_y_alertas(self):
+        self.assertEqual(CSI_ACTIVITY_FILTER, "lazarillo/csi/+/activity")
+        self.assertEqual(ALERTAS_TOPIC, "lazarillo/alertas")
+        self.assertEqual(csi_activity_topic("salon"), "lazarillo/csi/salon/activity")
+        self.assertEqual(csi_activity_topic(7), "lazarillo/csi/7/activity")
+        self.assertEqual(parse_csi_activity_topic("lazarillo/csi/salon/activity"), "salon")
+        for bad in ("lazarillo/csi/salon/state", "uwb/tag/7/status", "",
+                    "lazarillo/csi//activity", None, 5):
+            self.assertIsNone(parse_csi_activity_topic(bad), bad)
+        with self.assertRaises(ValueError):
+            csi_activity_topic("con/barra")
+        self.assertTrue(topic_match(CSI_ACTIVITY_FILTER,
+                                    csi_activity_topic("salon")))
 
     def test_discovery_topic(self):
         self.assertEqual(discovery_topic("sensor", "lazarillo_tag1", "zone"),
