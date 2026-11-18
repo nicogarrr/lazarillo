@@ -43,8 +43,10 @@ estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
    reinicia) y si supera `no_data_s` se emite `no_datos` (aviso de
    dispositivo/datos), distinto de VIGILANCIA/AVISO.
 3. **UNKNOWN con fix válido cuenta**: quieta en un marco de puerta (borde =
-   UNKNOWN en el plano) se evalúa con el perfil `_unknown`
-   (20/45 min por defecto), no se ignora.
+   UNKNOWN en el plano) se evalúa con el perfil `UNKNOWN` (centinela común
+   de `mqtt/lazarillo_topics.py`, antes `_unknown`), 20/45 min por defecto;
+   no se ignora y nunca significa "persona ausente". La geometría es la de
+   `mqtt/zones_plan.py` en modo `unique` (sin prioridades).
 4. Un tag = una persona. Multi-persona con un tag no se distingue.
 
 ## Umbrales por defecto [supuesto, calibrar por vivienda]
@@ -56,7 +58,7 @@ estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
 | dormitorio | 2 h / 3 h | sin aviso (dormir) |
 | salón (y defecto) | 90 min / 3 h | 45 / 90 min |
 | cocina | 60 min / 2 h | 30 / 60 min |
-| `_unknown` | 20 / 45 min | 20 / 45 min |
+| `UNKNOWN` | 20 / 45 min | 20 / 45 min |
 
 La ventana VIGILANCIA→AVISO es la confirmación anti falsos positivos.
 `cooldown_watch_s` (por defecto 0 = desactivado) suprime solo la re-entrada

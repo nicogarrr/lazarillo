@@ -75,6 +75,23 @@ class TestConfig(unittest.TestCase):
         for e in m.events:
             self.assertIn('SIMULADO', e['label'])
 
+    def test_centinela_unknown_comun(self):
+        self.assertEqual(rules.UNKNOWN_ZONE, 'UNKNOWN')
+        self.assertIn('UNKNOWN', rules.DEFAULT_RULES)
+        self.assertNotIn('_unknown', rules.DEFAULT_RULES)
+
+    def test_prioridad_no_rompe_unico(self):
+        # La geometría es la de mqtt/zones_plan.py en modo 'unique': un
+        # solape con priority NO desempata; sigue siendo UNKNOWN.
+        plan = {'version': 1, 'units': 'm', 'zones': [
+            dict(z) for z in PLAN['zones']]}
+        plan['zones'].append({'id': 'cama', 'priority': 5,
+                             'polygon': [[1, 1], [4, 1], [4, 3], [1, 3]]})
+        m = rules.ElderMonitor(plan, zone_confirm_s=10)
+        r = m.step(0, *SALON)
+        self.assertEqual(r['zone'], 'UNKNOWN')
+        self.assertEqual(r['rule_zone'], rules.UNKNOWN_ZONE)
+
 
 class TestSinFalsosPositivos(unittest.TestCase):
     def test_dia_normal_sin_avisos(self):
