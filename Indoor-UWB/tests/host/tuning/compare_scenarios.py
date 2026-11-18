@@ -44,11 +44,28 @@ Uso:
       [--out results/tuning_compare.json]
 """
 import argparse, json, math, os, subprocess, sys
+from pathlib import Path
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SIM = os.path.normpath(os.path.join(HERE, "..", "..", "sim"))
+# Todas las rutas salen de __file__ resuelto, nunca del directorio de trabajo.
+# Antes se usaba os.path.join(HERE, "..", ...) que, con __file__ relativo,
+# dependia del cwd. Guardas explicitas: un checkout incompleto falla en voz alta.
+HERE_PATH = Path(__file__).resolve().parent        # tests/host/tuning
+ROOT_DIR = HERE_PATH.parents[2]                    # Indoor-UWB/
+SIM_PATH = ROOT_DIR / "tests" / "sim"
+LKALMAN_HDR_PATH = ROOT_DIR / "LazarilloKalman" / "src"
+GTSAM_MOD_PATH = ROOT_DIR / "modules" / "fusion_gtsam"
+
+
+def _require_path(path, what):
+    if not Path(path).exists():
+        raise RuntimeError("%s no encontrado: %s (checkout incompleto?)" % (what, path))
+    return str(path)
+
+
+HERE = str(HERE_PATH)
+SIM = _require_path(SIM_PATH, "banco tests/sim")
 sys.path.insert(0, SIM)
 
 import scenario_bench as sb                       # noqa: E402
@@ -60,10 +77,10 @@ DEFAULT_PARAMS = dict(q_pos=0.02, q_vel=2.0, r_meas=0.15 ** 2)
 GRID = dict(q_pos=[0.005, 0.02, 0.08],
             q_vel=[0.5, 2.0, 8.0],
             r_meas=[0.05 ** 2, 0.15 ** 2, 0.30 ** 2])
-LKALMAN_HDR = os.path.normpath(os.path.join(HERE, "..", "..", "..", "LazarilloKalman", "src"))
-LKALMAN_SRC = os.path.join(HERE, "lkalman_runner.cpp")
-GTSAM_HELPER = os.path.join(HERE, "gtsam_offline.py")
-GTSAM_MOD = os.path.normpath(os.path.join(HERE, "..", "..", "..", "modules", "fusion_gtsam"))
+LKALMAN_HDR = _require_path(LKALMAN_HDR_PATH, "LazarilloKalman/src")
+LKALMAN_SRC = _require_path(HERE_PATH / "lkalman_runner.cpp", "lkalman_runner.cpp")
+GTSAM_HELPER = _require_path(HERE_PATH / "gtsam_offline.py", "gtsam_offline.py")
+GTSAM_MOD = _require_path(GTSAM_MOD_PATH, "modules/fusion_gtsam")
 
 
 def parse_cycles(lines):

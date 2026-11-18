@@ -110,7 +110,9 @@ def prep(scen, warmup=10000):
 
 
 
-# Minimos de fixes por escenario [medido SIM, main f4026fc, 12 volcados]:
+# Minimos de fixes por escenario [medido SIM, head de main en el momento de la
+# medicion (no un hash fijo; `git rev-parse HEAD` da el HEAD de tu checkout),
+# 12 volcados]:
 # S1 302, S2 1206, S3 1209, S6 755; umbrales = mitad del minimo medido.
 # Un volcado truncado a corte de linea dejaba >=50 fixes y colaba con el
 # guard global anterior sin que ninguna celda faltara.

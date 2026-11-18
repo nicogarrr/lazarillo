@@ -42,6 +42,52 @@ Notas:
   `ARDUINOJSON_SRC`; la web necesita Node.js. Ver los comandos del
   [README raíz](../../README.md#ejecutar-las-pruebas-sin-hardware).
 
+## Guardas de refactor del banco (solo host, sin hardware)
+
+Tres guards stdlib (no necesitan numpy/pandas) que `run_all.sh` ejecuta en su
+bloque de tests Python:
+
+| Guard | Qué comprueba |
+|---|---|
+| `host/test_player_zone_plan.py` | `replay/movement_replay.py::get_player_zone` sigue teniendo DOS caminos: sin `plan` devuelve las zonas rectangulares históricas (NORTH/SOUTH/EAST/WEST/CENTER, sin cambiar goldens); con un plan v1 usa `zone_at` de `mqtt/zones_plan.py` (id de zona o `None` fuera/borde). Extrae el código real por AST porque el módulo necesita numpy/matplotlib/sklearn. |
+| `host/test_cwd_independent_paths.py` | `modules/fusion_gtsam/{gtsam_smooth,test_gtsam_smooth}.py` y `host/tuning/compare_scenarios.py` derivan sus rutas de `Path(__file__).resolve()` (con guardas), no del cwd; sondea las mismas rutas desde repo/ y desde un temporal y lanza `test_gtsam_smooth.py` con `cwd=tempfile`. |
+| `host/test_emu_duplicate_runs.py` | **Detecta y documenta** la duplicación del banco emulador (ver abajo). Falla en voz alta si la duplicación desaparece, para actualizar este README y el test a la vez. |
+
+```
+python3 host/test_player_zone_plan.py
+python3 host/test_cwd_independent_paths.py
+python3 host/test_emu_duplicate_runs.py
+```
+
+### Duplicación conocida del banco emulador (NO eliminada)
+
+`run_all.sh` no ejecuta el emulador "dos veces seguidas" por duplicado
+accidental, sino por esta cadena de runners testados:
+
+```
+run_all.sh:21  -> host/test_bench_guards.sh:65-66 (caso G6: sketch sin END HOST-TESTABLE)
+              -> host/run_tests.sh:91   -> python3 emu/test_trace_inventory.py
+run_all.sh:61                          -> python3 host/emu/test_trace_inventory.py
+```
+
+Las dos rutas son el MISMO archivo (`tests/host/emu/test_trace_inventory.py`),
+pero se lanzan en contextos distintos: la primera dentro del guard de
+mutación G6 (con `TAG_SKETCH` sobreescrito y dentro de `run_tests.sh`), la
+segunda en el flujo principal con el sketch por defecto. `host/test_emu_duplicate_runs.py`
+normaliza las rutas de los tres scripts a su cwd real e imprime la intersección
+completa (también aparecen `extract_core.py` y `replay_csv.py`, reutilizados a
+propósito por los guards). **No se ha eliminado ninguna ejecución**: quitar una
+cambiaría el orden/cobertura de un código del núcleo UWB que está testado.
+Además, `run_tests.sh` lanza guardas de emulador que `run_all.sh` NO lanza
+(`test_fall_stress.py`, `test_fall_burst_anchor.py`, `test_bias_online_diag.py`,
+`run_bias_tv_tests.sh`), así que los dos runners no son intercambiables y no hay
+equivalencia de cobertura que permita borrar la duplicación a ciegas. Si en
+el futuro se decide fusionarlas, hay que demostrar equivalencia de cobertura,
+actualizar este párrafo y la constante `EXPECTED_DUPLICATE` del test.
+
+Nada de esto cambia goldens SHA256, `tests/results/*.txt` ni resultados
+numéricos committed; es refactoring de rutas y guards, no evidencia de hardware.
+
 ## Resultados medidos en host
 
 Ver `INFORME.md` (misma carpeta): resultados completos, notas por pieza,
