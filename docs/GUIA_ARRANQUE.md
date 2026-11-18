@@ -21,13 +21,12 @@ git clone https://github.com/nicogarrr/lazarillo.git
 cd lazarillo
 ```
 
-Los submodulos de `RuView/` NO hacen falta para las pruebas
-[leido: README raiz]. Solo si vas a trabajar con el RuView completo:
-
-```bash
-git submodule update --init            # todos
-git submodule update --init RuView/vendor/midstream   # o uno concreto
-```
+**No hay submódulos ni `.gitmodules` en este repo.** El arbol paralelo
+`RuView/` y sus 10 gitlinks se retiraron en `e029756c` tras extraer y probar la
+seleccion CSI; los punteros y rutas solo se conservan como inventario historico
+en `Indoor-UWB/modules/csi/provenance/REMOVED-GITLINKS.txt` y
+`REMOVED-UPSTREAM-PATHS.txt`. No hace falta (ni funciona)
+`git submodule update --init` [leido: `UPSTREAM.md`].
 
 ## 2. Requisitos
 
@@ -42,7 +41,7 @@ git submodule update --init RuView/vendor/midstream   # o uno concreto
 Entrada comun del repo [leido: `scripts/test_lazarillo.sh`]:
 
 ```bash
-bash scripts/test_lazarillo.sh quick   # zonas/geometria/registro del scan-room + tests Rust del crate
+bash scripts/test_lazarillo.sh quick   # contrato de mensajes (contracts/tests/run_contract_tests.sh) + zonas/geometria/registro del scan-room + tests Rust del crate
 bash scripts/test_lazarillo.sh full    # quick + banco UWB, webui, navegador y nucleo CSI (exige CJSON_DIR fijado, sin salto silencioso)
 ```
 

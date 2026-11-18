@@ -4,7 +4,7 @@ Lazarillo parte del TFG de localización UWB y de RuView para investigar localiz
 
 Tres escenarios objetivo sobre el mismo montaje ESP32: hogar con Home Assistant, personas mayores que viven solas y pista deportiva indoor (ver [arquitectura unificada](docs/ARQUITECTURA.md)).
 
-Los historiales de origen se conservan. Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
+Los historiales de origen se conservan (procedencia verificable en [UPSTREAM.md](UPSTREAM.md)). Desde la importación se han añadido correcciones de firmware, pruebas host, replay de CSV históricos y un emulador DW3000.
 
 ## Producto: entrada integrada offline
 
@@ -26,7 +26,7 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | Directorio | Proyecto | Origen | Commit importado | Licencia |
 |---|---|---|---|---|
 | `Indoor-UWB/` | Indoor UWB Tracking Platform (firmware + tools, TFG) | github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools- (privado) | `69aa3ffb` (main) | Ver aviso de licencias abajo |
-| `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | Copia de trabajo reducida; ver `Indoor-UWB/modules/csi/IDEAS.md` | No aplica | Mantiene los avisos del código de origen |
+| `Indoor-UWB/modules/csi/` | Selección de componentes CSI de RuView | github.com/ruvnet/RuView @ `3686bc77` (ver `UPSTREAM.md`) | `3686bc77` | MIT; mantiene `LICENSE` y `NOTICE` en `Indoor-UWB/modules/csi/provenance/` |
 | `Indoor-UWB/tests/` | Banco host, simulación, emulador y replay | Desarrollo de Lazarillo | No aplica | Ver archivos y avisos de origen |
 | `Indoor-UWB/docs/` | Resultados, límites y arquitectura propuesta | Desarrollo de Lazarillo | No aplica | Documentación del proyecto |
 
@@ -38,6 +38,7 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | [Arquitectura unificada](docs/ARQUITECTURA.md) | Cómo encajan UWB, CSI, fusión, escaneo de sala y los tres usos; qué está integrado y qué no |
 | [Mapa de módulos](docs/MAPA_MODULOS.md) | Cada directorio: qué es, procedencia, licencia y estado de validación |
 | [Procedencia y licencias](docs/PROCEDENCIA_Y_LICENCIAS.md) | MIT/NOTICE de RuView, GPLv3 del driver DW3000, código propio, Radio-Vision y datasets |
+| [Procedencia real (UPSTREAM.md)](UPSTREAM.md) | 3 repos + 1 vendor: hashes, licencias, repo privado inaccesible, antecesor público e historia conservada; nada de esto es validación en placa |
 | [Guía de arranque](docs/GUIA_ARRANQUE.md) | De cero al banco de pruebas verde sin hardware; qué falta para las placas |
 | [Un repo, límites explícitos](docs/one-repo.md) | Fronteras de componentes, contrato de sensores y entrada común de pruebas (del piloto de integración) |
 | [Plan del TFM](docs/TFM-PLAN.md) | Pregunta de investigación, experimentos E1-E6 y decisiones abiertas |
@@ -47,7 +48,7 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 
 ## Estado de validación (2026-10-31)
 
-- Banco local sobre integración hasta PR #160: host, web y `run_all.sh` pasan por tandas auditadas. Quick incluye contratos geométricos, MQTT simulado, Rust y vitals; contrato de mensajes del firmware compilado contra mocks y adaptador UDP real verificados. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
+- Banco local sobre integración hasta PR #160: host, web y `run_all.sh` pasan por tandas auditadas. Quick incluye `bash contracts/tests/run_contract_tests.sh` (contrato de mensajes del firmware), contratos geométricos, MQTT simulado, Rust y vitals; contrato de mensajes del firmware compilado contra mocks y adaptador UDP real verificados. Incluye regresiones de serialización WS/MQTT, geometría, filtros, replay y simulación. Las pruebas se ejecutaron con g++, Python, Node 22 y ArduinoJson 6.21.5.
 - También se compilan y enlazan tag y anchor para ESP32 WROVER con core 2.0.17 y el script de toolchain fijada. Compilar no verifica SPI, coexistencia WiFi/UWB, radio ni comportamiento eléctrico y temporal de las placas.
 - GitHub Actions tiene trabajos pendientes a fecha de esta revisión. Estos resultados son del banco local, no una afirmación de CI remota verde. El workflow ejecuta host, web, replay completo, Rust y compilación ESP32.
 - El replay usa CSV históricos de UWB. Reejecutar datos reales no es una prueba nueva en hardware ni demuestra que la geometría actual corresponda a cada captura. La versión de filtros de las capturas históricas no está identificada.
@@ -105,7 +106,7 @@ Detalle completo, incluidos Radio-Vision y los datasets públicos: [procedencia 
 ## Alcance de la importación
 
 - Se importó la rama `main` de cada repo. Las ramas extra que existen en cada origen (p. ej. `10-anclas`, `15-implementar-imu`… en Indoor-UWB; ramas `adr-*`… en RuView) **no** se copiaron; se pueden añadir después si hacen falta.
-- RuView usa **submódulos git** (`RuView/vendor/*`, `RuView/v2/crates/*`): se conservan los punteros, pero el contenido de los submódulos no está clonado aquí. El mapeo de submódulos vive en el `.gitmodules` de la **raíz** (con rutas prefijadas `RuView/`; git solo lee el `.gitmodules` de la raíz del superproyecto). Para clonarlos, desde la raíz del repo: `git submodule update --init` (o `git submodule update --init RuView/vendor/midstream` para uno concreto). El `RuView/.gitmodules` original se conserva tal cual vino del upstream, pero no es el que usa git.
+- **No hay submódulos ni `.gitmodules` en este repo.** El árbol paralelo `RuView/` y sus 10 gitlinks se retiraron (commit `e029756c`) tras extraer y probar la selección; los punteros y rutas originales se conservan sólo como inventario histórico en `Indoor-UWB/modules/csi/provenance/REMOVED-GITLINKS.txt` y `REMOVED-UPSTREAM-PATHS.txt`. No hace falta `git submodule update --init` para ninguna prueba. Ver [UPSTREAM.md](UPSTREAM.md).
 - La importación inicial no implicó integración funcional. El trabajo posterior y su alcance de validación se describen arriba; no confundir el banco host con validación del sistema completo en placa.
 
 Importación inicial: 2026-10-28. Estado de validación actualizado: 2026-10-30.

@@ -1,6 +1,8 @@
 # Arquitectura unificada de Lazarillo
 
-Estado: describe `main` en `d3141289` (2026-10-31), con la integracion CSI del PR #151 ya mergeada. Distingue lo integrado hoy
+Estado: describe el HEAD de este repo (`40ecc354`, ver `git rev-parse HEAD`;
+el CI lo imprime en el summary), con la integracion CSI del PR #151 ya mergeada.
+Procedencia completa en `UPSTREAM.md`. Distingue lo integrado hoy
 de lo propuesto. Nada de lo aqui descrito esta validado en hardware real: las
 placas del TFM aun no se han comprado y toda la evidencia es de banco host,
 emulador, simulacion calibrada o datasets publicos.
@@ -124,13 +126,16 @@ WhatsApp 29-oct-2026). Lo que cambia es la configuracion, no la plataforma.
 | Web UI | `Indoor-UWB/tests/host/webui/` | Invariantes de la web del tag con Node 22 | Navegador contra mocks |
 | Crate de fusion + adaptador | `Indoor-UWB/modules/csi/fusion/range-constraint/` | Tests Rust del solver extraido y del adaptador `lazarillo` | Sinteticos; sin transporte en vivo ni driver |
 | Compilacion ESP32 | `Indoor-UWB/tests/build/` | Tag y anchor compilan para ESP32 WROVER (core 2.0.17) | Compilar no verifica radio, coexistencia ni tiempos en placa |
-| Entrada comun | `scripts/test_lazarillo.sh` | `quick`: zonas/geometria/registro + tests Rust; `full`: + banco UWB, webui, navegador y nucleo CSI con cJSON 1.7.19 fijado | Host/compilacion no son prueba en placa [leido: scripts/test_lazarillo.sh] |
-| CI | `.github/workflows/host-tests.yml` | Todo lo anterior en cada push/PR | Los jobs de deriva del emulador y entrega CSI son informativos, no bloqueantes |
+| Entrada comun | `scripts/test_lazarillo.sh` | `quick`: `contracts/tests/run_contract_tests.sh` + zonas/geometria/registro + tests Rust; `full`: + banco UWB, webui, navegador y nucleo CSI con cJSON 1.7.19 fijado | Host/compilacion no son prueba en placa [leido: scripts/test_lazarillo.sh] |
+| CI | `.github/workflows/ci.yml` | Todo lo anterior en cada push/PR; imprime HEAD y `components.json` en el summary | Un solo job; los pasos de deriva del emulador y entrega CSI son informativos, no bloqueantes |
 
 ## Que esta integrado hoy y que no
 
 Integrado:
-- Repo unico con los historiales de ambos origenes intactos.
+- Repo unico con los historiales de los origenes intactos (3 repos + 1 vendor,
+  ver `UPSTREAM.md`). El arbol paralelo `RuView/` y sus 10 gitlinks ya se
+  retiraron en `e029756c`; no hay `.gitmodules` ni submódulos. La seleccion
+  CSI conserva `LICENSE`, `NOTICE` e inventario en `modules/csi/provenance`.
 - Seleccion CSI y crate de fusion dentro de `Indoor-UWB/modules/csi`
   (PR #151), con el adaptador Rust `lazarillo`: observaciones UWB tipadas
   al solver extraido, validando identidad/boot/marco/antiguedad; tests
@@ -150,8 +155,6 @@ Pendiente:
   [leido: docs/one-repo.md].
 - Flujo MQTT unificado UWB + CSI hacia Home Assistant (hoy los topics
   `lazarillo/...` son solo preview simulado del scan-room).
-- Retirada de `RuView/`: referencia temporal hasta acabar la auditoria de
-  extraccion y licencias [leido: docs/one-repo.md].
 - Licencia del TFM: decision de Nico pendiente antes de publicar
   [leido: docs/TFM-PLAN.md].
 - Validacion en placas reales: todo lo anterior es host/emu/sim.
