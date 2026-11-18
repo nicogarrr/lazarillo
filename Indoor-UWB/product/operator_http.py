@@ -9,8 +9,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'security'))
+# Etiquetas de evidencia: unica fuente de verdad en contracts/.
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'contracts'))
 from auth import TokenStore, require_loopback
 from secretos import load_secret
+from identifiers import EVIDENCE_SIMULADO
 
 class OperatorHTTP:
     def __init__(self,service,token_path,host='127.0.0.1',port=0):
@@ -66,7 +69,7 @@ class OperatorHTTP:
                         now=service.p.alerts._t or 0.0;principal=who.replace('_','-')
                         ok=service.p.alerts.ack(d['alerta_id'],now,principal)
                         service._rec({'kind':'ack','received_s':now,'alerta_id':d['alerta_id'],'principal':principal})
-                    self.reply(200,{'acknowledged':ok,'evidence':'SIMULADO','external_notifications':'NONE'})
+                    self.reply(200,{'acknowledged':ok,'evidence':EVIDENCE_SIMULADO,'external_notifications':'NONE'})
                 except (ValueError,KeyError,TypeError):self.reply(400,{'error':'invalid request'})
         self.server=ThreadingHTTPServer((host,port),Handler)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)

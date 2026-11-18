@@ -7,6 +7,10 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for p in [ROOT/'modules'/'fusion',ROOT/'mqtt',ROOT/'modules',ROOT/'eldercare',ROOT/'installer',ROOT/'alerts',ROOT/'product-ui'/'ha']:
     sys.path.insert(0,str(p))
+# IDs de esquema y etiquetas de evidencia: unica fuente de verdad en contracts/.
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'contracts'))
+from identifiers import (SCHEMA_PRODUCT,SCHEMA_SERVICE,EVIDENCE_SIMULADO,
+                         EVIDENCE_OFFLINE_REPLAY,EVIDENCE_OFFLINE_ADVISORY)
 from installer import validate_config
 from consumer import Consumer
 from bridge import Bridge
@@ -18,7 +22,7 @@ from collections import deque
 from imu.fusion_imu_uwb import FusionIMUUWB
 class Product:
     def __init__(self,config,base=None):
-        if config.get('schema')!='lazarillo/product/1' or config.get('units')!='m' or config.get('network')!='DISABLED':raise ValueError('only validated offline meter config supported')
+        if config.get('schema')!=SCHEMA_PRODUCT or config.get('units')!='m' or config.get('network')!='DISABLED':raise ValueError('only validated offline meter config supported')
         if not isinstance(config.get('frame_id'),str) or not config['frame_id']:raise ValueError('frame required')
         if config.get('imu_enabled')is not False:raise ValueError('IMU experimental disabled in product entry')
         ok,reasons,warnings,report=validate_config(config,base or Path(__file__).parent)
@@ -45,7 +49,7 @@ class Product:
         if t<self.clock:raise ValueError('reordered replay receive time')
         self.clock=t
         result=self.consumer.ingest(topic,payload,int(t*1000))
-        if result is None:return {'evidence':'OFFLINE_REPLAY','accepted':'CSI_ADVISORY','alarm_control':'NONE'}
+        if result is None:return {'evidence':EVIDENCE_OFFLINE_ADVISORY,'accepted':'CSI_ADVISORY','alarm_control':'NONE'}
         tag=result['tag_id'];boot=result['boot_id'];key=(tag,boot)
         if tag in self.active_boot and self.active_boot[tag]!=boot:
             self.retired_boots.add((tag,self.active_boot[tag]))
@@ -74,7 +78,7 @@ class Product:
         # The UI buffer cannot be used as an audit log; explicit ring limit.
         emitted=[{'topic':m[1],'payload':m[2],'retain':m[3]} for m in self.broker.messages[start:] if m[0]=='ha-simulation']
         self.broker.messages[:]=self.broker.messages[-1000:]
-        return {'evidence':'OFFLINE_REPLAY_NOT_HARDWARE','configuration_evidence':self.cfg['evidence'],
+        return {'evidence':EVIDENCE_OFFLINE_REPLAY,'configuration_evidence':self.cfg['evidence'],
                 'frame_id':self.cfg['frame_id'],'position':result,'zone':self.bridge.tag_zone.get(tag),
                 'eldercare':elder,'baseline_experiment':baseline,'external_notifications':'NONE',
                 'simulated_alert_messages':messages,
@@ -85,7 +89,7 @@ class Product:
         return self.alerts.procesar(dict(source='eldercare',type=kind,tag=tag,evidence_t=t),t)
     def snapshot(self,t):
         tags=[{k:v for k,v in row.items() if k not in ('received_s','fix_age_s','eldercare')} | {'age_s':max(0,t-row['received_s'])+row['fix_age_s']} for row in self.latest.values()]
-        return build_snapshot(evidence='SIMULADO',generated_at_s=t,bridge_availability='online',tags=tags,zones=self.cfg['plan']['zones'],eldercare=[dict(v['eldercare'],tag=k) if t-v['received_s']<=10 else {'tag':k,'state':'NO_DATOS','fall':'NOT_INFERRED'} for k,v in self.latest.items()],notes=['Pipeline local SIMULADO. No prueba hardware ni presencia real.'])
+        return build_snapshot(evidence=EVIDENCE_SIMULADO,generated_at_s=t,bridge_availability='online',tags=tags,zones=self.cfg['plan']['zones'],eldercare=[dict(v['eldercare'],tag=k) if t-v['received_s']<=10 else {'tag':k,'state':'NO_DATOS','fall':'NOT_INFERRED'} for k,v in self.latest.items()],notes=['Pipeline local SIMULADO. No prueba hardware ni presencia real.'])
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--config',required=True);ap.add_argument('--input');ap.add_argument('--serve',action='store_true');ap.add_argument('--duration-s',type=float);ap.add_argument('--tokens-file');ap.add_argument('--port',type=int,default=8771)
     a=ap.parse_args();path=Path(a.config);p=Product(json.loads(path.read_text()),path.parent)
@@ -95,7 +99,7 @@ def main():
         from operator_http import OperatorHTTP
         import time
         if not a.tokens_file:ap.error('--tokens-file outside repository required for --serve')
-        svc=LiveService(p,p.cfg.get('service',{'schema':'lazarillo/service/1','mqtt':{'mode':'sim'}}))
+        svc=LiveService(p,p.cfg.get('service',{'schema':SCHEMA_SERVICE,'mqtt':{'mode':'sim'}}))
         http=OperatorHTTP(svc,a.tokens_file,port=a.port)
         svc.start();http.start()
         try:

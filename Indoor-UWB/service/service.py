@@ -51,6 +51,10 @@ for _p in (ROOT / 'product', ROOT / 'mqtt', ROOT / 'modules' / 'fusion',
            ROOT / 'modules', ROOT / 'eldercare', ROOT / 'security'):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+# IDs de esquema y etiquetas de evidencia: unica fuente de verdad en contracts/.
+_CONTRACTS = Path(__file__).resolve().parents[2] / 'contracts'
+if str(_CONTRACTS) not in sys.path:
+    sys.path.insert(0, str(_CONTRACTS))
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -58,10 +62,12 @@ from lazarillo import Product            # tuberia offline validada (intacta)
 from sim_broker import SimBroker         # broker MQTT simulado en proceso
 from lazarillo_topics import FW_STATUS_FILTER
 from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
+from identifiers import SCHEMA_SERVICE, EVIDENCE_SIMULATED_SERVICE
 
 CSI_ACTIVITY_FILTER = 'lazarillo/csi/+/activity'
-SERVICE_SCHEMA = 'lazarillo/service/1'
-EVIDENCE = 'SIMULATED_SERVICE_LOOPBACK_NOT_HARDWARE'
+# Aliases conservados por compatibilidad con tests y llamadores externos.
+SERVICE_SCHEMA = SCHEMA_SERVICE
+EVIDENCE = EVIDENCE_SIMULATED_SERVICE
 
 
 def _positive(v, name):
