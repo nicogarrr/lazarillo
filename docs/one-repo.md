@@ -1,22 +1,25 @@
 # One Lazarillo repo, explicit component boundaries
 
-Both source projects are already imported in this repository; this change
-provides a single test entry and manifest rather than copying them a second time.
+The upstream code (3 repositories + 1 vendored library, see `UPSTREAM.md`) is
+already in this repository; this document provides a single test entry and
+manifest rather than copying it a second time.
 
 - Active UWB: Indoor-UWB.
 - Selected CSI and range-constraint fusion: Indoor-UWB/modules/csi (origin MIT/NOTICE kept).
 - Scan/terrain/registration lab: Indoor-UWB/tools/scan-room.
-- RuView full parallel tree removed after tested selection. Inventory and10gitlink
-  IDs retained in modules/csi/provenance; original history remains.
+- RuView full parallel tree removed (e029756c) after tested selection. Inventory
+  and the 10 gitlink IDs are retained in modules/csi/provenance; original history
+  remains. There are no submodules and no `.gitmodules` in this repo.
 
 No remote repository is deleted/archived; original git history/licenses remain,
 and no unrelated RuView upstream workflow is copied to pretend release completeness.
 Original Indoor-UWB origin may still exist remotely. Archiving it is a separate
 owner decision, not necessary to build in Lazarillo.
 
-`bash scripts/test_lazarillo.sh quick` runs zone/geometry/registration and Rust
-constraint tests. `full` additionally runs the UWB bank, web browser smoke and
-CSI core with CJSON_DIR pinned1.7.19. Delivery contract remains a separate known
+`bash scripts/test_lazarillo.sh quick` runs `contracts/tests/run_contract_tests.sh`,
+zone/geometry/registration and Rust constraint tests. `full` additionally runs
+the UWB bank, web browser smoke and CSI core with CJSON_DIR pinned to 1.7.19.
+Delivery contract remains a separate known
 incomplete release check, not hidden as a pass. ESP32 compile is its own existing
 script; there is no board or live integration proof.
 

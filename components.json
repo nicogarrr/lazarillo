@@ -35,9 +35,111 @@
       "origin": "https://github.com/realzoulou/esphome-uwb-dw3000",
       "import": "221aeb72859e19a0989b0b59a4d05788cb93f106",
       "license": "Apache-2.0; LICENSE and NOTICE retained"
+    },
+    {
+      "path": "Indoor-UWB/product",
+      "role": "offline integrated product entrypoint: one config plus replay feeds consumer, bridge, simulated alerts and independent UWB baseline",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/service",
+      "role": "loopback local service core and simulated MQTT client (offline, no real integration)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/fusion",
+      "role": "host UWB + advisory-CSI consumer feeding the typed Rust solver over IPC; never infers identity or suppresses alarms",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/imu",
+      "role": "design-only optional IMU contract and fusion sketch; disabled by default, no driver and no live fusion",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/cir-quality",
+      "role": "standalone CIR quality scoring host module (simulated vectors, assumed weights)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/anchor-matrix",
+      "role": "standalone anchor geometry matrix host module (gauge/scale/control not certified)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/modules/fusion_gtsam",
+      "role": "optional offline GTSAM batch smoothing analysis, not a live filter or hardware gain",
+      "origin": "Lazarillo development",
+      "license": "BSD-3-Clause for GTSAM-derived code (LICENSE.gtsam); Lazarillo glue: no explicit license, see root README"
+    },
+    {
+      "path": "Indoor-UWB/product-ui",
+      "role": "local operator UI, HA commissioning and simulated snapshot; loopback only",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/security",
+      "role": "auth, secrets scanner, MQTT ACL, SBOM and checksum tooling (host-tested; no real deployment)",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/alerts",
+      "role": "local alert policy and symbolic queue; no real recipients or confirmed falls",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/eldercare",
+      "role": "simulated eldercare dwell/immobility rules with unknown/no-data semantics; no medical validation",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/installer",
+      "role": "config and measured-geometry acceptance contract; review-only, no silent firmware settings",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/capture",
+      "role": "capture campaign metadata, annotation and evaluation tooling; no new captures and no hardware claims",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "contracts",
+      "role": "data contract, JSON schemas, examples and host contract test runner shared by firmware messages and consumers",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/LazarilloKalman",
+      "role": "optional portable C++ Kalman library, not the default estimator",
+      "origin": "Lazarillo development",
+      "license": "MIT (c) 2019 Romain JL. FETICK for the vendored core (license.md); Lazarillo glue: no explicit license, see root README"
+    },
+    {
+      "path": "Indoor-UWB/replay",
+      "role": "historical UWB CSV replay with live filters; replay is not a new hardware test",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
+    },
+    {
+      "path": "Indoor-UWB/analyze_performance.py",
+      "role": "offline precision analysis of replay CSVs against a declared ground-truth point",
+      "origin": "Lazarillo development",
+      "license": "See root README license notice; not newly relicensed"
     }
   ],
   "hardware_validation": false,
   "imu": "OPTIONAL_DESIGN_ONLY_NO_DRIVER_NO_LIVE_FUSION",
-  "upstream_provenance": "Indoor-UWB/modules/csi/provenance; full source recoverable in git history"
+  "upstream_provenance": "UPSTREAM.md; Indoor-UWB/modules/csi/provenance; full source recoverable in git history"
 }

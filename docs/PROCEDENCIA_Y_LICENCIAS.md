@@ -1,15 +1,20 @@
 # Procedencia y licencias
 
-Quien hizo cada pieza del repo y bajo que terminos se puede usar. Estado a
-`main` `d3141289` (2026-10-31). El manifiesto de componentes con origen y
-commit importado es `components.json` [leido]. Regla del proyecto: nunca inventar cifras ni
-fuentes; cada afirmacion lleva su referencia.
+Quien hizo cada pieza del repo y bajo que terminos se puede usar. Estado al HEAD
+de este repo (`40ecc354`, ver `git rev-parse HEAD`; el CI lo imprime en el
+summary). El manifiesto de componentes con origen y commit importado es
+`components.json` [leido]. La procedencia completa (3 repos + 1 vendor, el repo
+privado inaccesible y el antecesor publico) esta en `UPSTREAM.md`. Regla del
+proyecto: nunca inventar cifras ni fuentes; cada afirmacion lleva su
+referencia. Nada de esto es validacion en hardware.
 
 ## Resumen
 
 | Pieza | Autor | Licencia | Donde consta |
 |---|---|---|---|
-| `RuView/` (importacion integra) | rUv (ruvnet) | MIT | `RuView/LICENSE`, `RuView/NOTICE` |
+| `Indoor-UWB/` (TFG privado, hoy 404) | Nico | Sin licencia explicita; `DW3000/` GPLv3 | `Indoor-UWB/README.md`, README raiz, `UPSTREAM.md` |
+| Seleccion de RuView en `Indoor-UWB/modules/csi/` (el arbol `RuView/` se retiro en `e029756c`) | rUv (ruvnet) | MIT | `Indoor-UWB/modules/csi/provenance/RuView-LICENSE`, `RuView-NOTICE` |
+| `Indoor-UWB/modules/esphome-uwb/` (vendorizado en `310cb6e3`) | realzoulou | Apache-2.0 | `Indoor-UWB/modules/esphome-uwb/LICENSE`, `NOTICE` |
 | `Indoor-UWB/modules/csi/` (extraccion de RuView, integrada en el PR #151) | rUv + Lazarillo | MIT en lo extraido | `Indoor-UWB/modules/csi/LICENSE`, `Indoor-UWB/modules/csi/NOTICE` |
 | `Indoor-UWB/DW3000/` | Fhilb/DW3000_Arduino | GPLv3 | `Indoor-UWB/DW3000/license.md`, `PROVENANCE.md`, `DRIVER_AUDIT.md` |
 | Resto de `Indoor-UWB/` (TFG) | Nico | Sin licencia explicita (todos los derechos reservados) | README raiz |
@@ -20,22 +25,43 @@ fuentes; cada afirmacion lleva su referencia.
 ## RuView (MIT)
 
 - RuView es de **ruvnet** y se distribuye bajo **MIT**. Sus `LICENSE` y
-  `NOTICE` originales se conservan dentro de `RuView/` y la atribucion al
-  autor original se mantiene [leido: README raiz].
-- La importacion fijo el commit `3686bc77` de `main` [leido: README raiz].
-- Los submodulos de RuView (`RuView/vendor/*`, `RuView/v2/crates/*`) se
-  conservan como punteros en el `.gitmodules` de la raiz, con sus URL
-  upstream; cada submodulo tiene su propia licencia en su repo de origen.
-  No estan clonados aqui [leido: `.gitmodules`].
+  `NOTICE` originales se conservan en `Indoor-UWB/modules/csi/provenance/` y
+  la atribucion al autor original se mantiene [leido: README raiz y
+  `UPSTREAM.md`].
+- La importacion fijo el commit `3686bc77` de `main` (`d813f608` en este repo)
+  [leido: `UPSTREAM.md`].
+- El arbol completo `RuView/`, sus 10 gitlinks y el `.gitmodules` se
+  retiraron en `e029756c`. **No hay submódulos en este repo.** Los punteros y
+  rutas se conservan como inventario historico en
+  `Indoor-UWB/modules/csi/provenance/REMOVED-GITLINKS.txt` y
+  `REMOVED-UPSTREAM-PATHS.txt`; cada submodulo tenia su licencia en su repo
+  de origen [leido: esos inventarios].
 - `Indoor-UWB/modules/csi/` (antes `ruview-lite/`, movida en el PR #151
   conservando el historial) es una extraccion, no un fork: su `NOTICE`
   lista los archivos copiados del commit
   `3686bc770f77eb6161d5379861dcd09d7d9a1e4b`, "(c) 2024 rUv", y marca los
   cambios de Lazarillo como "Lazarillo fix" conservando el copyright
   original [leido: `Indoor-UWB/modules/csi/NOTICE`].
-- `RuView/` queda como referencia temporal hasta acabar la auditoria de
-  extraccion y licencias; retirarlo despues no elimina atribucion: la
-  seleccion integrada conserva `LICENSE` y `NOTICE` [leido: `docs/one-repo.md`].
+- Retirar el arbol paralelo no elimina atribucion: la seleccion integrada
+  conserva `LICENSE` y `NOTICE`, y la historia de importacion sigue en este
+  repo [leido: `UPSTREAM.md`].
+
+## Repo privado inaccesible y antecesor publico
+
+`github.com/nicogarrr/Indoor-UWB-Tracking-Platform-Firmware-Tools-` (`main` @
+`69aa3ffb`, importado en `c0df9e3f`) hoy devuelve 404 / es privado. No se puede
+contrastar el codigo con el upstream: la unica fuente verificable es el arbol
+y la historia de este repo (`UPSTREAM.md`). El repo publico
+`nicogarrr/TFG_UWB_Localization` es el **antecesor**, no el arbol importado:
+3 commits, 4 anclas 10/20/30/40, area 3,45 × 5,1 m y `DW3000_Extension.cpp/h`.
+Ver `UPSTREAM.md`. Ninguno de estos datos es evidencia de funcionamiento en
+placa.
+
+## esphome-uwb (Apache-2.0, vendorizado)
+
+`Indoor-UWB/modules/esphome-uwb/` se vendorizo en `310cb6e3` desde
+`realzoulou/esphome-uwb-dw3000` @ `221aeb72`; conserva `LICENSE` y `NOTICE`.
+Es una ruta opcional, no un segundo runtime primario [leido: `UPSTREAM.md`].
 
 ## Driver DW3000 (GPLv3)
 
@@ -94,8 +120,10 @@ fuentes; cada afirmacion lleva su referencia.
 
 ## Actualización final de layout
 
-El árbol paralelo RuView y los10gitlinks se retiraron después de extraer y
-probar firmwareCSI/DSP/config/solver/vitals/ADRs/HAseleccionados. No hay.gitmodules.
-No se eliminaron repos remotos ni historia. Fuenteimport3686bc77 recuperable
-por git; LICENSE/NOTICE e inventario en Indoor-UWB/modules/csi/provenance.
-Referencias históricas RuView anteriores son procedencia, no rutasvigentes.
+El árbol paralelo `RuView/` y sus 10 gitlinks se retiraron (`e029756c`)
+después de extraer y probar firmware / DSP / config / solver / vitals / ADRs /
+HA seleccionados. No hay `.gitmodules`. No se eliminaron repos remotos ni
+historia. La fuente importada `3686bc77` es recuperable por git;
+`LICENSE` / `NOTICE` y el inventario están en
+`Indoor-UWB/modules/csi/provenance`. Las referencias históricas a `RuView/`
+en esos inventarios son procedencia, no rutas vigentes. Ver `UPSTREAM.md`.

@@ -1,6 +1,6 @@
 # Estado de validación y archivo de resultados
 
-## Estado actual: main f4026fc, 2026-10-30
+## Estado actual: HEAD `40ecc354` (hash de estado documentado; ver `git rev-parse HEAD` y el summary del CI). Evidencia de banco local: 2026-10-30
 
 No hay hardware nuevo ni validación clínica. El banco host ejecuta código del
 firmware con mocks; el emulador usa un canal simulado. Compilar ESP32 no

@@ -99,6 +99,12 @@ validar) y en el ESP32-S3.
    seccion regulatoria; el UWB (DW3000) cae bajo ETSI EN 302 065 / FCC 15F,
    que es otra regulacion, pero la estructura del analisis es reutilizable.
 
+Nota: `docs/AUDIT.md`, `docs/COMPLIANCE.md`, `validate/build_and_validate.sh` y
+`validate/rv_sim.py` son rutas del repo externo `mariobro-3/Radio-Vision` en el
+commit fijado, **no archivos de este repo**: su codigo no se copio (sin licencia
+publicada). Ver `UPSTREAM.md` y `docs/PROCEDENCIA_Y_LICENCIAS.md`. Estas citas
+no son evidencia de funcionamiento en placa.
+
 ## Lo que se descarto (y por que)
 
 - **El codigo `rv_dsp` en si**: sin licencia, no copiable. Solo se cita el

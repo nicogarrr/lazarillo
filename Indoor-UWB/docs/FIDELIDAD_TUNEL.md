@@ -1,6 +1,6 @@
 # Fidelidad del emulador: estado actual y archivo de calibración
 
-## Lectura actual tras main f4026fc (2026-10-30)
+## Lectura actual en HEAD `40ecc354` (hash de estado documentado; ver `git rev-parse HEAD` y el summary del CI). Evidencia de banco local: 2026-10-30
 
 No se ha establecido una fidelidad global de95% ni equivalencia con placas.
 El banco local, CSV históricos, simulación y compilación ESP32 son evidencias
