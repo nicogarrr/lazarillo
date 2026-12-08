@@ -1,0 +1,551 @@
+package org.abueloos.os;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.junit.Test;
+
+import org.abueloos.os.alerts.AlertEngine;
+import org.abueloos.os.alerts.AlertEngine.Alert;
+import org.abueloos.os.alerts.AlertEngine.Config;
+import org.abueloos.os.alerts.AlertEngine.Event;
+import org.abueloos.os.alerts.AlertEngine.Message;
+import org.abueloos.os.alerts.AlertEngine.SimulatedQueue;
+import org.abueloos.os.alerts.AlertEngine.Step;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Mejora 5: escalado de alertas por niveles. Port de MotorAlertas (policy.py);
+ * todo con reloj inyectado, sin red ni destinatarios reales.
+ */
+public class AlertEngineTest {
+
+    private static Config cfg() {
+        Config c = new Config();
+        Map<String, List<String>> rec = new HashMap<>();
+        rec.put(AlertEngine.ROL_CONFIRMACION_MAYOR, Collections.singletonList("pantalla-mayor"));
+        rec.put(AlertEngine.ROL_FAMILIA_1, Collections.singletonList("hija-ana"));
+        rec.put(AlertEngine.ROL_FAMILIA_2, Collections.singletonList("hijo-luis"));
+        rec.put(AlertEngine.ROL_FAMILIA_3, Collections.singletonList("vecina-maria"));
+        c.recipients = rec;
+        c.personas.put("7", "Carmen");
+        c.zoneNames.put("cocina", "la cocina");
+        return c;
+    }
+
+    private static Event ev(String source, String type, String tag, long evidenceT) {
+        Event e = new Event();
+        e.source = source;
+        e.type = type;
+        e.tag = tag;
+        e.evidenceT = evidenceT;
+        return e;
+    }
+
+    @Test
+    public void sosEscalatesConfirmationThenFamily() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        List<Message> first = eng.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+        assertEquals(1, first.size());
+        assertEquals(AlertEngine.AVISO, first.get(0).nivel);
+        assertEquals(Collections.singletonList("hija-ana"), first.get(0).destinatarios);
+        assertTrue(first.get(0).texto.contains("Carmen"));
+
+        // 30 s sin confirmación: paso 1 = confirmación en la pantalla del mayor.
+        List<Message> at30 = eng.tick(1030);
+        assertEquals(1, at30.size());
+        assertEquals("escalar", at30.get(0).accion);
+        assertEquals(Collections.singletonList("pantalla-mayor"), at30.get(0).destinatarios);
+
+        // 930 s después: familia 1+2.
+        List<Message> at930 = eng.tick(1960);
+        assertEquals(1, at930.size());
+        assertEquals(Arrays.asList("hija-ana", "hijo-luis"), at930.get(0).destinatarios);
+
+        // No hay más pasos: nunca 112 por defecto.
+        assertTrue(eng.tick(4000).isEmpty());
+        for (Message m : q.messages) {
+            for (String d : m.destinatarios) assertFalse(d.contains("112"));
+        }
+    }
+
+    @Test
+    public void ackStopsEscalation() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+        String id = eng.abiertas().get(0).id;
+        assertTrue(eng.ack(id, 1010, "hija-ana"));
+        assertTrue(eng.tick(1030).isEmpty());
+        assertTrue(eng.tick(2000).isEmpty());
+        assertEquals(1, q.messages.size());  // solo el primer aviso
+    }
+
+    @Test
+    public void criticoEscalatesAndRepeatsUntilAck() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("band", "fall_confirmed", "7", 1000), 1000);
+        assertEquals(AlertEngine.CRITICO, q.messages.get(0).nivel);
+        assertEquals("OBSERVADO", q.messages.get(0).fall);
+
+        List<Message> at120 = eng.tick(1120);  // familia 1
+        assertEquals(Collections.singletonList("hija-ana"), at120.get(0).destinatarios);
+        List<Message> at300 = eng.tick(1420);  // familia 1+2+3
+        assertEquals(Arrays.asList("hija-ana", "hijo-luis", "vecina-maria"),
+                at300.get(0).destinatarios);
+        List<Message> repeat = eng.tick(2020); // repite cada 600 s
+        assertEquals(1, repeat.size());
+        assertEquals("escalar", repeat.get(0).accion);
+    }
+
+    @Test
+    public void candidatoSeAnunciaEnVerificacionYSeDescarta() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("band", "fall_candidate", "7", 1000), 1000);
+        assertEquals(AlertEngine.VIGILANCIA, q.messages.get(0).nivel);
+        assertTrue(q.messages.get(0).texto.contains("en verificación automática"));
+        assertEquals("CANDIDATO", q.messages.get(0).fall);
+
+        List<Message> out = eng.procesar(ev("band", "fall_normal", "7", 1010), 1010);
+        assertEquals(1, out.size());
+        assertEquals("descartar", out.get(0).accion);
+        assertEquals(AlertEngine.DESCARTADA, eng.historial.get(0).estado);
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void subidaDeNivelReusaLaMismaAlerta() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("band", "fall_candidate", "7", 1000), 1000);
+        List<Message> up = eng.procesar(ev("band", "fall_confirmed", "7", 1005), 1005);
+        assertEquals(1, eng.abiertas().size());
+        assertEquals(AlertEngine.CRITICO, eng.abiertas().get(0).nivel);
+        assertEquals("subir", up.get(0).accion);
+    }
+
+    @Test
+    public void evidenciaViejaODelFuturoSeRechaza() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        assertTrue(eng.procesar(ev("sos", "pulsado", "7", 900), 1000).isEmpty()); // 100 s vieja
+        assertTrue(eng.procesar(ev("sos", "pulsado", "7", 1060), 1000).isEmpty()); // futura
+        assertEquals(Integer.valueOf(2), eng.contadores.get("stale"));
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void sinTagSeRechazaEnVozAlta() {
+        AlertEngine eng = new AlertEngine(cfg(), new SimulatedQueue());
+        try {
+            eng.procesar(ev("sos", "pulsado", null, 1000), 1000);
+            fail("debía lanzar");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("identidad"));
+        }
+        assertEquals(Integer.valueOf(1), eng.contadores.get("rechazados"));
+    }
+
+    @Test
+    public void ttlCierraExpiradaPorFaltaDeDatosNoPorMejoria() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("band", "button", "7", 1000), 1000);
+        List<Message> out = eng.tick(1000 + 3601);
+        assertEquals(1, out.size());
+        assertEquals("expirar", out.get(0).accion);
+        assertTrue(out.get(0).texto.contains("falta de datos"));
+        assertFalse(out.get(0).texto.contains("está bien"));
+        assertEquals(AlertEngine.EXPIRADA, eng.historial.get(0).estado);
+    }
+
+    @Test
+    public void avisoYCriticoNuncaSeLimitanPeroVigilanciaSi() {
+        Config c = cfg();
+        c.rateLimitPorClave = 4;      // 2 ciclos (abrir+resolver) llenan la ventana
+        c.rateLimitVentanaClaveS = 3600;
+        c.cooldownWatchS = 0;         // cooldown aparte: aquí solo medimos el rate-limit
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        // 3 inmovilidades (VIGILANCIA) del mismo tag/regla: la 3ª se frena.
+        eng.procesar(ev("band", "inmovilidad", "7", 1000), 1000);
+        eng.procesar(ev("band", "sin_inmovilidad", "7", 1001), 1001);
+        eng.procesar(ev("band", "inmovilidad", "7", 1002), 1002);
+        eng.procesar(ev("band", "sin_inmovilidad", "7", 1003), 1003);
+        int antes = q.messages.size();
+        eng.procesar(ev("band", "inmovilidad", "7", 1004), 1004);
+        // abrir + resolver = 2 por ciclo; la tercera apertura queda rate-limitada
+        assertEquals(antes, q.messages.size());
+        assertEquals(Integer.valueOf(1), eng.contadores.get("rate_limit"));
+
+        // Un SOS (AVISO) con el mismo tag nunca se frena.
+        List<Message> sos = eng.procesar(ev("sos", "pulsado", "7", 1005), 1005);
+        assertEquals(1, sos.size());
+    }
+
+    @Test
+    public void cooldownDifiereElMensajePeroLaAlertaExiste() {
+        Config c = cfg();
+        c.cooldownWatchS = 1800;
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(ev("band", "inmovilidad", "7", 1000), 1000);
+        eng.procesar(ev("band", "sin_inmovilidad", "7", 1010), 1010);  // resuelta, cooldown 1800
+        List<Message> reopen = eng.procesar(ev("band", "inmovilidad", "7", 1020), 1020);
+        assertTrue(reopen.isEmpty());                       // mensaje diferido
+        assertEquals(1, eng.abiertas().size());             // la alerta EXISTE
+        assertEquals(Integer.valueOf(1), eng.contadores.get("cooldown"));
+        List<Message> later = eng.tick(1010 + 1800);
+        assertEquals(1, later.size());
+        assertEquals("silenciada", later.get(0).accion);
+    }
+
+    @Test
+    public void sinDestinatariosFallaEnVozAlta() {
+        Config c = new Config();  // recipients vacío
+        AlertEngine eng = new AlertEngine(c, new SimulatedQueue());
+        try {
+            eng.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+            fail("debía lanzar por rol sin destinatarios");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage().contains("sin destinatarios"));
+        }
+    }
+
+    @Test
+    public void identidadNuncaAdivinada() {
+        Config c = cfg();
+        c.personas.clear();
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(ev("sos", "pulsado", "99", 1000), 1000);
+        assertTrue(q.messages.get(0).texto.contains("persona sin identificar (tag 99)"));
+    }
+
+    @Test
+    public void csiSoloAnotaPrioridadNuncaSuprime() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event e = ev("sos", "pulsado", "7", 1000);
+        e.csi = Boolean.TRUE;
+        eng.procesar(e, 1000);
+        assertEquals("POR_VERIFICAR", q.messages.get(0).prioridadCsi);
+        assertEquals(1, q.messages.size());  // el aviso salió igual
+    }
+
+    @Test
+    public void textosLlevanMarcaSimuladoYEtiqueta() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+        String texto = q.messages.get(0).texto;
+        assertTrue(texto.startsWith(AlertEngine.MARCA));
+        assertTrue(texto.contains(AlertEngine.ETIQUETA));
+        AlertEngine.validarTexto(texto);  // no lanza
+    }
+
+    @Test
+    public void destinatarioNoSimbolicoSeRechaza() {
+        Config c = cfg();
+        c.recipients.put(AlertEngine.ROL_FAMILIA_1, Collections.singletonList("+34600000000"));
+        try {
+            new AlertEngine(c, new SimulatedQueue());
+            fail("debía rechazar un teléfono como destinatario");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("no simbólico"));
+        }
+    }
+
+    @Test
+    public void lenguajeClinicoSeRechaza() {
+        try {
+            AlertEngine.validarTexto(AlertEngine.MARCA + " Se ha caido. " + AlertEngine.ETIQUETA);
+            fail("debía rechazar 'se ha caido'");
+        } catch (IllegalStateException expected) {
+        }
+        try {
+            AlertEngine.validarTexto("sin marca");
+            fail("debía exigir la marca");
+        } catch (IllegalStateException expected) {
+        }
+    }
+
+    @Test
+    public void paso112SoloConConfiguracionExplicita() {
+        Config c = cfg();
+        c.recipients.put(AlertEngine.ROL_112, Collections.singletonList("emergencias"));
+        c.escalation.get(AlertEngine.CRITICO).add(
+                new Step(900, Collections.singletonList(AlertEngine.ROL_112)));
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(ev("band", "fall_confirmed", "7", 1000), 1000);
+        eng.tick(1120);
+        eng.tick(1420);
+        List<Message> last = eng.tick(1000 + 120 + 300 + 900);
+        // el último paso configurado (tras el 3º, 900 s después) va a emergencias
+        boolean vio112 = false;
+        for (Message m : q.messages) if (m.destinatarios.contains("emergencias")) vio112 = true;
+        assertFalse(last.isEmpty());
+        assertTrue("112 llega solo como último paso configurado", vio112);
+    }
+
+    // ---------------- Perfil simultáneo 112 (decisión de Nico, 8-dic-2026) ----
+
+    private static Config cfg112() {
+        Config c = cfg();
+        c.simultaneo112 = true;
+        c.simultaneo112Consentimiento = true;
+        c.simultaneo112Direccion = "Calle Ejemplo 1, 2A, Gijón";
+        c.recipients.put(AlertEngine.ROL_112, Collections.singletonList("emergencias"));
+        return c;
+    }
+
+    private static boolean vioDestinatario(SimulatedQueue q, String d) {
+        for (Message m : q.messages) if (m.destinatarios.contains(d)) return true;
+        return false;
+    }
+
+    @Test
+    public void simultaneo112ExigeConsentimientoDireccionYRol() {
+        Config c = cfg112();
+        c.simultaneo112Consentimiento = false;
+        try {
+            new AlertEngine(c, new SimulatedQueue());
+            fail("debía exigir consentimiento registrado");
+        } catch (IllegalArgumentException expected) {
+        }
+        c = cfg112();
+        c.simultaneo112Direccion = "";
+        try {
+            new AlertEngine(c, new SimulatedQueue());
+            fail("debía exigir dirección guardada");
+        } catch (IllegalArgumentException expected) {
+        }
+        c = cfg112();
+        c.recipients.remove(AlertEngine.ROL_112);
+        try {
+            new AlertEngine(c, new SimulatedQueue());
+            fail("debía exigir destinatarios para emergencias_112");
+        } catch (IllegalArgumentException expected) {
+        }
+    }
+
+    @Test
+    public void caidaCertaDisparaAvisoConjuntoFamiliaY112() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        Event e = ev("band", "fall_confirmed", "7", 1000);
+        e.stillS = 65L;   // 60 s sin movimiento, declarado por la fuente
+        eng.procesar(e, 1000);
+        assertFalse("antes de la pre-alarma no hay 112", vioDestinatario(q, "emergencias"));
+
+        List<Message> fired = eng.tick(1025);   // 25 s de pre-alarma sin cancelar
+        assertEquals(1, fired.size());
+        Message m = fired.get(0);
+        assertTrue(m.destinatarios.contains("hija-ana"));
+        assertTrue(m.destinatarios.contains("hijo-luis"));
+        assertTrue(m.destinatarios.contains("vecina-maria"));
+        assertTrue(m.destinatarios.contains("emergencias"));
+        assertTrue(m.texto.contains(AlertEngine.MARCA));
+        assertTrue(m.texto.contains("aviso conjunto"));
+        assertTrue(m.texto.contains("OBSERVADO"));
+        assertTrue(m.texto.contains("Calle Ejemplo 1, 2A, Gijón"));
+
+        // Repite cada 600 s hasta que alguien dé acuse; no vuelve al escalado normal.
+        List<Message> rep = eng.tick(1625);
+        assertEquals(1, rep.size());
+        assertTrue(rep.get(0).destinatarios.contains("emergencias"));
+    }
+
+    @Test
+    public void caidaSinInmovilidadDeclaradaNoDispara112() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        Event e = ev("band", "fall_confirmed", "7", 1000);
+        e.stillS = 10L;   // la fuente NO declara 60 s de inmovilidad
+        eng.procesar(e, 1000);
+        eng.tick(1025);
+        eng.tick(1120);
+        eng.tick(5000);
+        assertFalse("sin inmovilidad declarada nunca hay 112", vioDestinatario(q, "emergencias"));
+        // el escalado normal sigue funcionando (familia)
+        assertTrue(vioDestinatario(q, "hija-ana"));
+    }
+
+    @Test
+    public void ackAntesDelUmbralFrenaElSimultaneo() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        Event e = ev("band", "fall_confirmed", "7", 1000);
+        e.stillS = 65L;
+        eng.procesar(e, 1000);
+        String id = eng.abiertas().get(0).id;
+        assertTrue(eng.ack(id, 1010, "hija-ana"));
+        List<Message> out = eng.tick(1030);
+        assertTrue(out.isEmpty());
+        assertFalse(vioDestinatario(q, "emergencias"));
+    }
+
+    @Test
+    public void sosConfirmadoDisparaSimultaneoYCanceladoNo() {
+        // Caso 2: NECESITO AYUDA + 10 s sin cancelar.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        eng.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+        eng.tick(1009);
+        assertFalse("a los 9 s aún no", vioDestinatario(q, "emergencias"));
+        List<Message> fired = eng.tick(1010);
+        assertEquals(1, fired.size());
+        assertTrue(fired.get(0).destinatarios.contains("emergencias"));
+        assertTrue(fired.get(0).destinatarios.contains("hija-ana"));
+        assertTrue(fired.get(0).texto.contains("NECESITO AYUDA"));
+
+        // Cancelado dentro de la ventana: no sale nada al 112.
+        SimulatedQueue q2 = new SimulatedQueue();
+        AlertEngine eng2 = new AlertEngine(cfg112(), q2);
+        eng2.procesar(ev("sos", "pulsado", "7", 1000), 1000);
+        eng2.procesar(ev("sos", "cancelado", "7", 1005), 1005);
+        assertTrue(eng2.tick(1010).isEmpty());
+        assertFalse(vioDestinatario(q2, "emergencias"));
+    }
+
+    @Test
+    public void inmovilidadYBanoNuncaDisparan112() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        eng.procesar(ev("band", "inmovilidad", "7", 1000), 1000);
+        eng.tick(2000);
+        eng.tick(5000);
+        assertFalse(vioDestinatario(q, "emergencias"));
+    }
+
+    @Test
+    public void porDefectoEl112NoExiste() {
+        // Sin activar el perfil, ni una caída con toda la certeza llega al 112.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event e = ev("band", "fall_confirmed", "7", 1000);
+        e.stillS = 600L;
+        eng.procesar(e, 1000);
+        eng.tick(2000);
+        eng.tick(9000);
+        assertFalse(vioDestinatario(q, "emergencias"));
+    }
+
+    // ---------------- Reglas de bienestar de baño (solo familia, nunca 112) ----
+
+    private static Event zona(String tag, String type, long evidenceT) {
+        Event e = ev("band", type, tag, evidenceT);
+        e.zone = "bano";
+        return e;
+    }
+
+    @Test
+    public void sinUsoDelBanoEn24hAbreAvisoBienestar() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(zona("7", "zone_enter", 1000), 1000);   // último uso conocido
+        eng.procesar(zona("7", "zone_exit", 1600), 1600);    // salió: no es permanencia
+        assertTrue(eng.tick(1000 + 24 * 3600 - 1).isEmpty());
+        List<Message> out = eng.tick(1000 + 24 * 3600);
+        assertEquals(1, out.size());
+        Message m = out.get(0);
+        assertEquals(AlertEngine.AVISO, m.nivel);
+        assertEquals("NOT_INFERRED", m.fall);   // nunca es una caída
+        assertEquals(Collections.singletonList("hija-ana"), m.destinatarios);  // solo familia
+        assertTrue(m.texto.contains("sin usar el baño"));
+        assertTrue(m.texto.contains("bienestar"));
+        assertTrue(m.texto.contains(AlertEngine.MARCA));
+        // Sin escalado ni caducidad por silencio: sigue abierto hasta que use el baño.
+        assertTrue(eng.tick(1000 + 24 * 3600 + 7200).isEmpty());
+        assertEquals(1, eng.abiertas().size());
+        // Usar el baño lo cierra con mensaje INFO.
+        List<Message> close = eng.procesar(zona("7", "zone_enter", 1000 + 24 * 3600 + 8000),
+                1000 + 24 * 3600 + 8000);
+        assertEquals(1, close.size());
+        assertEquals(AlertEngine.INFO, close.get(0).nivel);
+        assertTrue(close.get(0).texto.contains("ha usado el baño"));
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void elContadorDeBanoSeReiniciaConCadaUso() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(zona("7", "zone_enter", 1000), 1000);
+        eng.procesar(zona("7", "zone_exit", 1600), 1600);
+        eng.tick(1000 + 23 * 3600);
+        assertTrue(q.messages.isEmpty());
+        eng.procesar(zona("7", "zone_enter", 1000 + 23 * 3600), 1000 + 23 * 3600);
+        eng.procesar(zona("7", "zone_exit", 1000 + 23 * 3600 + 600), 1000 + 23 * 3600 + 600);
+        assertTrue("el uso reinicia las 24 h",
+                eng.tick(1000 + 23 * 3600 + 23 * 3600).isEmpty());
+        assertEquals(1, eng.tick(1000 + 23 * 3600 + 24 * 3600).size());
+    }
+
+    @Test
+    public void permanenciaLargaEnElBanoAvisaYLaSalidaCierra() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(zona("7", "zone_enter", 1000), 1000);
+        assertTrue(eng.tick(1000 + 44 * 60).isEmpty());
+        List<Message> out = eng.tick(1000 + 45 * 60);
+        assertEquals(1, out.size());
+        assertTrue(out.get(0).texto.contains("mucho tiempo seguido en el baño"));
+        assertEquals(Collections.singletonList("hija-ana"), out.get(0).destinatarios);
+        List<Message> close = eng.procesar(zona("7", "zone_exit", 1000 + 50 * 60), 1000 + 50 * 60);
+        assertEquals(1, close.size());
+        assertTrue(close.get(0).texto.contains("ha salido del baño"));
+        assertTrue(eng.abiertas().isEmpty());
+        // No reabre después: ya salió.
+        assertTrue(eng.tick(1000 + 120 * 60).isEmpty());
+    }
+
+    @Test
+    public void permanenciaCortaNoAvisa() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(zona("7", "zone_enter", 1000), 1000);
+        eng.procesar(zona("7", "zone_exit", 1000 + 10 * 60), 1000 + 10 * 60);
+        assertTrue(eng.tick(1000 + 90 * 60).isEmpty());
+    }
+
+    @Test
+    public void banoConfigurableYNunca112NiPantallaMayor() {
+        Config c = cfg112();   // incluso con el perfil simultáneo 112 ACTIVO
+        c.banoSinUsoH = 2;
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(zona("7", "zone_enter", 1000), 1000);
+        eng.procesar(zona("7", "zone_exit", 1600), 1600);
+        assertTrue(eng.tick(1000 + 2 * 3600 - 60).isEmpty());
+        List<Message> out = eng.tick(1000 + 2 * 3600);
+        assertEquals(1, out.size());
+        assertFalse(vioDestinatario(q, "emergencias"));
+        assertFalse(vioDestinatario(q, "pantalla-mayor"));
+        assertEquals(Collections.singletonList("hija-ana"), out.get(0).destinatarios);
+        // Y el perfil simultáneo NO lo toca aunque pase cualquier ventana.
+        eng.tick(1000 + 2 * 3600 + 900);
+        assertFalse(vioDestinatario(q, "emergencias"));
+    }
+
+    @Test
+    public void zonaQueNoEsBanoSeIgnora() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event e = ev("band", "zone_enter", "7", 1000);
+        e.zone = "cocina";
+        assertTrue(eng.procesar(e, 1000).isEmpty());
+        assertTrue(eng.abiertas().isEmpty());
+    }
+}

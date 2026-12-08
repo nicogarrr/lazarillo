@@ -1,0 +1,882 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+// MARK: - Data
+
+struct ElderProfile: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var age: Int
+    var phone: String
+    var deviceName: String
+    var secretFamilyWord: String
+    var showRadioTile: Bool
+    var showBankTile: Bool
+    var showWhatsappTile: Bool
+    var autoSpeakerphone: Bool
+    var blockUnknownCallers: Bool
+    var doctorWindowUntil: Date?
+
+    // Live telemetry written by the phone (elder_telemetry)
+    var batteryPercent: Int
+    var isCharging: Bool
+    var inQuietMode: Bool
+    var morningCheckinDate: String
+    var locationName: String
+    var latitude: Double
+    var longitude: Double
+    var telemetryUpdatedAt: Date?
+    /// True once the phone has sent a real position (optional so older saved data still decodes).
+    var hasLiveLocation: Bool?
+    /// True until real telemetry from the phone has been received.
+    var telemetryIsSample: Bool
+
+    var morningCheckinDone: Bool { morningCheckinDate == FamilyStore.todayString() }
+    var doctorWindowOpen: Bool { (doctorWindowUntil ?? .distantPast) > Date() }
+    var tint: Color { Brand.tint(for: id) }
+}
+
+struct ElderContact: Identifiable, Codable, Equatable {
+    var id: String = UUID().uuidString.lowercased()
+    var elderId: String
+    var name: String
+    var relation: String
+    var phone: String
+    var isSpeedDial: Bool
+    var autoAnswer: Bool
+    var sortOrder: Int = 0
+    var hasPhoto: Bool = false
+    /// Example rows that only exist on this iPhone; dropped when the cloud connects.
+    var isSample: Bool = false
+}
+
+struct ElderReminder: Identifiable, Codable, Equatable {
+    var id: String = UUID().uuidString.lowercased()
+    var elderId: String
+    var timeHm: String
+    var title: String
+    var isFastingAlert: Bool
+    var hasVoiceNote: Bool
+    var hasBoxPhoto: Bool
+    var confirmedDate: String = ""
+    var isSample: Bool = false
+
+    enum Status { case taken, late, upcoming }
+
+    var status: Status {
+        if confirmedDate == FamilyStore.todayString() { return .taken }
+        let now = Fmt.hourMinute(Date())
+        return timeHm < now ? .late : .upcoming
+    }
+}
+
+struct QuietGeofence: Identifiable, Codable, Equatable {
+    var id: String = UUID().uuidString.lowercased()
+    var elderId: String
+    var name: String
+    var kind: String // "church" | "clinic"
+    var latitude: Double
+    var longitude: Double
+    var radiusMeters: Double
+    var isSample: Bool = false
+
+    var symbol: String { kind == "clinic" ? "cross.case.fill" : "building.columns.fill" }
+    var kindLabel: String { kind == "clinic" ? "Médico" : "Iglesia" }
+}
+
+struct Toast: Identifiable, Equatable {
+    enum Kind { case success, info, warning }
+    let id = UUID()
+    let text: String
+    let kind: Kind
+}
+
+enum CloudState: Equatable {
+    case notConfigured
+    case untested
+    case ok(Date)
+    case failed(String)
+}
+
+enum SyncOutcome: Equatable {
+    case local
+    case sent
+    case failed(String)
+}
+
+/// A pending delete that has not reached the cloud yet, so refresh() must not bring it back.
+struct PendingDelete: Codable, Equatable, Hashable {
+    var table: String
+    var id: String
+}
+
+private struct Snapshot: Codable {
+    var version: Int
+    var selectedElderId: String
+    var elders: [ElderProfile]
+    var contacts: [ElderContact]
+    var reminders: [ElderReminder]
+    var geofences: [QuietGeofence]
+    var pendingDeletes: [PendingDelete]
+}
+
+// MARK: - Store
+
+@MainActor
+final class FamilyStore: ObservableObject {
+    static let snapshotVersion = 3
+    /// The phone pulls from the cloud every 3 minutes (AbueloCoreService.SYNC_INTERVAL_MS).
+    static let phoneSyncMinutes = 3
+
+    @Published var elders: [ElderProfile] { didSet { scheduleSave() } }
+    @Published var contacts: [ElderContact] { didSet { scheduleSave() } }
+    @Published var reminders: [ElderReminder] { didSet { scheduleSave() } }
+    @Published var geofences: [QuietGeofence] { didSet { scheduleSave() } }
+    @Published var selectedElderId: String { didSet { scheduleSave() } }
+    private var pendingDeletes: Set<PendingDelete> { didSet { scheduleSave() } }
+
+    @Published var toast: Toast?
+    @Published private(set) var cloud: CloudState
+    @Published private(set) var supabaseUrl: String
+    @Published private(set) var supabaseKey: String
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var lastElderSync: SyncOutcome?
+
+    private var saveTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
+    private var elderPushTasks: [String: Task<Void, Never>] = [:]
+    /// Columns edited here and not yet sent, per grandparent. refresh() leaves them alone.
+    private var pendingElderFields: [String: [String: Any]] = [:]
+    private var imageCache: [String: UIImage] = [:]
+
+    init() {
+        let url = UserDefaults.standard.string(forKey: "supabase_url") ?? ""
+        let key = UserDefaults.standard.string(forKey: "supabase_key") ?? ""
+        supabaseUrl = url
+        supabaseKey = key
+        cloud = (url.isEmpty || key.isEmpty) ? .notConfigured : .untested
+
+        if let snap = Self.loadSnapshot() {
+            elders = snap.elders
+            contacts = snap.contacts
+            reminders = snap.reminders
+            geofences = snap.geofences
+            selectedElderId = snap.selectedElderId
+            pendingDeletes = Set(snap.pendingDeletes)
+        } else {
+            elders = Seed.elders
+            contacts = Seed.contacts
+            reminders = Seed.reminders
+            geofences = Seed.geofences
+            selectedElderId = "manolo"
+            pendingDeletes = []
+        }
+        // Sample telemetry should look like "today", not like the day it was seeded.
+        let today = Self.todayString()
+        for i in elders.indices where elders[i].telemetryIsSample {
+            elders[i].morningCheckinDate = today
+        }
+    }
+
+    var isCloudConfigured: Bool { !supabaseUrl.isEmpty && !supabaseKey.isEmpty }
+
+    /// The cloud answered at least once.
+    var hasLiveData: Bool {
+        if case .ok = cloud { return true }
+        return false
+    }
+
+    /// Battery, GPS and check-in of this grandparent come from their phone, not from the example.
+    func isLive(_ elder: ElderProfile) -> Bool {
+        hasLiveData && !elder.telemetryIsSample
+    }
+
+    // MARK: Selection
+
+    var currentElderIndex: Int {
+        elders.firstIndex(where: { $0.id == selectedElderId }) ?? 0
+    }
+
+    var currentElder: ElderProfile { elders[currentElderIndex] }
+
+    func contacts(for elderId: String) -> [ElderContact] {
+        contacts.filter { $0.elderId == elderId }
+            .sorted { ($0.sortOrder, $0.id) < ($1.sortOrder, $1.id) }
+    }
+
+    /// AbueloOS shows the first three contacts of the list on its home screen
+    /// (HomeActivity), in sort order. `is_speed_dial` is not used by the phone.
+    func speedDial(for elderId: String) -> [ElderContact] {
+        Array(contacts(for: elderId).prefix(3))
+    }
+
+    func reminders(for elderId: String) -> [ElderReminder] {
+        reminders.filter { $0.elderId == elderId }.sorted { $0.timeHm < $1.timeHm }
+    }
+
+    func geofences(for elderId: String) -> [QuietGeofence] {
+        geofences.filter { $0.elderId == elderId }
+    }
+
+    // MARK: Elder settings (debounced, only the changed columns)
+
+    /// A binding to one setting of the selected grandparent. Writes go straight into
+    /// `elders` and only `column` is sent to the cloud, after a short pause.
+    /// `column == nil` means the setting lives only on this iPhone.
+    func binding<T>(_ keyPath: WritableKeyPath<ElderProfile, T>, column: String?) -> Binding<T> {
+        Binding(
+            get: { self.currentElder[keyPath: keyPath] },
+            set: { newValue in
+                let i = self.currentElderIndex
+                self.elders[i][keyPath: keyPath] = newValue
+                guard let column else { return }
+                self.queueElderField(self.elders[i].id, column: column, value: newValue)
+            }
+        )
+    }
+
+    private func queueElderField(_ elderId: String, column: String, value: Any) {
+        pendingElderFields[elderId, default: [:]][column] = value
+        elderPushTasks[elderId]?.cancel()
+        lastElderSync = nil
+        elderPushTasks[elderId] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled, let self,
+                  let fields = self.pendingElderFields[elderId], !fields.isEmpty else { return }
+            // Taken out before sending so edits made meanwhile are kept for the next push.
+            self.pendingElderFields[elderId] = nil
+            let outcome = await self.send("PATCH", "elders?id=eq.\(elderId)", body: fields, mustMatch: true)
+            if case .failed = outcome {
+                for (k, v) in fields where self.pendingElderFields[elderId]?[k] == nil {
+                    self.pendingElderFields[elderId, default: [:]][k] = v
+                }
+            }
+            self.lastElderSync = outcome
+        }
+    }
+
+    func openDoctorWindow(hours: Int = 3) {
+        let i = currentElderIndex
+        let until = Date().addingTimeInterval(TimeInterval(hours * 3600))
+        elders[i].doctorWindowUntil = until
+        let (id, name) = (elders[i].id, elders[i].name)
+        Task {
+            let outcome = await send("PATCH", "elders?id=eq.\(id)",
+                                     body: ["doctor_window_until": Self.iso.string(from: until)], mustMatch: true)
+            report(outcome, what: "Ventana para el médico abierta hasta las \(Fmt.hourMinute(until))", elder: name)
+        }
+    }
+
+    func closeDoctorWindow() {
+        let i = currentElderIndex
+        elders[i].doctorWindowUntil = nil
+        let (id, name) = (elders[i].id, elders[i].name)
+        Task {
+            let outcome = await send("PATCH", "elders?id=eq.\(id)",
+                                     body: ["doctor_window_until": NSNull()], mustMatch: true)
+            report(outcome, what: "Ventana para el médico cerrada", elder: name)
+        }
+    }
+
+    // MARK: Contacts
+
+    func saveContact(_ contact: ElderContact, photo: UIImage?) {
+        var c = contact
+        c.isSample = false
+        if let photo {
+            storeImage(photo, key: "contact-\(c.id)")
+            c.hasPhoto = true
+        }
+        if let i = contacts.firstIndex(where: { $0.id == c.id }) {
+            contacts[i] = c
+        } else {
+            c.sortOrder = (contacts(for: c.elderId).map(\.sortOrder).max() ?? -1) + 1
+            contacts.append(c)
+        }
+        let elderName = name(of: c.elderId)
+        Task {
+            let outcome = await upsert("elder_contacts", Self.payload(c))
+            report(outcome, what: "Contacto «\(c.name)» guardado", elder: elderName)
+        }
+    }
+
+    func deleteContacts(_ ids: [String]) {
+        let removed = contacts.filter { ids.contains($0.id) }
+        guard let elderId = removed.first?.elderId else { return }
+        contacts.removeAll { ids.contains($0.id) }
+        for c in removed { removeImage(key: "contact-\(c.id)") }
+        let lastOne = contacts(for: elderId).isEmpty
+        deleteRemote("elder_contacts", rows: removed.filter { !$0.isSample }.map(\.id),
+                     what: removed.count == 1 ? "Contacto «\(removed[0].name)» quitado" : "Contactos quitados",
+                     elder: name(of: elderId),
+                     lastOneWarning: lastOne ? "Su móvil conservará sus contactos hasta que añadas otro." : nil)
+    }
+
+    func moveContacts(elderId: String, from: IndexSet, to: Int) {
+        var list = contacts(for: elderId)
+        list.move(fromOffsets: from, toOffset: to)
+        var changed: [ElderContact] = []
+        for (order, item) in list.enumerated() {
+            if let i = contacts.firstIndex(where: { $0.id == item.id }), contacts[i].sortOrder != order {
+                contacts[i].sortOrder = order
+                changed.append(contacts[i])
+            }
+        }
+        let real = changed.filter { !$0.isSample }
+        guard !real.isEmpty else { return }
+        let elderName = name(of: elderId)
+        Task {
+            var worst: SyncOutcome = .sent
+            for c in real {
+                let o = await upsert("elder_contacts", Self.payload(c))
+                if case .failed = o { worst = o } else if o == .local { worst = .local }
+            }
+            if case .failed = worst { report(worst, what: "Nuevo orden guardado", elder: elderName) }
+        }
+    }
+
+    private static func payload(_ c: ElderContact) -> [String: Any] {
+        ["id": c.id, "elder_id": c.elderId, "name": c.name, "relation": c.relation,
+         "phone": c.phone, "is_speed_dial": c.isSpeedDial, "auto_answer": c.autoAnswer,
+         "sort_order": c.sortOrder]
+    }
+
+    // MARK: Reminders
+
+    /// Adds a new reminder or replaces an existing one with the same id.
+    func saveReminder(_ reminder: ElderReminder, boxPhoto: UIImage?, voiceFile: URL?) {
+        var r = reminder
+        r.isSample = false
+        if let boxPhoto {
+            storeImage(boxPhoto, key: "box-\(r.id)")
+            r.hasBoxPhoto = true
+        }
+        if let voiceFile {
+            let dest = Self.fileURL("voice-\(r.id).m4a")
+            try? FileManager.default.removeItem(at: dest)
+            if (try? FileManager.default.copyItem(at: voiceFile, to: dest)) != nil {
+                r.hasVoiceNote = true
+            }
+        }
+        if let i = reminders.firstIndex(where: { $0.id == r.id }) {
+            reminders[i] = r
+        } else {
+            reminders.append(r)
+        }
+        let elderName = name(of: r.elderId)
+        Task {
+            let outcome = await upsert("elder_reminders", [
+                "id": r.id, "elder_id": r.elderId, "time_hm": r.timeHm,
+                "title": r.title, "is_fasting_alert": r.isFastingAlert, "active": true
+            ])
+            report(outcome, what: "Aviso de las \(r.timeHm) guardado", elder: elderName)
+        }
+    }
+
+    func deleteReminders(_ ids: [String]) {
+        let removed = reminders.filter { ids.contains($0.id) }
+        guard let elderId = removed.first?.elderId else { return }
+        reminders.removeAll { ids.contains($0.id) }
+        for r in removed {
+            removeImage(key: "box-\(r.id)")
+            try? FileManager.default.removeItem(at: Self.fileURL("voice-\(r.id).m4a"))
+        }
+        let lastOne = reminders(for: elderId).isEmpty
+        deleteRemote("elder_reminders", rows: removed.filter { !$0.isSample }.map(\.id),
+                     what: removed.count == 1 ? "Aviso de las \(removed[0].timeHm) quitado" : "Avisos quitados",
+                     elder: name(of: elderId),
+                     lastOneWarning: lastOne ? "Ojo: su móvil seguirá avisando hasta que añadas otra medicina." : nil)
+    }
+
+    func voiceURL(for reminder: ElderReminder) -> URL? {
+        let url = Self.fileURL("voice-\(reminder.id).m4a")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    // MARK: Quiet places
+
+    func addGeofence(_ zone: QuietGeofence) {
+        geofences.append(zone)
+        let elderName = name(of: zone.elderId)
+        Task {
+            let outcome = await upsert("elder_geofences", Self.payload(zone))
+            report(outcome, what: "Lugar «\(zone.name)» guardado", elder: elderName)
+        }
+    }
+
+    func deleteGeofence(_ zone: QuietGeofence) {
+        geofences.removeAll { $0.id == zone.id }
+        deleteRemote("elder_geofences", rows: zone.isSample ? [] : [zone.id],
+                     what: "Lugar «\(zone.name)» quitado", elder: name(of: zone.elderId), lastOneWarning: nil)
+    }
+
+    private static func payload(_ z: QuietGeofence) -> [String: Any] {
+        ["id": z.id, "elder_id": z.elderId, "name": z.name, "kind": z.kind,
+         "latitude": z.latitude, "longitude": z.longitude, "radius_m": z.radiusMeters]
+    }
+
+    // MARK: Deletes that survive failures
+
+    private func deleteRemote(_ table: String, rows: [String], what: String, elder: String, lastOneWarning: String?) {
+        guard isCloudConfigured, !rows.isEmpty else {
+            showToast("\(what).", kind: .success)
+            return
+        }
+        for id in rows { pendingDeletes.insert(PendingDelete(table: table, id: id)) }
+        Task {
+            var outcome: SyncOutcome = .sent
+            for id in rows {
+                let o = await deleteRequest(PendingDelete(table: table, id: id))
+                if case .failed = o { outcome = o }
+            }
+            if case .failed(let why) = outcome {
+                showToast("\(what) en este iPhone, pero la nube no lo aceptó: \(why) Se reintentará.", kind: .warning)
+            } else if let lastOneWarning {
+                showToast("\(what). \(lastOneWarning)", kind: .info)
+            } else {
+                report(outcome, what: what, elder: elder)
+            }
+        }
+    }
+
+    /// Contacts and places are deleted; reminders are switched off (the phone only pulls active ones).
+    private func deleteRequest(_ d: PendingDelete) async -> SyncOutcome {
+        let outcome = d.table == "elder_reminders"
+            ? await send("PATCH", "elder_reminders?id=eq.\(d.id)", body: ["active": false])
+            : await send("DELETE", "\(d.table)?id=eq.\(d.id)", body: nil)
+        if outcome == .sent { pendingDeletes.remove(d) }
+        return outcome
+    }
+
+    private func retryPendingDeletes() async {
+        for d in pendingDeletes { _ = await deleteRequest(d) }
+    }
+
+    private func isPendingDelete(_ table: String, _ id: String) -> Bool {
+        pendingDeletes.contains(PendingDelete(table: table, id: id))
+    }
+
+    // MARK: Images
+
+    func image(for key: String) -> UIImage? {
+        if let cached = imageCache[key] { return cached }
+        guard let data = try? Data(contentsOf: Self.fileURL("\(key).jpg")),
+              let img = UIImage(data: data) else { return nil }
+        imageCache[key] = img
+        return img
+    }
+
+    func contactImage(_ c: ElderContact) -> UIImage? {
+        c.hasPhoto ? image(for: "contact-\(c.id)") : nil
+    }
+
+    private func storeImage(_ image: UIImage, key: String) {
+        let resized = image.resizedToFit(maxSide: 720)
+        imageCache[key] = resized
+        if let data = resized.jpegData(compressionQuality: 0.85) {
+            try? data.write(to: Self.fileURL("\(key).jpg"), options: .atomic)
+        }
+    }
+
+    private func removeImage(key: String) {
+        imageCache[key] = nil
+        try? FileManager.default.removeItem(at: Self.fileURL("\(key).jpg"))
+    }
+
+    private func name(of elderId: String) -> String {
+        elders.first(where: { $0.id == elderId })?.name ?? ""
+    }
+
+    // MARK: Toasts
+
+    func showToast(_ text: String, kind: Toast.Kind = .success) {
+        toast = Toast(text: text, kind: kind)
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    /// Tells the family honestly where a change ended up.
+    private func report(_ outcome: SyncOutcome, what: String, elder: String) {
+        switch outcome {
+        case .local:
+            showToast("\(what) en este iPhone. Aún no llega al móvil de \(elder): falta conectar la nube.", kind: .info)
+        case .sent:
+            showToast("\(what). Enviado al móvil de \(elder) (al instante si tiene la pantalla encendida).", kind: .success)
+        case .failed(let why):
+            showToast("\(what) en este iPhone, pero la nube no lo aceptó: \(why)", kind: .warning)
+        }
+    }
+
+    // MARK: Cloud
+
+    func saveCloudCredentials(url: String, key: String) async {
+        var trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        supabaseUrl = trimmed
+        supabaseKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(supabaseUrl, forKey: "supabase_url")
+        UserDefaults.standard.set(supabaseKey, forKey: "supabase_key")
+        guard isCloudConfigured else { cloud = .notConfigured; return }
+        if case .ok = await testConnection() {
+            await uploadLocalWork()
+            await refresh()
+        }
+    }
+
+    func disconnectCloud() {
+        supabaseUrl = ""
+        supabaseKey = ""
+        UserDefaults.standard.removeObject(forKey: "supabase_url")
+        UserDefaults.standard.removeObject(forKey: "supabase_key")
+        cloud = .notConfigured
+    }
+
+    /// On first connection: the example rows never existed in the cloud, so they go away;
+    /// whatever the family added while testing is uploaded so the phone gets it.
+    private func uploadLocalWork() async {
+        contacts.removeAll(where: \.isSample)
+        reminders.removeAll(where: \.isSample)
+        geofences.removeAll(where: \.isSample)
+
+        var failures = 0
+        for c in contacts { if case .failed = await upsert("elder_contacts", Self.payload(c)) { failures += 1 } }
+        for r in reminders {
+            if case .failed = await upsert("elder_reminders", [
+                "id": r.id, "elder_id": r.elderId, "time_hm": r.timeHm,
+                "title": r.title, "is_fasting_alert": r.isFastingAlert, "active": true
+            ]) { failures += 1 }
+        }
+        for z in geofences { if case .failed = await upsert("elder_geofences", Self.payload(z)) { failures += 1 } }
+        await retryPendingDeletes()
+
+        if failures > 0 {
+            showToast("Conectado, pero \(failures) cosas no se pudieron subir. Revisa las reglas de acceso de Supabase.", kind: .warning)
+        } else {
+            showToast("Conectado. Se quitaron los datos de ejemplo y se subió lo que añadiste.", kind: .success)
+        }
+    }
+
+    @discardableResult
+    func testConnection() async -> CloudState {
+        guard isCloudConfigured else { cloud = .notConfigured; return cloud }
+        let (data, status, error) = await rawRequest("GET", "elders?select=id&limit=1", body: nil)
+        if let error {
+            cloud = .failed(error)
+        } else if status == 401 || status == 403 {
+            cloud = .failed("la clave no es válida (HTTP \(status)).")
+        } else if status == 404 {
+            cloud = .failed("no existe la tabla «elders»: falta aplicar la migración.")
+        } else if !(200..<300).contains(status) {
+            cloud = .failed("HTTP \(status).")
+        } else if Self.rows(data).isEmpty {
+            cloud = .failed("conecta, pero no ve a ningún abuelo. Faltan las reglas de acceso (RLS) en Supabase.")
+        } else {
+            cloud = .ok(Date())
+        }
+        return cloud
+    }
+
+    /// Pulls what the phones and other family members wrote. Merges by id, never deletes
+    /// local data on an empty answer, and leaves alone what is still waiting to be sent.
+    func refresh() async {
+        guard isCloudConfigured else { cloud = .notConfigured; return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        await retryPendingDeletes()
+        let ids = elders.map(\.id).joined(separator: ",")
+
+        let (teleData, status, error) = await rawRequest("GET", "elder_telemetry?elder_id=in.(\(ids))", body: nil)
+        if let error { cloud = .failed(error); return }
+        guard (200..<300).contains(status) else { cloud = .failed("HTTP \(status) al leer el estado."); return }
+        // Live cloud answered: drop local demo/sample rows so they never mix with real family data.
+        contacts.removeAll(where: \.isSample)
+        reminders.removeAll(where: \.isSample)
+        geofences.removeAll(where: \.isSample)
+        for row in Self.rows(teleData) {
+            guard let eid = row["elder_id"] as? String,
+                  let i = elders.firstIndex(where: { $0.id == eid }) else { continue }
+            if let v = row["battery_percent"] as? Int { elders[i].batteryPercent = v }
+            if let v = row["is_charging"] as? Bool { elders[i].isCharging = v }
+            if let v = row["in_quiet_mode"] as? Bool { elders[i].inQuietMode = v }
+            elders[i].morningCheckinDate = row["morning_checkin_date"] as? String ?? ""
+            if let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double {
+                elders[i].latitude = lat
+                elders[i].longitude = lon
+                elders[i].locationName = "Última posición de su móvil"
+                elders[i].hasLiveLocation = true
+            } else {
+                // The phone clears its position when it has none from the last 30 minutes.
+                elders[i].hasLiveLocation = false
+            }
+            elders[i].telemetryUpdatedAt = (row["updated_at"] as? String).flatMap(Self.parseDate)
+            elders[i].telemetryIsSample = false
+        }
+
+        let (elderData, _, _) = await rawRequest("GET", "elders?id=in.(\(ids))", body: nil)
+        for row in Self.rows(elderData) {
+            guard let eid = row["id"] as? String,
+                  let i = elders.firstIndex(where: { $0.id == eid }) else { continue }
+            let pending = pendingElderFields[eid] ?? [:]
+            func take<T>(_ column: String, _ kp: WritableKeyPath<ElderProfile, T>) {
+                guard pending[column] == nil, let v = row[column] as? T else { return }
+                elders[i][keyPath: kp] = v
+            }
+            take("name", \.name)
+            take("secret_family_word", \.secretFamilyWord)
+            take("show_radio_tile", \.showRadioTile)
+            take("show_bank_tile", \.showBankTile)
+            take("show_whatsapp_tile", \.showWhatsappTile)
+            take("auto_speakerphone", \.autoSpeakerphone)
+            take("block_unknown_callers", \.blockUnknownCallers)
+            if pending["doctor_window_until"] == nil {
+                elders[i].doctorWindowUntil = (row["doctor_window_until"] as? String).flatMap(Self.parseDate)
+            }
+        }
+
+        let (remData, _, _) = await rawRequest("GET", "elder_reminders?elder_id=in.(\(ids))&active=eq.true", body: nil)
+        for row in Self.rows(remData) {
+            guard let rid = row["id"] as? String, !isPendingDelete("elder_reminders", rid) else { continue }
+            if let i = reminders.firstIndex(where: { $0.id == rid }) {
+                reminders[i].confirmedDate = row["confirmed_date"] as? String ?? ""
+            } else if let eid = row["elder_id"] as? String {
+                reminders.append(ElderReminder(
+                    id: rid, elderId: eid,
+                    timeHm: row["time_hm"] as? String ?? "--:--",
+                    title: row["title"] as? String ?? "Medicina",
+                    isFastingAlert: row["is_fasting_alert"] as? Bool ?? false,
+                    hasVoiceNote: false, hasBoxPhoto: false,
+                    confirmedDate: row["confirmed_date"] as? String ?? ""))
+            }
+        }
+
+        let (conData, _, _) = await rawRequest("GET", "elder_contacts?elder_id=in.(\(ids))&order=sort_order.asc", body: nil)
+        for row in Self.rows(conData) {
+            guard let cid = row["id"] as? String, !isPendingDelete("elder_contacts", cid),
+                  let eid = row["elder_id"] as? String else { continue }
+            if let i = contacts.firstIndex(where: { $0.id == cid }) {
+                contacts[i].name = row["name"] as? String ?? contacts[i].name
+                contacts[i].relation = row["relation"] as? String ?? contacts[i].relation
+                contacts[i].phone = row["phone"] as? String ?? contacts[i].phone
+                contacts[i].isSpeedDial = row["is_speed_dial"] as? Bool ?? contacts[i].isSpeedDial
+                contacts[i].autoAnswer = row["auto_answer"] as? Bool ?? contacts[i].autoAnswer
+                contacts[i].sortOrder = row["sort_order"] as? Int ?? contacts[i].sortOrder
+            } else {
+                // e.g. a contact saved on the phone itself
+                contacts.append(ElderContact(
+                    id: cid, elderId: eid,
+                    name: row["name"] as? String ?? "Contacto",
+                    relation: row["relation"] as? String ?? "Familia",
+                    phone: row["phone"] as? String ?? "",
+                    isSpeedDial: row["is_speed_dial"] as? Bool ?? false,
+                    autoAnswer: row["auto_answer"] as? Bool ?? false,
+                    sortOrder: row["sort_order"] as? Int ?? 99))
+            }
+        }
+
+        let (geoData, _, _) = await rawRequest("GET", "elder_geofences?elder_id=in.(\(ids))", body: nil)
+        for row in Self.rows(geoData) {
+            guard let gid = row["id"] as? String, !isPendingDelete("elder_geofences", gid),
+                  !geofences.contains(where: { $0.id == gid }),
+                  let eid = row["elder_id"] as? String,
+                  let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double else { continue }
+            geofences.append(QuietGeofence(
+                id: gid, elderId: eid, name: row["name"] as? String ?? "Lugar",
+                kind: row["kind"] as? String ?? "church", latitude: lat, longitude: lon,
+                radiusMeters: row["radius_m"] as? Double ?? 90))
+        }
+        cloud = .ok(Date())
+    }
+
+    // MARK: HTTP
+
+    /// Insert-or-update by id, so rows created offline or edited later always land.
+    private func upsert(_ table: String, _ body: [String: Any]) async -> SyncOutcome {
+        await send("POST", "\(table)?on_conflict=id", body: body,
+                   prefer: "resolution=merge-duplicates,return=minimal")
+    }
+
+    /// `mustMatch`: a PATCH that touches no row (RLS, wrong id) counts as a failure, not as "sent".
+    private func send(_ method: String, _ path: String, body: [String: Any]?,
+                      prefer: String? = nil, mustMatch: Bool = false) async -> SyncOutcome {
+        guard isCloudConfigured else { return .local }
+        let (data, status, error) = await rawRequest(method, path, body: body,
+                                                     prefer: mustMatch ? "return=representation" : prefer)
+        if let error { return .failed(error) }
+        if status == 401 || status == 403 { return .failed("sin permiso (HTTP \(status)).") }
+        guard (200..<300).contains(status) else { return .failed("HTTP \(status).") }
+        if mustMatch && Self.rows(data).isEmpty {
+            return .failed("la nube no encontró a esta persona (¿reglas de acceso?).")
+        }
+        return .sent
+    }
+
+    private func rawRequest(_ method: String, _ path: String, body: [String: Any]?,
+                            prefer: String? = nil) async -> (Data?, Int, String?) {
+        guard let url = URL(string: "\(supabaseUrl)/rest/v1/\(path)") else {
+            return (nil, 0, "la dirección de la nube no es válida.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = method
+        req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(supabaseKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        if let body { req.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0, nil)
+        } catch {
+            return (nil, 0, "no hay conexión con la nube (\(error.localizedDescription)).")
+        }
+    }
+
+    private static func rows(_ data: Data?) -> [[String: Any]] {
+        guard let data, let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr
+    }
+
+    // MARK: Persistence
+
+    nonisolated static func todayString() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
+    private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static func parseDate(_ s: String) -> Date? {
+        let frac = ISO8601DateFormatter()
+        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return frac.date(from: s) ?? iso.date(from: s)
+    }
+
+    static var dataDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("AbueloOSFamilia", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static func fileURL(_ name: String) -> URL { dataDirectory.appendingPathComponent(name) }
+
+    private static func loadSnapshot() -> Snapshot? {
+        guard let data = try? Data(contentsOf: fileURL("family.json")),
+              let snap = try? JSONDecoder().decode(Snapshot.self, from: data),
+              snap.version == snapshotVersion, !snap.elders.isEmpty else { return nil }
+        return snap
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let snap = Snapshot(version: Self.snapshotVersion, selectedElderId: self.selectedElderId,
+                                elders: self.elders, contacts: self.contacts,
+                                reminders: self.reminders, geofences: self.geofences,
+                                pendingDeletes: Array(self.pendingDeletes))
+            if let data = try? JSONEncoder().encode(snap) {
+                try? data.write(to: Self.fileURL("family.json"), options: .atomic)
+            }
+        }
+    }
+
+    /// Puts the sample family back (keeps the cloud connection).
+    func resetToSample() {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: Self.dataDirectory.path)) ?? [] {
+            try? FileManager.default.removeItem(at: Self.fileURL(name))
+        }
+        imageCache = [:]
+        pendingElderFields = [:]
+        pendingDeletes = []
+        elders = Seed.elders
+        contacts = Seed.contacts
+        reminders = Seed.reminders
+        geofences = Seed.geofences
+        selectedElderId = "manolo"
+        let today = Self.todayString()
+        for i in elders.indices { elders[i].morningCheckinDate = today }
+        showToast("Datos de ejemplo restaurados", kind: .info)
+    }
+}
+
+extension UIImage {
+    func resizedToFit(maxSide: CGFloat) -> UIImage {
+        let longest = max(size.width, size.height)
+        guard longest > maxSide else { return self }
+        let scale = maxSide / longest
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        return UIGraphicsImageRenderer(size: target).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
+    }
+}
+
+// MARK: - Sample family (shown until the cloud sends real data)
+
+enum Seed {
+    static let elders: [ElderProfile] = [
+        ElderProfile(
+            id: "carmen", name: "Carmen", age: 78, phone: "", deviceName: "",
+            secretFamilyWord: "",
+            showRadioTile: true, showBankTile: false, showWhatsappTile: true,
+            autoSpeakerphone: true, blockUnknownCallers: true, doctorWindowUntil: nil,
+            batteryPercent: 88, isCharging: false, inQuietMode: false, morningCheckinDate: "",
+            locationName: "En casa", latitude: 40.4153, longitude: -3.7074,
+            telemetryUpdatedAt: nil, telemetryIsSample: true
+        ),
+        ElderProfile(
+            id: "paco", name: "Paco", age: 81, phone: "", deviceName: "",
+            secretFamilyWord: "",
+            showRadioTile: true, showBankTile: false, showWhatsappTile: true,
+            autoSpeakerphone: true, blockUnknownCallers: true, doctorWindowUntil: nil,
+            batteryPercent: 94, isCharging: true, inQuietMode: false, morningCheckinDate: "",
+            locationName: "En casa", latitude: 40.4166, longitude: -3.7029,
+            telemetryUpdatedAt: nil, telemetryIsSample: true
+        ),
+        ElderProfile(
+            id: "manolo", name: "Manolo", age: 83, phone: "", deviceName: "Móvil de ejemplo",
+            secretFamilyWord: "",
+            showRadioTile: true, showBankTile: false, showWhatsappTile: true,
+            autoSpeakerphone: true, blockUnknownCallers: true, doctorWindowUntil: nil,
+            batteryPercent: 100, isCharging: true, inQuietMode: false, morningCheckinDate: "",
+            locationName: "En casa", latitude: 40.4161, longitude: -3.7046,
+            telemetryUpdatedAt: nil, telemetryIsSample: true
+        ),
+        ElderProfile(
+            id: "pilar", name: "Pilar", age: 80, phone: "", deviceName: "",
+            secretFamilyWord: "",
+            showRadioTile: true, showBankTile: false, showWhatsappTile: true,
+            autoSpeakerphone: true, blockUnknownCallers: true, doctorWindowUntil: nil,
+            batteryPercent: 79, isCharging: false, inQuietMode: true, morningCheckinDate: "",
+            locationName: "En la parroquia (modo misa)", latitude: 40.4180, longitude: -3.7061,
+            telemetryUpdatedAt: nil, telemetryIsSample: true
+        )
+    ]
+
+    static let contacts: [ElderContact] = [
+        ElderContact(elderId: "manolo", name: "Hijos", relation: "Hijos", phone: "+34 600 000 001", isSpeedDial: true, autoAnswer: true, sortOrder: 0, isSample: true),
+        ElderContact(elderId: "manolo", name: "Nietos", relation: "Nietos", phone: "+34 600 000 002", isSpeedDial: true, autoAnswer: false, sortOrder: 1, isSample: true),
+        ElderContact(elderId: "manolo", name: "Casa", relation: "Fijo de casa", phone: "+34 910 000 003", isSpeedDial: true, autoAnswer: false, sortOrder: 2, isSample: true)
+    ]
+
+    static let reminders: [ElderReminder] = [
+        ElderReminder(elderId: "manolo", timeHm: "08:00", title: "Pastilla del colesterol", isFastingAlert: false, hasVoiceNote: false, hasBoxPhoto: false, isSample: true),
+        ElderReminder(elderId: "manolo", timeHm: "20:00", title: "Pastilla de la tensión", isFastingAlert: false, hasVoiceNote: false, hasBoxPhoto: false, isSample: true),
+        ElderReminder(elderId: "carmen", timeHm: "09:30", title: "Revisión en el centro de salud", isFastingAlert: true, hasVoiceNote: false, hasBoxPhoto: false, isSample: true)
+    ]
+
+    static let geofences: [QuietGeofence] = [
+        QuietGeofence(elderId: "manolo", name: "Parroquia del barrio", kind: "church", latitude: 40.4180, longitude: -3.7061, radiusMeters: 90, isSample: true),
+        QuietGeofence(elderId: "manolo", name: "Centro de salud", kind: "clinic", latitude: 40.4137, longitude: -3.7008, radiusMeters: 110, isSample: true)
+    ]
+}

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Abuelo</string>
+    <string name="brand">Abuelo</string>
+
+    <!-- 1-Word Ultra-Direct Action Labels for maximum legibility at 26dp -->
+    <string name="tile_phone">LLAMAR</string>
+    <string name="tile_photos">FOTOS</string>
+    <string name="tile_camera">CÁMARA</string>
+    <string name="tile_radio">RADIO</string>
+    <string name="tile_bank">MI BANCO</string>
+    <string name="tile_whatsapp">WHATSAPP</string>
+    <string name="btn_sos">AYUDA</string>
+
+    <string name="btn_home">VOLVER AL INICIO</string>
+
+    <string name="splash_company">AbueloOS</string>
+    <string name="splash_starting">Iniciando Abuelo</string>
+    <string name="lock_title">Abuelo</string>
+    <string name="lock_subtitle">open source</string>
+
+    <string name="battery_normal">Batería %1$d\u00A0%%</string>
+    <string name="battery_charging">Cargando %1$d\u00A0%%</string>
+    <string name="battery_low">¡Cargar móvil! %1$d\u00A0%%</string>
+    <string name="clock_description">Hora actual</string>
+
+    <string name="app_missing">No está disponible %1$s. Avisa a tu familia.</string>
+    <string name="vishing_block">SEGURIDAD FAMILIAR: Estás en una llamada. Nadie del banco pide entrar aquí por teléfono.</string>
+
+    <string name="family_title">Panel Técnico Familiar</string>
+    <string name="family_hint">Oculto para el abuelo (mantener esquina superior derecha 4 s).</string>
+    <string name="family_settings">Ajustes del sistema</string>
+    <string name="family_splash">Probar pantalla de bienvenida</string>
+    <string name="family_lock">Aplicar fondo de bloqueo alto contraste</string>
+    <string name="family_home">Selector de pantalla de inicio</string>
+    <string name="family_all_apps">Todas las aplicaciones instaladas</string>
+    <string name="lock_done">Fondo aplicado.</string>
+    <string name="lock_failed">No se pudo cambiar el fondo.</string>
+</resources>

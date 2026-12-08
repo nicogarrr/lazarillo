@@ -1,0 +1,730 @@
+package org.abueloos.os.alerts;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Motor de escalado de alertas a personas (mejora 5). Port a Java de la
+ * semántica de alerts/policy.py del repo Lazarillo (MotorAlertas), con el
+ * escalado pedido por Nico: confirmación de 30 s en la pantalla del mayor,
+ * después familia 1/2/3, y emergencias (112) SOLO como último paso, nunca en
+ * la configuración por defecto.
+ *
+ * SIMULADO / DISEÑO: sin envío real. Los mensajes se entregan a un MessageSink
+ * (cola local); los destinatarios son etiquetas simbólicas configuradas de
+ * forma explícita, nunca números. Nada aquí abre sockets ni contacta con nadie.
+ *
+ * Reglas duras heredadas:
+ *  - El motor NO infiere caídas: solo registra la certeza que declaró la
+ *    fuente (NOT_INFERRED/CANDIDATO/OBSERVADO).
+ *  - AVISO/CRITICO nunca se enfrían ni se limitan; cooldown y rate-limit solo
+ *    acotan VIGILANCIA/INFO.
+ *  - El ack explícito frena el escalado de esa alerta.
+ *  - TTL: si la fuente calla más de ttl_s la alerta se cierra EXPIRADA con un
+ *    mensaje de dispositivo (NUNCA redactado como "la persona está bien").
+ *  - Frescura: evidencia más vieja que max_evidence_age_s se rechaza.
+ *  - Identidad nunca adivinada: sin alias se dice "persona sin identificar (tag X)".
+ *  - CSI solo anota prioridad en el mensaje; nunca cierra ni baja un aviso.
+ *  - Sin destinatarios configurados para un rol, encolar falla en voz alta.
+ *  - Reloj inyectado (segundos monótonos no decrecientes); el motor no lee
+ *    el reloj del sistema: es ensayable en el host.
+ */
+public final class AlertEngine {
+
+    public static final String INFO = "INFO";
+    public static final String VIGILANCIA = "VIGILANCIA";
+    public static final String AVISO = "AVISO";
+    public static final String CRITICO = "CRITICO";
+    private static final List<String> ORDEN = Arrays.asList(INFO, VIGILANCIA, AVISO, CRITICO);
+
+    /** Contrato de textos (Indoor-UWB/alerts/textos.py): todo mensaje a personas
+     *  lleva la marca y la etiqueta de evidencia mientras el canal sea simulado. */
+    public static final String MARCA = "[Lazarillo SIMULADO]";
+    public static final String ETIQUETA = "SIMULADO; sin validación clínica; NO PROBADO en hardware";
+
+    /** Subcadenas (minúsculas, sin tildes) que NUNCA pueden llegar a una persona
+     *  (claims clínicos o de producto sanitario), de textos.py PROHIBIDAS. */
+    private static final String[] PROHIBIDAS = {
+            "diagnostico", "diagnosis", "emergencia medica", "ha sufrido",
+            "ha tenido un", "infarto", "ictus", "parada cardiaca",
+            "monitorizacion medica", "dispositivo medico", "salva vidas",
+            "salvavidas", "certificad", "ambulancia en camino",
+            "caida confirmada", "se ha caido", "deteccion de caidas fiable",
+            "fiabilidad medica", "paciente"};
+
+    /** Etiqueta simbólica estricta (cola.py): slug; rechaza teléfonos, emails y URLs. */
+    private static boolean esSimbolico(String rid) {
+        return rid != null && rid.matches("^[a-z][a-z0-9-]{0,63}$");
+    }
+
+    /** Guarda anti claims clínicos (textos.py validar_texto). Falla en voz alta. */
+    public static String validarTexto(String texto) {
+        if (texto == null || texto.trim().isEmpty())
+            throw new IllegalStateException("texto vacío o no textual");
+        if (!texto.contains(MARCA))
+            throw new IllegalStateException("falta la marca SIMULADO en el texto");
+        if (!texto.contains(ETIQUETA))
+            throw new IllegalStateException("falta la etiqueta de evidencia en el texto");
+        String low = java.text.Normalizer.normalize(texto, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
+        for (String p : PROHIBIDAS) {
+            if (low.contains(p))
+                throw new IllegalStateException("lenguaje prohibido '" + p + "' en el texto");
+        }
+        return texto;
+    }
+
+    public static final String ABIERTA = "ABIERTA";
+    public static final String RESUELTA = "RESUELTA";
+    public static final String EXPIRADA = "EXPIRADA";
+    public static final String DESCARTADA = "DESCARTADA";
+
+    /** Roles simbólicos de destinatario. 'emergencias_112' existe pero NINGÚN
+     *  escalado por defecto lo usa: activarlo exige configuración explícita. */
+    public static final String ROL_CONFIRMACION_MAYOR = "confirmacion_mayor";
+    public static final String ROL_FAMILIA_1 = "cuidador_principal";
+    public static final String ROL_FAMILIA_2 = "contacto_secundario";
+    public static final String ROL_FAMILIA_3 = "contacto_terciario";
+    public static final String ROL_112 = "emergencias_112";
+
+    /** Un paso de escalado: tras_s segundos sin acuse, avisar a estos roles;
+     *  repite_cada_s opcional repite el último paso. */
+    public static final class Step {
+        public final long trasS;
+        public final List<String> roles;
+        public final Long repiteCadaS;
+        public Step(long trasS, List<String> roles) { this(trasS, roles, null); }
+        public Step(long trasS, List<String> roles, Long repiteCadaS) {
+            if (trasS <= 0) throw new IllegalArgumentException("tras_s debe ser positivo");
+            if (roles == null || roles.isEmpty()) throw new IllegalArgumentException("paso sin roles");
+            if (repiteCadaS != null && repiteCadaS <= 0)
+                throw new IllegalArgumentException("repite_cada_s debe ser positivo");
+            this.trasS = trasS;
+            this.roles = Collections.unmodifiableList(new ArrayList<>(roles));
+            this.repiteCadaS = repiteCadaS;
+        }
+    }
+
+    /** Configuración. Los valores por defecto son SUPUESTO (hipótesis de
+     *  partida, a calibrar; sin validación clínica ni en hardware) y NUNCA
+     *  incluyen emergencias_112. */
+    public static final class Config {
+        /** rol -> etiquetas simbólicas; OBLIGATORIO para encolar. */
+        public Map<String, List<String>> recipients = new HashMap<>();
+        /** tag -> alias opcional; NUNCA se adivina identidad. */
+        public Map<String, String> personas = new HashMap<>();
+        /** id de zona -> nombre legible opcional. */
+        public Map<String, String> zoneNames = new HashMap<>();
+        public long maxEvidenceAgeS = 30;
+        public long ttlS = 3600;
+        public long cooldownWatchS = 1800;   // solo VIGILANCIA/INFO tras resolverse
+        public int rateLimitPorClave = 3;
+        public long rateLimitVentanaClaveS = 3600;
+        public int rateLimitGlobal = 20;
+        public long rateLimitVentanaGlobalS = 3600;
+        public Map<String, List<Step>> escalation = defaultEscalation();
+
+        // ---- Perfil SIMULTANEO 112 (decisión de Nico, 8-dic-2026) ----
+        // Ante certeza de caída declarada por la fuente, o NECESITO AYUDA
+        // confirmado, avisar a familia 1/2/3 y emergencias_112 EN EL MISMO
+        // mensaje. DESACTIVADO por defecto; activarlo exige consentimiento
+        // registrado, dirección guardada y destinatarios para ROL_112.
+        // El 112 sigue siendo SIMULADO (etiqueta simbólica, sin llamada real);
+        // la verificación legal de avisar al 112 está pendiente (otro agente).
+        public boolean simultaneo112 = false;
+        public boolean simultaneo112Consentimiento = false;
+        public String simultaneo112Direccion = "";
+        /** Caso 1 (caída): pre-alarma en pantalla sin cancelar. */
+        public long simultaneo112PrealarmaS = 25;
+        /** Caso 1 (caída): inmovilidad declarada por la fuente, en segundos. */
+        public long simultaneo112InmovilidadS = 60;
+        /** Caso 2 (botón): NECESITO AYUDA confirmado (sin cancelar en esta ventana). */
+        public long simultaneo112ConfirmacionBotonS = 10;
+        /** Repetición del aviso conjunto mientras nadie dé acuse. */
+        public long simultaneo112RepiteS = 600;
+
+        // ---- Reglas de bienestar de baño (solo familia, NUNCA 112) ----
+        // Se alimentan de eventos de zona declarados por la fuente
+        // (band zone_enter/zone_exit con zone="bano"); el motor solo cuenta
+        // tiempos sobre lo declarado. 0 = regla desactivada.
+        /** Sin uso del baño en X horas (aviso de bienestar, AVISO bajo). */
+        public long banoSinUsoH = 24;
+        /** Permanencia larga en el baño, en minutos (aviso de bienestar). */
+        public long banoPermanenciaMin = 45;
+
+        /** Confirmación 30 s → familia 1+2 (AVISO); familia 1 → 1+2+3 con
+         *  repetición (CRITICO). 112 solo si alguien lo configura a mano. */
+        public static Map<String, List<Step>> defaultEscalation() {
+            Map<String, List<Step>> m = new HashMap<>();
+            m.put(INFO, new ArrayList<>());
+            m.put(VIGILANCIA, new ArrayList<>());
+            m.put(AVISO, new ArrayList<>(Arrays.asList(
+                    new Step(30, Collections.singletonList(ROL_CONFIRMACION_MAYOR)),
+                    new Step(930, Arrays.asList(ROL_FAMILIA_1, ROL_FAMILIA_2)))));
+            m.put(CRITICO, new ArrayList<>(Arrays.asList(
+                    new Step(120, Collections.singletonList(ROL_FAMILIA_1)),
+                    new Step(300, Arrays.asList(ROL_FAMILIA_1, ROL_FAMILIA_2, ROL_FAMILIA_3), 600L))));
+            return m;
+        }
+    }
+
+    /** Evento de entrada ya mapeado por la fuente (banda, botón AYUDA). */
+    public static final class Event {
+        public String source;      // 'sos' | 'band'
+        public String type;        // ver mapeo en map()
+        public String tag;         // identidad; NUNCA nulo en eventos que abren
+        public long evidenceT;     // segundos; no futuro, no más viejo que max_evidence_age_s
+        public String certainty;   // NOT_INFERRED | CANDIDATO | OBSERVADO
+        public String zone;        // opcional
+        public Long stillS;        // opcional
+        public Boolean csi;        // opcional; SOLO anota prioridad
+        public String label;       // evidencia de origen opcional
+    }
+
+    /** Mensaje para personas, entregado al sink. */
+    public static final class Message {
+        public String alertaId;
+        public String nivel;
+        public String accion;      // abrir | subir | escalar | silenciada | resolver | descartar | expirar
+        public List<String> destinatarios;
+        public String texto;
+        public long t;
+        public String certeza;
+        public String prioridadCsi; // POR_VERIFICAR | CONFIRMADA_PRESENCIA | SIN_CSI
+        public String fall;
+        public String evidenciaOrigen;
+    }
+
+    public interface MessageSink {
+        void enqueue(Message msg);
+    }
+
+    /** Cola local simulada: guarda los mensajes en memoria (tests y demo). */
+    public static final class SimulatedQueue implements MessageSink {
+        public final List<Message> messages = new ArrayList<>();
+        @Override public void enqueue(Message msg) { messages.add(msg); }
+    }
+
+    /** Alerta abierta o cerrada (estado interno legible para tests/UI). */
+    public static final class Alert {
+        public String id;
+        public String tag;
+        public String regla;
+        public String nivel;
+        public String certeza;
+        public String fall;
+        public String estado = ABIERTA;
+        public long openedT;
+        public long evidenceT;
+        public String ackQuien;
+        public Long ackT;
+        public int msgs;
+        public String zone;
+        public Long stillS;
+        public Boolean csi;
+        public String label;
+        public Long pendiente;      // fin de cooldown diferido
+        public Long criticoT;       // cuándo subió a CRITICO (pre-alarma del perfil simultáneo)
+        public boolean simultaneoActivo;  // el aviso conjunto familia+112 ya salió
+        public int escPaso;
+        public Long proxEscT;
+        String key() { return tag + "|" + regla; }
+    }
+
+    public final Map<String, Integer> contadores = new HashMap<>();
+    private final Config cfg;
+    private final MessageSink sink;
+    private final Map<String, Alert> abiertas = new LinkedHashMap<>();
+    public final List<Alert> historial = new ArrayList<>();
+    private final Map<String, Long> cooldownHasta = new HashMap<>();
+    // Reglas de bienestar de baño: primera vez visto, último uso y entrada actual.
+    private final Map<String, Long> vistoT = new HashMap<>();
+    private final Map<String, Long> ultimoBanoT = new HashMap<>();
+    private final Map<String, Long> banoDentroT = new HashMap<>();
+    private final Map<String, ArrayDeque<Long>> enviosClave = new HashMap<>();
+    private final ArrayDeque<Long> enviosGlobal = new ArrayDeque<>();
+    private int n;
+    private Long reloj;
+
+    public AlertEngine(Config cfg, MessageSink sink) {
+        if (cfg == null) throw new IllegalArgumentException("config ausente");
+        validate(cfg);
+        this.cfg = cfg;
+        this.sink = sink != null ? sink : new SimulatedQueue();
+        for (String k : Arrays.asList("dedupe", "cooldown", "rate_limit", "stale", "rechazados")) {
+            contadores.put(k, 0);
+        }
+    }
+
+    private static void validate(Config cfg) {
+        if (cfg.maxEvidenceAgeS <= 0 || cfg.ttlS <= 0)
+            throw new IllegalArgumentException("max_evidence_age_s y ttl_s deben ser positivos");
+        if (cfg.cooldownWatchS < 0)
+            throw new IllegalArgumentException("cooldown_watch_s debe ser >= 0");
+        if (cfg.rateLimitPorClave <= 0 || cfg.rateLimitGlobal <= 0
+                || cfg.rateLimitVentanaClaveS <= 0 || cfg.rateLimitVentanaGlobalS <= 0)
+            throw new IllegalArgumentException("rate_limit debe ser positivo");
+        for (Map.Entry<String, List<String>> e : cfg.recipients.entrySet()) {
+            if (e.getValue() == null || e.getValue().isEmpty())
+                throw new IllegalArgumentException("rol sin etiquetas: " + e.getKey());
+            for (String d : e.getValue()) {
+                if (!esSimbolico(d))
+                    throw new IllegalArgumentException("destinatario no simbólico en "
+                            + e.getKey() + ": " + d);
+            }
+        }
+        if (cfg.banoSinUsoH < 0 || cfg.banoPermanenciaMin < 0)
+            throw new IllegalArgumentException("umbrales de baño deben ser >= 0 (0 = desactivado)");
+        if (cfg.simultaneo112) {
+            if (!cfg.simultaneo112Consentimiento)
+                throw new IllegalArgumentException(
+                        "perfil simultáneo 112 sin consentimiento registrado");
+            if (cfg.simultaneo112Direccion == null || cfg.simultaneo112Direccion.trim().isEmpty())
+                throw new IllegalArgumentException(
+                        "perfil simultáneo 112 sin dirección guardada");
+            if (cfg.simultaneo112PrealarmaS <= 0 || cfg.simultaneo112InmovilidadS <= 0
+                    || cfg.simultaneo112ConfirmacionBotonS <= 0 || cfg.simultaneo112RepiteS <= 0)
+                throw new IllegalArgumentException("umbrales del perfil simultáneo 112 deben ser positivos");
+            if (!cfg.recipients.containsKey(ROL_112))
+                throw new IllegalArgumentException(
+                        "perfil simultáneo 112 sin destinatarios para " + ROL_112);
+        }
+        for (Map.Entry<String, List<Step>> e : cfg.escalation.entrySet()) {
+            if (!ORDEN.contains(e.getKey()))
+                throw new IllegalArgumentException("nivel de escalado desconocido: " + e.getKey());
+            for (Step s : e.getValue()) {
+                for (String rol : s.roles) {
+                    if (!cfg.recipients.isEmpty() && !cfg.recipients.containsKey(rol))
+                        throw new IllegalArgumentException("escalado usa rol sin destinatarios: " + rol);
+                }
+            }
+        }
+    }
+
+    private void reloj(long t) {
+        if (t < 0) throw new IllegalArgumentException("t debe ser >= 0");
+        if (reloj != null && t < reloj)
+            throw new IllegalArgumentException("reloj no monótono: " + t + " < " + reloj);
+        reloj = t;
+    }
+
+    public List<Alert> abiertas() {
+        return new ArrayList<>(abiertas.values());
+    }
+
+    // ---------------------------------------------------------------- mapeo
+
+    /** Mapea el evento de origen a (accion, regla, nivel, certeza). Falla en voz alta. */
+    private static String[] map(Event ev) {
+        if ("sos".equals(ev.source)) {
+            if ("pulsado".equals(ev.type)) return new String[]{"abrir", "sos", AVISO, "OBSERVADO"};
+            if ("cancelado".equals(ev.type)) return new String[]{"cerrar_resuelta", "sos", null, null};
+        } else if ("band".equals(ev.source)) {
+            if ("fall_candidate".equals(ev.type)) return new String[]{"abrir", "caida", VIGILANCIA, "CANDIDATO"};
+            if ("fall_confirmed".equals(ev.type)) return new String[]{"abrir", "caida", CRITICO, "OBSERVADO"};
+            if ("fall_normal".equals(ev.type)) return new String[]{"cerrar_baseline", "caida", null, null};
+            if ("button".equals(ev.type)) return new String[]{"abrir", "boton", AVISO, "OBSERVADO"};
+            if ("offline".equals(ev.type)) return new String[]{"abrir", "datos", INFO, "OBSERVADO"};
+            if ("online".equals(ev.type)) return new String[]{"cerrar_datos_ok", "datos", null, null};
+            if ("sin_inmovilidad".equals(ev.type)) return new String[]{"cerrar_resuelta", "inmovilidad", null, null};
+            if ("inmovilidad".equals(ev.type)) return new String[]{"abrir", "inmovilidad", VIGILANCIA, "OBSERVADO"};
+            throw new IllegalArgumentException("tipo band desconocido: " + ev.type);
+        } else {
+            throw new IllegalArgumentException("source desconocida: " + ev.source);
+        }
+        throw new IllegalArgumentException("tipo " + ev.source + " desconocido: " + ev.type);
+    }
+
+    // ---------------------------------------------------------------- entrada
+
+    /** Traga un evento de origen; devuelve los mensajes encolados. */
+    public List<Message> procesar(Event ev, long t) {
+        reloj(t);
+        if (ev == null) throw new IllegalArgumentException("evento nulo");
+        if (ev.tag == null || ev.tag.isEmpty()) {
+            contadores.put("rechazados", contadores.get("rechazados") + 1);
+            throw new IllegalArgumentException("evento sin tag: identidad nunca se adivina");
+        }
+        if (ev.evidenceT > t || t - ev.evidenceT > cfg.maxEvidenceAgeS) {
+            // evidencia vieja o del futuro: se rechaza, NUNCA se avisa con ella
+            contadores.put("stale", contadores.get("stale") + 1);
+            return Collections.emptyList();
+        }
+        vistoT.putIfAbsent(ev.tag, t);
+        // Eventos de zona declarados por la fuente (p. ej. band): alimentan las
+        // reglas de bienestar de baño; nunca abren aviso por sí mismos.
+        if ("band".equals(ev.source)
+                && ("zone_enter".equals(ev.type) || "zone_exit".equals(ev.type))) {
+            return eventoZona(ev, t);
+        }
+        String[] m = map(ev);
+        String accion = m[0], regla = m[1], nivel = m[2], certeza = m[3];
+        String key = ev.tag + "|" + regla;
+        String fall = certeza == null ? "NOT_INFERRED" : certeza;
+        List<Message> salida = new ArrayList<>();
+
+        if ("abrir".equals(accion)) {
+            Alert a = abiertas.get(key);
+            if (a != null) {
+                a.evidenceT = ev.evidenceT;
+                if (ev.zone != null) a.zone = ev.zone;
+                if (ev.stillS != null) a.stillS = ev.stillS;
+                if (ev.csi != null) a.csi = ev.csi;
+                if (ORDEN.indexOf(nivel) > ORDEN.indexOf(a.nivel)) {
+                    // subida de nivel: misma alerta, nuevo mensaje, escalado del nivel nuevo
+                    a.nivel = nivel;
+                    if (CRITICO.equals(nivel)) a.criticoT = t;
+                    a.certeza = certeza;
+                    a.fall = fall;
+                    a.pendiente = null;
+                    programarEscalado(a, t);
+                    Message msg = enviar(a, "subir", t, null, null, sinFreno(nivel), null);
+                    if (msg != null) salida.add(msg);
+                } else {
+                    contadores.put("dedupe", contadores.get("dedupe") + 1);
+                }
+                return salida;
+            }
+            a = new Alert();
+            a.id = String.format("A-%04d", ++n);
+            a.tag = ev.tag;
+            a.regla = regla;
+            a.nivel = nivel;
+            a.certeza = certeza;
+            a.fall = fall;
+            a.openedT = t;
+            a.evidenceT = ev.evidenceT;
+            a.zone = ev.zone;
+            a.stillS = ev.stillS;
+            a.csi = ev.csi;
+            a.label = ev.label;
+            if (CRITICO.equals(nivel)) a.criticoT = t;
+            abiertas.put(key, a);
+            programarEscalado(a, t);
+            Long frio = cooldownHasta.get(key);
+            if (!sinFreno(nivel) && frio != null && t < frio) {
+                // cooldown: el aviso EXISTE y se ve en abiertas(), pero el mensaje
+                // se difiere al fin del cooldown (anti tormenta)
+                contadores.put("cooldown", contadores.get("cooldown") + 1);
+                a.pendiente = frio;
+            } else {
+                Message msg = enviar(a, "abrir", t, null, null, sinFreno(nivel), null);
+                if (msg != null) salida.add(msg);
+            }
+            return salida;
+        }
+
+        // cierres
+        Alert a = abiertas.get(key);
+        if (a == null) {
+            contadores.put("dedupe", contadores.get("dedupe") + 1);
+            return salida;
+        }
+        a.evidenceT = ev.evidenceT;
+        if ("cerrar_baseline".equals(accion) && "CANDIDATO".equals(a.certeza)) {
+            if (a.msgs > 0) {
+                Message msg = enviar(a, "descartar", t, null, INFO, true, null);
+                if (msg != null) salida.add(msg);
+            }
+            cerrar(a, DESCARTADA);
+        } else {
+            if (a.msgs > 0 && a.pendiente == null) {
+                Message msg = enviar(a, "cerrar_datos_ok".equals(accion) ? "abrir" : "resolver",
+                        t, null, INFO, true, "cerrar_datos_ok".equals(accion) ? "datos_ok" : null);
+                if (msg != null) salida.add(msg);
+            }
+            cerrar(a, RESUELTA);
+        }
+        return salida;
+    }
+
+    /** Acuse de recibo explícito; frena el escalado de esa alerta. */
+    public boolean ack(String alertaId, long t, String quien) {
+        reloj(t);
+        if (quien == null || quien.isEmpty())
+            throw new IllegalArgumentException("quien ack vacío");
+        for (Alert a : abiertas.values()) {
+            if (a.id.equals(alertaId)) {
+                a.ackQuien = quien;
+                a.ackT = t;
+                a.proxEscT = null;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Avanza el reloj: escalados sin acuse, mensajes diferidos y TTL. */
+    public List<Message> tick(long t) {
+        reloj(t);
+        List<Message> salida = new ArrayList<>();
+        for (Alert a : new ArrayList<>(abiertas.values())) {
+            if (a.pendiente != null && t >= a.pendiente) {
+                a.pendiente = null;
+                Message msg = enviar(a, "silenciada", t, null, null, false, null);
+                if (msg != null) salida.add(msg);
+            }
+            if (!ABIERTA.equals(a.estado)) continue;
+            if (!a.regla.startsWith("bano_") && t - a.evidenceT > cfg.ttlS) {
+                // la fuente calló: caduca por FALTA DE DATOS, no por mejoría
+                if (a.msgs > 0) {
+                    Message msg = enviar(a, "expirar", t, null, INFO, true, null);
+                    if (msg != null) salida.add(msg);
+                }
+                cerrar(a, EXPIRADA);
+                continue;
+            }
+            if (a.ackT != null) continue;
+            // Perfil simultáneo 112: solo caída con certeza declarada (impacto +
+            // tumbado + pre-alarma sin cancelar + inmovilidad declarada) o
+            // NECESITO AYUDA confirmado. NUNCA por inactividad, baño o batería.
+            if (cfg.simultaneo112) {
+                boolean disparar = false;
+                if (!a.simultaneoActivo) {
+                    if ("caida".equals(a.regla) && CRITICO.equals(a.nivel)
+                            && "OBSERVADO".equals(a.fall)
+                            && a.stillS != null && a.stillS >= cfg.simultaneo112InmovilidadS
+                            && a.criticoT != null && t - a.criticoT >= cfg.simultaneo112PrealarmaS) {
+                        disparar = true;
+                    } else if ("sos".equals(a.regla)
+                            && t - a.openedT >= cfg.simultaneo112ConfirmacionBotonS) {
+                        disparar = true;
+                    }
+                    if (disparar) a.simultaneoActivo = true;
+                }
+                if (a.simultaneoActivo && (disparar || (a.proxEscT != null && t >= a.proxEscT))) {
+                    List<String> roles = Arrays.asList(
+                            ROL_FAMILIA_1, ROL_FAMILIA_2, ROL_FAMILIA_3, ROL_112);
+                    Message msg = enviar(a, "escalar", t, roles, null, true, "simultaneo_112");
+                    if (msg != null) salida.add(msg);
+                    List<Step> pasos0 = cfg.escalation.get(a.nivel);
+                    a.escPaso = pasos0 == null ? 0 : pasos0.size();  // el escalado normal queda consumido
+                    a.proxEscT = t + cfg.simultaneo112RepiteS;
+                    continue;
+                }
+            }
+            List<Step> pasos = cfg.escalation.get(a.nivel);
+            if (pasos == null) pasos = Collections.emptyList();
+            while (!pasos.isEmpty() && a.proxEscT != null && t >= a.proxEscT) {
+                int i = Math.min(a.escPaso, pasos.size() - 1);
+                Step paso = pasos.get(i);
+                Message msg = enviar(a, "escalar", t, paso.roles, null, true, null);
+                if (msg != null) salida.add(msg);
+                a.escPaso++;
+                if (a.escPaso < pasos.size()) {
+                    a.proxEscT = t + pasos.get(a.escPaso).trasS;
+                } else if (paso.repiteCadaS != null) {
+                    a.proxEscT = t + paso.repiteCadaS;
+                } else {
+                    a.proxEscT = null;
+                }
+            }
+        }
+        // Reglas de bienestar de baño (solo familia, nunca 112): cuentan
+        // tiempos sobre zonas declaradas; se cierran con eventos de zona.
+        if (cfg.banoSinUsoH > 0) {
+            for (Map.Entry<String, Long> e : vistoT.entrySet()) {
+                String tag = e.getKey();
+                if (abiertas.containsKey(tag + "|bano_sin_uso")) continue;
+                long desde = ultimoBanoT.containsKey(tag) ? ultimoBanoT.get(tag) : e.getValue();
+                if (t - desde >= cfg.banoSinUsoH * 3600L) {
+                    abrirBienestar(tag, "bano_sin_uso", t, salida);
+                }
+            }
+        }
+        if (cfg.banoPermanenciaMin > 0) {
+            for (Map.Entry<String, Long> e : banoDentroT.entrySet()) {
+                String tag = e.getKey();
+                if (abiertas.containsKey(tag + "|bano_permanencia")) continue;
+                if (t - e.getValue() >= cfg.banoPermanenciaMin * 60L) {
+                    abrirBienestar(tag, "bano_permanencia", t, salida);
+                }
+            }
+        }
+        return salida;
+    }
+
+    /** Entrada/salida de zona declarada por la fuente; cierra avisos de baño. */
+    private List<Message> eventoZona(Event ev, long t) {
+        List<Message> salida = new ArrayList<>();
+        if (!"bano".equals(ev.zone)) {
+            contadores.put("dedupe", contadores.get("dedupe") + 1);
+            return salida;
+        }
+        if ("zone_enter".equals(ev.type)) {
+            ultimoBanoT.put(ev.tag, t);
+            banoDentroT.put(ev.tag, t);
+            cerrarBienestar(ev.tag, "bano_sin_uso", t, salida);
+            cerrarBienestar(ev.tag, "bano_permanencia", t, salida);
+        } else {
+            banoDentroT.remove(ev.tag);
+            cerrarBienestar(ev.tag, "bano_permanencia", t, salida);
+        }
+        return salida;
+    }
+
+    /** Abre un aviso de bienestar: AVISO bajo, solo familia, sin escalado ni TTL. */
+    private void abrirBienestar(String tag, String regla, long t, List<Message> salida) {
+        Alert a = new Alert();
+        a.id = String.format("A-%04d", ++n);
+        a.tag = tag;
+        a.regla = regla;
+        a.nivel = AVISO;
+        a.certeza = "OBSERVADO";       // la regla observó el tiempo declarado
+        a.fall = "NOT_INFERRED";       // NUNCA es una caída
+        a.openedT = t;
+        a.evidenceT = t;
+        a.zone = "bano";
+        abiertas.put(a.key(), a);
+        a.proxEscT = null;             // sin escalado: un aviso, no urgencia
+        Message msg = enviar(a, "abrir", t, null, AVISO, true, null);
+        if (msg != null) salida.add(msg);
+    }
+
+    private void cerrarBienestar(String tag, String regla, long t, List<Message> salida) {
+        Alert a = abiertas.get(tag + "|" + regla);
+        if (a == null) return;
+        if (a.msgs > 0) {
+            Message msg = enviar(a, "resolver", t, null, INFO, true, null);
+            if (msg != null) salida.add(msg);
+        }
+        cerrar(a, RESUELTA);
+    }
+
+    // ---------------------------------------------------------------- internos
+
+    private static boolean sinFreno(String nivel) {
+        return AVISO.equals(nivel) || CRITICO.equals(nivel);
+    }
+
+    private void programarEscalado(Alert a, long t) {
+        List<Step> pasos = cfg.escalation.get(a.nivel);
+        a.escPaso = 0;
+        a.proxEscT = (pasos != null && !pasos.isEmpty()) ? t + pasos.get(0).trasS : null;
+    }
+
+    private void cerrar(Alert a, String estado) {
+        a.estado = estado;
+        abiertas.remove(a.key());
+        historial.add(a);
+        if (!sinFreno(a.nivel) && cfg.cooldownWatchS > 0 && reloj != null) {
+            cooldownHasta.put(a.key(), reloj + cfg.cooldownWatchS);
+        }
+    }
+
+    private boolean limitado(String key, long t) {
+        ArrayDeque<Long> vc = enviosClave.computeIfAbsent(key, k -> new ArrayDeque<>());
+        while (!vc.isEmpty() && t - vc.peekFirst() >= cfg.rateLimitVentanaClaveS) vc.pollFirst();
+        while (!enviosGlobal.isEmpty() && t - enviosGlobal.peekFirst() >= cfg.rateLimitVentanaGlobalS)
+            enviosGlobal.pollFirst();
+        return vc.size() >= cfg.rateLimitPorClave || enviosGlobal.size() >= cfg.rateLimitGlobal;
+    }
+
+    private List<String> destinatarios(List<String> roles) {
+        List<String> dests = new ArrayList<>();
+        for (String rol : roles) {
+            List<String> d = cfg.recipients.get(rol);
+            if (d == null || d.isEmpty())
+                throw new IllegalStateException("sin destinatarios configurados para el rol " + rol);
+            dests.addAll(d);
+        }
+        return dests;
+    }
+
+    private String render(Alert a, String accion, String nivel, String reglaTxt) {
+        String quien = cfg.personas.get(a.tag);
+        if (quien == null) quien = "persona sin identificar (tag " + a.tag + ")";
+        String zona = a.zone == null ? null : cfg.zoneNames.getOrDefault(a.zone, a.zone);
+        String donde = zona == null ? "" : " en " + zona;
+        String regla = reglaTxt != null ? reglaTxt : a.regla;
+        switch (accion) {
+            case "abrir":
+                if ("CANDIDATO".equals(a.certeza))
+                    return nivel + ": posible caída de " + quien + donde + " (en verificación automática).";
+                if ("datos_ok".equals(regla))
+                    return INFO + ": la pulsera de " + quien + " vuelve a dar datos.";
+                if ("datos".equals(regla))
+                    return nivel + ": sin datos de la pulsera de " + quien + ".";
+                if ("boton".equals(regla))
+                    return nivel + ": " + quien + " ha pulsado el botón de la pulsera" + donde + ".";
+                if ("sos".equals(regla))
+                    return nivel + ": " + quien + " ha pulsado AYUDA en su móvil" + donde + ".";
+                if ("bano_sin_uso".equals(regla))
+                    return nivel + ": " + quien + " lleva muchas horas sin usar el baño"
+                            + " (aviso de bienestar, no urgente). Conviene llamarle o pasar a verle.";
+                if ("bano_permanencia".equals(regla))
+                    return nivel + ": " + quien + " lleva mucho tiempo seguido en el baño"
+                            + " (aviso de bienestar, no urgente). Conviene comprobar cómo está.";
+                return nivel + ": aviso de " + regla + " de " + quien + donde + ".";
+            case "subir":
+                return nivel + ": el aviso de " + regla + " de " + quien + donde + " sube de nivel"
+                        + ("OBSERVADO".equals(a.certeza) ? " (confirmado por la fuente)." : ".");
+            case "escalar":
+                if ("simultaneo_112".equals(reglaTxt)) {
+                    String causa = "caida".equals(a.regla)
+                            ? "caída declarada OBSERVADO por la fuente, sin respuesta en la pre-alarma"
+                            : quien + " pidió ayuda con NECESITO AYUDA y no canceló la confirmación";
+                    return nivel + ": aviso conjunto a la familia y a servicios de emergencia"
+                            + " (perfil configurado, entrega simulada): " + quien + " necesita ayuda"
+                            + donde + "; " + causa + ". Dirección registrada: "
+                            + cfg.simultaneo112Direccion + ".";
+                }
+                if (a.regla.equals("sos") || a.regla.equals("boton"))
+                    return nivel + ": " + quien + " sigue sin confirmar que está bien" + donde + ".";
+                return nivel + ": el aviso de " + regla + " de " + quien + donde + " sigue sin acuse.";
+            case "silenciada":
+                return nivel + ": aviso de " + regla + " de " + quien + donde + " (diferido por tormenta).";
+            case "resolver":
+                if ("bano_sin_uso".equals(regla))
+                    return INFO + ": " + quien + " ha usado el baño; se cierra el aviso de bienestar.";
+                if ("bano_permanencia".equals(regla))
+                    return INFO + ": " + quien + " ha salido del baño; se cierra el aviso de bienestar.";
+                return INFO + ": el aviso de " + regla + " de " + quien + " se ha resuelto en origen.";
+            case "descartar":
+                return INFO + ": la posible caída de " + quien + " quedó descartada por la fuente.";
+            case "expirar":
+                // Mensaje de dispositivo: NUNCA "la persona está bien".
+                return INFO + ": sin datos recientes de la pulsera de " + quien
+                        + "; el aviso de " + regla + " se cierra por falta de datos, no por mejoría.";
+            default:
+                return nivel + ": " + regla + " de " + quien + donde + ".";
+        }
+    }
+
+    private static String conMarca(String cuerpo) {
+        return MARCA + " " + cuerpo + " — " + ETIQUETA;
+    }
+
+    private Message enviar(Alert a, String accion, long t, List<String> roles,
+                           String nivelMsg, boolean fuerza, String reglaTxt) {
+        String nivel = nivelMsg != null ? nivelMsg : a.nivel;
+        String key = a.key();
+        if (!fuerza && !sinFreno(nivel) && limitado(key, t)) {
+            contadores.put("rate_limit", contadores.get("rate_limit") + 1);
+            return null;
+        }
+        Message msg = new Message();
+        msg.alertaId = a.id;
+        msg.nivel = nivel;
+        msg.accion = accion;
+        msg.destinatarios = destinatarios(roles != null ? roles
+                : Collections.singletonList(ROL_FAMILIA_1));
+        msg.texto = validarTexto(conMarca(render(a, accion, nivel, reglaTxt)));
+        msg.t = t;
+        msg.certeza = a.certeza;
+        msg.prioridadCsi = a.csi == null ? "SIN_CSI" : a.csi ? "POR_VERIFICAR" : "CONFIRMADA_PRESENCIA";
+        msg.fall = a.fall;
+        msg.evidenciaOrigen = a.label;
+        sink.enqueue(msg);
+        enviosClave.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(t);
+        enviosGlobal.addLast(t);
+        a.msgs++;
+        return msg;
+    }
+}
