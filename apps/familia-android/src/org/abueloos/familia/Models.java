@@ -72,6 +72,15 @@ final class Models {
         /** Epoch ms until which unknown callers are let through; 0 = closed. */
         long doctorWindowUntil;
 
+        // ---- Perfil de simplificación (diseño v2.5, migración 007) ----
+        /** esencial | medio | avanzado. Lo elige la familia una vez, en el alta. */
+        String profile = "esencial";
+        /** Overrides de la familia sobre el perfil (jsonb elders.profile_overrides). */
+        JSONObject profileOverrides = new JSONObject();
+        int profileVersion = 1;
+        /** Epoch ms de cuándo se eligió el perfil; 0 = aún sin elegir (asistente del alta). */
+        long profileChosenAt;
+
         // Live telemetry written by the phone (elder_telemetry)
         int batteryPercent = 100;
         boolean isCharging;
@@ -127,6 +136,10 @@ final class Models {
             o.put("auto_speakerphone", autoSpeakerphone);
             o.put("block_unknown_callers", blockUnknownCallers);
             o.put("doctor_window_until", doctorWindowUntil);
+            o.put("profile", profile);
+            o.put("profile_overrides", profileOverrides);
+            o.put("profile_version", profileVersion);
+            o.put("profile_chosen_at", profileChosenAt);
             o.put("battery_percent", batteryPercent);
             o.put("is_charging", isCharging);
             o.put("in_quiet_mode", inQuietMode);
@@ -156,6 +169,11 @@ final class Models {
             e.autoSpeakerphone = o.optBoolean("auto_speakerphone", true);
             e.blockUnknownCallers = o.optBoolean("block_unknown_callers", true);
             e.doctorWindowUntil = o.optLong("doctor_window_until", 0);
+            e.profile = o.optString("profile", "esencial");
+            JSONObject po = o.optJSONObject("profile_overrides");
+            e.profileOverrides = po != null ? po : new JSONObject();
+            e.profileVersion = o.optInt("profile_version", 1);
+            e.profileChosenAt = o.optLong("profile_chosen_at", 0);
             e.batteryPercent = o.optInt("battery_percent", 100);
             e.isCharging = o.optBoolean("is_charging", false);
             e.inQuietMode = o.optBoolean("in_quiet_mode", false);
@@ -484,27 +502,93 @@ final class Models {
     }
 
     /**
-     * Same order and rules as Tile.homeTiles() on the phone: LLAMAR,
-     * FOTOS, CÁMARA, then RADIO / MI BANCO / WHATSAPP when switched on, and AYUDA when the count is odd.
+     * Effective visibility of one home tile: explicit family override first
+     * (profile_overrides.tiles), then the legacy show_*_tile columns, then the
+     * profile default (diseño v2.5).
+     */
+    static boolean tileVisible(Elder e, String key) {
+        JSONObject tiles = e.profileOverrides.optJSONObject("tiles");
+        if (tiles != null && tiles.has(key)) return tiles.optBoolean(key, false);
+        switch (key) {
+            case "radio": return e.showRadioTile;
+            case "bank": return e.showBankTile;
+            case "whatsapp": return e.showWhatsappTile;
+        }
+        Boolean d = profileDefaultTile(e.profile, key);
+        return d != null && d;
+    }
+
+    /** Visibilidad base por perfil; null si la tecla no existe. Espejo de ProfileDefaults del móvil. */
+    static Boolean profileDefaultTile(String profile, String key) {
+        if ("medio".equals(profile)) {
+            switch (key) {
+                case "phone": case "photos": case "camera":
+                case "radio": case "whatsapp": case "messages": return Boolean.TRUE;
+                case "bank": case "maps": case "more_apps": return Boolean.FALSE;
+                default: return null;
+            }
+        }
+        if ("avanzado".equals(profile)) {
+            switch (key) {
+                case "phone": case "photos": case "camera": case "radio":
+                case "whatsapp": case "messages": case "bank": case "maps":
+                case "more_apps": return Boolean.TRUE;
+                default: return null;
+            }
+        }
+        // esencial (y cualquier valor desconocido)
+        switch (key) {
+            case "phone": case "photos": case "radio": return Boolean.TRUE;
+            case "camera": case "whatsapp": case "messages":
+            case "bank": case "maps": case "more_apps": return Boolean.FALSE;
+            default: return null;
+        }
+    }
+
+    /**
+     * Same order and rules as Tile.homeTiles() on the phone (diseño v2.5):
+     * profile-driven fixed order, and AYUDA always last, whatever the profile.
      */
     static List<HomeTile> homeTiles(Elder e) {
         List<HomeTile> list = new ArrayList<>();
-        list.add(new HomeTile("phone", "LLAMAR", R.drawable.art_tile_phone, R.drawable.ic_call, Ui.CALL_GREEN));
-        list.add(new HomeTile("photos", "FOTOS", R.drawable.art_tile_photos, R.drawable.ic_smartphone, Ui.PHOTOS_BLUE));
-        list.add(new HomeTile("camera", "CÁMARA", R.drawable.art_tile_camera, R.drawable.ic_smartphone, Ui.CAMERA_SLATE));
-        if (e.showRadioTile) {
-            list.add(new HomeTile("radio", "RADIO", R.drawable.art_tile_radio, R.drawable.ic_speaker, Ui.RADIO_WARM));
+        for (String key : new String[]{"phone", "photos", "camera", "radio", "whatsapp",
+                "messages", "bank", "maps", "more_apps"}) {
+            if (!tileVisible(e, key)) continue;
+            switch (key) {
+                case "phone":
+                    list.add(new HomeTile("phone", "LLAMAR", R.drawable.art_tile_phone, R.drawable.ic_call, Ui.CALL_GREEN));
+                    break;
+                case "photos":
+                    list.add(new HomeTile("photos", "FOTOS", R.drawable.art_tile_photos, R.drawable.ic_smartphone, Ui.PHOTOS_BLUE));
+                    break;
+                case "camera":
+                    list.add(new HomeTile("camera", "CÁMARA", R.drawable.art_tile_camera, R.drawable.ic_smartphone, Ui.CAMERA_SLATE));
+                    break;
+                case "radio":
+                    list.add(new HomeTile("radio", "RADIO", R.drawable.art_tile_radio, R.drawable.ic_speaker, Ui.RADIO_WARM));
+                    break;
+                case "whatsapp":
+                    // The phone shows WhatsApp's own installed icon; here a bubble in WhatsApp green.
+                    list.add(new HomeTile("whatsapp", "WHATSAPP", 0, R.drawable.ic_message, Ui.WHATSAPP_GREEN));
+                    break;
+                case "messages":
+                    list.add(new HomeTile("messages", "MENSAJES", 0, R.drawable.ic_message, Ui.MESSAGES_TEAL));
+                    break;
+                case "bank":
+                    list.add(new HomeTile("bank", "MI BANCO", R.drawable.art_tile_bank, R.drawable.ic_church, Ui.BANK_NAVY));
+                    break;
+                case "maps":
+                    list.add(new HomeTile("maps", "MAPAS", 0, R.drawable.ic_location, Ui.MAPS_LEAF));
+                    break;
+                case "more_apps":
+                    list.add(new HomeTile("more_apps", "MÁS APPS", 0, R.drawable.ic_add, Ui.MORE_APPS_GRAY));
+                    break;
+                default:
+                    break;
+            }
         }
-        if (e.showBankTile) {
-            list.add(new HomeTile("bank", "MI BANCO", R.drawable.art_tile_bank, R.drawable.ic_church, Ui.BANK_NAVY));
-        }
-        if (e.showWhatsappTile) {
-            // The phone shows WhatsApp's own installed icon; here a bubble in WhatsApp green.
-            list.add(new HomeTile("whatsapp", "WHATSAPP", 0, R.drawable.ic_message, Ui.WHATSAPP_GREEN));
-        }
-        if (list.size() % 2 != 0) {
-            list.add(new HomeTile("sos", "AYUDA", R.drawable.art_tile_sos, R.drawable.ic_clinic, Ui.DANGER));
-        }
+        // AYUDA es siempre la última ficha, en los tres perfiles (regla fija del diseño).
+        list.add(new HomeTile("sos", "AYUDA", R.drawable.art_tile_sos, R.drawable.ic_clinic, Ui.DANGER));
         return list;
     }
 

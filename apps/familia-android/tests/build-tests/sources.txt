@@ -5,11 +5,14 @@
 ../src/org/abueloos/familia/ArtImages.java
 ../src/org/abueloos/familia/Models.java
 ../src/org/abueloos/familia/SupabaseAuth.java
+../src/org/abueloos/familia/ProfileSection.java
 ../src/org/abueloos/familia/FamilyStore.java
+../src/org/abueloos/familia/ProfileSuggest.java
 ../src/org/abueloos/familia/CloudClient.java
 ../src/org/abueloos/familia/StatusScreen.java
 ../src/org/abueloos/familia/CloudSettingsDialog.java
 ../src/org/abueloos/familia/PhoneScreen.java
 build-tests/gen/org/abueloos/familia/R.java
 src/org/abueloos/familia/Screenshot.java
+src/org/abueloos/familia/ProfileSuggestTest.java
 src/org/abueloos/familia/BandStatusScreenTest.java

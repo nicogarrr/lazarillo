@@ -80,22 +80,27 @@ final class PhoneScreen {
         pflp.bottomMargin = Ui.dp(a, 20);
         page.addView(previewFooter, pflp);
 
-        // 2. Buttons on the home screen ------------------------------------------------------
+        // 2. Perfil de simplificación (diseño v2.5): se elige una vez en el alta;
+        // después solo la familia lo cambia desde aquí.
+        ProfileSection.addTo(a, page, e, elderId);
+
+        // 3. Buttons on the home screen ------------------------------------------------------
         LinearLayout tiles = Ui.card(a, 0);
-        tiles.addView(Ui.switchRow(a, 0, 0, "Radio", null, e.showRadioTile,
-                (b, on) -> toggle(a, elderId, "show_radio_tile", on, previewHolder)));
+        tiles.addView(Ui.switchRow(a, 0, 0, "Radio", null, Models.tileVisible(e, "radio"),
+                (b, on) -> toggle(a, elderId, "radio", on, previewHolder)));
         setLeading(tiles, artThumb(a, R.drawable.art_tile_radio, Ui.RADIO_WARM));
         tiles.addView(Ui.divider(a, 58));
-        tiles.addView(Ui.switchRow(a, 0, 0, "Mi banco", null, e.showBankTile,
-                (b, on) -> toggle(a, elderId, "show_bank_tile", on, previewHolder)));
+        tiles.addView(Ui.switchRow(a, 0, 0, "Mi banco", null, Models.tileVisible(e, "bank"),
+                (b, on) -> toggle(a, elderId, "bank", on, previewHolder)));
         setLeading(tiles, artThumb(a, R.drawable.art_tile_bank, Ui.BANK_NAVY));
         tiles.addView(Ui.divider(a, 58));
-        tiles.addView(Ui.switchRow(a, 0, 0, "WhatsApp", null, e.showWhatsappTile,
-                (b, on) -> toggle(a, elderId, "show_whatsapp_tile", on, previewHolder)));
+        tiles.addView(Ui.switchRow(a, 0, 0, "WhatsApp", null, Models.tileVisible(e, "whatsapp"),
+                (b, on) -> toggle(a, elderId, "whatsapp", on, previewHolder)));
         setLeading(tiles, whatsappThumb(a));
-        String fixed = "Llamar, Fotos y Cámara";
-        section(a, page, "Botones de su pantalla", tiles, fixed + " están siempre. WhatsApp viene puesto en su móvil"
-                + " y sale encendido. Si quedan botones impares, aparece AYUDA, que llama al primer contacto.");
+        String fixed = "Llamar y Fotos";
+        section(a, page, "Botones de su pantalla", tiles, fixed + " están siempre, y AYUDA sale"
+                + " siempre la última. El perfil decide el resto; estos interruptores lo personalizan"
+                + " sin cambiar de perfil.");
 
         // 3. Calls ---------------------------------------------------------------------------
         LinearLayout calls = Ui.card(a, 0);
@@ -153,9 +158,9 @@ final class PhoneScreen {
     // ------------------------------------------------------------------------------------------
     // Settings helpers
 
-    /** A tile switch: saves it and redraws the preview at once (even while a field keeps the keyboard). */
-    private static void toggle(MainActivity a, String elderId, String column, boolean on, FrameLayout previewHolder) {
-        a.store().setElderField(elderId, column, on);
+    /** A tile switch: saves the profile override (mirrored to the legacy column) and redraws. */
+    private static void toggle(MainActivity a, String elderId, String tileKey, boolean on, FrameLayout previewHolder) {
+        a.store().setProfileTileOverride(elderId, tileKey, on);
         renderPreview(a, elderId, previewHolder);
     }
 
@@ -275,7 +280,7 @@ final class PhoneScreen {
         return card;
     }
 
-    private static TextWatcher watcher(Consumer<String> onText) {
+    static android.text.TextWatcher watcher(Consumer<String> onText) {
         return new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
