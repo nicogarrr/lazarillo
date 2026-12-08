@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Abuelo</string>
     <string name="brand">Abuelo</string>
+    <!-- Marca del producto (LazarilloOS): única fuente del nombre visible. -->
+    <!-- Si la marca cambia, se toca SOLO esta línea (ver docs/MARCA.md). -->
+    <string name="brand_name">LazarilloOS</string>
 
     <!-- 1-Word Ultra-Direct Action Labels for maximum legibility at 26dp -->
     <string name="tile_phone">LLAMAR</string>
@@ -17,7 +20,6 @@
 
     <string name="btn_home">VOLVER AL INICIO</string>
 
-    <string name="splash_company">AbueloOS</string>
     <string name="splash_starting">Iniciando Abuelo</string>
     <string name="lock_title">Abuelo</string>
     <string name="lock_subtitle">open source</string>

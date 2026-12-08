@@ -19,7 +19,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Full-screen family photo with "AbueloOS / Iniciando AbueloOS", shown once after each power-on. */
+/** Full-screen family photo with the product brand (strings.xml: brand_name) and "Iniciando", shown once after each power-on. */
 final class Splash {
     private static final String PREFS = "abuelo";
     private static final String KEY_BOOT = "splash_boot_count";
@@ -62,7 +62,7 @@ final class Splash {
         col.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         col.setPadding(0, 0, 0, Ui.dp(c, 120));
 
-        TextView company = Ui.onPhoto(Ui.text(c, c.getString(R.string.splash_company), 48, R.color.on_photo, Ui.WEIGHT_HEAVY));
+        TextView company = Ui.onPhoto(Ui.text(c, c.getString(R.string.brand_name), 48, R.color.on_photo, Ui.WEIGHT_HEAVY));
         company.setLetterSpacing(0.02f);
         col.addView(company, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -137,7 +137,7 @@ final class Splash {
         return root;
     }
 
-    /** "Iniciando AbueloOS..." with the dots appearing one by one; hidden dots keep their width so nothing shifts. */
+    /** "Iniciando..." with the dots appearing one by one; hidden dots keep their width so nothing shifts. */
     private static void animateDots(Handler h, TextView t, String base, int shown) {
         SpannableString s = new SpannableString(base + "...");
         s.setSpan(new ForegroundColorSpan(Color.TRANSPARENT), base.length() + shown, s.length(),

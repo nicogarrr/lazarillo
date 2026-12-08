@@ -57,7 +57,7 @@ public class FamilyActivity extends Activity {
         col.setPadding(pad, Ui.dp(this, 36), pad, Ui.dp(this, 28));
         scroll.addView(col);
 
-        col.addView(Ui.text(this, "Panel técnico AbueloOS", 26, R.color.ink, Ui.WEIGHT_HEAVY));
+        col.addView(Ui.text(this, "Panel técnico " + getString(R.string.brand_name), 26, R.color.ink, Ui.WEIGHT_HEAVY));
         boolean isOwner = AbueloDeviceAdminReceiver.isDeviceOwner(this);
         boolean maint = AbueloStore.isMaintenanceModeActive(this);
         String ownerBadge = isOwner
