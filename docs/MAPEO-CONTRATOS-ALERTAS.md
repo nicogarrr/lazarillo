@@ -1,4 +1,4 @@
-# Mapeo de contratos: Indoor-UWB (Python) ↔ AbueloOS (Java)
+# Mapeo de contratos: Indoor-UWB (Python) ↔ LazarilloOS (Java)
 
 Cómo se corresponden las dos implementaciones del motor de alertas. Si una
 cambia, la otra debe cambiar a la vez. [leído de Indoor-UWB/alerts/policy.py,

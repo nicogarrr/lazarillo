@@ -1,4 +1,4 @@
-# Integración de AbueloOS en Lazarillo
+# Integración de LazarilloOS (antes AbueloOS) en Lazarillo
 
 Contenido añadido por la PR de integración (rama `integracion/abueloos`).
 No borra ni mueve nada de lo existente: solo añade `apps/`, `supabase/` y
@@ -10,9 +10,11 @@ No borra ni mueve nada de lo existente: solo añade `apps/`, `supabase/` y
   más `scripts/` de aprovisionamiento y `.env.example` (plantilla sin secretos).
 - `apps/familia-android/` — app Android de la familia (con tests).
 - `apps/familia-ios/` — app iPhone de la familia.
-- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-006
+- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-007
   y su banco de pruebas con Postgres local.
-- `docs/ARQUITECTURA-ABUELOOS.md` — cómo encaja con Indoor-UWB.
+- `docs/ARQUITECTURA-LAZARILLOOS.md` — cómo encaja con Indoor-UWB.
+- `docs/PERFILES-SIMPLIFICACION.md` — perfiles Esencial/Medio/Avanzado (v2.5).
+- `docs/MARCA.md` — decisión de marca LazarilloOS y su única fuente.
 - `docs/MAPEO-CONTRATOS-ALERTAS.md` — correspondencia policy.py ↔ AlertEngine.
 - `LICENSE.abueloos` — licencia MIT del repo de origen
   (htsecurity/movil-abuelos), que hay que conservar.
@@ -44,10 +46,10 @@ build.sh).
 
 ## Verificación
 
-- `apps/abueloos/tests/run.sh` → 61 tests OK [medido].
-- `apps/familia-android/tests/run.sh` → 3 tests OK [medido].
-- `supabase/tests/run_local_tests.sh` → migraciones 001-006 + RLS en verde
-  sobre Postgres local [medido].
+- `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026].
+- `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026].
+- `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
+  sobre Postgres local [medido, 8 dic 2026].
 
 ## Pendiente (bloquea producción, no la integración)
 
