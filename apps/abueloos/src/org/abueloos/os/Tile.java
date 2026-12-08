@@ -91,7 +91,9 @@ final class Tile {
                         R.color.whatsapp_green, R.color.whatsapp_green_dark, null,
                         null, R.drawable.nb_tile_whatsapp_fallback, WHATSAPP);
             case "messages":
-                return new Tile("messages", R.string.tile_messages, 0,
+                // Dibujo propio (make_assets.py, sin copyright): el sobre verde se ve igual
+                // que el resto de fichas y no depende de qué app de SMS haya instalada.
+                return new Tile("messages", R.string.tile_messages, R.drawable.nb_tile_messages,
                         R.color.messages_teal, R.color.messages_teal_dark, null, "SMS", 0,
                         "com.google.android.apps.messaging",
                         "com.android.messaging",
@@ -103,13 +105,14 @@ final class Tile {
                         "com.bbva.bbvacontigo",
                         "es.bancosantander.apps");
             case "maps":
-                return new Tile("maps", R.string.tile_maps, 0,
+                // Dibujo propio: mapa plegado con chincheta, consistente con el resto de fichas.
+                return new Tile("maps", R.string.tile_maps, R.drawable.nb_tile_maps,
                         R.color.maps_leaf, R.color.maps_leaf_dark, null, "MAPA", 0,
                         "com.google.android.apps.maps");
             case "more_apps":
                 // Lista blanca de la familia (diseño v2.5: "Más apps" solo en Avanzado salvo
                 // override; nunca una tienda de apps).
-                return new Tile("more_apps", R.string.tile_more_apps, 0,
+                return new Tile("more_apps", R.string.tile_more_apps, R.drawable.nb_tile_more_apps,
                         R.color.more_apps_gray, R.color.more_apps_gray_dark,
                         MoreAppsActivity.class, "+", 0);
             default:

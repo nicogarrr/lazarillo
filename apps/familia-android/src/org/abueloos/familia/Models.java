@@ -572,16 +572,16 @@ final class Models {
                     list.add(new HomeTile("whatsapp", "WHATSAPP", 0, R.drawable.ic_message, Ui.WHATSAPP_GREEN));
                     break;
                 case "messages":
-                    list.add(new HomeTile("messages", "MENSAJES", 0, R.drawable.ic_message, Ui.MESSAGES_TEAL));
+                    list.add(new HomeTile("messages", "MENSAJES", R.drawable.art_tile_messages, R.drawable.ic_message, Ui.MESSAGES_TEAL));
                     break;
                 case "bank":
                     list.add(new HomeTile("bank", "MI BANCO", R.drawable.art_tile_bank, R.drawable.ic_church, Ui.BANK_NAVY));
                     break;
                 case "maps":
-                    list.add(new HomeTile("maps", "MAPAS", 0, R.drawable.ic_location, Ui.MAPS_LEAF));
+                    list.add(new HomeTile("maps", "MAPAS", R.drawable.art_tile_maps, R.drawable.ic_location, Ui.MAPS_LEAF));
                     break;
                 case "more_apps":
-                    list.add(new HomeTile("more_apps", "MÁS APPS", 0, R.drawable.ic_add, Ui.MORE_APPS_GRAY));
+                    list.add(new HomeTile("more_apps", "MÁS APPS", R.drawable.art_tile_more_apps, R.drawable.ic_add, Ui.MORE_APPS_GRAY));
                     break;
                 default:
                     break;
