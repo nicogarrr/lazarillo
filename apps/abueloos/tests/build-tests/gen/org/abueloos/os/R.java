@@ -76,12 +76,15 @@ public final class R {
     public static final int nb_avatar_nietos=0x7f020007;
     public static final int nb_tile_bank=0x7f020008;
     public static final int nb_tile_camera=0x7f020009;
-    public static final int nb_tile_phone=0x7f02000a;
-    public static final int nb_tile_photos=0x7f02000b;
-    public static final int nb_tile_radio=0x7f02000c;
-    public static final int nb_tile_sos=0x7f02000d;
-    public static final int nb_tile_whatsapp_fallback=0x7f02000e;
-    public static final int splash=0x7f02000f;
+    public static final int nb_tile_maps=0x7f02000a;
+    public static final int nb_tile_messages=0x7f02000b;
+    public static final int nb_tile_more_apps=0x7f02000c;
+    public static final int nb_tile_phone=0x7f02000d;
+    public static final int nb_tile_photos=0x7f02000e;
+    public static final int nb_tile_radio=0x7f02000f;
+    public static final int nb_tile_sos=0x7f020010;
+    public static final int nb_tile_whatsapp_fallback=0x7f020011;
+    public static final int splash=0x7f020012;
   }
   public static final class mipmap {
     public static final int ic_launcher=0x7f030000;
