@@ -10,6 +10,9 @@
     <string name="tile_radio">RADIO</string>
     <string name="tile_bank">MI BANCO</string>
     <string name="tile_whatsapp">WHATSAPP</string>
+    <string name="tile_messages">MENSAJES</string>
+    <string name="tile_maps">MAPAS</string>
+    <string name="tile_more_apps">MÁS APPS</string>
     <string name="btn_sos">AYUDA</string>
 
     <string name="btn_home">VOLVER AL INICIO</string>

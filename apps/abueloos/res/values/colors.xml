@@ -33,6 +33,13 @@
     <color name="bank_navy">#1D4ED8</color>
     <color name="bank_navy_dark">#1E3A8A</color>
 
+    <color name="messages_teal">#0F766E</color>
+    <color name="messages_teal_dark">#115E59</color>
+    <color name="maps_leaf">#4D7C0F</color>
+    <color name="maps_leaf_dark">#3F6212</color>
+    <color name="more_apps_gray">#64748B</color>
+    <color name="more_apps_gray_dark">#475569</color>
+
     <color name="warn_bg">#FEF08A</color>
     <color name="warn_border">#CA8A04</color>
     <color name="warn_ink">#422006</color>

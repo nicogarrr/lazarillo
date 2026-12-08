@@ -9,24 +9,36 @@ import java.util.List;
 /**
  * Modular zero-scroll home screen tiles with bespoke Nano Banana 3D illustrations
  * and distinct color-coded physical button bezels + bottom action pills.
+ *
+ * Qué fichas aparecen depende del PERFIL de simplificación (Esencial/Medio/Avanzado,
+ * diseño v2.5) más los overrides de la familia, resueltos por ProfileDefaults.
+ * Regla fija: el perfil nunca toca la seguridad — AYUDA/SOS va siempre la última
+ * y la marca SIMULADO sigue en todo aviso, en los tres perfiles.
  */
 final class Tile {
     final String key;
     final int labelRes;
-    final int iconRes;
+    final int iconRes;          // 0 = icono de la app instalada (externalPackages)
     final int pillColorRes;
     final int lipColorRes;
     final Class<?> internalActivity;
     final String[] externalPackages;
+    /** Letras del distintivo cuando no hay icono (app no instalada o ficha sin imagen). */
+    final String fallbackText;
+    /** Drawable de reserva con marca propia (WhatsApp), 0 = distintivo de letras. */
+    final int fallbackRes;
 
     private Tile(String key, int labelRes, int iconRes, int pillColorRes, int lipColorRes,
-                 Class<?> internalActivity, String... externalPackages) {
+                 Class<?> internalActivity, String fallbackText, int fallbackRes,
+                 String... externalPackages) {
         this.key = key;
         this.labelRes = labelRes;
         this.iconRes = iconRes;
         this.pillColorRes = pillColorRes;
         this.lipColorRes = lipColorRes;
         this.internalActivity = internalActivity;
+        this.fallbackText = fallbackText;
+        this.fallbackRes = fallbackRes;
         this.externalPackages = externalPackages;
     }
 
@@ -43,38 +55,66 @@ final class Tile {
 
     static List<Tile> homeTiles(Context c) {
         List<Tile> list = new ArrayList<>();
-        list.add(new Tile("phone", R.string.tile_phone, R.drawable.nb_tile_phone,
-                R.color.call_green, R.color.call_green_dark, DialerActivity.class));
-        list.add(new Tile("photos", R.string.tile_photos, R.drawable.nb_tile_photos,
-                R.color.photos_blue, R.color.photos_blue_dark, PhotosActivity.class));
-        list.add(new Tile("camera", R.string.tile_camera, R.drawable.nb_tile_camera,
-                R.color.camera_slate, R.color.camera_slate_dark, SimpleCameraActivity.class));
-
-        if (AbueloStore.isTileEnabled(c, "radio", true)) {
-            list.add(new Tile("radio", R.string.tile_radio, R.drawable.nb_tile_radio,
-                    R.color.radio_warm, R.color.radio_warm_dark, RadioActivity.class));
+        for (String key : AbueloStore.profileConfig(c).tiles) {
+            Tile t = byKey(key);
+            if (t != null) list.add(t);
         }
-        if (AbueloStore.isTileEnabled(c, "bank", false)) {
-            list.add(new Tile("bank", R.string.tile_bank, R.drawable.nb_tile_bank,
-                    R.color.bank_navy, R.color.bank_navy_dark, null,
-                    "es.lacaixa.mobile.android.newwapicon",
-                    "com.bbva.bbvacontigo",
-                    "es.bancosantander.apps"));
-        }
-        // WhatsApp is a normal tile, always on by default (Nico: everyone knows "wass").
-        // If the app is not installed the tile shows a fallback bubble and tapping it
-        // explains the app is missing; the family can hide it.
-        // iconRes 0: TileView shows the icon of the installed app, so it never looks like LLAMAR.
-        if (AbueloStore.isTileEnabled(c, "whatsapp", true)) {
-            list.add(new Tile("whatsapp", R.string.tile_whatsapp, 0,
-                    R.color.whatsapp_green, R.color.whatsapp_green_dark, null, WHATSAPP));
-        }
-        // AYUDA is never conditional on the number of tiles: the elder must always
-        // see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
-        // siempre visible pero sin dominar la pantalla.
+        // AYUDA is never conditional on the profile or the number of tiles: the elder must
+        // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
+        // siempre visible pero sin dominar la pantalla. Ningún perfil puede quitarla.
         list.add(new Tile("sos", R.string.btn_sos, R.drawable.nb_tile_sos,
-                R.color.danger, R.color.danger_dark, null));
+                R.color.danger, R.color.danger_dark, null, null, 0));
         return list;
+    }
+
+    private static Tile byKey(String key) {
+        switch (key) {
+            case "phone":
+                return new Tile("phone", R.string.tile_phone, R.drawable.nb_tile_phone,
+                        R.color.call_green, R.color.call_green_dark, DialerActivity.class, null, 0);
+            case "photos":
+                return new Tile("photos", R.string.tile_photos, R.drawable.nb_tile_photos,
+                        R.color.photos_blue, R.color.photos_blue_dark, PhotosActivity.class, null, 0);
+            case "camera":
+                return new Tile("camera", R.string.tile_camera, R.drawable.nb_tile_camera,
+                        R.color.camera_slate, R.color.camera_slate_dark, SimpleCameraActivity.class, null, 0);
+            case "radio":
+                return new Tile("radio", R.string.tile_radio, R.drawable.nb_tile_radio,
+                        R.color.radio_warm, R.color.radio_warm_dark, RadioActivity.class, null, 0);
+            case "whatsapp":
+                // WhatsApp is a normal tile, on by default from Medio up (diseño v2.5: en
+                // Esencial no aparece salvo que la familia lo active como override).
+                // If the app is not installed the tile shows a fallback bubble and tapping it
+                // explains the app is missing; the family can hide it.
+                // iconRes 0: TileView shows the icon of the installed app, so it never looks like LLAMAR.
+                return new Tile("whatsapp", R.string.tile_whatsapp, 0,
+                        R.color.whatsapp_green, R.color.whatsapp_green_dark, null,
+                        null, R.drawable.nb_tile_whatsapp_fallback, WHATSAPP);
+            case "messages":
+                return new Tile("messages", R.string.tile_messages, 0,
+                        R.color.messages_teal, R.color.messages_teal_dark, null, "SMS", 0,
+                        "com.google.android.apps.messaging",
+                        "com.android.messaging",
+                        "com.samsung.android.messaging");
+            case "bank":
+                return new Tile("bank", R.string.tile_bank, R.drawable.nb_tile_bank,
+                        R.color.bank_navy, R.color.bank_navy_dark, null, null, 0,
+                        "es.lacaixa.mobile.android.newwapicon",
+                        "com.bbva.bbvacontigo",
+                        "es.bancosantander.apps");
+            case "maps":
+                return new Tile("maps", R.string.tile_maps, 0,
+                        R.color.maps_leaf, R.color.maps_leaf_dark, null, "MAPA", 0,
+                        "com.google.android.apps.maps");
+            case "more_apps":
+                // Lista blanca de la familia (diseño v2.5: "Más apps" solo en Avanzado salvo
+                // override; nunca una tienda de apps).
+                return new Tile("more_apps", R.string.tile_more_apps, 0,
+                        R.color.more_apps_gray, R.color.more_apps_gray_dark,
+                        MoreAppsActivity.class, "+", 0);
+            default:
+                return null;
+        }
     }
 
     Intent launchIntent(Context c) {

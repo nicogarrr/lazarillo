@@ -4,6 +4,7 @@
 ../src/org/abueloos/os/alerts/AlertCenter.java
 ../src/org/abueloos/os/NoticeCenter.java
 ../src/org/abueloos/os/Splash.java
+../src/org/abueloos/os/ProfileDefaults.java
 ../src/org/abueloos/os/Ui.java
 ../src/org/abueloos/os/CloudConfigReceiver.java
 ../src/org/abueloos/os/RadioActivity.java
@@ -16,6 +17,7 @@
 ../src/org/abueloos/os/TelecomHelper.java
 ../src/org/abueloos/os/SosActivity.java
 ../src/org/abueloos/os/InCallActivity.java
+../src/org/abueloos/os/MoreAppsActivity.java
 ../src/org/abueloos/os/SupabaseAuth.java
 ../src/org/abueloos/os/FamilySyncClient.java
 ../src/org/abueloos/os/VoiceSpeaker.java
@@ -43,4 +45,6 @@ src/org/abueloos/os/Screenshot.java
 src/org/abueloos/os/HomeSmokeTest.java
 src/org/abueloos/os/SosAlwaysVisibleTest.java
 src/org/abueloos/os/AlertUploadTest.java
+src/org/abueloos/os/ProfileDefaultsTest.java
+src/org/abueloos/os/ProfileScreenshotTest.java
 src/org/abueloos/os/SupabaseAuthTest.java
