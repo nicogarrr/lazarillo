@@ -314,15 +314,21 @@ public class HomeActivity extends Activity {
             row.addView(tv, lp);
         }
         if (row != null && tiles.size() % columns != 0) {
-            // Huecos en la última fila: un hueco invisible mantiene AYUDA al mismo
-            // tamaño que el resto de fichas (mejora 1b: siempre visible, no dominante).
-            for (int missing = columns - (tiles.size() % columns); missing > 0; missing--) {
-                View spacer = new View(this);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-                lp.setMargins(gap, gap, gap, gap);
-                row.addView(spacer, lp);
-            }
+            // Fila incompleta: medios huecos a los lados centran la ficha (AYUDA) sin
+            // cambiar su tamaño (mejora 1b: siempre visible, no dominante). Un hueco
+            // solo a la derecha dejaba un rincón vacío feo en la rejilla.
+            int missing = columns - (tiles.size() % columns);
+            float half = missing / 2f;
+            View lead = new View(this);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, half);
+            llp.setMargins(gap, gap, gap, gap);
+            row.addView(lead, 0, llp);
+            View trail = new View(this);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, missing - half);
+            tlp.setMargins(gap, gap, gap, gap);
+            row.addView(trail, tlp);
         }
         dynamicArea.addView(grid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
