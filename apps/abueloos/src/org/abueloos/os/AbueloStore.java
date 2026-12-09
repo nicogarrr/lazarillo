@@ -148,7 +148,7 @@ public final class AbueloStore {
     }
 
     public static String elderName(Context c) {
-        return prefs(c).getString("elder_name", "Abuelo");
+        return prefs(c).getString("elder_name", "Mayor");
     }
 
     /** Fallos del tick del motor de alertas (C3b): contador persistente para diagnóstico. */

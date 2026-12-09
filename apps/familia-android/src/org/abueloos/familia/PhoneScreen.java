@@ -62,8 +62,8 @@ final class PhoneScreen {
 
         if (store.elders().isEmpty()) {
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.emptyState(a, R.drawable.ic_smartphone, "Sin abuelos",
-                    "Cuando la nube tenga a algún abuelo, aquí verás su pantalla y sus ajustes.", null, null));
+            card.addView(Ui.emptyState(a, R.drawable.ic_smartphone, "Sin mayores",
+                    "Cuando la nube tenga a algún mayor, aquí verás su pantalla y sus ajustes.", null, null));
             page.addView(card);
             return Ui.scroll(a, page);
         }

@@ -57,8 +57,8 @@ final class RemindersScreen {
         if (store.elders().isEmpty()) {
             LinearLayout empty = Ui.page(a);
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.emptyState(a, R.drawable.ic_pill, "Sin abuelos",
-                    "Cuando la nube tenga a algún abuelo, aquí podrás ponerle sus medicinas.", null, null));
+            card.addView(Ui.emptyState(a, R.drawable.ic_pill, "Sin mayores",
+                    "Cuando la nube tenga a algún mayor, aquí podrás ponerle sus medicinas.", null, null));
             empty.addView(card);
             return Ui.scroll(a, empty);
         }

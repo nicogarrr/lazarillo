@@ -246,7 +246,7 @@ final class FamilyLinkDialog {
         createBox.addView(createBtn, Ui.matchWrap());
         createForm.addView(createBox);
         body.addView(createForm);
-        body.addView(Ui.footer(a, "Quedas como admin: puedes dar de alta abuelos y compartir el "
+        body.addView(Ui.footer(a, "Quedas como admin: puedes dar de alta mayores y compartir el "
                 + "código de invitación."));
 
         // Unirse con código
@@ -266,7 +266,7 @@ final class FamilyLinkDialog {
         body.addView(joinForm);
         body.addView(Ui.footer(a, "El código lo ves en esta misma pantalla en el móvil de quien "
                 + "ya está en la familia (Android o iPhone). Al unirte quedas como viewer: ves "
-                + "todo, pero solo un admin da de alta abuelos."));
+                + "todo, pero solo un admin da de alta mayores."));
 
         createBtn.setOnClickListener(v -> {
             String n = trimmed(name);
@@ -325,10 +325,10 @@ final class FamilyLinkDialog {
         }
 
         // Abuelos enlazados (con su móvil y, para el admin, el código de vinculación)
-        body.addView(Ui.sectionHeader(a, "Abuelos enlazados"));
+        body.addView(Ui.sectionHeader(a, "Mayores enlazados"));
         LinearLayout eldersCard = Ui.card(a);
         if (st.elders.isEmpty()) {
-            eldersCard.addView(Ui.body(a, "Aún no hay ningún abuelo enlazado."));
+            eldersCard.addView(Ui.body(a, "Aún no hay ningún mayor enlazado."));
         } else {
             for (int i = 0; i < st.elders.size(); i++) {
                 FamilyLinkCore.ElderInfo e = st.elders.get(i);
@@ -390,16 +390,16 @@ final class FamilyLinkDialog {
         if (st.isAdmin()) {
             body.addView(Ui.sectionHeader(a, "Dar de alta un LazarilloOS"));
             LinearLayout form = Ui.card(a, 0);
-            EditText name = Ui.textField(a, "Nombre del abuelo (p. ej. Carmen)", "",
+            EditText name = Ui.textField(a, "Nombre del mayor (p. ej. Carmen)", "",
                     InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
             name.setSingleLine(true);
-            name.setContentDescription("Nombre del abuelo");
+            name.setContentDescription("Nombre del mayor");
             form.addView(name);
             form.addView(Ui.divider(a, 16));
             EditText age = Ui.textField(a, "Edad (opcional)", "",
                     InputType.TYPE_CLASS_NUMBER);
             age.setSingleLine(true);
-            age.setContentDescription("Edad del abuelo");
+            age.setContentDescription("Edad del mayor");
             form.addView(age);
             form.addView(Ui.divider(a, 0));
             LinearLayout box = Ui.vertical(a);
@@ -408,7 +408,7 @@ final class FamilyLinkDialog {
             box.addView(add, Ui.matchWrap());
             form.addView(box);
             body.addView(form);
-            body.addView(Ui.footer(a, "Crea la ficha del abuelo y el servidor genera su id: ese id va en "
+            body.addView(Ui.footer(a, "Crea la ficha del mayor y el servidor genera su id: ese id va en "
                     + "ABUELOOS_ELDER_ID del .env al provisionar su LazarilloOS por USB "
                     + "(scripts/provision_phone.sh y scripts/connect_cloud.sh). En cuanto el "
                     + "móvil se conecte, su batería y ubicación aparecen en la app."));
@@ -416,7 +416,7 @@ final class FamilyLinkDialog {
             add.setOnClickListener(v -> {
                 String n = trimmed(name);
                 if (!FamilyLinkCore.validElderName(n)) {
-                    store.showToast("Escribe el nombre del abuelo (al menos 2 letras).",
+                    store.showToast("Escribe el nombre del mayor (al menos 2 letras).",
                             FamilyStore.TOAST_INFO);
                     return;
                 }
@@ -432,7 +432,7 @@ final class FamilyLinkDialog {
                     // El id lo genera el servidor (nombre normalizado + sufijo): sin oráculo de ids.
                     String id = FamilyLinkCore.parseElderId(respBody);
                     store.showToast(id.isEmpty()
-                                    ? "Alta lista. El id para el .env aparece en la ficha del abuelo."
+                                    ? "Alta lista. El id para el .env aparece en la ficha del mayor."
                                     : "Alta lista: id «" + id + "». Apúntalo para el .env del "
                                     + "provisionado USB.",
                             FamilyStore.TOAST_SUCCESS);
@@ -440,7 +440,7 @@ final class FamilyLinkDialog {
                 });
             });
         } else {
-            body.addView(Ui.footer(a, "Solo un admin puede dar de alta un abuelo. Si lo "
+            body.addView(Ui.footer(a, "Solo un admin puede dar de alta a un mayor. Si lo "
                     + "necesitas, pídeselo a quien creó la familia."));
         }
     }

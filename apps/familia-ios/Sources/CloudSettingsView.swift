@@ -17,7 +17,7 @@ struct CloudSettingsView: View {
                 Section {
                     statusRow
                 } footer: {
-                    Text("La nube es el buzón entre este iPhone y los móviles de los abuelos: aquí dejas contactos, medicinas y ajustes, y su móvil los recoge cada \(FamilyStore.phoneSyncMinutes) minutos y deja su batería y ubicación.")
+                    Text("La nube es el buzón entre este iPhone y los móviles de los mayores: aquí dejas contactos, medicinas y ajustes, y su móvil los recoge cada \(FamilyStore.phoneSyncMinutes) minutos y deja su batería y ubicación.")
                 }
 
                 Section("Supabase") {
@@ -51,11 +51,11 @@ struct CloudSettingsView: View {
                 }
 
                 Section("Familia y LazarilloOS") {
-                    Button("Crear familia, unirse con código o dar de alta un abuelo") {
+                    Button("Crear familia, unirse con código o dar de alta a un mayor") {
                         showFamilyLink = true
                     }
                 } footer: {
-                    Text("Aquí se enlaza la familia con el LazarilloOS: crear la familia, sumar a alguien con el código de invitación y dar de alta al abuelo (su id va en el .env del provisionado USB).")
+                    Text("Aquí se enlaza la familia con el LazarilloOS: crear la familia, sumar a alguien con el código de invitación y dar de alta al mayor (su id va en el .env del provisionado USB).")
                 }
 
                 if store.isCloudConfigured {

@@ -27,8 +27,8 @@ final class AlertsScreen {
 
         if (store.elders().isEmpty()) {
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.emptyState(a, R.drawable.ic_bell, "Sin abuelos",
-                    "Cuando la nube tenga a algún abuelo, aquí verás los avisos de su móvil.",
+            card.addView(Ui.emptyState(a, R.drawable.ic_bell, "Sin mayores",
+                    "Cuando la nube tenga a algún mayor, aquí verás los avisos de su móvil.",
                     null, null));
             page.addView(card);
             return Ui.scroll(a, page);

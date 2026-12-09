@@ -333,12 +333,12 @@ public final class AbueloCoreService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Protección Familiar Abuelo", NotificationManager.IMPORTANCE_MIN);
+                    CHANNEL_ID, "Protección Familiar LazarilloOS", NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
         Notification notif = new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Abuelo activo")
+                .setContentTitle("LazarilloOS activo")
                 .setContentText("Sonido, brillo y conexión familiar protegidos")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setOngoing(true)

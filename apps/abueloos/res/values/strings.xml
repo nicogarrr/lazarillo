@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Abuelo</string>
-    <string name="brand">Abuelo</string>
+    <string name="app_name">LazarilloOS</string>
+    <string name="brand">LazarilloOS</string>
     <!-- Marca del producto (LazarilloOS): única fuente del nombre visible. -->
     <!-- Si la marca cambia, se toca SOLO esta línea (ver docs/MARCA.md). -->
     <string name="brand_name">LazarilloOS</string>
@@ -22,9 +22,14 @@
 
     <string name="btn_home">VOLVER AL INICIO</string>
 
-    <string name="splash_starting">Iniciando Abuelo</string>
-    <string name="lock_title">Abuelo</string>
-    <string name="lock_subtitle">open source</string>
+    <!-- M2 v2 (9 dic, 18:18): Nico revocó el nombre amigable "Abuelo":
+         TODO lo visible es Lazarillo (producto) / LazarilloOS (app del móvil),
+         ver docs/MARCA.md. -->
+    <string name="splash_starting">Iniciando LazarilloOS</string>
+    <string name="lock_title">LazarilloOS</string>
+    <!-- El subtítulo "open source" era marca del proyecto origen; la procedencia
+         vive en LICENSE.abueloos, no en la pantalla de bloqueo del mayor. -->
+    <string name="lock_subtitle"></string>
 
     <string name="battery_normal">Batería %1$d\u00A0%%</string>
     <string name="battery_charging">Cargando %1$d\u00A0%%</string>
@@ -36,7 +41,7 @@
     <string name="vishing_block">SEGURIDAD FAMILIAR: Estás en una llamada. Nadie del banco pide entrar aquí por teléfono.</string>
 
     <string name="family_title">Panel Técnico Familiar</string>
-    <string name="family_hint">Oculto para el abuelo (mantener esquina superior derecha 4 s).</string>
+    <string name="family_hint">Oculto para el mayor (mantener esquina superior derecha 4 s).</string>
     <string name="family_settings">Ajustes del sistema</string>
     <string name="family_splash">Probar pantalla de bienvenida</string>
     <string name="family_lock">Aplicar fondo de bloqueo alto contraste</string>

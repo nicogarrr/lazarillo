@@ -61,7 +61,7 @@ final class StatusScreen {
         LinearLayout page = Ui.page(a);
         if (e == null || store.elders().isEmpty()) {
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.emptyState(a, R.drawable.ic_person, "Sin abuelos",
+            card.addView(Ui.emptyState(a, R.drawable.ic_person, "Sin mayores",
                     "Cuando la nube tenga a alguien dado de alta saldrá aquí.", null, null));
             page.addView(card);
             return Ui.scroll(a, page);

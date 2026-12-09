@@ -1078,7 +1078,7 @@ final class FamilyStore {
                     if (!id.isEmpty()) ids.add(id);
                 }
                 if (ids.isEmpty()) {
-                    setFailed("conecta, pero no ve a ningún abuelo. Faltan las reglas de acceso (RLS) en Supabase.");
+                    setFailed("conecta, pero no ve a ningún mayor. Faltan las reglas de acceso (RLS) en Supabase.");
                 } else {
                     setOk();
                 }
@@ -1162,7 +1162,7 @@ final class FamilyStore {
                 showToast("Conectado, pero " + failures + (failures == 1 ? " cosa no se pudo" : " cosas no se pudieron")
                         + " subir. Revisa las reglas de acceso de Supabase.", TOAST_WARNING);
             } else if (droppedCount > 0) {
-                showToast("Conectado. Se quitaron los datos de ejemplo, también lo que añadiste a los abuelos "
+                showToast("Conectado. Se quitaron los datos de ejemplo, también lo que añadiste a los mayores "
                         + "de ejemplo, que no existen en la nube.", TOAST_INFO);
             } else {
                 showToast("Conectado. Se quitaron los datos de ejemplo y se subió lo que añadiste.", TOAST_SUCCESS);
@@ -1317,7 +1317,7 @@ final class FamilyStore {
             return res;
         }
         if (!res.elders.ok()) {
-            res.error = "HTTP " + res.elders.status + " al leer los abuelos.";
+            res.error = "HTTP " + res.elders.status + " al leer los mayores.";
             return res;
         }
         JSONArray rows = res.elders.rows();
@@ -1326,7 +1326,7 @@ final class FamilyStore {
             if (!id.isEmpty()) res.ids.add(id);
         }
         if (res.ids.isEmpty()) {
-            res.error = "conecta, pero no ve a ningún abuelo. Faltan las reglas de acceso (RLS) en Supabase.";
+            res.error = "conecta, pero no ve a ningún mayor. Faltan las reglas de acceso (RLS) en Supabase.";
             return res;
         }
         StringBuilder in = new StringBuilder("in.(");

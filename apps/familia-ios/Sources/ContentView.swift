@@ -42,9 +42,9 @@ struct ContentView: View {
 struct EmptyFamilyView: View {
     var body: some View {
         ContentUnavailableView {
-            Label("Sin abuelos", systemImage: "person.2.slash")
+            Label("Sin mayores", systemImage: "person.2.slash")
         } description: {
-            Text("La nube no tiene todavía ninguna ficha. Un admin puede dar de alta a tu abuelo en «Familia y LazarilloOS»; en cuanto exista, aparecerá aquí.")
+            Text("La nube no tiene todavía ninguna ficha. Un admin puede dar de alta al mayor en «Familia y LazarilloOS»; en cuanto exista, aparecerá aquí.")
         }
     }
 }

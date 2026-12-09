@@ -158,7 +158,7 @@ struct FamilyLinkView: View {
             }
             .disabled(busy || familyName.trimmingCharacters(in: .whitespaces).isEmpty)
         } footer: {
-            Text("Quedas como admin: puedes dar de alta abuelos y compartir el código de invitación.")
+            Text("Quedas como admin: puedes dar de alta mayores y compartir el código de invitación.")
         }
         Section("Unirme con un código") {
             TextField("Código de invitación", text: $joinCode)
@@ -178,7 +178,7 @@ struct FamilyLinkView: View {
             }
             .disabled(busy || joinCode.trimmingCharacters(in: .whitespaces).isEmpty)
         } footer: {
-            Text("El código lo ves en esta misma pantalla en el móvil de quien ya está en la familia (Android o iPhone). Al unirte quedas como viewer: ves todo, pero solo un admin da de alta abuelos.")
+            Text("El código lo ves en esta misma pantalla en el móvil de quien ya está en la familia (Android o iPhone). Al unirte quedas como viewer: ves todo, pero solo un admin da de alta mayores.")
         }
     }
 
@@ -199,9 +199,9 @@ struct FamilyLinkView: View {
                 Text("Compártelo con tu familia: en su app (Android o iPhone) entran en «Familia y LazarilloOS» › «Unirme con un código», cada uno con su propia cuenta.")
             }
         }
-        Section("Abuelos enlazados") {
+        Section("Mayores enlazados") {
             if st.elders.isEmpty {
-                Text("Aún no hay ningún abuelo enlazado.")
+                Text("Aún no hay ningún mayor enlazado.")
             } else {
                 ForEach(st.elders, id: \.id) { e in
                     Text(e.name + (e.age >= 0 ? ", \(e.age) años" : "") + " · id «\(e.id)»")
@@ -209,7 +209,7 @@ struct FamilyLinkView: View {
             }
         }
         if st.isAdmin && !st.elders.isEmpty {
-            Section("Vincular el móvil de un abuelo") {
+            Section("Vincular el móvil de un mayor") {
                 ForEach(st.elders, id: \.id) { e in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(e.name).font(.headline)
@@ -234,22 +234,22 @@ struct FamilyLinkView: View {
                     .padding(.vertical, 4)
                 }
             } footer: {
-                Text("En el móvil del abuelo, durante el provisionado por USB, escribe este código. Si se pierde, genera otro: el anterior deja de valer.")
+                Text("En el móvil del mayor, durante el provisionado por USB, escribe este código. Si se pierde, genera otro: el anterior deja de valer.")
             }
         }
         if st.isAdmin {
             Section("Dar de alta un LazarilloOS") {
-                TextField("Nombre del abuelo (p. ej. Carmen)", text: $elderName)
+                TextField("Nombre del mayor (p. ej. Carmen)", text: $elderName)
                 TextField("Edad (opcional)", text: $elderAge)
                     .keyboardType(.numberPad)
                 Button("Dar de alta") { addElder() }
                     .disabled(busy || elderName.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
-                Text("Crea la ficha del abuelo y devuelve su id: ese id va en ABUELOOS_ELDER_ID del .env al provisionar su LazarilloOS por USB (scripts/provision_phone.sh y scripts/connect_cloud.sh). En cuanto el móvil se conecte, su batería y ubicación aparecen en la app.")
+                Text("Crea la ficha del mayor y devuelve su id: ese id va en ABUELOOS_ELDER_ID del .env al provisionar su LazarilloOS por USB (scripts/provision_phone.sh y scripts/connect_cloud.sh). En cuanto el móvil se conecte, su batería y ubicación aparecen en la app.")
             }
         } else {
             Section {
-                Text("Solo un admin puede dar de alta un abuelo. Si lo necesitas, pídeselo a quien creó la familia.")
+                Text("Solo un admin puede dar de alta a un mayor. Si lo necesitas, pídeselo a quien creó la familia.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -272,7 +272,7 @@ struct FamilyLinkView: View {
     private func addElder() {
         let name = elderName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard FamilyLinkText.validElderName(name) else {
-            store.showToast("Escribe el nombre del abuelo (al menos 2 letras).", kind: .info)
+            store.showToast("Escribe el nombre del mayor (al menos 2 letras).", kind: .info)
             return
         }
         var args: [String: Any] = ["p_name": name]
@@ -282,7 +282,7 @@ struct FamilyLinkView: View {
             // El id lo genera el servidor (nombre normalizado + sufijo): sin oráculo de ids.
             let id = FamilyLinkText.parseElderId(body)
             store.showToast(id.isEmpty
-                            ? "Alta lista. El id para el .env aparece en la ficha del abuelo."
+                            ? "Alta lista. El id para el .env aparece en la ficha del mayor."
                             : "Alta lista: id «\(id)». Apúntalo para el .env del provisionado USB.")
             elderName = ""
             elderAge = ""

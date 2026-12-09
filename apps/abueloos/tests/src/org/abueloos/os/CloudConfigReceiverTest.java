@@ -101,7 +101,7 @@ public class CloudConfigReceiverTest {
     public void rechazaSinNombre() {
         deliver(setIntent("carmen-a1b2c3", null));
         assertEquals("", AbueloStore.elderId(ctx));   // no se guarda nada a medias
-        assertEquals("Abuelo", AbueloStore.elderName(ctx));   // sigue el placeholder
+        assertEquals("Mayor", AbueloStore.elderName(ctx));   // sigue el placeholder (M2 v2: neutro)
     }
 
     @Test

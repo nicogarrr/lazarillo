@@ -30,7 +30,7 @@ final class CloudSettingsDialog {
         // ---- Status ------------------------------------------------------------------------
         LinearLayout statusCard = Ui.card(a);
         body.addView(statusCard);
-        body.addView(Ui.footer(a, "La nube es el buzón entre esta app y los móviles de los abuelos: aquí "
+        body.addView(Ui.footer(a, "La nube es el buzón entre esta app y los móviles de los mayores: aquí "
                 + "dejas contactos, medicinas y ajustes, y su móvil los recoge cada "
                 + FamilyStore.PHONE_SYNC_MINUTES + " minutos y deja su batería y ubicación."));
 
@@ -162,13 +162,13 @@ final class CloudSettingsDialog {
         LinearLayout linkCard = Ui.card(a, 0);
         LinearLayout linkBox = Ui.vertical(a);
         linkBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
-        TextView openLink = Ui.primaryButton(a, "Crear familia, unirse con código o dar de alta un abuelo",
+        TextView openLink = Ui.primaryButton(a, "Crear familia, unirse con código o dar de alta a un mayor",
                 Ui.ACCENT, null);
         linkBox.addView(openLink, Ui.matchWrap());
         linkCard.addView(linkBox);
         body.addView(linkCard);
         body.addView(Ui.footer(a, "Aquí se enlaza la familia con el LazarilloOS: crear la familia, "
-                + "sumar a alguien con el código de invitación y dar de alta al abuelo (su id va "
+                + "sumar a alguien con el código de invitación y dar de alta al mayor (su id va "
                 + "en el .env del provisionado USB)."));
         openLink.setOnClickListener(v -> {
             s.dismiss();

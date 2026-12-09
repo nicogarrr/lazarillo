@@ -92,12 +92,12 @@ public class FamilyActivity extends Activity {
 
         // Modular screen toggles & Default Dialer role
         col.addView(sectionHeader("1. Funciones y Permisos Clave:"));
-        addBtn(col, "📞 Activar Abuelo como Teléfono Principal (Pantalla XXL)", () -> {
+        addBtn(col, "📞 Activar LazarilloOS como Teléfono Principal (Pantalla XXL)", () -> {
             Intent req = TelecomHelper.buildDefaultDialerRequestIntent(this);
             if (req != null) {
                 startActivityForResult(req, 101);
             } else {
-                toast("Abuelo ya es la aplicación de Teléfono predeterminada ✓");
+                toast("LazarilloOS ya es la aplicación de Teléfono predeterminada ✓");
             }
         });
 
