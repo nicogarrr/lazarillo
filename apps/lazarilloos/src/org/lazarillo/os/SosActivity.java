@@ -34,10 +34,10 @@ import org.lazarillo.os.alerts.AlertWebhook;
  * voz según LazarilloStore (C1: nunca una falsa sensación de seguridad).
  *
  * Por eso hay botones de LLAMADA REAL siempre visibles: "LLAMAR A MI
- * FAMILIA" (primer contacto de familia con teléfono) y "LLAMAR AL 112".
- * Son llamadas normales que hace el propio mayor con un toque (como desde
- * su marcador): no son el aviso automático al 112, que sigue SIMULADO y
- * APAGADO pendiente de verificación legal.
+ * FAMILIA" (primer contacto de familia con teléfono) y "MARCAR EL 112".
+ * El 112 abre el marcador para que el mayor confirme la llamada; una app
+ * normal no puede iniciarla. No es el aviso automático al 112, que sigue
+ * SIMULADO y APAGADO pendiente de verificación legal.
  *
  * Mientras la pantalla está abierta, un tick por segundo hace avanzar el
  * motor (confirmación y escalados). Los mensajes quedan en la cola local
@@ -197,7 +197,9 @@ public final class SosActivity extends Activity {
         callFamily.setOnClickListener(v -> { lastCallMono = SystemClock.elapsedRealtime(); callFamily(); });
 
         Button call112 = new Button(this);
-        call112.setText("LLAMAR AL 112");
+        // No es una llamada automática: ACTION_DIAL abre el marcador y el
+        // mayor confirma. El texto visible lo dice para no prometer de más.
+        call112.setText("MARCAR EL 112");
         call112.setTextSize(24);
         call112.setBackgroundColor(Color.rgb(0x1E, 0x29, 0x3B));
         call112.setTextColor(Color.WHITE);

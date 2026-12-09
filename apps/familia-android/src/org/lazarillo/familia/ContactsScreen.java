@@ -432,9 +432,11 @@ final class ContactsScreen {
             // Photo note
             boolean hasPhoto = picked[0] != null || contact.hasPhoto;
             photoCard.setVisibility(hasPhoto ? View.VISIBLE : View.GONE);
+            // La foto sí se sube al bucket privado y su móvil la descarga (mejora G);
+            // el texto anterior decía lo contrario y confundía a la familia.
             photoNote.setText(ArtImages.avatarResFor(contact.name) != 0
-                    ? "La foto se queda en este móvil. Todavía no se envía a su móvil, que muestra su dibujo."
-                    : "La foto se queda en este móvil. Todavía no se envía a su móvil, que muestra las iniciales.");
+                    ? "La foto se guarda en este móvil y se envía a su móvil por la nube. Si la nube falla, verá su dibujo."
+                    : "La foto se guarda en este móvil y se envía a su móvil por la nube. Si la nube falla, verá las iniciales.");
 
             sheet.setConfirmEnabled(!contact.name.trim().isEmpty() && !contact.phone.trim().isEmpty());
         };

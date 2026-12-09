@@ -58,7 +58,7 @@ final class ProfileSection {
         final Assistant state = st;
 
         card.addView(Ui.body(a, "Cuatro preguntas sobre " + e.name + " para sugerir el perfil"
-                + " más sencillo que le sirva. Después puedes elegir otro."));
+                + " más sencillo que le sirva. La edad es opcional; después puedes elegir otro."));
 
         card.addView(question(a, "¿Ve bien la pantalla sin gafas?", ProfileSuggest.VISION,
                 state.vision, i -> { state.vision = i; a.rebuild(); }));
@@ -67,7 +67,10 @@ final class ProfileSection {
         card.addView(question(a, "¿Se maneja con listas y deslizar el dedo?", ProfileSuggest.LISTS,
                 state.lists, i -> { state.lists = i; a.rebuild(); }));
 
-        EditText age = Ui.textField(a, "Edad", state.age > 0 ? String.valueOf(state.age) : "",
+        // Se actualiza en el sitio al teclear la edad: no se reconstruye la
+        // pantalla (el foco y el botón no se pierden a mitad del toque).
+        final Runnable[] updateSuggestion = new Runnable[1];
+        EditText age = Ui.textField(a, "Edad (opcional)", state.age > 0 ? String.valueOf(state.age) : "",
                 InputType.TYPE_CLASS_NUMBER);
         age.addTextChangedListener(PhoneScreen.watcher(text -> {
             try {
@@ -75,24 +78,39 @@ final class ProfileSection {
             } catch (RuntimeException ignored) {
                 state.age = 0;
             }
+            if (updateSuggestion[0] != null) updateSuggestion[0].run();
         }));
-        card.addView(Ui.labeledField(a, "Su edad (solo orienta, no decide)", age));
+        card.addView(Ui.labeledField(a, "Su edad (opcional; solo orienta, no decide)", age));
 
-        if (state.vision >= 0 && state.tech >= 0 && state.lists >= 0 && state.age > 0) {
-            String suggested = ProfileSuggest.suggest(state.vision, state.tech, state.lists, state.age);
+        // La edad NO es requisito para terminar el alta: el diseño dice que solo
+        // orienta. Antes, sin edad no aparecía ninguna sugerencia y el asistente
+        // se quedaba sin salida si la familia no la sabía.
+        if (state.vision >= 0 && state.tech >= 0 && state.lists >= 0) {
             card.addView(Ui.vspace(a, 12));
-            TextView sug = Ui.title(a, "Sugerimos: " + ProfileSuggest.displayName(suggested));
+            TextView sug = Ui.title(a, "");
             sug.setGravity(Gravity.CENTER_HORIZONTAL);
             card.addView(sug);
-            TextView why = Ui.caption(a, ProfileSuggest.description(suggested));
+            TextView why = Ui.caption(a, "");
             why.setGravity(Gravity.CENTER_HORIZONTAL);
             card.addView(why);
             card.addView(Ui.vspace(a, 8));
-            card.addView(Ui.primaryButton(a, "Usar " + ProfileSuggest.displayName(suggested),
-                    Ui.ACCENT,
-                    v -> confirmFirstChoice(a, e, elderId, suggested)));
+            TextView use = Ui.primaryButton(a, "", Ui.ACCENT, v -> {
+                // Se recalcula al pulsar: si la edad cambió, manda la actual.
+                String profile = ProfileSuggest.suggest(state.vision, state.tech, state.lists,
+                        Math.max(0, state.age));
+                confirmFirstChoice(a, e, elderId, profile);
+            });
+            card.addView(use);
             card.addView(Ui.secondaryButton(a, "Elegir otro perfil", Ui.ACCENT,
                     v -> pickOther(a, e, elderId, true)));
+            updateSuggestion[0] = () -> {
+                String profile = ProfileSuggest.suggest(state.vision, state.tech, state.lists,
+                        Math.max(0, state.age));
+                sug.setText("Sugerimos: " + ProfileSuggest.displayName(profile));
+                why.setText(ProfileSuggest.description(profile));
+                use.setText("Usar " + ProfileSuggest.displayName(profile));
+            };
+            updateSuggestion[0].run();
         }
     }
 

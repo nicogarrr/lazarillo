@@ -169,6 +169,11 @@ public final class SimpleCameraActivity extends Activity {
                 VoiceSpeaker.speak(this, "Foto guardada.");
             } catch (IOException e) {
                 Log.w(TAG, "Photo save failed", e);
+                // Antes el fallo solo iba al log: la persona veía el mismo
+                // aspecto que una foto guardada. Ahora se le dice en pantalla
+                // y en voz alta, sin prometer que se puede recuperar.
+                statusLabel.setText("No se pudo guardar la foto. Avisa a tu familia.");
+                VoiceSpeaker.speak(this, "No se pudo guardar la foto. Avisa a tu familia.");
             }
         } else if (!frameFrozen) {
             // Freeze frame so shaking hands can read quietly on the table
@@ -213,7 +218,10 @@ public final class SimpleCameraActivity extends Activity {
     private void openRearCamera() {
         try {
             CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-            if (cm == null) return;
+            if (cm == null) {
+                cameraUnavailable();
+                return;
+            }
             String rearId = null;
             for (String id : cm.getCameraIdList()) {
                 CameraCharacteristics cc = cm.getCameraCharacteristics(id);
@@ -224,7 +232,10 @@ public final class SimpleCameraActivity extends Activity {
                     break;
                 }
             }
-            if (rearId == null) return;
+            if (rearId == null) {
+                cameraUnavailable();
+                return;
+            }
             cm.openCamera(rearId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice camera) {
@@ -240,11 +251,21 @@ public final class SimpleCameraActivity extends Activity {
                 public void onError(CameraDevice camera, int error) {
                     camera.close();
                     cameraDevice = null;
+                    cameraUnavailable();
                 }
             }, null);
         } catch (CameraAccessException | RuntimeException e) {
             Log.w(TAG, "Camera open error", e);
+            cameraUnavailable();
         }
+    }
+
+    /** Sin cámara o sin permiso: se dice en pantalla y en voz, no se deja una pantalla negra. */
+    private void cameraUnavailable() {
+        if (statusLabel != null) {
+            statusLabel.setText("No se pudo abrir la cámara. Avisa a tu familia.");
+        }
+        VoiceSpeaker.speak(this, "No se pudo abrir la cámara. Avisa a tu familia.");
     }
 
     @SuppressWarnings("deprecation")
