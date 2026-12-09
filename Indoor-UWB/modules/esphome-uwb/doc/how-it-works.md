@@ -275,4 +275,4 @@ The **distance** error estimate between an anchor and the tag is:
 The **position** error estimate of the `tag` position is:
 * **square root** of the **sum** of distance error estimates for all anchors
 
-The position error estimate is an optional `sensor` in ESPHome YAML configuration. See `error_estimate` in [Full Documentation](full-documentation.adoc).
+The position error estimate is an optional `sensor` in ESPHome YAML configuration. See `error_estimate` in Full Documentation.

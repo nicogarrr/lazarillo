@@ -2,7 +2,7 @@
 
 **Turn a $7 microcontroller into a privacy-first human sensing node.**
 
-This firmware captures WiFi Channel State Information (CSI) from an ESP32-S3 (production) or ESP32-C6 (research target — Wi-Fi 6 / 802.15.4 / TWT / LP-core hibernation, see [ADR-110](../../docs/adr/ADR-110-esp32-c6-firmware-extension.md)) and transforms it into real-time presence detection, vital sign monitoring, and programmable sensing -- all without cameras or wearables. Part of the [WiFi-DensePose](../../README.md) project.
+This firmware captures WiFi Channel State Information (CSI) from an ESP32-S3 (production) or ESP32-C6 (research target — Wi-Fi 6 / 802.15.4 / TWT / LP-core hibernation, see ADR-110) and transforms it into real-time presence detection, vital sign monitoring, and programmable sensing -- all without cameras or wearables. Part of the [WiFi-DensePose](../../README.md) project.
 
 [![ESP-IDF v5.4](https://img.shields.io/badge/ESP--IDF-v5.4-blue.svg)](https://docs.espressif.com/projects/esp-idf/en/v5.4/)
 [![Target: ESP32-S3 / ESP32-C6](https://img.shields.io/badge/target-ESP32--S3%20%7C%20ESP32--C6-purple.svg)](https://www.espressif.com/en/products/socs/esp32-s3)
@@ -40,7 +40,7 @@ read-only flash backup. A 30-second runtime sample received raw CSI, vitals,
 and feature packets with no malformed packets or presence/count contradictions.
 This short transport check does not establish sensing accuracy, long-run
 stability, or the S3-specific STBC behavior. See the
-[candidate validation record](../../docs/validation/2026-10-20-esp32-csi-input-release-candidate.md).
+candidate validation record.
 
 ### Firmware 0.8.14 prerelease: device identity and OTA provisioning
 
@@ -71,7 +71,7 @@ matching chip build through the documented backup and flash process once. The
 USB protocol rejects public target addresses and invalid identifiers. New WiFi
 credentials are bounded, committed only in NVS, and never included in the
 receipt or diagnostic output. See
-[ADR 363](../../docs/adr/ADR-363-native-macos-usb-node-onboarding.md).
+ADR 363.
 
 On ESP32 C6, the default optional mmWave UART uses GPIO 4 and GPIO 5. Firmware
 refuses any mmWave configuration that overlaps the active console pins. This
@@ -131,8 +131,8 @@ Two ESP32-C6 boards and one ESP32-S3 completed five-minute physical transport
 runs. The updated nodes had zero steady-state send failures, parser failures,
 watchdogs, panics, or reboots. These results prove timing and transport
 stability, not better heartbeat, pose, identity, or person-count accuracy.
-See the [0.8.8 release notes](../../docs/releases/v0.8.8-esp32.md) and
-[ADR 347](../../docs/adr/ADR-347-rate-aware-esp32-temporal-sensing.md) for the
+See the 0.8.8 release notes and
+ADR 347 for the
 measured evidence and limitations.
 
 ---
@@ -366,7 +366,7 @@ Adds real-time health and safety monitoring.
   variance, motion-band power), not from learned keypoint inference. The
   repository does not ship pre-trained weights — see issues
   [#509](https://github.com/ruvnet/RuView/issues/509) and [#506](https://github.com/ruvnet/RuView/issues/506) for context, and
-  [ADR-079](../../docs/adr/ADR-079-camera-ground-truth-training.md) for
+  ADR-079 for
   the planned training path (phases P7-P9 are `Pending`).
 - The presence indicator is a calibrated variance threshold and **will
   false-positive** under strong RF interference from non-human sources
@@ -899,7 +899,7 @@ ESP32-S3 Node                                 Host Machine
 
 ## CI/CD
 
-The firmware is continuously verified by [`.github/workflows/firmware-ci.yml`](../../.github/workflows/firmware-ci.yml):
+The firmware is continuously verified by `.github/workflows/firmware-ci.yml`:
 
 | Step | Check | Threshold |
 |------|-------|-----------|
@@ -1165,15 +1165,15 @@ This firmware implements or references the following ADRs:
 | ADR | Title | Status |
 |-----|-------|--------|
 | [ADR-018](../../docs/adr/ADR-018-esp32-dev-implementation.md) | CSI binary frame format | Accepted |
-| [ADR-029](../../docs/adr/ADR-029-ruvsense-multistatic-sensing-mode.md) | Channel hopping and TDM protocol | Accepted |
-| [ADR-039](../../docs/adr/ADR-039-esp32-edge-intelligence.md) | Edge intelligence tiers 0-2 | Accepted |
+| ADR-029 | Channel hopping and TDM protocol | Accepted |
+| ADR-039 | Edge intelligence tiers 0-2 | Accepted |
 | [ADR-040](../../docs/adr/) | WASM programmable sensing (Tier 3) with RVF container format | Alpha |
-| [ADR-057](../../docs/adr/ADR-057-firmware-csi-build-guard.md) | Build-time CSI guard (`CONFIG_ESP_WIFI_CSI_ENABLED`) | Accepted |
-| [ADR-060](../../docs/adr/ADR-060-provision-channel-mac-filter.md) | Channel override and MAC address filter | Accepted |
-| [ADR-061](../../docs/adr/ADR-061-qemu-esp32s3-firmware-testing.md) | QEMU ESP32-S3 emulation for firmware testing | Proposed |
+| ADR-057 | Build-time CSI guard (`CONFIG_ESP_WIFI_CSI_ENABLED`) | Accepted |
+| ADR-060 | Channel override and MAC address filter | Accepted |
+| ADR-061 | QEMU ESP32-S3 emulation for firmware testing | Proposed |
 
 ---
 
 ## License
 
-This firmware is dual-licensed under [MIT](../../LICENSE-MIT) OR [Apache-2.0](../../LICENSE-APACHE), at your option.
+This firmware is dual-licensed under MIT OR Apache-2.0, at your option.
