@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+
+# Artefactos de los tests host de abueloos (javac/robolectric); regenerables.
+# Los PNG de apps/abueloos/tests/out/ NO se ignoran: son goldens de screenshots.
+apps/abueloos/tests/build-tests/
