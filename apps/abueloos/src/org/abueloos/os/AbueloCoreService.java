@@ -106,7 +106,14 @@ public final class AbueloCoreService extends Service {
             // tumbar las guardias del kiosk.
             try {
                 org.abueloos.os.alerts.AlertCenter.tick(AbueloCoreService.this, System.currentTimeMillis() / 1000L);
-            } catch (RuntimeException ignored) {}
+            } catch (RuntimeException ex) {
+                // C3b (auditor): nunca un catch mudo. Un fallo del motor no
+                // puede tumbar las guardias del kiosk, pero tampoco morir
+                // sin dejar rastro: Log.e + contador persistente (visible
+                // en AbueloStore.alertTickErrors para el diagnóstico).
+                android.util.Log.e("AbueloCore", "tick del motor de alertas falló", ex);
+                AbueloStore.incrAlertTickErrors(AbueloCoreService.this);
+            }
             handler.postDelayed(this, TICK_MS);
         }
     };

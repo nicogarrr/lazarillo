@@ -60,7 +60,13 @@ public final class AlertCenter {
      */
     public static synchronized void aplicarIdentidad(Context c) {
         String id = AbueloStore.elderId(c);
-        if (id != null && !id.isEmpty()) tag = id;
+        if (id != null && !id.isEmpty() && !id.equals(tag)) {
+            // C3b: las alertas vivas (incluidas las restauradas del estado
+            // guardado) pasan al tag nuevo; si no, los eventos nuevos
+            // abrían duplicados que nadie cerraba.
+            if (engine != null) engine.retag(tag, id);
+            tag = id;
+        }
         if (cfgRef != null) {
             String nombre = AbueloStore.elderName(c);
             if (nombre != null && !nombre.isEmpty()) cfgRef.personas.put(tag, nombre);

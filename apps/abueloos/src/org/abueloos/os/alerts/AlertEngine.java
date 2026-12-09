@@ -32,8 +32,10 @@ import java.util.Map;
  *  - Identidad nunca adivinada: sin alias se dice "persona sin identificar (tag X)".
  *  - CSI solo anota prioridad en el mensaje; nunca cierra ni baja un aviso.
  *  - Sin destinatarios configurados para un rol, encolar falla en voz alta.
- *  - Reloj inyectado (segundos monótonos no decrecientes); el motor no lee
- *    el reloj del sistema: es ensayable en el host.
+ *  - Reloj inyectado (segundos); el motor no lee el reloj del sistema: es
+ *    ensayable en el host. Un retroceso de la hora (tras un reinicio, un
+ *    ajuste NTP) se CLAMPA al último valor conocido: el motor se queda
+ *    quieto hasta que la hora le alcanza; nunca retrocede ni muere (C3b).
  */
 public final class AlertEngine {
 
@@ -320,9 +322,95 @@ public final class AlertEngine {
 
     private void reloj(long t) {
         if (t < 0) throw new IllegalArgumentException("t debe ser >= 0");
-        if (reloj != null && t < reloj)
-            throw new IllegalArgumentException("reloj no monótono: " + t + " < " + reloj);
+        // C3b (auditor): tras un reinicio el reloj de pared puede ir por
+        // DETRÁS del estado persistido (ajuste NTP, hora manual). Antes esto
+        // lanzaba en cada tick/procesar y el catch del servicio se tragaba la
+        // excepción: motor muerto en silencio. Ahora se clampa: el motor no
+        // retrocede; se queda quieto hasta que la hora le alcanza.
+        if (reloj != null && t < reloj) t = reloj;
         reloj = t;
+    }
+
+    /**
+     * C3b (auditor): re-etiqueta el estado vivo tras un cambio de identidad
+     * (p. ej. el provisionamiento USB llega después de un aviso, o el motor
+     * restauró un estado guardado con el tag antiguo). Sin esto, las alertas
+     * restauradas conservaban el tag viejo y los eventos nuevos abrían
+     * duplicados que nadie cerraba. Si ya existe una alerta con la clave
+     * destino, se conserva la más antigua y la otra se descarta.
+     */
+    public void retag(String viejo, String nuevo) {
+        if (viejo == null || nuevo == null || viejo.equals(nuevo)) return;
+        List<Alert> mover = new ArrayList<>();
+        for (Alert a : abiertas.values()) {
+            if (viejo.equals(a.tag)) mover.add(a);
+        }
+        for (Alert a : mover) {
+            abiertas.remove(a.key());
+            a.tag = nuevo;
+            Alert choque = abiertas.get(a.key());
+            if (choque != null) {
+                // Duplicado: se queda la más antigua; la otra, al historial.
+                Alert viva = choque.openedT <= a.openedT ? choque : a;
+                Alert descartada = viva == choque ? a : choque;
+                abiertas.put(viva.key(), viva);
+                descartada.estado = DESCARTADA;
+                historial.add(descartada);
+            } else {
+                abiertas.put(a.key(), a);
+            }
+        }
+        // Claves "tag|regla" (cooldowns, ventanas puntuales, rate limit) y
+        // claves "tag" a secas (relojes de zona/bienestar).
+        rekeyLong(cooldownHasta, viejo, nuevo);
+        rekeyLong(puntualUltimo, viejo, nuevo);
+        rekeyInt(puntualSuprimidos, viejo, nuevo);
+        rekeyLong(vistoT, viejo, nuevo);
+        rekeyLong(ultimoBanoT, viejo, nuevo);
+        rekeyLong(banoDentroT, viejo, nuevo);
+        rekeyDeque(enviosClave, viejo, nuevo);
+    }
+
+    private static String retagKey(String k, String viejo, String nuevo) {
+        if (viejo.equals(k)) return nuevo;
+        if (k.startsWith(viejo + "|")) return nuevo + k.substring(viejo.length());
+        return null;
+    }
+
+    private static void rekeyLong(Map<String, Long> m, String viejo, String nuevo) {
+        List<String> claves = new ArrayList<>();
+        for (String k : m.keySet()) {
+            if (retagKey(k, viejo, nuevo) != null) claves.add(k);
+        }
+        for (String k : claves) {
+            Long v = m.remove(k);
+            String nk = retagKey(k, viejo, nuevo);
+            if (v != null && nk != null && !m.containsKey(nk)) m.put(nk, v);
+        }
+    }
+
+    private static void rekeyInt(Map<String, Integer> m, String viejo, String nuevo) {
+        List<String> claves = new ArrayList<>();
+        for (String k : m.keySet()) {
+            if (retagKey(k, viejo, nuevo) != null) claves.add(k);
+        }
+        for (String k : claves) {
+            Integer v = m.remove(k);
+            String nk = retagKey(k, viejo, nuevo);
+            if (v != null && nk != null && !m.containsKey(nk)) m.put(nk, v);
+        }
+    }
+
+    private static void rekeyDeque(Map<String, ArrayDeque<Long>> m, String viejo, String nuevo) {
+        List<String> claves = new ArrayList<>();
+        for (String k : m.keySet()) {
+            if (retagKey(k, viejo, nuevo) != null) claves.add(k);
+        }
+        for (String k : claves) {
+            ArrayDeque<Long> v = m.remove(k);
+            String nk = retagKey(k, viejo, nuevo);
+            if (v != null && nk != null && !m.containsKey(nk)) m.put(nk, v);
+        }
     }
 
     public List<Alert> abiertas() {

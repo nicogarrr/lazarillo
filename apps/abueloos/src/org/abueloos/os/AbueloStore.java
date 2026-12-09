@@ -115,6 +115,15 @@ public final class AbueloStore {
         return prefs(c).getString("elder_name", "Abuelo");
     }
 
+    /** Fallos del tick del motor de alertas (C3b): contador persistente para diagnóstico. */
+    public static int alertTickErrors(Context c) {
+        return prefs(c).getInt("alert_tick_errors", 0);
+    }
+
+    public static void incrAlertTickErrors(Context c) {
+        prefs(c).edit().putInt("alert_tick_errors", alertTickErrors(c) + 1).apply();
+    }
+
     public static void setElderProfile(Context c, String elderId, String name, String secretWord) {
         prefs(c).edit()
                 .putString("elder_id", elderId)

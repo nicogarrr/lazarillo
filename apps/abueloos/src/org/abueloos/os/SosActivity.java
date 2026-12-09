@@ -49,7 +49,6 @@ public final class SosActivity extends Activity {
     private Button callFamilyButton;
     private Button call112Button;
     private boolean decided;
-    private long openedAtS;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -67,12 +66,16 @@ public final class SosActivity extends Activity {
     };
 
     private long nowS() {
-        return openedAtS + (SystemClock.elapsedRealtime() - (deadline - CONFIRM_MS)) / 1000;
+        // C3b (auditor): una sola base de tiempo en todo el móvil: reloj de
+        // pared en segundos, la misma de AbueloCoreService. Antes la pantalla
+        // mezclaba currentTimeMillis con elapsedRealtime y, si las dos bases
+        // se separaban, el motor lanzaba "reloj no monótono". El countdown
+        // sigue con elapsedRealtime (lo suyo: medir una espera en pantalla).
+        return System.currentTimeMillis() / 1000L;
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        openedAtS = System.currentTimeMillis() / 1000L;
         deadline = SystemClock.elapsedRealtime() + CONFIRM_MS;
 
         LinearLayout root = new LinearLayout(this);
