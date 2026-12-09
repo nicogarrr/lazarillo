@@ -47,6 +47,20 @@ language sql stable as $$
 $$;
 SQL
 
+# Stub SIMULADO de Supabase Storage (en el real lo crea la plataforma): solo lo
+# que usa la migración 013. Las políticas se prueban de verdad; el servicio no.
+$PSQL -d "$DB" <<'SQL'
+create schema if not exists storage;
+create table storage.buckets (id text primary key, name text, public boolean default false,
+  file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+create or replace function storage.foldername(name text) returns text[]
+language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
+grant usage on schema storage to anon, authenticated;
+grant select, insert, update, delete on storage.objects to anon, authenticated;
+SQL
+
 for m in ../migrations/*.sql; do
   echo "== migration $(basename "$m")"
   $PSQL -d "$DB" -f "$m" >/dev/null
