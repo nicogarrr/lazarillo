@@ -70,7 +70,7 @@ class Product:
         self.last_time[key]=t
         # Separate per-boot state avoids carrying dwell/fall candidate across reset.
         if key not in self.elders:
-            self.elders[key]=ElderMonitor(self.cfg['plan'])
+            self.elders[key]=ElderMonitor(self.cfg['plan'],max_age_ms=self.cfg['max_age_ms'])
             self.frames[key]=FusionIMUUWB(enable_imu=False)
         d=json.loads(payload) if isinstance(payload,(str,bytes)) else dict(payload)
         # Only strict consumer-validated positions go to zones/rules. A

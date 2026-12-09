@@ -22,7 +22,8 @@
 --     familia del elder; el device y otras familias reciben un error genérico.
 --
 --   * GDPR: lazarillo_export_my_data() devuelve en JSON los datos de las familias
---     del usuario (sin tokens APNs, códigos de device ni invite_code).
+--     del usuario (sin tokens APNs, códigos de device, invite_code ni la
+--     palabra secreta de familia: son credenciales, no datos exportables).
 --     lazarillo_delete_my_data() borra su membresía, borra las familias en las
 --     que era el único miembro (sin dejar familias huérfanas) y, si es el
 --     último admin con más miembros, falla con «transfiere o borra la familia».
@@ -193,8 +194,9 @@ comment on function public.lazarillo_ack_alert(bigint, boolean) is
 
 -- 4. GDPR: exportación -------------------------------------------------------
 -- Devuelve en un solo JSON los datos de todas las familias del usuario. No
--- incluye tokens APNs, códigos de vinculación de device ni invite_code (son
--- credenciales, no datos del usuario). Las claves de pulsera, tele y bus se
+-- incluye tokens APNs, códigos de vinculación de device, invite_code ni
+-- secret_family_word (son credenciales/verificadores, no datos del usuario;
+-- el archivo exportado se prepara para compartir y no debe llevar secretos). Las claves de pulsera, tele y bus se
 -- incluyen además de las mínimas pedidas para que el derecho de acceso sea
 -- completo.
 create or replace function public.lazarillo_export_my_data()
@@ -240,7 +242,6 @@ begin
                 'family_id', e.family_id,
                 'name', e.name,
                 'age', e.age,
-                'secret_family_word', e.secret_family_word,
                 'show_radio_tile', e.show_radio_tile,
                 'show_bank_tile', e.show_bank_tile,
                 'show_whatsapp_tile', e.show_whatsapp_tile,
@@ -429,7 +430,7 @@ end;
 $$;
 
 comment on function public.lazarillo_export_my_data() is
-    'Exporta en JSON los datos de las familias del usuario. Sin tokens APNs, códigos de device ni invite_code. Borrar la cuenta Auth requiere service_role.';
+    'Exporta en JSON los datos de las familias del usuario. Sin tokens APNs, códigos de device, invite_code ni palabra secreta de familia. Borrar la cuenta Auth requiere service_role.';
 
 -- 5. GDPR: borrado -----------------------------------------------------------
 -- Pre-valida TODAS las familias antes de borrar nada: si en alguna es el

@@ -1,0 +1,96 @@
+UWB DW3000 / fusion audit - 2026-12-09
+======================================
+
+Scope: firmware/tag/uwb_tag.ino, firmware/anchors/anchor/anchor.ino,
+tests/host (+ emu), modules/fusion, product. No apps, Supabase, hardware/BOM
+or LICENSE.apps touched. All evidence below is host/static or SIMULATED; no
+board measurements were made.
+
+Changes
+-------
+1. TDMA cadence (uwb_tag.ino)
+   - The outer loop used a 12 ms timer and could start a sweep every 12 ms
+     inside its own 33 ms slot. With skipped/backed-off anchors a sweep ends
+     almost instantly (test_tag_full mock), so 2-3 sweeps per slot went on
+     air, wasting airtime and colliding with the other tag. The emulator
+     already assumes one sweep per slot (tag_runner.inc, last_slot_idx).
+   - New HOST-TESTABLE tdmaTick()/tdmaCycleIndexFromMs()/tdmaSweepDue():
+     a single time snapshot yields slot phase + cycle index, and the loop
+     starts at most one sweep per TDMA cycle.
+   - Low power: the 1 s probe gate is no longer consumed by checks outside
+     the tag's slot. The old code reset its timer before the slot test, so
+     each miss cost another second and re-acquisition could take seconds.
+     Now the slot is checked every tick and lastProbeMs only advances when a
+     probe actually starts (~1 Hz, at most one cycle of phase wait).
+   - Tests: test_tag.cpp (helper semantics, exactly one start/cycle for both
+     tags, probe gate) and test_tag_full.cpp (poll/fix-rate upper bound =
+     one sweep per cycle). emu/test_tdma_scheduler.py is a static guard that
+     the sketch keeps calling tdmaSweepDue and the emulator keeps the same
+     one-sweep-per-slot model; it runs without g++.
+
+2. Freshness consistency (eldercare/rules.py, product/lazarillo.py)
+   - ElderMonitor had age_ms <= 500 hardcoded while Consumer accepts the
+     validated config max_age_ms. Product now passes config['max_age_ms']
+     (default stays 500, same legacy criterion as scan-room) so the slow
+     layer cannot silently reject a fix Consumer accepted as fresh.
+   - Tests: tests/host/eldercare/test_eldercare_rules.py (default rejects
+     501 ms, max_age_ms=1000 accepts 800 ms, invalid values raise) and
+     product/test_product.py (end-to-end monitor update with age 800 ms).
+
+Reviewed, intentionally unchanged
+---------------------------------
+- Antenna delay: TX/RX defaults stay untouched. A common delay cancels in
+  DS-TWR but a per-unit value changes every measured distance; setting it
+  requires a known-distance calibration run on hardware. ANCHOR_BIAS_M
+  remains all zeros for the same reason (no new calibration evidence).
+- Outlier/dropout policy, z floor fix, NLOS weighting, fall thresholds:
+  already backed by committed emulator results; not retuned without a new
+  emulator run. CSI stays advisory (hint only; never suppresses alarms) and
+  z_clamped still keeps x/y while exposing z as invalid downstream.
+- modules/fusion/consumer.py: no change. It already gates fix_valid /
+  fix_age_ms / z_clamped and never invents per-range ages or sigmas.
+
+Commands and results in this checkout (Windows, Python 3.12)
+------------------------------------------------------------
+  python Indoor-UWB/tests/host/emu/test_tdma_scheduler.py -v
+    -> 4 tests OK
+  python Indoor-UWB/tests/host/eldercare/test_eldercare_rules.py
+    -> 30 tests OK
+  python -m unittest discover -s Indoor-UWB/product -p "test_*.py" -v
+    -> 20 tests OK
+  python Indoor-UWB/tests/host/emu/test_fall_stress.py
+    -> 9 tests OK
+  python Indoor-UWB/tests/host/emu/test_fall_burst_anchor.py
+    -> 12 tests OK (one guard prints "falta generated/emu_fall" as expected;
+       the missing emulator binary is a skip message, not a pass of the bench)
+  python Indoor-UWB/tests/host/test_firmware_mqtt_tls.py
+    -> 4 tests OK
+  python Indoor-UWB/tests/host/extract_core.py <sketch> <tmp>/tag_core.cpp
+    -> OK: 50 verbatim fragments (sketch still extractable)
+  python -m py_compile (rules.py, lazarillo.py, test_tdma_scheduler.py)
+    -> OK
+  brace/paren balance check on touched C++/ino files -> balanced
+  python scripts/check_branding.py . -> OK
+  python Indoor-UWB/security/secretos.py . -> OK (heuristic)
+  git diff --check -> OK
+  C++ host tests built with MSVC 19.44 (cl /std:c++17) plus a LOCAL,
+  uncommitted sys/time.h shim (needed only because MSVC lacks POSIX
+  gettimeofday):
+    test_tag.cpp    -> TAG TESTS: ALL PASS (includes the new TDMA cases)
+    test_anchor.cpp -> ANCHOR TESTS: ALL PASS
+
+Blockers (no invented measurements)
+-----------------------------------
+- g++/gcc/clang and cargo are not in PATH; no ESP32/Arduino toolchain.
+  test_tag_full (ArduinoJson source absent), the DW3000 emulator binaries
+  (emu_tests/emu_fall/multitag/stage_loss/crosstalk), pipeline and the
+  committed emulador_*.txt regeneration could NOT run locally. WSL has no
+  distro and Docker pull/run hangs here. Those benches must run in CI
+  (tests/host/run_tests.sh, full job); take their results from CI.
+- Indoor-UWB/tests/host/emu/test_trace_inventory.py fails on this Windows
+  checkout because the committed text traces get CRLF: sha256 mismatch
+  (environment, not this change). It is not counted as a pass.
+- No board: antenna delay calibration, real dropout/cadence, radio TX
+  failures, power/current and actual re-acquisition time are NOT measured.
+  The TDMA change is validated by host/static tests only; it must be
+  confirmed on hardware before any calibration or threshold work.

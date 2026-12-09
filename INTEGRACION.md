@@ -326,8 +326,10 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
   CREA el usuario Auth (signup con la clave anon) y las guarda en .env;
   entra con ESA sesión y comprueba el elder con el token del device, nunca
   con la anon; si el elder no es visible y hay
-  LAZARILLO_DEVICE_CLAIM_CODE, canjea el código. Los mensajes ya no
-  mencionan la 003: el camino soportado es el código de vinculación.
+  LAZARILLO_DEVICE_CLAIM_CODE, canjea el código a través de la Edge Function
+  `device-claim` (10 intentos/hora); no llama a la RPC directamente para no
+  saltarse ese límite. Los mensajes ya no mencionan la 003: el camino
+  soportado es el código de vinculación.
 - El código se ve en la app de familia (C4b, 9 dic): el admin lo genera y
   lo muestra para su mayor sin tocar SQL a mano. Ojo: el servidor puede
   devolver un código ya caducado (caduca a las 24 h) y la app lo muestra

@@ -24,8 +24,10 @@ rutina por estancias (dónde está y cuánto lleva). No infiere caídas:
    `_unknown` 20/45 min. Se calibran por vivienda y persona; son
    constructor de `ElderMonitor`, no constantes del firmware.
 2. **Quietud = tiempo con evidencia.** Solo suman los fixes válidos
-   (`fix_valid`, `age_ms <= 500`, x/y finitos, mismo criterio que
-   `tools/scan-room/zones.py`) sin desplazamiento > 0,25 m. Un hueco de
+   (`fix_valid`, `age_ms <= max_age_ms`, x/y finitos). El default es 500 ms
+   (mismo criterio legacy que `tools/scan-room/zones.py`); Product pasa el
+   `max_age_ms` validado del config para que Consumer y ElderMonitor acepten
+   exactamente la misma frescura. Sin desplazamiento > 0,25 m. Un hueco de
    datos **pausa** la quietud (no la reinicia): una caída de MQTT de 5 min
    no borra 20 min de inmovilidad en el aseo. Decisión tomada y su coste:
    si la persona se cae DURANTE el hueco, el aviso tarda el hueco de más;
@@ -75,6 +77,26 @@ reloj no creciente; NaN; histeresis; cooldown con AVISO no enfriado.
 Escenario "día tipo" 48 h determinista en
 `tests/results/eldercare_dia_tipo.txt`: día normal = 0 avisos, día con
 40 min en el aseo = 1 VIGILANCIA + 1 AVISO + resolución. [Todo SIMULADO]
+
+## Modo noche del Kit Casa (`night.py`)
+
+`Indoor-UWB/eldercare/night.py` es una capa aparte para el **descanso
+nocturno**, no una segunda copia de estas reglas. No calcula inmovilidad ni
+caídas: reutiliza los eventos `vigilancia`/`aviso` de `ElderMonitor` y los
+clasifica por zona. Añade lo que esta capa no puede ver sin sensores de cama y
+puertas:
+
+- `cama_sin_retorno` a los 20 min fuera de la cama (VIGILANCIA).
+- `no_vuelve_cama` a los 45 min o al amanecer sin volver (AVISO).
+- `bano_prolongado` a los 20 min de visita con reed/presencia de baño.
+- `caida_candidata` solo si una fuente externa la declara; `fall:
+  NOT_INFERRED` en el resto.
+
+Anti falsos positivos: gracia de 60 min al amanecer, el baño prolongado no se
+duplica como aviso de cama, los huecos pausan acumulados y la confianza del
+resumen es de datos, no clínica. Tests:
+`tests/host/eldercare/test_eldercare_night.py`. Documento de producto:
+[`docs/KIT-CASA.md`](../../docs/KIT-CASA.md).
 
 ## Límites conocidos
 

@@ -360,6 +360,12 @@ set apns_voip_token = 'tokensecreto15',
 where family_id = (select family_id from t15_exp_fam)
   and user_id = 'a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1';
 
+-- La palabra secreta es un verificador compartido, no un dato exportable:
+-- el JSON que las apps preparan para compartir no debe llevarla.
+update public.elders
+set secret_family_word = 'palabrasecreta15'
+where id = (select id from t15_exp_elder);
+
 set role authenticated;
 set request.jwt.claim.sub = 'a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1';
 create temp table t15_exp as select public.lazarillo_export_my_data() as j;
@@ -383,6 +389,10 @@ select test_assert(not ((select j from t15_exp) -> 'families' -> 0 ? 'invite_cod
                    'export: sin invite_code');
 select test_assert(((select j from t15_exp)::text not like '%tokensecreto15%'),
                    'export: sin tokens APNs');
+select test_assert(not ((select j from t15_exp) -> 'elders' -> 0 ? 'secret_family_word'),
+                   'export: sin la clave secret_family_word');
+select test_assert(((select j from t15_exp)::text not like '%palabrasecreta15%'),
+                   'export: sin la palabra secreta de familia');
 
 -- El viewer ve los datos de su familia; el admin de otra familia no.
 set request.jwt.claim.sub = 'a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2';
