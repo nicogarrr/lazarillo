@@ -4,16 +4,29 @@
 # Reads from .env at the repo root (git-ignored, never committed):
 #   ABUELOOS_SUPABASE_URL=https://xxxx.supabase.co
 #   ABUELOOS_SUPABASE_ANON_KEY=eyJ...            (Project Settings > API Keys > anon / public)
-#   ABUELOOS_ELDER_ID=carmen                    (id of her row in public.elders)
-#   ABUELOOS_DEVICE_EMAIL=movil-carmen@...      (Supabase Auth 'device' user, migration 004)
-#   ABUELOOS_DEVICE_PASSWORD=...                (its password; without both, legacy mode)
+#   ABUELOOS_ELDER_ID=carmen-a1b2c3             (id of her row in public.elders, from the family app)
+#   ABUELOOS_DEVICE_EMAIL=...                   (optional: the phone's own Supabase Auth user)
+#   ABUELOOS_DEVICE_PASSWORD=...                (optional: its password)
+#   ABUELOOS_DEVICE_CLAIM_CODE=abcdef12         (one-time link code; the family admin gets it
+#                                                with rpc/abuelo_device_invite, migration 010)
+#
+# Since migrations 004+010 the anon key alone reads NOTHING. This script closes
+# the whole circle from the family computer (audit 9 dic, C4):
+#   1. If there are no device credentials in .env it CREATES the phone's Auth
+#      user (signup with the anon key) and saves email+password in .env.
+#   2. It logs in as that user and checks the cloud with the DEVICE session,
+#      never with the anon key.
+#   3. If the elder is not visible yet and ABUELOOS_DEVICE_CLAIM_CODE is set,
+#      it redeems it (rpc/abuelo_claim_device): the user joins the family with
+#      role 'device' and the code is consumed (one-time).
+#   4. It saves everything on the phone (broadcast to CloudConfigReceiver).
 #
 # Usage:
-#   scripts/connect_cloud.sh            save the three values on the phone and sync once
-#   scripts/connect_cloud.sh --clear    remove them (the phone goes back to offline only)
+#   scripts/connect_cloud.sh            create/link the device user, save on the phone and sync once
+#   scripts/connect_cloud.sh --clear    remove the cloud config (the phone goes back to offline only)
 #
 # It only sends a broadcast to AbueloOS (already installed): it installs nothing and never
-# touches the lock screen PIN. The key is not printed.
+# touches the lock screen PIN. Passwords and tokens are never printed.
 set -euo pipefail
 export PATH="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -41,6 +54,7 @@ KEY="$(env_value ABUELOOS_SUPABASE_ANON_KEY)"
 ELDER="$(env_value ABUELOOS_ELDER_ID)"
 DEMAIL="$(env_value ABUELOOS_DEVICE_EMAIL)"
 DPASS="$(env_value ABUELOOS_DEVICE_PASSWORD)"
+CLAIM="$(env_value ABUELOOS_DEVICE_CLAIM_CODE)"
 URL="${URL%/}"
 
 missing=()
@@ -55,34 +69,95 @@ fi
 # These go through the phone's shell, so only allow characters that need no quoting there.
 [[ "$URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "ABUELOOS_SUPABASE_URL must look like https://xxxx.supabase.co"; exit 1; }
 [[ "$KEY" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ABUELOOS_SUPABASE_ANON_KEY has unexpected characters"; exit 1; }
-[[ "$ELDER" =~ ^[a-z0-9_-]{1,40}$ ]] || { echo "ABUELOOS_ELDER_ID must be lowercase letters/digits (e.g. carmen)"; exit 1; }
-if [ -n "$DEMAIL" ] || [ -n "$DPASS" ]; then
-  [ -n "$DEMAIL" ] && [ -n "$DPASS" ] || { echo "ABUELOOS_DEVICE_EMAIL and ABUELOOS_DEVICE_PASSWORD must both be set (or neither)."; exit 1; }
-  [[ "$DEMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "ABUELOOS_DEVICE_EMAIL does not look like an email"; exit 1; }
-  [ ${#DPASS} -ge 6 ] || { echo "ABUELOOS_DEVICE_PASSWORD is too short"; exit 1; }
+[[ "$ELDER" =~ ^[a-z0-9_-]{1,40}$ ]] || { echo "ABUELOOS_ELDER_ID must be lowercase letters/digits (the id the family app shows)"; exit 1; }
+
+# Extracts a top-level "field":"value" from a small JSON without jq.
+json_field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -1; }
+
+AUTH_HEADER=(-H "apikey: $KEY" -H "Content-Type: application/json")
+
+# --- 1. Device Auth user: use the one in .env or create it (migration 010 flow).
+if [ -z "$DEMAIL" ] || [ -z "$DPASS" ]; then
+  echo "==> No device credentials in .env: creating the phone's Auth user..."
+  SFX="$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+  DEMAIL="device-${ELDER}-${SFX}@lazarillo-device.local"
+  DPASS="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+  RESP="$(curl -s "$URL/auth/v1/signup" "${AUTH_HEADER[@]}" \
+      -d "{\"email\":\"$DEMAIL\",\"password\":\"$DPASS\"}" || true)"
+  if printf '%s' "$RESP" | grep -q '"access_token"'; then
+    : # created and logged in
+  elif printf '%s' "$RESP" | grep -qi 'already registered'; then
+    : # raced with a previous run: login below
+  elif printf '%s' "$RESP" | grep -q '"confirmation_sent_at"\|"email"'; then
+    echo "    The project asks for email confirmation: the device user cannot confirm any."
+    echo "    Disable 'Confirm email' in Authentication > Sign In / Providers, or set your own"
+    echo "    ABUELOOS_DEVICE_EMAIL / ABUELOOS_DEVICE_PASSWORD in .env."
+    exit 1
+  else
+    echo "    Signup failed: $RESP"
+    exit 1
+  fi
+  # Saved so a re-run reuses the same user (env_value reads the LAST match).
+  printf 'ABUELOOS_DEVICE_EMAIL=%s\nABUELOOS_DEVICE_PASSWORD=%s\n' "$DEMAIL" "$DPASS" >> "$ENV_FILE"
+  echo "    Created and saved in .env (never commit .env)."
 fi
 
-echo "==> Checking the cloud answers for '$ELDER' with this key..."
-AUTH=(-H "apikey: $KEY")
-case "$KEY" in eyJ*) AUTH+=(-H "Authorization: Bearer $KEY") ;; esac
-RESP="$(curl -s -w '\n%{http_code}' "$URL/rest/v1/elders?id=eq.$ELDER&select=id" "${AUTH[@]}" || true)"
+[[ "$DEMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "ABUELOOS_DEVICE_EMAIL does not look like an email"; exit 1; }
+[ ${#DPASS} -ge 6 ] || { echo "ABUELOOS_DEVICE_PASSWORD is too short"; exit 1; }
+# Password travels through the phone shell too.
+[[ "$DPASS" =~ ^[A-Za-z0-9]+$ ]] || { echo "ABUELOOS_DEVICE_PASSWORD: only letters/digits are allowed"; exit 1; }
+
+echo "==> Logging in as the phone's device user..."
+RESP="$(curl -s "$URL/auth/v1/token?grant_type=password" "${AUTH_HEADER[@]}" \
+    -d "{\"email\":\"$DEMAIL\",\"password\":\"$DPASS\"}" || true)"
+TOKEN="$(printf '%s' "$RESP" | json_field access_token)"
+if [ -z "$TOKEN" ]; then
+  echo "    Login failed: $RESP"
+  echo "    If the user was created elsewhere, fix ABUELOOS_DEVICE_EMAIL/PASSWORD in .env."
+  exit 1
+fi
+DEVICE=(-H "apikey: $KEY" -H "Authorization: Bearer $TOKEN")
+
+# --- 2. Check with the DEVICE session (the anon key alone sees nothing since 004).
+echo "==> Checking the cloud answers for '$ELDER' with the device session..."
+RESP="$(curl -s -w '\n%{http_code}' "$URL/rest/v1/elders?id=eq.$ELDER&select=id" "${DEVICE[@]}" || true)"
 HTTP="$(printf '%s' "$RESP" | tail -1)"
 ROWS="$(printf '%s' "$RESP" | sed '$d')"
 if [ "$HTTP" != "200" ]; then
   echo "    The cloud answered HTTP $HTTP. Check the URL and key."; exit 1
 fi
+
+# --- 3. Not visible yet: redeem the one-time link code if we have it (migration 010).
+if [ "$ROWS" = "[]" ] && [ -n "$CLAIM" ]; then
+  echo "==> Redeeming the link code (rpc/abuelo_claim_device)..."
+  RESP="$(curl -s "$URL/rest/v1/rpc/abuelo_claim_device" "${DEVICE[@]}" \
+      -H "Content-Type: application/json" \
+      -d "{\"p_elder_id\":\"$ELDER\",\"p_code\":\"$CLAIM\"}" || true)"
+  if printf '%s' "$RESP" | grep -qi 'no válido\|invalid\|error'; then
+    echo "    The code was rejected ($RESP). Ask the family admin for a fresh one:"
+    echo "    select abuelo_device_invite('$ELDER');  (with the admin's session)"
+    exit 1
+  fi
+  RESP="$(curl -s "$URL/rest/v1/elders?id=eq.$ELDER&select=id" "${DEVICE[@]}" || true)"
+  ROWS="$RESP"
+fi
+
 if [ "$ROWS" = "[]" ]; then
-  echo "    No elder '$ELDER' visible: run all the migrations (001, 002, 003) and check the id."; exit 1
+  echo "    The device user cannot see elder '$ELDER' yet."
+  echo "    Fix (migration 010): the family ADMIN generates a one-time code with her session:"
+  echo "      select abuelo_device_invite('$ELDER');"
+  echo "    Put it in .env as ABUELOOS_DEVICE_CLAIM_CODE=<code> and run this script again."
+  echo "    Do NOT go back to migration 003: those policies let the anon key read and"
+  echo "    write the WHOLE database; the device flow above is the supported path."
+  exit 1
 fi
 echo "    OK"
 
 echo "==> Saving it on the phone..."
 adb logcat -c >/dev/null 2>&1 || true
 BC=(am broadcast -f 0x20 -n "$RECEIVER" -a "$PKG.SET_CLOUD"
-  --es url "$URL" --es key "$KEY" --es elder_id "$ELDER")
-if [ -n "$DEMAIL" ]; then
-  BC+=(--es email "$DEMAIL" --es password "$DPASS")
-fi
+  --es url "$URL" --es key "$KEY" --es elder_id "$ELDER"
+  --es email "$DEMAIL" --es password "$DPASS")
 adb shell "${BC[@]}" | tail -1
 
 echo "==> First sync (up to 40 s)..."

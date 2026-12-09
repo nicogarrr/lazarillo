@@ -212,6 +212,42 @@ familia) y "LLAMAR AL 112". OJO: son llamadas normales que hace el propio
 mayor con un toque (como desde su marcador); NO son el aviso automático al
 112, que sigue SIMULADO y APAGADO pendiente de verificación legal.
 
+## Alta del usuario device del LazarilloOS (C4, 9 dic 2026, migración 010)
+
+El hueco que quedaba del flujo 008: la 004 exige que el móvil del mayor
+entre con un usuario Auth de rol 'device', pero nada creaba ese usuario ni
+lo metía en la familia — el provisionado USB no podía conectar (RLS daba
+vacío/401) y connect_cloud.sh comprobaba con la clave ANON antes de entrar
+y, al fallar, invitaba a parar en la 003 (las políticas abiertas del
+piloto: la clave anon leía y escribía TODA la base). Cerrado:
+
+- **Migración 010** (`abuelo_device_invite` + `abuelo_claim_device`): el
+  admin genera un código de UN SOLO USO (12 hex, caduca a las 24 h) para
+  su abuelo; el usuario Auth recién creado del móvil lo canjea y entra en
+  family_members con rol 'device'. El código vive en
+  `public.elder_device_claims`, tabla SIN grants ni policies para
+  anon/authenticated: solo la tocan las funciones security definer
+  (auditoría 9 dic, D1: en `elders` un viewer lo leía en claro por el
+  SELECT de la 004 y se hacía pasar por el móvil — reproducido). Al
+  canjear, el device ANTERIOR sale de family_members (R2) y el error es
+  GENÉRICO ("código no válido o ya usado": no oráculo de ids ni códigos).
+  Sin contador de intentos: el rollback del savepoint de plpgsql lo
+  desharía al capturar la excepción [medido]; la defensa es 48 bits + un
+  solo uso + caducidad. `abuelo_family_state` trae `device_linked` por
+  abuelo y el código pendiente SOLO al admin. Asserts nuevos en el sim de
+  Postgres [medido], incluido "viewer no lee el código ni por la tabla".
+- **connect_cloud.sh rehecho**: si .env no trae credenciales de device,
+  CREA el usuario Auth (signup con la clave anon) y las guarda en .env;
+  entra con ESA sesión y comprueba el elder con el token del device, nunca
+  con la anon; si el elder no es visible y hay
+  ABUELOOS_DEVICE_CLAIM_CODE, canjea el código. Los mensajes ya no
+  mencionan la 003: el camino soportado es el código de vinculación.
+- Mientras la app de familia no muestre el código (parche siguiente), el
+  admin lo obtiene con su sesión: `select abuelo_device_invite('<elder>');`
+- [sin verificar] contra un Supabase real: el signup del usuario device y
+  el canje van ensayados en Postgres local + revisión de la API de GoTrue,
+  no contra un proyecto vivo.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
