@@ -193,14 +193,15 @@ public final class SosActivity extends Activity {
         call112.setTextSize(24);
         call112.setBackgroundColor(Color.rgb(0x1E, 0x29, 0x3B));
         call112.setTextColor(Color.WHITE);
-        call112.setContentDescription("Llamar al 112 ahora");
+        call112.setContentDescription("Abrir el marcador con el 112; pulsa llamar");
         call112Button = call112;
         LinearLayout.LayoutParams c112Lp = new LinearLayout.LayoutParams(-1, dp(80));
         c112Lp.setMargins(0, dp(16), 0, 0);
         root.addView(call112, c112Lp);
         call112.setOnClickListener(v -> {
             lastCallMono = SystemClock.elapsedRealtime();
-            TelecomHelper.placeDirectCall(SosActivity.this, "112");
+            // 112: solo ACTION_DIAL; una app normal no puede iniciar la llamada.
+            TelecomHelper.dialOnly(SosActivity.this, "112");
         });
 
         setContentView(root);

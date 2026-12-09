@@ -1,0 +1,17 @@
+component,qty,unit_eur_estimate,notes
+ESP32-S3 module,1,6.00,o ESP32-C6; verificar disponibilidad
+DW3000 UWB module (DWM3000/BU03),1,18.00,6.5-8.5 GHz; antenna keepout
+LSM6DSOX IMU,1,3.50,acelerometro+giroscopo
+BMP390 barometer,1,2.50,venteo al ambiente
+LiPo 3.7V 300-500 mAh with PCM,1,6.00,verificar tamano y proteccion
+USB-C LiPo charger,1,1.50,corriente de carga limitada
+Pogo pin pads,2,0.80,contactos dorados; via de fuga
+Magnets 4x2 mm,2,0.60,alineacion del dock
+Vibration motor,1,0.80,feedback
+Piezo buzzer,1,0.60,75-85 dB a 10 cm
+SOS button,1,0.40,pulsador fisico >=12 mm
+Silicone gasket / TPU,1,0.50,solo variante rugged
+M2 screws + heat inserts,4,0.80,inserts y tornillos
+PCB,1,2.00,2 capas; no incluido en el repo
+Filament PETG/ASA,1,1.50,~15-25 g
+TOTAL,,45.00,estimacion sin IVA ni montaje

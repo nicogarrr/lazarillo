@@ -1,8 +1,25 @@
 # Protocolo de captura E1/E3c para altura (z) y calibración
 
-Estado: **propuesta de medición, no ejecutada**. Nada de este documento ni de
-las herramientas asociadas se ha validado con hardware nuevo. Las cifras de
-aceptación son umbrales propuestos y revisables, no resultados.
+Estado 2026-12 (HEAD 22852e00): **protocolo propuesto, no ejecutado**. Nada de
+este documento ni de las herramientas asociadas se ha validado con hardware
+nuevo. No existe captura real con verdad de altura (`z_true`); la `z` solo se
+ha evaluado en emulador. Las cifras de aceptación son umbrales propuestos y
+revisables, no resultados, y siguen pendientes de datos reales.
+
+Checklist antes de usar `z_analysis.py` sobre una captura real:
+
+* filtrar las filas con `fix_valid=False` y con `z_clamped=True` (hoy la
+  herramienta no lo hace);
+* agrupar por punto y repetición antes de agregar métricas (hoy no lo hace);
+* calcular el GDOP vertical en cada punto, no solo en un punto de referencia;
+* conservar `z_true` como columna obligatoria; sin verdad externa no hay
+  métricas de exactitud.
+
+Los dos tests sintéticos existen, pero no están incluidos en ningún runner:
+hay que lanzarlos a mano. `calibrate_anchor_bias.py` emite un array del tamaño
+de las anclas identificadas, mientras que `ANCHOR_BIAS_M` del firmware tiene
+12 entradas y se indexa por `anchor_id`; revisar el índice antes de copiar
+cualquier valor.
 
 Objetivo: medir la componente vertical sin auto-engaño y obtener sesgos por
 ancla que se puedan revisar antes de tocar el firmware. Los valores de sesgo y
@@ -19,7 +36,8 @@ python3 Indoor-UWB/tools/calibrate_anchor_bias.py RANGES.csv \
     --anchors z_capture_metadata.json --json bias.json
 ```
 
-`z_analysis.py` mide error de z y xy, y GDOP vertical si hay geometría.
+`z_analysis.py` mide error de `z` y, si hay verdad xy, error xy (si no,
+dispersión); calcula GDOP vertical si hay geometría.
 `calibrate_anchor_bias.py` estima sesgos por ancla por mínimos cuadrados y
 falla con aviso si el sistema está subdeterminado. Ninguna de las dos escribe
 en el firmware.
@@ -87,16 +105,18 @@ python3 Indoor-UWB/tools/test_calibrate_anchor_bias.py
   `epoch`; anotar el desfase UTC.
 - Revisión del chip DW3000 y de la placa; no mezclar revisiones sin declararlo.
 - Antes de cada bloque: encender, esperar estabilización, comprobar que las 6
-  anclas responden y que la tasa de fixes es la esperada (~15 Hz/tag con 2
-  tags y slot de 33 ms).
+  anclas responden y que la tasa de fixes es la esperada. Los ~15 Hz/tag con
+  2 tags y slot de 33 ms son diseño/emulador; los CSV históricos dan
+  18,5-19,2 Hz. Anotar la tasa observada, no asumir la nominal.
 - Inyección de fallos (opcional y etiquetada): apagar un ancla, bloquearla,
   forzar pérdida de etapa o NLOS. Se analiza por separado; no se usa para
   calibrar el caso nominal.
 
 ## 6. Criterios de aceptación (propuesta revisable)
 
-Para poder afirmar una mejora de z en LOS estático, con la verdad externa y
-tras la calibración revisada:
+Estos criterios **siguen pendientes de datos reales**: no se han cumplido ni
+refutado con una captura de hardware. Para poder afirmar una mejora de `z` en
+LOS estático, con la verdad externa y tras la calibración revisada:
 
 | Métrica | Umbral propuesto |
 |---|---|
@@ -129,7 +149,10 @@ Cualquier cambio de umbral se documenta antes de la siguiente campaña.
 1. Rellenar `docs/z_capture_metadata.template.json` y validar que no quedan
    `TODO`.
 2. Capturar posiciones y rangos crudos con los metadatos y hashes.
-3. `z_analysis.py` sobre posiciones: bias/RMSE/MAE/p95 de z y xy, GDOP.
+3. `z_analysis.py` sobre posiciones: bias/RMSE/MAE/p95 de z y xy, GDOP. Antes
+   de agregar, filtrar `fix_valid=False`/`z_clamped=True` y agrupar por punto
+   y repetición; si la herramienta todavía no lo hace, hacerlo en un paso
+   previo documentado.
 4. `calibrate_anchor_bias.py` sobre rangos + verdad: sesgos por ancla,
    observaciones por ancla, condición del sistema y aviso de subdeterminado.
 5. Revisar a mano los sesgos. Si el sistema está subdeterminado o el GDOP es

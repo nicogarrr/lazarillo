@@ -1,98 +1,159 @@
-# Lazarillo: state and path to one product
+# Lazarillo: estado del producto y camino a uno solo
 
-State at consolidation PR171 (2026-10-31). One repo/product source tree,
-not a finished installation. No new hardware tested or bought; cost €0.
+Estado a 2026-12-09, HEAD `22852e00`. Un solo árbol de producto, no una
+instalación terminada. Sin hardware nuevo probado ni comprado para esta
+evolución (el TFG 2025 sí midió 5 anclas + 1 tag); coste de esta evolución, €0.
 
-## Evidence map
+Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (estado
+ejecutivo), [ROADMAP.md](ROADMAP.md) (hoja de ruta), [MERCADO.md](MERCADO.md) (análisis de
+mercado; no se duplica aquí), [SEGURIDAD.md](SEGURIDAD.md) (amenazas y nube) y
+[ARQUITECTURA-LAZARILLOOS.md](ARQUITECTURA-LAZARILLOOS.md). El diario de
+integración está en [INTEGRACION.md](../INTEGRACION.md).
 
-| Module | Evidence | What is actually connected | Not proved / remaining |
+Etiquetas de evidencia: **MEDIDO** (campaña de hardware del TFG 2025, tests o
+ejecución local con alcance declarado), **SIMULADO** (datos o sistema simulado
+detrás), **DISEÑO** (escrito, no ejecutado contra el sistema real), **NO
+PROBADO** (sin evidencia suficiente), **SIN COMPILAR** (no hay toolchain o
+build hecha aquí).
+
+## Mapa de evidencia del núcleo indoor (2026-12)
+
+| Módulo | Evidencia | Qué está conectado | No probado / pendiente |
 |---|---|---|---|
-| UWB firmware/DW3000 | MEDIDO host/sketch-mocks, historical CSV replay, ESP32 compile from earlier batches | MQTT status schema producer tested from real sketch | NO PROBADO hardware on current changes; SPI/radio timing, chip revision RSSI, installations |
-| CSI firmware/DSP | MEDIDO core host tests; SIMULADO discrimination; historical external data reports |32byte UDP edge packet parser; activity advisory | release artifacts missing; capture age/boot/auth absent; source evidence phase/amplitude UNKNOWN on packet; no person identity |
-| Scan-room | MEDIDO Chrome/local parsing incl real FARO Redwood file; registered anchors in demos SIMULADO | PLY→viewer/manual walls/anchor review JSON | not iPhone/Nico; scale/control/anchor antenna centers need survey; export is review-only |
-| Open3D | MEDIDO host tests on SIMULADO room and ICP; realRedwood candidate report | same geometry schema | candidate planes not walls/doors/RF calibration; manual confirmation |
-| Range fusion | MEDIDO Rust18+host consumer6; SIMULADO ranges | typed UWB and associated prior → actual Rust solver IPC | live status lacks per-range age/sigma and surveyed frame; live remains UWB_ONLY+CSI_ADVISORY |
-| GTSAM | SIMULADO moving_nlos1200seed1; MEDIDO host runtime | offline analysis only; z0.507→0.336, time0.66→39.39s | batch uses future, single scenario; not live filter or hardware gain |
-| Kalman | SIMULADO noise, MEDIDO C++11/17 | portable optional library, not default estimator | tune from physical IMU/range data; no new radio or IMU validation |
-| CIR/anchor-matrix | MEDIDO host; SIMULADO vectors/ranges; score weights SUPUESTO | callable standalone modules in quick bank | no CIR accessor/live radio matrix protocol; matrix still has gauge/scale/control and bias issues |
-| Home Assistant | SIMULADO broker/discovery, actual shared zones | UWB status→zones→HA simulated messages | no real HA/broker setup, ACL, credentials or installation tested |
-| Elder care | SIMULADO24tests/day routine; thresholds SUPUESTO | zones/dwell/immobility rules; UNKNOWN/no-data semantics | no medical validation, human workflow/contact/escalation not set |
-| IMU | CONTRATO+SIMULADO34tests | independent UWB baseline, IMUadvisory off by default | no sensor/driver; no alarm suppression; CSI room breathing not confirmed |
-| ESPHome | MEDIDO96host tests and author compile evidence | optional separate Apache2firmware | WGS84/local mapping, integration/hardware not tested; not second primary runtime |
-| RF backends | SIMULADO11IEEE/heavytail+5raytests, measured host time | isolated optional analysis env | not calibrated RF truth; never substitute models for device measurements |
+| UWB firmware/DW3000 — TFG 2025 | MEDIDO en hardware real: 5 anclas + 1 tag, futsal; P95 27,6 cm (x/y), 97 % de disponibilidad, 13-18 Hz MQTT, 98 ms media / P95 112 ms | Campaña del TFG con un tag; x/y usables, sin z validada ni CSI | no es este HEAD; no cubre z fiable, CSI, multi-tag ni vivienda |
+| UWB firmware/DW3000 — HEAD 22852e00 | MEDIDO host/mocks, replay CSV histórico, compilación ESP32 de lotes anteriores | productor de estado MQTT probado desde el sketch real; 6 anclas + 1 tag (7 placas), firmware TDMA de 2 tags a 33 ms (~15 Hz/tag de diseño) | NO PROBADO hardware con los cambios actuales (6 anclas + 2 tags de firmware, z/CSI); SPI/radio, RSSI por revisión de chip e instalaciones |
+| CSI firmware/DSP | MEDIDO tests host del núcleo; SIMULADO la discriminación; informes con datos externos históricos | parser de paquete UDP de 32 bytes; aviso de actividad | faltan artefactos de release; edad de captura/boot/auth ausentes; fase/amplitud UNKNOWN en el paquete; sin identidad de persona |
+| Scan-room | MEDIDO parseo Chrome/local con un PLY real de FARO Redwood; anclas registradas en demos SIMULADO | PLY → visor, paredes manuales y JSON de revisión de anclas | no probado con iPhone de Nico; escala/control/centros de antena exigen levantamiento; la exportación es solo revisión |
+| Open3D | MEDIDO tests host sobre sala SIMULADO e ICP; informe candidato con Redwood real | mismo esquema de geometría | planos candidatos no son paredes/puertas ni calibración RF; confirmación manual |
+| Range fusion | MEDIDO Rust 18 + consumidor host 6; rangos SIMULADO | UWB tipado + prior asociado → IPC real del solver Rust | el estado en vivo no lleva edad/sigma por rango ni frame levantado; sigue UWB_ONLY + CSI_ADVISORY |
+| GTSAM | SIMULADO `moving_nlos1200seed1`; MEDIDO runtime host | solo análisis offline; z0.507→0.336, tiempo 0.66→39.39 s | lote con futuro, un solo escenario; no es filtro en vivo ni ganancia con hardware |
+| Kalman | SIMULADO ruido; MEDIDO C++11/17 | librería opcional portable, no estimador por defecto | falta ajuste con IMU/rangos físicos; sin validación de radio o IMU nuevas |
+| CIR/anchor-matrix | MEDIDO host; vectores/rangos SIMULADO; pesos de score SUPUESTO | módulos invocables en el banco rápido | sin acceso CIR ni protocolo de matriz en vivo; la matriz conserva gauge/escala/control y sesgos |
+| Home Assistant | SIMULADO broker/discovery, zonas compartidas reales | estado UWB → zonas → mensajes HA simulados | sin HA/broker real, ACL, credenciales ni instalación probada |
+| Elder care (Python) | SIMULADO 24 tests/día de rutina; umbrales SUPUESTO | reglas de zonas/permanencia/inmovilidad; semántica UNKNOWN/sin dato | sin validación médica; flujo humano, contactos y escalado sin configurar |
+| IMU | CONTRATO + SIMULADO 34 tests | baseline UWB independiente; IMU advisory apagado por defecto | sin sensor/driver; sin supresión de alarmas; respiración CSI por sala no confirmada |
+| ESPHome | MEDIDO 96 tests host y compilación del autor | firmware opcional separado Apache 2 | mapeo WGS84/local, integración y hardware sin probar; no es segundo runtime primario |
+| RF backends | SIMULADO 11 IEEE/cola pesada + 5 tests de rayos; tiempo host medido | entorno de análisis opcional aislado | no es verdad RF calibrada; los modelos nunca sustituyen medidas del dispositivo |
+| Servicio local / Product offline | MEDIDO host del producto y del servicio en loopback; datos SIMULADO | `lazarillo.py` encadena Consumer → Bridge → ElderMonitor/baseline → MotorAlertas; `service.py` llama al mismo Product con MQTT/UDP loopback | servicio NO desplegado ni probado con hardware; sin auth/TLS reales de broker; sin HA real |
 
-## One executable chain and configuration
+## Mapa de evidencia LazarilloOS (2026-12)
 
-`python3 Indoor-UWB/product/lazarillo.py --config CONFIG --input REPLAY`
+`apps/` contiene el móvil del mayor (Android), la app Familia Android y la app
+Familia iOS. `supabase/` contiene migraciones, tests SQL y la Edge Function
+EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 
-`CONFIG` owns one metric frame, plan/zones, manual anchors, node-zone map,
-freshness, solver and disabled network/IMU. It directly calls the current
-consumer, shared zone bridge, simulated broker, eldercare and independent UWB
-baseline. This is the integrated OFFLINE baseline, not a second demo that
-reimplements those algorithms. Five end-to-end tests prove the calls exist.
-
-Scan → user-reviewed scale/frame/anchor geometry → configuration → strict UWB
-status and CSI advisory → position/zone → dwell/independent UWB baseline →
-HA simulated state and review output. No human receives an alert from this run.
-No automatic scan calibration, hidden defaults, cloud or tag-to-person guess.
-
-## Ordered product gaps
-
-1. Installer contract: accept/reject measured geometry, anchor IDs/centers,
-   frame/units, independent controls, scale residuals and config version.
-   Prevent review-only scan output from silently becoming firmware settings.
-2. One live service using the offline entry's validated pipeline, MQTT and UDP
-   adapters; record/replay parity, per-tag reboot/seq/freshness, expired/no-data
-   timers even without new messages, graceful reconnect/backpressure.
-3. Secure local deployment: broker identity/ACL/auth/TLS, UDP authentication or
-   trust restriction, no egress by default; versioned package, system service,
-   installation/rollback/release artifacts. CSI delivery must become green
-   honestly, not copying arbitrary firmware binaries/workflow names.
-4. Physical capture protocol before tuning: surveyed xyz/anchor config, ground
-   truth, LOS/NLOS and held-out people/rooms, chip revision, CSI per-node
-   coverage, clock/boot metadata and failure injection. Compile is not this.
-5. Actual HA commissioning and operator UI: config validation, rooms, review,
-   device health, empty data vs stillness, simulation marker always visible.
-6. Alarm policy and human handoff: independent baseline preserved, candidate
-   vs observed event, unknown identity/context, acknowledged escalations,
-   approved recipients/words/channel; safety/clinical review before claims.
-7. Only then tune optional IMU/CIR/Kalman/GTSAM and radio matrix against
-   held-out truth. No pile of alternatives should become competing defaults.
-
-UI118 remains explicitly gated. Test PASS means local evidence with stated
-scope, not global fidelity95%, release completeness or a medical guarantee.
-
-## Integración de los siete carriles (2026-10-31)
-
-Los módulos ya no son solo carpetas: Product valida con installer, usa
-Consumer → Bridge/ElderMonitor/baseline → MotorAlertas; ServiceCore llama
-el mismo Product y sus ticks; snapshot alimenta el panel HTTP loopback con
-roles de security. La config sim única incluye service + alerts. Captura
-valida metadatos/verdad y mantiene el protocolo para medidas futuras, no
-inventa hardware. El runner quick incluye todos estos bancos y Chrome.
-
-Esto cierra cableado local, no valida el producto en vivienda. Permanecen:
-1. Capturas sincronizadas reales con verdad independiente y permiso.
-2. Firmware/radio reales: edades/sigma/frame y protocolo entre anclas.
-3. MQTT auth/TLS y despliegue con cuotas/durabilidad: el piloto es loopback.
-4. Home Assistant real y aceptación visual de la UI #118, aún bloqueada.
-5. Contactos/canal/textos de alertas aprobados, hoy solo cola simbólica.
-6. Calibración y evaluación fuera de muestra; umbrales SUPUESTOS.
-
-La evidencia es MEDIDO en host/navegador/TCP local, SIMULADO para datos y
-alarmas, NO PROBADO para hardware, vivienda, HA real y aviso a personas.
-
-## Apps del mayor y de la familia, LazarilloOS (2026-12-08)
-
-`apps/` (móvil del mayor, Familia Android, Familia iOS) y `supabase/` están
-integrados desde la copia MIT de htsecurity/movil-abuelos (ver
-[INTEGRACION.md](../INTEGRACION.md) y [arquitectura](ARQUITECTURA-LAZARILLOOS.md)).
-Marca: [MARCA.md](MARCA.md). Perfiles de simplificación Esencial/Medio/Avanzado:
-[PERFILES-SIMPLIFICACION.md](PERFILES-SIMPLIFICACION.md).
-
-| Módulo | Evidencia | Conectado | No probado / pendiente |
+| Módulo | Evidencia | Qué está conectado | No probado / pendiente |
 |---|---|---|---|
-| App del mayor (Android) | MEDIDO 74 tests Robolectric, capturas de los 3 perfiles | sincroniza perfil/contactos/avisos con Supabase (versión de perfil) | sin dispositivo real; avisos a personas SIMULADO |
-| App Familia (Android) | MEDIDO 7 tests Robolectric, capturas del alta y personalización | elige perfil, overrides por ficha, espejo show_* | sin dispositivo real |
-| App Familia (iOS) | SIN COMPILAR en este entorno (sin toolchain Swift) | mismas capacidades que Android por diseño | compilación y tests pendientes |
-| Supabase (multi-familia) | MEDIDO migraciones 001-007 + RLS en Postgres local | Auth, RLS, pulsera/TV, log de alertas, perfiles | sin despliegue real ni canal de aviso autorizado |
+| App del mayor (Android) | 228 `@Test` presentes (conteo estático 2026-12-09; ejecución completa no re-verificada en esta pasada) | kiosk/Device Owner real si se provisiona; SOS con cancelación; caídas como CANDIDATO sintético; teleasistencia como etiqueta; geocerca con última posición; BUS vía Edge Function EMTUSA (real solo con secrets; simulada sin ellos); fotos de contacto; sync de nube cada 3 min y refresco de 10 s con la pantalla de inicio viva | PIN offline roto; rol SMS no garantizado; BLE/pulsera no instanciada; concurrencia/persistencia del AlertEngine; SOS pendiente al salir de pantalla; kiosk no filtra paquetes instalados y deja ADB; sin móvil real |
+| App Familia (Android) | 46 `@Test` presentes (conteo estático; ejecución no re-verificada aquí) | 5 pestañas (Estado, Contactos, Medicinas, Su móvil, Avisos) + bus + fotos + Keystore | contraseña precargada en `FamilyLinkDialog`; notifica avisos solo con la app viva; sin push/FCM; sin dispositivo real |
+| App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de abuelos | compilación y UI sin verificar; contraseña precargada en `CloudSettingsView`; `pendingElderFields` no se persiste; no notifica avisos |
+| Supabase (multi-familia) | MEDIDO migraciones 001-014 + RLS en Postgres local (11 ficheros SQL de test, Docker en verde) | Auth email/contraseña, RLS por familia, device por abuelo (011), invitaciones (012), fotos (013), bus (014), log de alertas (006) | sin despliegue real; huecos P0/P1 de RLS, device, invitaciones, Storage y GDPR (abajo) |
+| Edge Function `emtusa-bus` | DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no desplegada ni probada contra EMTUSA real; sin secrets responde llegadas simuladas marcadas `simulado:true` |
+| CI | 4 workflows (`ci`, `supabase-tests`, `android-tests`, `ios-build`) | definidos en `.github/workflows/` | Actions con `startup_failure`/BuildFailed desde el 8-dic; no hay checks verdes ni ejecución actual |
+| Avisos | MEDIDO motor local y filas en `elder_alert_messages` (006) | motor local + cola que sube a Supabase; la familia lee | todo texto lleva `[Lazarillo SIMULADO]`; no hay acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas |
+
+## Tests y verificación local (2026-12-09)
+
+| Banco | Conteo / estado | Evidencia |
+|---|---|---|
+| Java `@Test` | 274: 228 app del mayor + 46 Familia Android | conteo estático MEDIDO; ejecución completa no re-verificada en esta pasada |
+| XCTest iOS | 6 | escritos; NO ejecutados (sin Xcode) |
+| Python | 635 funciones `test_` | conteo estático; subconjuntos ejecutados abajo |
+| Rust | 131 `#[test]`: 22 solver + 109 vitals | conteo estático; `cargo` no re-verificado en esta pasada |
+| SQL | 11 ficheros de test | Supabase 001-014 en Docker local en verde |
+| Escáner de secretos | 0 hallazgos | `Indoor-UWB/security/secretos.py` ejecutado en local |
+| Python tools / installer / eldercare / service | 13 / 23 / 29 / 27 | ejecución local en verde |
+| Product | 16/17 | ejecución local; el fallo restante es el permiso 0600 en Windows, no lógica de producto |
+
+Un test PASS es evidencia local con alcance declarado, no fidelidad global,
+release completo ni garantía médica.
+
+## Migraciones 001-014
+
+| Migración | Qué añade |
+|---|---|
+| 001 | Base multi-familia: familias, miembros, elders, contactos, recordatorios, geocercas, telemetría y seed de demo |
+| 002 | Políticas abiertas del piloto para la clave anon; histórica, sustituida por Auth+RLS de 004 |
+| 003 | WhatsApp activado por defecto en el piloto |
+| 004 | Auth + RLS multifamilia: roles admin/viewer/device y aislamiento por familia |
+| 005 | Eventos de pulsera y peticiones de TV |
+| 006 | Log de alertas `elder_alert_messages` (append-only) |
+| 007 | Perfiles de simplificación Esencial/Medio/Avanzado |
+| 008 | Enlace familia ⇄ LazarilloOS (`abuelo_family_state`, `abuelo_add_elder`) y descubrimiento |
+| 009 | Unión a familia sin distinguir mayúsculas |
+| 010 | Alta del usuario device por código de un solo uso (12 hex, 24 h) y canje |
+| 011 | Device por abuelo: `abuelo_is_elder_device`, backfill conservador y RLS de lectura/escritura del device limitada a su elder |
+| 012 | Endurecimiento de invitaciones: código nuevo de 32 hex/90 días, rotación, cuotas, rate limit, salir/borrar familia, FK condicional y CHECKs NOT VALID + VALIDATE |
+| 013 | Fotos de contactos: bucket privado `contact-photos` (512 KB, jpeg/png/webp) y políticas de Storage |
+| 014 | Paradas de bus EMTUSA del mayor (máx. 4) y políticas; la antigua 012 de bus se renumeró aquí (ya no hay dos 012) |
+
+## Huecos P0 (bloquean piloto real o pueden causar daño)
+
+| Hueco | Estado / evidencia |
+|---|---|
+| PIN offline roto: `CloudConfigReceiver` exige `url/key/elder_id/elder_name` y rechaza un broadcast solo-PIN; `HomeActivity` abre el panel técnico directo si no hay PIN | leído en código; sin móvil real |
+| Rol SMS no garantizado: sin `ROLE_SMS`, el escudo puede no ver todos los SMS; el provisionamiento lo pide como best effort | leído en `SmsNoticeReceiver`/`provision_phone.sh`; sin móvil real |
+| SOS pendiente si el mayor sale de la pantalla de ayuda | declarado en auditoría; no re-verificado en dispositivo |
+| Todo aviso a personas es SIMULADO: sin canal real, sin acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas; la familia solo lee | MEDIDO el motor y la tabla; NO PROBADO cualquier aviso real |
+| `families` y `abuelo_family_state` exponen `invite_code` a viewer/device; el seed `ABUELO01` no caduca | leído en 004/010; el seed sigue en 001 |
+| `family_members` expone `apns_voip_token`/`apns_push_token` a cualquier miembro de la familia | leído en 001/004: el SELECT de miembros no oculta columnas |
+| Identidad device incompleta: `elders.device_user_id` no es unique/FK; un usuario puede ser device de varios elders; un admin puede escribir `device_user_id` sin claim | leído en 010/011/012 |
+| Canje por un miembro existente: conserva su rol y el device anterior ya fue expulsado; no hay transacción que lo impida | leído en 010/012 |
+| Sin borrado de cuenta ni GDPR: `abuelo_delete_family` borra la familia, pero no el usuario Auth; no hay exportación ni autoservicio | leído en 012; borrar Auth exige `service_role` |
+| Núcleo indoor: hardware real UWB/CSI de este HEAD, captura con verdad independiente y montaje en vivienda | NO PROBADO; el TFG 2025 midió 5/1 en pista, pero sin z_true, CSI ni vivienda |
+
+## Huecos P1 (antes de producción, el piloto puede seguir con controles)
+
+| Hueco | Estado / evidencia |
+|---|---|
+| iOS sin compilar; 6 XCTest sin ejecutar | SIN COMPILAR |
+| Notificaciones: Android Familia solo avisa con la app viva; iOS no notifica; no hay push/FCM | leído en ambas apps |
+| CI: 4 workflows, pero Actions con `startup_failure`/BuildFailed desde el 8-dic y sin checks | NO EJECUTADO / ROTO |
+| Storage 013 probado solo con esquema `storage` simulado; no se limpian objetos huérfanos del bucket | DISEÑO + test SQL local; NO PROBADO contra Supabase real |
+| Rate limit de 012 solo cuenta intentos completados (un RAISE revierte la fila); carreras posibles en cuotas y en la salvaguarda del último admin | leído en 012 |
+| La FK de 012 a `auth.users` se añade sin NOT VALID y los CHECKs de 012 se validan al final; ambos pueden fallar si producción tiene datos sucios, y las migraciones previas también traen CHECKs sin ese tratamiento | DISEÑO; no ejecutado sobre datos reales |
+| Contraseña precargada en los campos de `FamilyLinkDialog` (Android) y `CloudSettingsView` (iOS) | leído en código; Keystore/Keychain la protegen en reposo, no en pantalla |
+| Concurrencia/persistencia del AlertEngine: el estado se exporta/importa, pero la cola y los ticks en segundo plano tienen reservas de auditoría | MEDIDO tests de persistencia; concurrencia NO PROBADA |
+| Kiosk no filtra paquetes instalados y deja ADB disponible | leído en el kiosk; sin móvil real |
+| Servicio local loopback sin despliegue: broker MQTT con auth/TLS solo DISEÑO; UDP CSI sin autenticación de nodos | MEDIDO el guardarraíl de loopback; despliegue NO PROBADO |
+| Sin acuse ni resolución de alertas en la app Familia: solo lectura del log | leído en la app y la tabla 006 |
+
+## Huecos P2 (calidad, calibración y verificación)
+
+| Hueco | Estado / evidencia |
+|---|---|
+| `pendingElderFields` de iOS no se persiste entre arranques | leído en `Models.swift`; SIN COMPILAR |
+| Caídas: solo CANDIDATO sintético; umbrales por defecto sin calibrar con caídas reales | SIMULADO |
+| BLE/pulsera no instanciada; teleasistencia solo etiqueta y número local | DISEÑO / SIMULADO |
+| Geocerca con la última posición (~10 min), no en tiempo real; falta el flag `alarma` por zona | leído en `FenceCore`/servicio |
+| BUS EMTUSA sin secrets reales: la función responde SIMULADO; no desplegada | DISEÑO / SIMULADO |
+| Sync de 10 s y de nube cada 3 min: consumo, Doze y duplicados no medidos en móvil real | leído en `HomeActivity`/`AbueloCoreService`; NO PROBADO |
+| UI #118 bloqueada, HA real sin comisionar y tuning de IMU/CIR/Kalman/GTSAM solo con verdad medida | DISEÑO / NO PROBADO |
+| Análisis de mercado en [MERCADO.md](MERCADO.md); hoja de ruta en [ROADMAP.md](ROADMAP.md); no se duplican aquí | MERCADO.md disponible; ROADMAP.md pendiente de aterrizar |
+
+## Cadena ejecutable y lo que no está conectado
+
+```
+config validada → UWB/CSI → Consumer → zonas → MotorAlertas/AlertEngine
+→ cola SIMULADO → elder_alert_messages → app Familia (lectura)
+```
+
+La cadena offline del núcleo (`python3 Indoor-UWB/product/lazarillo.py`) y el
+servicio local llaman al mismo Product. La nube LazarilloOS guarda perfiles,
+telemetría, avisos, fotos y paradas de bus, pero **ningún aviso sale a una
+persona real**: no hay push, no hay SMS/correo autorizado y el 112 sigue
+apagado y simbólico. El alta del device, las fotos y el bus están integrados
+en código y probados en local; no contra un Supabase real.
+
+## Orden de trabajo recomendado
+
+1. Cerrar P0 de seguridad y seguridad del mayor: PIN offline, SOS al salir de
+   pantalla, device único/FK, visibilidad de invitaciones y tokens APNs,
+   caducidad del seed y borrado/GDPR.
+2. Poner verde el CI y ejecutar Android, iOS, Rust y Supabase en el mismo HEAD.
+3. Probar Supabase real (Auth, RLS, Storage, Edge EMTUSA) y el flujo de
+   aprovisionamiento completo en un móvil Android.
+4. Resolver el canal de aviso real con autorización de Nico y verificación
+   legal del 112; hasta entonces, todo sigue SIMULADO.
+5. Solo después: hardware UWB/CSI de esta evolución, captura con verdad, HA
+   real, calibración y UI #118.

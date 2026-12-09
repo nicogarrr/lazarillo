@@ -15,6 +15,21 @@ public final class TelecomHelper {
 
     private TelecomHelper() {}
 
+    /**
+     * Abre el marcador del sistema con el número escrito, sin intentar iniciar
+     * la llamada. Es el único camino admitido para el 112 en una app normal:
+     * la persona revisa y pulsa llamar. No uses placeDirectCall con el 112.
+     */
+    public static void dialOnly(Context c, String rawPhone) {
+        if (rawPhone == null || rawPhone.trim().isEmpty()) return;
+        String clean = rawPhone.replaceAll("[^0-9+]", "");
+        if (clean.isEmpty()) return;
+        NoticeCenter.clearMissedCallsForNumber(c, clean);
+        Intent dial = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", clean, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(dial);
+    }
+
     @SuppressLint("MissingPermission")
     public static void placeDirectCall(Context c, String rawPhone) {
         if (rawPhone == null || rawPhone.trim().isEmpty()) return;

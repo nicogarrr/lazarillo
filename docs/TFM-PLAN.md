@@ -1,7 +1,7 @@
 # Plan del TFM: localización UWB + sensado RF pasivo (RuView / Radio-Vision)
 
 Estado: borrador del asistente, 2026-10-29. Pensado para `docs/TFM-PLAN.md` en nicogarrr/lazarillo.
-No se ha compilado ni ejecutado nada. Las cifras de RuView y Radio-Vision son las que declaran sus propios READMEs, no medidas nuestras.
+Este plan no se ha compilado ni ejecutado; las cifras de RuView y Radio-Vision son las que declaran sus propios READMEs, no medidas nuestras. El TFG 2025 sí tiene medidas de hardware (nota en la sección 1).
 
 ## 0. Decisiones abiertas de Nico (no tomadas aquí)
 
@@ -13,12 +13,27 @@ No se ha compilado ni ejecutado nada. Las cifras de RuView y Radio-Vision son la
 
 ## 1. Punto de partida
 
-**UWB propio (Indoor-UWB/, ex-TFG)**
-- 6x Makerfabs ESP32 UWB DW3000 (6 anclas + 1 tag), DS-TWR, FreeRTOS dual-core, WLSQ + Kalman, MQTT, CSV, replay y scripts de análisis.
-- Medido (README, 28 nov 2025): ~36 Hz, jitter estático ±10 cm (x) / ±9 cm (y), RMSE caminando ~0,20 m, latencia <25 ms.
-- Medido (analysis_report.txt, 10 dic 2025, punto fijo 3,9 / 2,0 m): error medio 0,184 m, RMSE 0,188 m, CEP95 0,242 m, deriva 10 s: 0,6 cm en x, -3,8 cm en y.
+> **Nota de alcance (2026-12): TFG 2025 medido vs. TFM actual abierto.**
+> El TFG 2025 se midió con **5 anclas + 1 tag** en una pista de futsal: P95
+> 27,6 cm (x/y), disponibilidad 97 %, MQTT 13-18 Hz, latencia extremo a
+> extremo 98 ms media / P95 112 ms, GDOP <2,1, tolerancia a perder 2 anclas
+> con <20 % de pérdida de precisión y trilateración adaptativa + doble Kalman.
+> Sus límites: un tag, 5 anclas, futsal, **z no validada** (Nico la reporta
+> poco fiable), sin CSI y sin multi-tag; no es vivienda ni validación clínica.
+> El repo actual es una evolución posterior: 6 anclas + 1 tag (7 placas) y
+> firmware TDMA de 2 tags a 33 ms (~15 Hz/tag de diseño, **no medido en
+> placa**; los CSV históricos dan 18,5-19,2 Hz). Este TFM investiga **z
+> fiable + UWB+CSI** con 6 o 10 anclas; no hay `z_true`, ni fusión real, ni
+> hardware de esta evolución. Las cifras 5/1 no son evidencia del montaje
+> 6/10 ni de la fusión, y la falta de validación del HEAD no borra la medida
+> del TFG 2025.
+
+**UWB propio (Indoor-UWB/, evolución del TFG)**
+- Repo actual: 7x Makerfabs ESP32 UWB DW3000 (6 anclas + 1 tag), DS-TWR, FreeRTOS dual-core, WLSQ + Kalman, MQTT, CSV, replay y scripts de análisis. El TFG 2025 midió 5 anclas + 1 tag.
+- Medido en esa revisión anterior (README, 28 nov 2025; no es la campaña final del TFG 2025): ~36 Hz, jitter estático ±10 cm (x) / ±9 cm (y), RMSE caminando ~0,20 m, latencia <25 ms. La línea base del TFG 2025 es la de la nota superior (5/1, 13-18 Hz MQTT, 98 ms).
+- Medido en esa revisión anterior (analysis_report.txt, 10 dic 2025, punto fijo 3,9 / 2,0 m): error medio 0,184 m, RMSE 0,188 m, CEP95 0,242 m, deriva 10 s: 0,6 cm en x, -3,8 cm en y.
 - Dato de Nico (WhatsApp, 29 oct, no medido por nosotros): x e y muy bien, pero la altura z no era nada fiable. Es el punto de partida del objetivo z del TFM. Con anclas casi coplanares, z es mal condicionada (GDOP vertical alto), por eso E3c exige anclas a distintas alturas y medir z con verdad-terreno propia.
-- Límites: un solo punto de verdad-terreno, una sala, un tag, sin NLOS ni múltiples personas medidos, sin IMU (rama `15-implementar-imu` sin integrar).
+- Límites de la revisión anterior: un solo punto de verdad-terreno, una sala, un tag, sin NLOS ni múltiples personas medidos, sin IMU (rama `15-implementar-imu` sin integrar). La campaña 5/1 del TFG 2025 amplía a pista de futsal, pero mantiene un tag, sin z validada, sin CSI ni multi-tag.
 - Licencia: librería DW3000 bajo GPLv3; el resto sin licencia explícita. Hay que fijar una licencia para el TFM antes de publicar.
 
 **RuView (ruvnet, MIT)**

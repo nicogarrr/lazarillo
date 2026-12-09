@@ -4,13 +4,33 @@ Respuesta a: "como conectamos realmente UWB con CSI/WiFi y mas sensores si
 aportan mucho valor". Sin cambios de hardware ni compras: **esto es diseno +
 simulacion calibrada o datos reales ya descargados, no un despliegue fisico**.
 Ninguna cifra de este documento se midio con el tag o las anclas montadas en
-una vivienda; las etiquetas [sim]/[emu]/[leido] indican el origen.
+una vivienda; las etiquetas [sim]/[emu]/[leido]/[no probado] indican el origen.
+
+## Estado 2026-12: qué se ha ejecutado de verdad
+
+La **fusión real UWB+CSI no se ha ejecutado**. Este documento describe una
+arquitectura propuesta y resultados de emulador/simulador, no un sistema
+desplegado.
+
+| Pieza | Estado | Detalle |
+|---|---|---|
+| Fusión Rust `range-constraint` | SIMULADO | El consumidor solo la invoca si el mensaje trae `experiment_ranges` y `evidence=SIMULATED`; el firmware actual no emite ninguno de los dos |
+| Consumidor en vivo | SIMULADO / NO PROBADO | Sin esos campos el modo queda en `UWB_ONLY_CSI_ADVISORY`; el fix UWB no se refina |
+| Fallback UWB-only del solver | Existe y tiene tests, no se ejercita en vivo | `multilaterate`/`refine_weak_prior` y la etiqueta `UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED` cubren el caso, pero el solver no se llama en vivo |
+| CSI | Advisory | Aporta presencia/actividad por nodo y habitación; no asocia persona-CSI, no identifica a la persona y no suprime alarmas |
+| Asociación persona-CSI | NO EXISTE | No hay asociación entre la identidad del tag UWB y la observación CSI |
+| Hardware, casa real, `z_true`, CSI real en la misma sala | NO PROBADO | No hay captura con verdad de altura ni despliegue físico |
+
+En otras palabras: los resultados `[medido emu]` y `[sim]` de las secciones
+siguientes son ensayos de la cadena y de la lógica, no una ejecución de la
+fusión con rangos reales. El fallback UWB-only está implementado en el solver,
+pero al no invocarse el solver en vivo tampoco se ejercita ese camino.
 
 ## Arquitectura propuesta (3 capas)
 
 ```
 CAPA TAG (en la persona)
-  DW3000 UWB  -> posicion 3D 15 Hz, TDMA (primario, sin entrenar)
+  DW3000 UWB  -> posicion 3D ~15 Hz de diseno/emulador, TDMA (primario, sin entrenar)
   IMU 100 Hz  -> impacto local: alarma candidata en ~0.5 s
   BMP390 baro -> altura relativa: prior de z en el Kalman (-35% RMSE z)
         |
@@ -23,7 +43,7 @@ CAPA HABITACION (infraestructura)
         |
         v
 CAPA CONFIRMACION LENTA (~200 paquetes; <= 30 s cota conservadora [medido real lote 37])
-  CSI respiracion -> confirmacion definitiva de persona en el suelo
+  CSI respiracion -> confirmacion lenta (priorizadora; NO definitiva en real)
 ```
 
 Regla de decision:
@@ -75,13 +95,15 @@ simulacion/emulador y se etiqueta abajo):
   los deltas de baro/IMU se miden sobre ese baseline.
 - [leido] = datasheet o literatura, no medido por nosotros.
 - [hipotesis] = sin medida ni fuente directa.
+- [no probado] = hardware, `z_true`, CSI real en la misma sala y fusión
+  UWB+CSI real. Ninguno de los resultados de este documento cubre ese caso.
 
 ## Recomendacion concreta
 
 1. Anadir IMU al tag: es el sensor con mejor ratio valor/coste (alarma 2x
    mas rapida, autonomo fuera de cobertura). [sim + leido]
 2. Anadir barometro al tag SOLO como prior del Kalman de z. [sim]
-3. CSI queda como confirmacion de respiracion (su rol probado), no como
-   detector primario de caidas (ML no transfiere cross-usuario sin
-   entrenar in-situ). [medido real]
+3. CSI queda como observacion advisory de respiracion (su rol probado), no
+   como detector primario de caidas ni como supresor de alarmas (ML no
+   transfiere cross-usuario sin entrenar in-situ). [medido real]
 4. PIR y mmWave: descartados salvo hueco de cobertura concreto. [hipotesis]

@@ -1,0 +1,819 @@
+{
+  "version": 1,
+  "units": "m",
+  "id": "es_t2_65",
+  "name": "es_t2_65",
+  "source": {
+    "kind": "synthetic",
+    "license": "CC0-1.0",
+    "refs": [
+      "INE Censo 2021",
+      "CTE DB-SUA"
+    ],
+    "note": "Tipologia sintetica inspirada en pisos espanoles; no es una vivienda real."
+  },
+  "bounds": [
+    0.0,
+    0.0,
+    10.0,
+    6.5
+  ],
+  "ceiling_m": 2.6,
+  "area_m2": 65.0,
+  "walls": [
+    {
+      "id": "w1",
+      "a": [
+        0.0,
+        0.0
+      ],
+      "b": [
+        5.0,
+        0.0
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w2",
+      "a": [
+        5.0,
+        0.0
+      ],
+      "b": [
+        5.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w3",
+      "a": [
+        5.0,
+        3.2
+      ],
+      "b": [
+        0.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w4",
+      "a": [
+        0.0,
+        3.2
+      ],
+      "b": [
+        0.0,
+        0.0
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w5",
+      "a": [
+        5.0,
+        0.0
+      ],
+      "b": [
+        10.0,
+        0.0
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w6",
+      "a": [
+        10.0,
+        0.0
+      ],
+      "b": [
+        10.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w7",
+      "a": [
+        10.0,
+        3.2
+      ],
+      "b": [
+        5.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w8",
+      "a": [
+        0.0,
+        3.2
+      ],
+      "b": [
+        10.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w9",
+      "a": [
+        10.0,
+        3.2
+      ],
+      "b": [
+        10.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w10",
+      "a": [
+        10.0,
+        4.4
+      ],
+      "b": [
+        0.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w11",
+      "a": [
+        0.0,
+        4.4
+      ],
+      "b": [
+        0.0,
+        3.2
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w12",
+      "a": [
+        0.0,
+        4.4
+      ],
+      "b": [
+        4.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w13",
+      "a": [
+        4.0,
+        4.4
+      ],
+      "b": [
+        4.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w14",
+      "a": [
+        4.0,
+        6.5
+      ],
+      "b": [
+        0.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w15",
+      "a": [
+        0.0,
+        6.5
+      ],
+      "b": [
+        0.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w16",
+      "a": [
+        4.0,
+        4.4
+      ],
+      "b": [
+        6.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w17",
+      "a": [
+        6.0,
+        4.4
+      ],
+      "b": [
+        6.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w18",
+      "a": [
+        6.0,
+        6.5
+      ],
+      "b": [
+        4.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w19",
+      "a": [
+        6.0,
+        4.4
+      ],
+      "b": [
+        10.0,
+        4.4
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "plaster",
+      "exterior": false
+    },
+    {
+      "id": "w20",
+      "a": [
+        10.0,
+        4.4
+      ],
+      "b": [
+        10.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    },
+    {
+      "id": "w21",
+      "a": [
+        10.0,
+        6.5
+      ],
+      "b": [
+        6.0,
+        6.5
+      ],
+      "t": 0.12,
+      "h": 2.6,
+      "material": "brick",
+      "exterior": true
+    }
+  ],
+  "doors": [
+    {
+      "id": "entrance",
+      "wall": "w9",
+      "at": [
+        10.0,
+        3.8
+      ],
+      "w": 0.95,
+      "h": 2.05,
+      "kind": "entrance"
+    },
+    {
+      "id": "d1",
+      "wall": "w3",
+      "at": [
+        2.5,
+        3.2
+      ],
+      "w": 0.9,
+      "h": 2.05,
+      "kind": "swing"
+    },
+    {
+      "id": "d2",
+      "wall": "w7",
+      "at": [
+        7.5,
+        3.2
+      ],
+      "w": 0.9,
+      "h": 2.05,
+      "kind": "swing"
+    },
+    {
+      "id": "d3",
+      "wall": "w10",
+      "at": [
+        2.0,
+        4.4
+      ],
+      "w": 0.85,
+      "h": 2.05,
+      "kind": "swing"
+    },
+    {
+      "id": "d4",
+      "wall": "w10",
+      "at": [
+        5.0,
+        4.4
+      ],
+      "w": 0.8,
+      "h": 2.05,
+      "kind": "swing"
+    },
+    {
+      "id": "d5",
+      "wall": "w10",
+      "at": [
+        8.0,
+        4.4
+      ],
+      "w": 0.9,
+      "h": 2.05,
+      "kind": "swing"
+    }
+  ],
+  "windows": [
+    {
+      "id": "v1",
+      "at": [
+        2.5,
+        0.0
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "salon"
+    },
+    {
+      "id": "v2",
+      "at": [
+        0.0,
+        1.6
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "salon"
+    },
+    {
+      "id": "v3",
+      "at": [
+        7.5,
+        0.0
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "dormitorio1"
+    },
+    {
+      "id": "v4",
+      "at": [
+        10.0,
+        1.6
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "dormitorio1"
+    },
+    {
+      "id": "v5",
+      "at": [
+        2.0,
+        6.5
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "cocina"
+    },
+    {
+      "id": "v6",
+      "at": [
+        0.0,
+        5.45
+      ],
+      "w": 0.9449999999999998,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "cocina"
+    },
+    {
+      "id": "v7",
+      "at": [
+        5.0,
+        6.5
+      ],
+      "w": 0.9,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "bano"
+    },
+    {
+      "id": "v8",
+      "at": [
+        10.0,
+        5.45
+      ],
+      "w": 0.9449999999999998,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "dormitorio2"
+    },
+    {
+      "id": "v9",
+      "at": [
+        8.0,
+        6.5
+      ],
+      "w": 1.2,
+      "sill": 0.9,
+      "h": 1.2,
+      "material": "glass",
+      "room": "dormitorio2"
+    }
+  ],
+  "zones": [
+    {
+      "id": "salon",
+      "kind": "living",
+      "polygon": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          5.0,
+          0.0
+        ],
+        [
+          5.0,
+          3.2
+        ],
+        [
+          0.0,
+          3.2
+        ]
+      ],
+      "area_m2": 16.0
+    },
+    {
+      "id": "dormitorio1",
+      "kind": "bedroom",
+      "polygon": [
+        [
+          5.0,
+          0.0
+        ],
+        [
+          10.0,
+          0.0
+        ],
+        [
+          10.0,
+          3.2
+        ],
+        [
+          5.0,
+          3.2
+        ]
+      ],
+      "area_m2": 16.0
+    },
+    {
+      "id": "pasillo",
+      "kind": "hall",
+      "polygon": [
+        [
+          0.0,
+          3.2
+        ],
+        [
+          10.0,
+          3.2
+        ],
+        [
+          10.0,
+          4.4
+        ],
+        [
+          0.0,
+          4.4
+        ]
+      ],
+      "area_m2": 12.0
+    },
+    {
+      "id": "cocina",
+      "kind": "kitchen",
+      "polygon": [
+        [
+          0.0,
+          4.4
+        ],
+        [
+          4.0,
+          4.4
+        ],
+        [
+          4.0,
+          6.5
+        ],
+        [
+          0.0,
+          6.5
+        ]
+      ],
+      "area_m2": 8.4
+    },
+    {
+      "id": "bano",
+      "kind": "bathroom",
+      "polygon": [
+        [
+          4.0,
+          4.4
+        ],
+        [
+          6.0,
+          4.4
+        ],
+        [
+          6.0,
+          6.5
+        ],
+        [
+          4.0,
+          6.5
+        ]
+      ],
+      "area_m2": 4.2
+    },
+    {
+      "id": "dormitorio2",
+      "kind": "bedroom",
+      "polygon": [
+        [
+          6.0,
+          4.4
+        ],
+        [
+          10.0,
+          4.4
+        ],
+        [
+          10.0,
+          6.5
+        ],
+        [
+          6.0,
+          6.5
+        ]
+      ],
+      "area_m2": 8.4
+    }
+  ],
+  "anchors": [
+    {
+      "id": "A1",
+      "pos": [
+        0.4,
+        0.4,
+        2.4
+      ],
+      "mount": "ceiling"
+    },
+    {
+      "id": "A2",
+      "pos": [
+        9.6,
+        0.4,
+        2.4
+      ],
+      "mount": "ceiling"
+    },
+    {
+      "id": "A3",
+      "pos": [
+        9.6,
+        6.1,
+        2.4
+      ],
+      "mount": "ceiling"
+    },
+    {
+      "id": "A4",
+      "pos": [
+        0.4,
+        6.1,
+        2.4
+      ],
+      "mount": "ceiling"
+    },
+    {
+      "id": "A5",
+      "pos": [
+        5.0,
+        3.8,
+        0.35
+      ],
+      "mount": "wall_low"
+    },
+    {
+      "id": "A6",
+      "pos": [
+        0.4,
+        3.8,
+        0.35
+      ],
+      "mount": "wall_low"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "sofa",
+      "zone": "salon",
+      "polygon": [
+        [
+          0.3,
+          0.3
+        ],
+        [
+          2.3,
+          0.3
+        ],
+        [
+          2.3,
+          1.1
+        ],
+        [
+          0.3,
+          1.1
+        ]
+      ],
+      "h": 0.8,
+      "material": "fabric"
+    },
+    {
+      "id": "cama1",
+      "zone": "dormitorio1",
+      "polygon": [
+        [
+          5.5,
+          0.3
+        ],
+        [
+          7.5,
+          0.3
+        ],
+        [
+          7.5,
+          2.3
+        ],
+        [
+          5.5,
+          2.3
+        ]
+      ],
+      "h": 0.55,
+      "material": "fabric"
+    },
+    {
+      "id": "cama2",
+      "zone": "dormitorio2",
+      "polygon": [
+        [
+          6.5,
+          4.7
+        ],
+        [
+          8.5,
+          4.7
+        ],
+        [
+          8.5,
+          6.3
+        ],
+        [
+          6.5,
+          6.3
+        ]
+      ],
+      "h": 0.55,
+      "material": "fabric"
+    },
+    {
+      "id": "mesa",
+      "zone": "cocina",
+      "polygon": [
+        [
+          0.5,
+          5.0
+        ],
+        [
+          2.5,
+          5.0
+        ],
+        [
+          2.5,
+          6.2
+        ],
+        [
+          0.5,
+          6.2
+        ]
+      ],
+      "h": 0.75,
+      "material": "wood"
+    }
+  ],
+  "fall_zones": [
+    {
+      "zone": "bano",
+      "surface": "tile",
+      "risk": "high"
+    }
+  ]
+}
