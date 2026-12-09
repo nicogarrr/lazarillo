@@ -44,8 +44,11 @@ DENIED. Con eso:
   del kiosk y oculta como bloatware, así que su fila de "Más apps" no la
   abría. Ahora lo que la familia permite se desoculta y se abre
   (`reconcileHiddenApps`), y lo que la familia quita se vuelve a ocultar.
-- **Play Store nunca entra en el kiosk** (`KioskPackages.DENIED`), aunque la
-  familia la añada por error: con la tienda abierta el blindaje deja de valer.
+- **Play Store y las puertas de escape nunca entran en el kiosk**
+  (`KioskPackages.DENIED`: com.android.vending, Ajustes, instaladores de APK y
+  launchers OEM), aunque la familia las añada por error: con la tienda o los
+  ajustes abiertos el blindaje deja de valer. "Más apps" es para apps del día
+  a día, no para el sistema.
 - El móvil aplica la lista nueva en cuanto sincroniza (`FamilySyncClient`
   llama a `enforceKioskShield` tras aplicar overrides).
 

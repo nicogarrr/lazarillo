@@ -21,8 +21,8 @@ import java.util.List;
  *   + extra_apps de profile_overrides (lo que la familia permite; es lo que
  *     muestra "Más apps" vía ProfileDefaults.Config.whitelist)
  *   - DENIED (paquetes que NUNCA entran en el kiosk aunque la familia los
- *     añada por error: hoy solo Play Store, porque con la tienda abierta el
- *     mayor podría instalar cualquier cosa y el blindaje deja de valer)
+ *     añada por error: Play Store, Ajustes, instaladores de APK y launchers
+ *     OEM, porque son las puertas de escape del blindaje)
  */
 final class KioskPackages {
 
@@ -53,9 +53,19 @@ final class KioskPackages {
 
     static final String PKG_PLAY_STORE = "com.android.vending";
 
-    /** Nunca dentro del kiosk, aunque la familia los añada a extra_apps. */
+    /**
+     * Nunca dentro del kiosk, aunque la familia los añada a extra_apps: son las
+     * puertas de escape del blindaje (tienda, Ajustes, instaladores de APK y
+     * launchers OEM). "Más apps" es para apps del día a día, no para el sistema.
+     */
     static final String[] DENIED = {
-            PKG_PLAY_STORE
+            PKG_PLAY_STORE,
+            "com.android.settings",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.android.launcher3",
+            "com.miui.home",
+            "com.sec.android.app.launcher"
     };
 
     private KioskPackages() {}

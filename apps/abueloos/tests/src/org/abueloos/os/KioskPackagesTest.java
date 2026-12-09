@@ -87,6 +87,33 @@ public class KioskPackagesTest {
     }
 
     @Test
+    public void systemEscapeHatchesNeverEnterEither() {
+        JSONObject overrides;
+        try {
+            overrides = new JSONObject().put("extra_apps", new JSONArray()
+                    .put("com.android.settings")
+                    .put("com.google.android.packageinstaller")
+                    .put("com.android.packageinstaller")
+                    .put("com.android.launcher3")
+                    .put("com.miui.home")
+                    .put("com.sec.android.app.launcher")
+                    .put("es.valida.app"));
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+        List<String> kiosk = KioskPackages.resolve(overrides);
+        // Ajustes, instaladores de APK y launchers OEM son puertas de escape del
+        // blindaje: DENIED los saca aunque la familia los añada a extra_apps.
+        assertFalse(kiosk.contains("com.android.settings"));
+        assertFalse(kiosk.contains("com.google.android.packageinstaller"));
+        assertFalse(kiosk.contains("com.android.packageinstaller"));
+        assertFalse(kiosk.contains("com.android.launcher3"));
+        assertFalse(kiosk.contains("com.miui.home"));
+        assertFalse(kiosk.contains("com.sec.android.app.launcher"));
+        assertTrue(kiosk.contains("es.valida.app"));
+    }
+
+    @Test
     public void entriesAreTrimmedAndNeverDuplicated() {
         JSONObject overrides;
         try {

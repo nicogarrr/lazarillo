@@ -44,6 +44,13 @@ install_verified_apk() {
     echo "    $label ($pkg) ya está instalado."
     return 0
   fi
+  # El hash es obligatorio y exacto: 64 hex. Sin él, o con un formato raro
+  # (vacío, prefijo corto...), la app NO se instala: no hay instalación sin
+  # verificación.
+  if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "    ⚠️  $label ($pkg): SHA-256 del certificado ausente o inválido (se exigen 64 hex). No se instala."
+    return 0
+  fi
   [[ "$apk" = /* ]] || apk="$ROOT/$apk"
   if [ ! -f "$apk" ]; then
     echo "    (Opcional) Sin $label: falta el APK ($apk)."
@@ -53,7 +60,8 @@ install_verified_apk() {
     echo "    ⚠️  Sin apksigner (Android SDK build-tools): $label NO se instala sin verificar."
     return 0
   fi
-  if ! "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null | grep -qi "SHA-256 digest: $sha"; then
+  # Comparación anclada al final de la línea: un prefijo corto nunca casa.
+  if ! "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null | grep -qi "SHA-256 digest: ${sha}\$"; then
     echo "    ⚠️  $apk no está firmado por el certificado esperado de $label. No se instala."
     return 0
   fi
