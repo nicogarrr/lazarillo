@@ -6,8 +6,9 @@ package org.abueloos.os;
  *
  * Es una acción PELIGROSA (cancelar una emergencia real por un toque
  * despistado), así que lleva dos salvaguardas:
- *   1. DOBLE TOQUE: el primer toque solo pide confirmar; el segundo, dentro de
- *      CONFIRM_WINDOW_MS, cancela. Un toque suelto nunca cancela.
+ *   1. DOBLE TOQUE: el primer toque solo pide confirmar; el segundo, entre
+ *      MIN_TAP_GAP_MS y CONFIRM_WINDOW_MS después, cancela. Un toque suelto nunca
+ *      cancela y dos toques casi simultáneos (temblor, rebote) tampoco.
  *   2. SALVAGUARDA DE LLAMADA (como en C, margen ~45 s): si el mayor acaba de
  *      llamar a su familia o al 112 desde esta pantalla, la situación parece
  *      real: NO se puede cancelar mientras dure el margen (CALL_GUARD_MS) y el
@@ -20,9 +21,15 @@ final class SosCancelCore {
 
     static final long CALL_GUARD_MS = 45_000L;
     static final long CONFIRM_WINDOW_MS = 5_000L;
+    /**
+     * Separación mínima entre el primer y el segundo toque. Un temblor o un rebote del
+     * dedo da dos toques casi a la vez: eso NO es una decisión de cancelar. El segundo
+     * toque debe llegar entre MIN_TAP_GAP_MS y CONFIRM_WINDOW_MS después del primero.
+     */
+    static final long MIN_TAP_GAP_MS = 800L;
     static final long NONE = -1L;
 
-    enum Decision { PEDIR_CONFIRMACION, CANCELAR, BLOQUEADA_POR_LLAMADA }
+    enum Decision { PEDIR_CONFIRMACION, CANCELAR, BLOQUEADA_POR_LLAMADA, IGNORAR_REBOTE }
 
     /**
      * @param nowMono       ahora (elapsedRealtime ms)
@@ -36,6 +43,9 @@ final class SosCancelCore {
         // Mono que retrocede (no debería): lado seguro = no cancelar, pedir de nuevo.
         if (firstTapMono == NONE || nowMono < firstTapMono || nowMono - firstTapMono > CONFIRM_WINDOW_MS) {
             return Decision.PEDIR_CONFIRMACION;
+        }
+        if (nowMono - firstTapMono < MIN_TAP_GAP_MS) {
+            return Decision.IGNORAR_REBOTE; // demasiado seguido: no cancela y no reinicia la espera
         }
         return Decision.CANCELAR;
     }

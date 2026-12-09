@@ -63,10 +63,12 @@ public final class SosActivity extends Activity {
     private boolean cancelled;
     private long lastCallMono = SosCancelCore.NONE;
     private long cancelFirstTapMono = SosCancelCore.NONE;
+    /** Tras cancelar, la cuenta atrás no vuelve: pedir ayuda otra vez solo con el botón. */
+    private boolean afterCancel;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (decided) return;
+            if (decided || afterCancel) return;
             long left = deadline - SystemClock.elapsedRealtime();
             if (left <= 0) {
                 needHelp(false);
@@ -202,6 +204,35 @@ public final class SosActivity extends Activity {
         });
 
         setContentView(root);
+        restoreState(savedInstanceState);
+    }
+
+    private static final String ST_HELP_SENT = "sos_help_sent";
+    private static final String ST_LAST_CALL = "sos_last_call_mono";
+
+    /** Si la pantalla se recrea (giro, memoria) no se pierde que ya se pidió ayuda ni la llamada. */
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean(ST_HELP_SENT, helpSent && !cancelled);
+        out.putLong(ST_LAST_CALL, lastCallMono);
+    }
+
+    /** Restaura el estado "ayuda pedida" (misma sesión de arranque: elapsedRealtime sigue valiendo). */
+    private void restoreState(Bundle saved) {
+        if (saved == null) return;
+        long lc = saved.getLong(ST_LAST_CALL, SosCancelCore.NONE);
+        // Un instante de llamada del futuro (otro arranque) no vale: sin bloqueo falso.
+        if (lc != SosCancelCore.NONE && lc <= SystemClock.elapsedRealtime()) lastCallMono = lc;
+        if (saved.getBoolean(ST_HELP_SENT, false)) {
+            decided = true;
+            helpSent = true;
+            hideButtons();
+            cancelButton.setVisibility(View.VISIBLE);
+            status.setText("Anotado. Esto es una PRUEBA: NO hemos avisado a nadie. "
+                    + "Llama tú ahora con los botones.");
+            countdown.setText("✓");
+            countdown.setTextColor(Color.rgb(0x61, 0x61, 0x61));
+        }
     }
 
     @Override protected void onResume() {
@@ -274,6 +305,7 @@ public final class SosActivity extends Activity {
             VoiceSpeaker.speak(this, "Acabas de llamar, así que el aviso sigue.");
             return;
         }
+        if (d == SosCancelCore.Decision.IGNORAR_REBOTE) return; // temblor: ni cancela ni reinicia
         if (d == SosCancelCore.Decision.PEDIR_CONFIRMACION) {
             cancelFirstTapMono = now;
             cancelButton.setText("TOCA OTRA VEZ PARA CANCELAR");
@@ -290,8 +322,17 @@ public final class SosActivity extends Activity {
         AlertCenter.engine(this).procesar(e, t, monoS(), AlertCenter.bootCount(this));
         AlertCenter.tick(this, t, monoS());
         cancelButton.setVisibility(View.GONE);
-        status.setText("Aviso cancelado. Queda anotado que fue un error. "
-                + "Esto sigue siendo una PRUEBA: no se había avisado a nadie.");
+        // Se puede volver a pedir ayuda en esta pantalla: el botón vuelve y el estado se rearma.
+        cancelFirstTapMono = SosCancelCore.NONE;
+        cancelButton.setText("ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        helpSent = false;
+        cancelled = false;
+        afterCancel = true; // el ticker no pide ayuda solo al volver a la pantalla
+        decided = false;
+        if (helpButton != null) helpButton.setVisibility(View.VISIBLE);
+        status.setText("Aviso cancelado. El registro lo deja como resuelto. "
+                + "Esto sigue siendo una PRUEBA: no se había avisado a nadie. "
+                + "Si ahora sí necesitas ayuda, pulsa NECESITO AYUDA.");
         countdown.setText("✓");
         VoiceSpeaker.speak(this, "Aviso cancelado.");
     }
@@ -342,6 +383,10 @@ public final class SosActivity extends Activity {
     }
 
     /** Solo tests: el botón de cancelar y su texto. */
+    boolean helpButtonVisibleForTests() {
+        return helpButton != null && helpButton.getVisibility() == View.VISIBLE;
+    }
+
     boolean cancelVisibleForTests() {
         return cancelButton != null && cancelButton.getVisibility() == View.VISIBLE;
     }

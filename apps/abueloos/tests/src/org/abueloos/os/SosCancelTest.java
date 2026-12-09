@@ -91,10 +91,13 @@ public class SosCancelTest {
         assertEquals("un toque suelto no cancela", 1, AlertCenter.engine(a).abiertas().size());
         assertTrue(a.statusTextForTests().contains("Toca otra vez"));
 
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
         click(a, "TOCA OTRA VEZ PARA CANCELAR");
         assertTrue("el segundo toque cancela", AlertCenter.engine(a).abiertas().isEmpty());
         assertFalse(a.cancelVisibleForTests());
         assertTrue(a.statusTextForTests().contains("cancelado"));
+        assertFalse("el copy no afirma más que el motor", a.statusTextForTests().contains("error"));
+        assertTrue(a.statusTextForTests().contains("resuelto"));
         // sigue siendo honesto: nada de promesas de aviso
         assertTrue(a.statusTextForTests().contains("PRUEBA"));
         assertTrue(a.callButtonsVisibleForTests());
@@ -113,8 +116,88 @@ public class SosCancelTest {
         // pasado el margen de 45 s ya se puede cancelar con doble toque
         ShadowSystemClock.advanceBy(Duration.ofSeconds(46));
         click(a, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
         click(a, "TOCA OTRA VEZ PARA CANCELAR");
         assertTrue(AlertCenter.engine(a).abiertas().isEmpty());
+    }
+
+    @Test
+    public void valoresFijadosDeLasSalvaguardas() {
+        // Si alguien los cambia, este test obliga a decidirlo a propósito.
+        assertEquals(45_000L, SosCancelCore.CALL_GUARD_MS);
+        assertEquals(5_000L, SosCancelCore.CONFIRM_WINDOW_MS);
+        assertEquals(800L, SosCancelCore.MIN_TAP_GAP_MS);
+    }
+
+    @Test
+    public void dosToquesCasiSimultaneosNoCancelan() {
+        long t = 100_000L;
+        assertEquals(SosCancelCore.Decision.IGNORAR_REBOTE,
+                SosCancelCore.onCancelTap(t + 50, SosCancelCore.NONE, t));
+        assertEquals(SosCancelCore.Decision.IGNORAR_REBOTE,
+                SosCancelCore.onCancelTap(t + SosCancelCore.MIN_TAP_GAP_MS - 1, SosCancelCore.NONE, t));
+        assertEquals(SosCancelCore.Decision.CANCELAR,
+                SosCancelCore.onCancelTap(t + SosCancelCore.MIN_TAP_GAP_MS, SosCancelCore.NONE, t));
+    }
+
+    @Test
+    public void rebotesEnLaPantallaNoCancelanElAviso() {
+        SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
+        click(a, "NECESITO AYUDA");
+        click(a, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        click(a, "TOCA OTRA VEZ PARA CANCELAR"); // al instante: rebote
+        assertEquals("un temblor no cancela una emergencia", 1, AlertCenter.engine(a).abiertas().size());
+        assertTrue(a.cancelVisibleForTests());
+    }
+
+    @Test
+    public void tras_cancelar_se_puede_volver_a_pedir_ayuda() {
+        SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
+        click(a, "NECESITO AYUDA");
+        click(a, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        click(a, "TOCA OTRA VEZ PARA CANCELAR");
+        assertTrue(AlertCenter.engine(a).abiertas().isEmpty());
+        assertTrue("vuelve el botón de ayuda", a.helpButtonVisibleForTests());
+        click(a, "NECESITO AYUDA");
+        assertEquals("segunda petición abre aviso", 1, AlertCenter.engine(a).abiertas().size());
+        assertTrue(a.cancelVisibleForTests());
+    }
+
+    @Test
+    public void volver_a_la_pantalla_tras_cancelar_no_pide_ayuda_sola() {
+        org.robolectric.android.controller.ActivityController<SosActivity> ctl =
+                Robolectric.buildActivity(SosActivity.class).setup();
+        SosActivity a = ctl.get();
+        click(a, "NECESITO AYUDA");
+        click(a, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        click(a, "TOCA OTRA VEZ PARA CANCELAR");
+        ctl.pause();
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60)); // pasa de largo el plazo original
+        ctl.resume();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue("sin pulsar nada no se reabre el aviso", AlertCenter.engine(a).abiertas().isEmpty());
+    }
+
+    @Test
+    public void recrear_la_pantalla_conserva_ayuda_pedida_y_llamada() {
+        org.robolectric.android.controller.ActivityController<SosActivity> ctl =
+                Robolectric.buildActivity(SosActivity.class).setup();
+        SosActivity a = ctl.get();
+        click(a, "NECESITO AYUDA");
+        click(a, "LLAMAR A MI FAMILIA");
+        android.os.Bundle saved = new android.os.Bundle();
+        ctl.saveInstanceState(saved);
+        ctl.pause().stop().destroy();
+        SosActivity b = Robolectric.buildActivity(SosActivity.class).create(saved).start().resume().visible().get();
+        assertTrue("sigue pudiendo cancelar", b.cancelVisibleForTests());
+        assertFalse("no vuelve el botón de ayuda", b.helpButtonVisibleForTests());
+        click(b, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        click(b, "TOCA OTRA VEZ PARA CANCELAR");
+        assertTrue("la llamada de antes sigue bloqueando tras recrear (45 s)",
+                b.statusTextForTests().contains("el aviso sigue"));
     }
 
     private static void click(SosActivity a, String text) {
