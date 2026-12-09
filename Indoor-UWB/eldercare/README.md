@@ -39,6 +39,28 @@ estado = m.step(t_orden, x, y, fix_valid=True, age_ms=40,
   HA `Indoor-UWB/modules/csi/examples/ha-blueprints/04-alert-elderly-inactivity-anomaly.yaml`
   (un `binary_sensor` alimentado por este estado); cablearlo es otro carril.
 
+## Modo noche (Kit Casa)
+
+`night.py` añade reglas puras de **bienestar nocturno** sobre sensores de cama
+y puertas, sin duplicar la inmovilidad de `rules.py`: consume sus eventos
+(`vigilancia` / `aviso`) y los clasifica por zona. Reglas propias:
+`cama_sin_retorno` (20 min), `no_vuelve_cama` (45 min o amanecer),
+`bano_prolongado` (20 min) y reenvío de `caida_candidata` externa. El radar 60
+GHz no está en el modo noche por defecto. Detalle y límites:
+[`docs/KIT-CASA.md`](../../docs/KIT-CASA.md).
+
+```python
+from night import NightMonitor
+
+n = NightMonitor(utc_offset_min=60)      # ventana 22:00-08:00
+estado = n.step(t_orden, wall_t=epoch, bed_occupied=True,
+                in_bathroom=False, zone='dormitorio')
+resumen = n.night_summary()              # simulated + confidence (datos)
+```
+
+Tests: `python3 tests/host/eldercare/test_eldercare_night.py` (23 casos
+sintéticos). No detecta caídas ni es monitorización médica.
+
 ## Plan de zonas (fuente unica)
 
 `ElderMonitor` valida y localiza con `mqtt/zones_core.py`, la misma fuente que

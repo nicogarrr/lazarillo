@@ -25,7 +25,8 @@ lista de componentes.
 | `cad/clip/belt_clip.scad` | Clip de cinturón |
 | `cad/charger/dock.scad` | Dock pogo + imanes |
 | `cad/tests/fit_coupon.scad` | Cupón de ajuste (PCB, batería, boss M2 y junta) |
-| `bom/*.csv` | Componentes y coste orientativo |
+| `bom/*.csv` | Componentes y coste orientativo (`tag`, `anchor`, `kit` y `kit_casa`) |
+| `bom/kit_casa_bom.csv` | Kit Casa: 3-5 anclas, puertas, cama, ambiente, hub y radar opcional |
 | `docs/GUIDE.md` | Impresión, montaje, pruebas, antena, IP67 y certificación |
 | `docs/TEST_LOG.csv` | Plantilla de registro de pruebas (fecha, pieza, material, ajuste, IP67, rango, notas) |
 | `LICENSE-HARDWARE.md` | Licencia propuesta para los diseños |
@@ -54,6 +55,17 @@ lista de componentes.
 
 Son **estimaciones** sin IVA ni certificación; no son una cotización. Los
 detalles están en `bom/`.
+
+### Kit Casa (bienestar nocturno)
+
+`bom/kit_casa_bom.csv` añade el despliegue de una vivienda: 3-5 anclas UWB,
+dos reed en dormitorio/baño, sensor de cama por presión/FSR (piezo opcional),
+ambiente BME280 + SCD40 + BH1750 y hub local. El radar 60 GHz es **opcional y
+no va por defecto**: solo fallback si UWB/CSI no cubren baño o dormitorio, y
+nunca para apnea, sueño, SpO2 ni pulso. Sin cámara ni micrófono en baño ni
+dormitorio. Colocación, privacidad, modo noche, límites MDR/GDPR y validación:
+[`docs/KIT-CASA.md`](../docs/KIT-CASA.md). El coste orientativo es 229,50 € sin
+radar y 249,50 € con radar (sin IVA ni instalación).
 
 ## Límites
 

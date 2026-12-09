@@ -78,6 +78,26 @@ Escenario "día tipo" 48 h determinista en
 `tests/results/eldercare_dia_tipo.txt`: día normal = 0 avisos, día con
 40 min en el aseo = 1 VIGILANCIA + 1 AVISO + resolución. [Todo SIMULADO]
 
+## Modo noche del Kit Casa (`night.py`)
+
+`Indoor-UWB/eldercare/night.py` es una capa aparte para el **descanso
+nocturno**, no una segunda copia de estas reglas. No calcula inmovilidad ni
+caídas: reutiliza los eventos `vigilancia`/`aviso` de `ElderMonitor` y los
+clasifica por zona. Añade lo que esta capa no puede ver sin sensores de cama y
+puertas:
+
+- `cama_sin_retorno` a los 20 min fuera de la cama (VIGILANCIA).
+- `no_vuelve_cama` a los 45 min o al amanecer sin volver (AVISO).
+- `bano_prolongado` a los 20 min de visita con reed/presencia de baño.
+- `caida_candidata` solo si una fuente externa la declara; `fall:
+  NOT_INFERRED` en el resto.
+
+Anti falsos positivos: gracia de 60 min al amanecer, el baño prolongado no se
+duplica como aviso de cama, los huecos pausan acumulados y la confianza del
+resumen es de datos, no clínica. Tests:
+`tests/host/eldercare/test_eldercare_night.py`. Documento de producto:
+[`docs/KIT-CASA.md`](../../docs/KIT-CASA.md).
+
 ## Límites conocidos
 
 - **Un tag = una persona.** Con 2+ personas y un tag no se distingue quién
