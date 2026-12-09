@@ -1,0 +1,60 @@
+name: android-tests
+on:
+  push:
+  pull_request:
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache Maven + testlib + Robolectric
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/testlib
+            ~/.robolectric-cache
+          key: android-testlib-${{ runner.os }}-${{ hashFiles('scripts/android-testlib-pom.xml') }}
+          restore-keys: android-testlib-${{ runner.os }}-
+
+      - name: Android command-line tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$HOME/android-sdk/cmdline-tools"
+          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
+          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Licencias y paquetes SDK
+        run: |
+          SDKMANAGER="$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
+            "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+
+      - name: Pillow + dependencias de los tests Android
+        run: |
+          python3 -m pip install pillow
+          bash scripts/fetch_android_testlib.sh
+
+      - name: Tests Android host (JUnit + Robolectric)
+        run: |
+          bash apps/abueloos/tests/run.sh
+          bash apps/familia-android/tests/run.sh

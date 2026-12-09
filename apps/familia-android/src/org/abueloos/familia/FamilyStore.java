@@ -108,6 +108,9 @@ final class FamilyStore {
     private final Map<String, JSONObject> inFlightElderFields = new HashMap<>();
     private final Map<String, Runnable> elderPushTasks = new HashMap<>();
     private final Map<String, Bitmap> imageCache = new HashMap<>();
+    /** Avisos ya conocidos, para no notificar los de la primera carga ni repetir los mismos. */
+    private final Set<String> knownAlertKeys = new HashSet<>();
+    private boolean alertsBaselineLoaded;
 
     private String supabaseUrl;
     private String supabaseKey;
@@ -136,7 +139,12 @@ final class FamilyStore {
         supabaseUrl = prefs.getString(KEY_URL, "");
         supabaseKey = prefs.getString(KEY_KEY, "");
         authEmail = prefs.getString(KEY_EMAIL, "");
-        authPassword = prefs.getString(KEY_PASS, "");
+        String storedPassword = prefs.getString(KEY_PASS, "");
+        authPassword = SecretCrypto.decrypt(storedPassword);
+        if (!storedPassword.isEmpty() && !SecretCrypto.isEncrypted(storedPassword)) {
+            // Migración al leer: lo que quedó en texto plano se guarda cifrado.
+            prefs.edit().putString(KEY_PASS, SecretCrypto.encrypt(authPassword)).apply();
+        }
         // Mejora 2b: con RLS (migración 004) cada llamada REST lleva el access_token de la
         // sesión del familiar; sin login configurado sigue el modo legado (anon como Bearer).
         CloudClient.bearerProvider = () -> {
@@ -328,7 +336,7 @@ final class FamilyStore {
         return !authEmail.isEmpty() && !authPassword.isEmpty();
     }
 
-    /** Solo para precargar el campo enmascarado del ajuste; nunca se muestra ni se registra. */
+    /** Solo para reutilizar la guardada cuando el campo se deja vacío; nunca se registra. */
     String authPassword() {
         return authPassword;
     }
@@ -936,8 +944,12 @@ final class FamilyStore {
         authEmail = e;
         authPassword = p;
         prefs.edit().putString(KEY_URL, supabaseUrl).putString(KEY_KEY, supabaseKey)
-                .putString(KEY_EMAIL, authEmail).putString(KEY_PASS, authPassword).apply();
-        if (loginChanged) SupabaseAuth.signOut(app);
+                .putString(KEY_EMAIL, authEmail)
+                .putString(KEY_PASS, SecretCrypto.encrypt(authPassword)).apply();
+        if (loginChanged) {
+            SupabaseAuth.signOut(app);
+            resetAlertBaseline();
+        }
         if (!isCloudConfigured()) {
             cloudState = CLOUD_NOT_CONFIGURED;
             notifyOnly();
@@ -963,9 +975,15 @@ final class FamilyStore {
         authPassword = "";
         prefs.edit().remove(KEY_URL).remove(KEY_KEY).remove(KEY_EMAIL).remove(KEY_PASS).apply();
         SupabaseAuth.signOut(app);
+        resetAlertBaseline();
         cloudState = CLOUD_NOT_CONFIGURED;
         cloudError = "";
         notifyOnly();
+    }
+
+    private void resetAlertBaseline() {
+        knownAlertKeys.clear();
+        alertsBaselineLoaded = false;
     }
 
     /** Checks address, key and access rules. done (may be null) runs on the main thread afterwards. */
@@ -1185,8 +1203,23 @@ final class FamilyStore {
     /** Everything the screens draw from, to tell whether a refresh brought anything new. */
     private String fingerprint() {
         return Models.toArray(elders).toString() + Models.toArray(contacts) + Models.toArray(reminders)
-                + Models.toArray(geofences) + Models.toArray(bandStates)
+                + Models.toArray(geofences) + Models.toArray(bandStates) + alertsFingerprint()
                 + pendingDeletes + pendingUpserts + selectedElderId;
+    }
+
+    private String alertsFingerprint() {
+        StringBuilder sb = new StringBuilder();
+        for (AlertsCore.AlertMsg m : alertMessages) {
+            sb.append(m.elderId).append('|').append(m.alertaId).append('|')
+                    .append(m.occurredAt).append('|').append(m.texto).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Identidad estable de un aviso: alerta_id si la trae; si no, su instante y texto. */
+    private static String alertKey(AlertsCore.AlertMsg m) {
+        if (!m.alertaId.isEmpty()) return m.elderId + "|" + m.alertaId;
+        return m.elderId + "|" + m.occurredAt + "|" + m.texto;
     }
 
     private Models.Geofence geofence(String id) {
@@ -1340,10 +1373,23 @@ final class FamilyStore {
                 if (!b.elderId.isEmpty()) bandStates.add(b);
             }
         }
-        // 7. Alert messages (escudo anti-estafa, SOS, pulsera, bienestar)
+        // 7. Alert messages (escudo anti-estafa, SOS, pulsera, bienestar). En la primera
+        // carga solo se aprende la lista; a partir de ahí, lo nuevo se avisa con una
+        // notificación local (sin FCM ni dependencias).
         if (res.alerts != null && res.alerts.ok()) {
+            List<AlertsCore.AlertMsg> fresh = AlertsCore.parse(res.alerts.rows());
+            List<AlertsCore.AlertMsg> nuevos = new ArrayList<>();
+            if (alertsBaselineLoaded) {
+                for (AlertsCore.AlertMsg m : fresh) {
+                    if (!knownAlertKeys.contains(alertKey(m))) nuevos.add(m);
+                }
+            }
+            knownAlertKeys.clear();
+            for (AlertsCore.AlertMsg m : fresh) knownAlertKeys.add(alertKey(m));
+            alertsBaselineLoaded = true;
             alertMessages.clear();
-            alertMessages.addAll(AlertsCore.parse(res.alerts.rows()));
+            alertMessages.addAll(fresh);
+            if (!nuevos.isEmpty()) AlertsNotifier.notifyNewAlerts(app, nuevos);
         }
 
         if (res.error != null) setFailed(res.error);

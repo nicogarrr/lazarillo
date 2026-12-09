@@ -46,6 +46,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     private static final int[] TAB_ICONS = {R.drawable.ic_heart, R.drawable.ic_group, R.drawable.ic_pill, R.drawable.ic_smartphone, R.drawable.ic_bell};
     private static final long AUTO_REFRESH_MS = 60_000;
     private static final int REQ_PICK_IMAGE = 41;
+    private static final int REQ_NOTIFICATIONS = 42;
     /** Even with no new data, redraw now and then so "hace 5 minutos" and late medicines stay true. */
     private static final long MAX_CONTENT_AGE_MS = 60_000;
     /** A rebuild waits this long after the last touch or scroll, so it never cuts a gesture short. */
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     private int builtForDensity;
     private boolean pendingRebuild;
     private boolean resumed;
+    private boolean askedNotifications;
     private ImageCallback pendingImage;
 
     private TextView titleView;
@@ -105,6 +107,11 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         super.onCreate(savedInstanceState);
         store = FamilyStore.get(this);
         if (savedInstanceState != null) tab = savedInstanceState.getInt("tab", TAB_STATUS);
+        if (getIntent() != null && getIntent().hasExtra("tab")) {
+            // La notificación de avisos abre directamente la pestaña «Avisos».
+            tab = getIntent().getIntExtra("tab", tab);
+        }
+        AlertsNotifier.ensureChannel(this);
         builtForFontScale = getResources().getConfiguration().fontScale;
         builtForDensity = getResources().getConfiguration().densityDpi;
         buildChrome();
@@ -124,8 +131,33 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         super.onResume();
         resumed = true;
         store.setToastSink(this);
+        requestNotificationPermission();
         handler.removeCallbacks(autoRefresh);
         handler.post(autoRefresh);
+    }
+
+    /** Android 13+ pide permiso para las notificaciones; sin él, los avisos no se publican. */
+    private void requestNotificationPermission() {
+        if (askedNotifications || Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        askedNotifications = true;
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.hasExtra("tab")) {
+            int requested = intent.getIntExtra("tab", tab);
+            if (requested != tab) {
+                tab = requested;
+                rebuild();
+            }
+        }
     }
 
     @Override

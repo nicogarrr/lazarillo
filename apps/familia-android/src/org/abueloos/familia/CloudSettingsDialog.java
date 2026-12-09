@@ -59,7 +59,7 @@ final class CloudSettingsDialog {
         email.setContentDescription("Email de Supabase Auth");
         form.addView(email);
         form.addView(Ui.divider(a, 16));
-        EditText password = Ui.textField(a, "Tu contraseña (login Supabase Auth)", store.authPassword(),
+        EditText password = Ui.textField(a, "Tu contraseña (en blanco: usa la guardada)", "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password.setSingleLine(true);
         password.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -76,11 +76,18 @@ final class CloudSettingsDialog {
         body.addView(Ui.footer(a, "La dirección y la clave están en Supabase, en Project Settings › API "
                 + "(usa la clave pública, anon o publishable, nunca la secreta). El email y la contraseña "
                 + "son tu usuario de Supabase Auth: desde la migración 004 la clave sola ya no lee ni "
-                + "escribe nada. Déjalos vacíos solo con una nube antigua sin RLS."));
+                + "escribe nada. Déjalos vacíos solo con una nube antigua sin RLS. La contraseña no se "
+                + "precarga: si la dejas en blanco se usa la guardada, salvo que cambies el email o la "
+                + "dirección, que exigen escribirla de nuevo."));
 
         Runnable updateSave = () -> {
-            boolean loginHalf = trimmed(email).isEmpty() != trimmed(password).isEmpty();
-            boolean ok = !busy[0] && !trimmed(url).isEmpty() && !trimmed(key).isEmpty() && !loginHalf;
+            CredentialsHelper.PasswordDecision decision = CredentialsHelper.resolvePassword(
+                    trimmed(password), store.authPassword(),
+                    trimmed(email), store.authEmail(),
+                    trimmed(url), store.supabaseUrl());
+            boolean passwordWithoutEmail = trimmed(email).isEmpty() && !trimmed(password).isEmpty();
+            boolean ok = !busy[0] && !trimmed(url).isEmpty() && !trimmed(key).isEmpty()
+                    && !passwordWithoutEmail && decision.ok;
             save.setText(busy[0] ? "Comprobando…" : "Guardar y comprobar");
             Ui.setEnabled(save, ok);
         };
@@ -96,12 +103,25 @@ final class CloudSettingsDialog {
 
         Runnable doSave = () -> {
             if (busy[0] || trimmed(url).isEmpty() || trimmed(key).isEmpty()) return;
+            CredentialsHelper.PasswordDecision decision = CredentialsHelper.resolvePassword(
+                    trimmed(password), store.authPassword(),
+                    trimmed(email), store.authEmail(),
+                    trimmed(url), store.supabaseUrl());
+            if (!decision.ok) {
+                store.showToast("Escribe la contraseña: cambiaste el email o la dirección "
+                        + "de la nube.", FamilyStore.TOAST_INFO);
+                return;
+            }
+            if (trimmed(email).isEmpty() && !trimmed(password).isEmpty()) {
+                store.showToast("Escribe también tu email.", FamilyStore.TOAST_INFO);
+                return;
+            }
             hideKeyboard(a, key);
             url.clearFocus();
             key.clearFocus();
             busy[0] = true;
             updateSave.run();
-            store.saveCloudCredentials(trimmed(url), trimmed(key), trimmed(email), trimmed(password), () -> {
+            store.saveCloudCredentials(trimmed(url), trimmed(key), trimmed(email), decision.password, () -> {
                 busy[0] = false;
                 if (!s.dialog.isShowing()) return;
                 fillStatus(a, statusCard, store, false);
