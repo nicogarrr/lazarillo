@@ -17,12 +17,14 @@ ENV_FILE=".env"
 LEGACY_ENV_FILE="../.env"  # ruta antigua (apps/.env): solo lectura y migración (C5, 9 dic)
 KS="keystore/lazarilloos.jks"
 PHOTO="../assets/foto_familia.jpg"
+PYTHON="${PYTHON3:-python3}"
 
 [ -f "$JAR" ] || { echo "missing $JAR"; exit 1; }
+command -v "$PYTHON" >/dev/null 2>&1 || { echo "missing $PYTHON (Python 3 con Pillow: python3 -m pip install pillow)" >&2; exit 1; }
 
 if [ ! -f "$PHOTO" ]; then
   mkdir -p ../assets
-  python3 -c '
+  "$PYTHON" -c '
 from PIL import Image
 img = Image.new("RGB", (1080, 720), (15, 23, 42))
 img.save("../assets/foto_familia.jpg", "JPEG", quality=90)
@@ -70,17 +72,35 @@ if [ ! -f "$KS" ]; then
 fi
 
 rm -rf build && mkdir -p build/gen build/classes build/dex build/res-gen
-python3 -I tools/make_assets.py "$PHOTO" build/res-gen
+# En Windows el SDK solo trae d8.bat/apksigner.bat; en macOS/Linux, el script sin extensión.
+D8="$BT/d8"; [ -x "$D8" ] || D8="$BT/d8.bat"
+APKSIGNER="$BT/apksigner"; [ -x "$APKSIGNER" ] || APKSIGNER="$BT/apksigner.bat"
+# Pillow puede estar en el site de usuario (pip --user de Windows), que -I
+# oculta; en ese caso se ejecuta sin modo aislado tras comprobar el import.
+PY_FLAGS=(-I)
+if ! "$PYTHON" -I -c 'import PIL' >/dev/null 2>&1; then
+  if "$PYTHON" -c 'import PIL' >/dev/null 2>&1; then
+    PY_FLAGS=()
+  else
+    echo "ERROR: falta Pillow en $PYTHON (python3 -m pip install pillow)." >&2
+    exit 1
+  fi
+fi
+if [ ${#PY_FLAGS[@]} -gt 0 ]; then
+  "$PYTHON" "${PY_FLAGS[@]}" tools/make_assets.py "$PHOTO" build/res-gen
+else
+  "$PYTHON" tools/make_assets.py "$PHOTO" build/res-gen
+fi
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" compile --dir build/res-gen -o build/res-gen.zip
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java build/gen \
   --min-sdk-version 28 --target-sdk-version 36 -o build/unsigned.apk build/res.zip build/res-gen.zip
-javac -Xlint:all -Xlint:-options -Xlint:-deprecation --release 11 -classpath "$JAR" \
+javac -encoding UTF-8 -Xlint:all -Xlint:-options -Xlint:-deprecation --release 11 -classpath "$JAR" \
   -d build/classes $(find src build/gen -name '*.java')
-"$BT/d8" --release --min-api 28 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+"$D8" --release --min-api 28 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 cp build/unsigned.apk build/with-dex.apk
-(cd build/dex && zip -q -j ../with-dex.apk classes.dex)
+if command -v zip >/dev/null 2>&1; then (cd build/dex && zip -q -j ../with-dex.apk classes.dex); else (cd build/dex && jar uf ../with-dex.apk classes.dex); fi
 "$BT/zipalign" -p -f 4 build/with-dex.apk build/aligned.apk
-"$BT/apksigner" sign --ks "$KS" --ks-key-alias lazarilloos --ks-pass env:LAZARILLO_KS_PASS \
+"$APKSIGNER" sign --ks "$KS" --ks-key-alias lazarilloos --ks-pass env:LAZARILLO_KS_PASS \
   --key-pass env:LAZARILLO_KS_PASS --out lazarilloos.apk build/aligned.apk
-"$BT/apksigner" verify lazarilloos.apk && echo "BUILT $(pwd)/lazarilloos.apk ($(du -h lazarilloos.apk | cut -f1))"
+"$APKSIGNER" verify lazarilloos.apk && echo "BUILT $(pwd)/lazarilloos.apk ($(du -h lazarilloos.apk | cut -f1))"

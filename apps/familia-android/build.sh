@@ -53,15 +53,18 @@ if [ ! -f "$KS" ]; then
 fi
 
 rm -rf build && mkdir -p build/gen build/classes build/dex
+# En Windows el SDK solo trae d8.bat/apksigner.bat; en macOS/Linux, el script sin extensión.
+D8="$BT/d8"; [ -x "$D8" ] || D8="$BT/d8.bat"
+APKSIGNER="$BT/apksigner"; [ -x "$APKSIGNER" ] || APKSIGNER="$BT/apksigner.bat"
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java build/gen \
   --min-sdk-version 26 --target-sdk-version 36 -o build/unsigned.apk build/res.zip
 javac -encoding UTF-8 -Xlint:all -Xlint:-options -Xlint:-deprecation --release 11 -classpath "$JAR" \
   -d build/classes $(find src build/gen -name '*.java')
-"$BT/d8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+"$D8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 cp build/unsigned.apk build/with-dex.apk
-(cd build/dex && zip -q -j ../with-dex.apk classes.dex)
+if command -v zip >/dev/null 2>&1; then (cd build/dex && zip -q -j ../with-dex.apk classes.dex); else (cd build/dex && jar uf ../with-dex.apk classes.dex); fi
 "$BT/zipalign" -p -f 4 build/with-dex.apk build/aligned.apk
-"$BT/apksigner" sign --ks "$KS" --ks-key-alias familia --ks-pass env:FAMILIA_KS_PASS \
+"$APKSIGNER" sign --ks "$KS" --ks-key-alias familia --ks-pass env:FAMILIA_KS_PASS \
   --key-pass env:FAMILIA_KS_PASS --out "$OUT" build/aligned.apk
-"$BT/apksigner" verify "$OUT" && echo "BUILT $(pwd)/$OUT ($(du -h "$OUT" | cut -f1))"
+"$APKSIGNER" verify "$OUT" && echo "BUILT $(pwd)/$OUT ($(du -h "$OUT" | cut -f1))"

@@ -18,6 +18,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK="$ROOT/lazarilloos.apk"
 PKG="org.lazarillo.os"
 ADMIN="$PKG/.LazarilloDeviceAdminReceiver"
+PYTHON="${PYTHON3:-python3}"
 
 echo "==> 1. Comprobando conexión USB con el móvil..."
 adb wait-for-device
@@ -37,7 +38,7 @@ adb install -r "$APK"
 # Sin apksigner o sin coincidencia de hash, la app NO se instala: ningún APK
 # entra en el móvil del mayor sin verificar su firma.
 # Uso: install_verified_apk <paquete> <sha256_cert> <ruta_apk> <nombre>
-APKSIGNER="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$(brew --prefix 2>/dev/null || echo /opt/homebrew)/share/android-commandlinetools}}"/build-tools/*/apksigner 2>/dev/null | tail -1)"
+APKSIGNER="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$(brew --prefix 2>/dev/null || echo /opt/homebrew)/share/android-commandlinetools}}"/build-tools/*/apksigner "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$(brew --prefix 2>/dev/null || echo /opt/homebrew)/share/android-commandlinetools}}"/build-tools/*/apksigner.bat 2>/dev/null | tail -1)"
 install_verified_apk() {
   local pkg="$1" sha="$2" apk="$3" label="$4"
   if adb shell pm path "$pkg" >/dev/null 2>&1; then
@@ -136,7 +137,7 @@ adb shell settings put global animator_duration_scale 0.5
 adb shell settings put global airplane_mode_radios "bluetooth,uwb,wimax"
 adb shell settings put secure volume_hush_gesture 0
 
-EPOCH_MS="$(python3 -c 'import time; print(int(time.time() * 1000))')"
+EPOCH_MS="$("$PYTHON" -c 'import time; print(int(time.time() * 1000))')"
 adb shell am broadcast -a org.lazarillo.os.SYNC_TIME -n "$ADMIN" --el epoch_ms "$EPOCH_MS" >/dev/null 2>&1 || true
 
 echo "==> 8. Silenciando avisos molestos de fábrica (Consejos Moto, YouTube, Fotos)..."
