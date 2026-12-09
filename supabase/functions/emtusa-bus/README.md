@@ -5,6 +5,16 @@ credenciales. Mejora F (9 dic 2026). 0 EUR: API municipal gratuita + free tier
 de Supabase Functions (500.000 invocaciones/mes; el kiosk consulta cada 60 s
 solo con la pantalla visible y la función cachea 30 s por parada).
 
+> **Estado: EXPERIMENTAL, no MVP (9 dic 2026).** El transporte público no se
+> considera una necesidad central del mayor en este momento. Esta función se
+> conserva como adaptador de prueba y **no se presenta como parte del MVP**.
+> La expansión nacional NAP/GTFS/GTFS-RT/SIRI queda **fuera de esta rama**; el
+> prototipo, si se retoma, vive en la rama local `experimental/transporte-nacional`
+> y no debe mezclarse con el núcleo. En esta rama no se añade el modo
+> `EMTUSA_API_URL`/`EMTUSA_API_KEY`: solo existen el modo oficial
+> (`EMTUSA_USER`/`EMTUSA_PASS`) y el SIMULADO ya descritos abajo. Retomarlo
+> exige validación de producto, licencias, claves y pruebas reales.
+
 ## Qué hace
 
 - `POST {action:"arrivals", elder_id}` → próximos buses de las paradas que la

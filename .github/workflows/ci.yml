@@ -47,6 +47,16 @@ jobs:
       - name: Guarda de marca (sin el nombre anterior fuera de LICENSE.apps)
         run: python scripts/check_branding.py .
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Guarda del 112 (solo ACTION_DIAL manual)
+        run: python scripts/check_112_guard.py .
+
+      - name: Edge Function push-dispatch (fetch simulado)
+        run: node --experimental-strip-types supabase/functions/push-dispatch/test.mjs
+
   indoor-uwb:
     needs: secret-scan
     runs-on: ubuntu-latest

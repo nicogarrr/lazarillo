@@ -1,7 +1,20 @@
-# Edge Functions de seguridad — family-join y device-claim
+# Edge Functions — seguridad, notificaciones y transporte experimental
 
-Dos funciones Deno que envuelven las RPC de unión y de vinculación del móvil
-con un **rate limit que también cuenta los fallos**. Migración asociada:
+Funciones Deno del proyecto:
+
+| Función | Estado | Qué hace |
+|---|---|---|
+| `family-join` | Núcleo | Unirse a una familia con rate limit que cuenta fallos |
+| `device-claim` | Núcleo | Vincular el móvil del mayor con rate limit |
+| `push-dispatch` | Preparada, sin credenciales reales | FCM HTTP v1, APNs token-based y webhook con dry-run e idempotencia |
+| `emtusa-bus` | **Experimental, no MVP** | Bus de Gijón; adaptador de prueba, no se presenta como necesidad central |
+
+La expansión nacional de transporte (NAP/GTFS/GTFS-RT/SIRI) **no está en esta
+rama**: si se retoma, vive en la rama local `experimental/transporte-nacional`
+y requiere validación de producto, licencias y claves reales.
+
+`family-join` y `device-claim` envuelven las RPC de unión y de vinculación del
+móvil con un **rate limit que también cuenta los fallos**. Migración asociada:
 `015_security_ack_gdpr.sql`. 0 EUR: free tier de Supabase Functions.
 
 ## Por qué no basta el rate limit SQL
@@ -82,6 +95,8 @@ en el ensayo local (Postgres sin service_role) se omite.
 ```bash
 supabase functions deploy family-join --project-ref <ref>
 supabase functions deploy device-claim --project-ref <ref>
+# opcional: notificaciones (requiere configurar los secrets de push-dispatch)
+supabase functions deploy push-dispatch --project-ref <ref>
 ```
 
 Mantén `verify_jwt` activado (por defecto). La función vuelve a validar el JWT
@@ -96,6 +111,13 @@ contra `auth/v1/user`, así que la clave anon sola responde `401`.
 
 ```bash
 deno test --allow-env family-join/test.ts device-claim/test.ts
+```
+
+- Node: `push-dispatch/test.mjs` (14 ensayos, fetch simulado, claves FCM/APNs
+  generadas en memoria). Ejecutar con:
+
+```bash
+node supabase/functions/push-dispatch/test.mjs
 ```
 
   o con Docker:

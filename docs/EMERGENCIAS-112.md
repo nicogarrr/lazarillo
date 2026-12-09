@@ -57,11 +57,21 @@ normal es abrir el marcador con `ACTION_DIAL` y que la persona pulse llamar.
 
 Corregido en este cambio (2026-12-09): el botón `LLAMAR AL 112` de
 `SosActivity` usa `TelecomHelper.dialOnly(..., "112")`
-(`apps/lazarilloos/src/org/lazarillo/os/SosActivity.java:203`). Ese helper abre el
+(`apps/lazarilloos/src/org/lazarillo/os/SosActivity.java`). Ese helper abre el
 marcador con `ACTION_DIAL` y no intenta iniciar la llamada
-(`apps/lazarilloos/src/org/lazarillo/os/TelecomHelper.java:23`). El test
-`TelecomHelperTest.dialOnlyFor112UsesActionDialAndNeverActionCall` está
-escrito (`apps/lazarilloos/tests/src/org/lazarillo/os/TelecomHelperTest.java:22`),
+(`apps/lazarilloos/src/org/lazarillo/os/TelecomHelper.java`).
+
+Además hay una **guarda dura** en `TelecomHelper.placeDirectCall`: si el número
+es de emergencia (112, 061, 062, 080, 085, 091 o 092), no usa
+`TelecomManager.placeCall` ni `ACTION_CALL`; degrada a `dialOnly` y abre el
+marcador. Un futuro camino que llame por error a `placeDirectCall("112")` no
+puede iniciar la llamada. Esa guarda la comprueba
+`scripts/check_112_guard.py` (estático, ejecutado en local: **verde**), que
+falla si el 112 aparece junto a `ACTION_CALL`/`placeCall` o si
+`SosActivity`/`TelecomHelper` pierden el camino `ACTION_DIAL`.
+
+El test `TelecomHelperTest.placeDirectCallFor112DegradesToDialAndNeverActionCall`
+está escrito (`apps/lazarilloos/tests/src/org/lazarillo/os/TelecomHelperTest.java`),
 pero **NO SE HA EJECUTADO** aquí: no hay SDK de Android ni emulador en este
 entorno. Queda probarlo en un móvil real; el 112 sigue siendo manual y
 simulado.

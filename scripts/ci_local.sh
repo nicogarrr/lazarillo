@@ -49,6 +49,12 @@ python3 Indoor-UWB/security/secretos.py .
 step "Guarda de marca"
 python3 scripts/check_branding.py .
 
+step "Guarda del 112 (solo ACTION_DIAL manual)"
+python3 scripts/check_112_guard.py .
+
+step "Edge Functions con Node (fetch simulado)"
+node --experimental-strip-types supabase/functions/push-dispatch/test.mjs
+
 step "Banco rapido (scripts/test_lazarillo.sh quick)"
 bash scripts/test_lazarillo.sh quick
 
