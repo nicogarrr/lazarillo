@@ -78,6 +78,8 @@ class DW3000Emu {
   bool frame_pending = false;
   uint64_t frame_arrival = 0;
   int frame_stage = 0, frame_dest = 0;
+  int frame_sender = 0;       // byte 0x12:0x01 (getSenderID): RT report -> anchor ID
+  bool wrong_report_sender_next = false; // test hook: next report claims another anchor
   // observabilidad para tests
   int polls_sent = 0, finals_sent = 0, timeouts_forced = 0;
 
@@ -98,6 +100,7 @@ class DW3000Emu {
       polls_sent++;
       t_poll_tx = tag_clock; last_tx = tag_clock;
       frame_pending = false;
+      frame_sender = 0; // RESP/FINAL carry sender 0 in the DS-TWR stage byte layout
       std::uniform_real_distribution<double> u(0.0, 1.0);
       will_respond = u(rng) >= a.drop_prob;
       if (!will_respond) { timeouts_forced++; return true; }
@@ -141,6 +144,14 @@ class DW3000Emu {
       frame_arrival = t_report_rx;
       frame_stage = 4;            // REPORT
       frame_dest = 0;             // la libreria publica REPORT con destino 0
+      // ds_sendRTInfo escribe el ID del ancla (su variable destination) en el
+      // byte que el tag lee como getSenderID(); el report de OTRA ancla debe
+      // ser rechazado por el firmware (bug cross-tag).
+      frame_sender = current_anchor + 1;
+      if (wrong_report_sender_next) {
+        frame_sender = (current_anchor + 2 <= (int)anchors.size()) ? current_anchor + 2 : 1;
+        wrong_report_sender_next = false;
+      }
     }
     return true;
   }
@@ -159,6 +170,7 @@ class DW3000Emu {
   bool ds_isErrorFrame() { return false; }
   int ds_getStage() { return frame_stage; }
   int getDestinationID() { return frame_dest; }
+  int getSenderID() { return frame_sender; }
   int getRawClockOffset() {
     if (current_anchor < 0) return 0;
     return (int)llround(anchors[current_anchor].drift_ppm);

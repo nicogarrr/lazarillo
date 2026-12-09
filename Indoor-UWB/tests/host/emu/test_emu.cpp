@@ -6,7 +6,8 @@
 //   case 1: receivedFrameSucc + clearSystemStatus + esperar stage 2 / dest
 //   case 2: rx = readRXTimestamp(); ds_sendFrame(3);
 //           t_roundA = rx - tx; tx = readTXTimestamp(); t_replyA = tx - rx;
-//   case 3: receivedFrameSucc, esperar stage 4; clock_offset=getRawClockOffset()
+//   case 3: receivedFrameSucc, esperar stage 4 DEL ANCLA ESPERADA
+//           (getSenderID()==anchor_id, bug cross-tag); clock_offset=getRawClockOffset()
 //   case 4: ds_processRTInfo(t_roundA, t_replyA, read(0x12,0x04),
 //           read(0x12,0x08), clock_offset); convertToCM(...)/100
 // Es una TRADUCCION linea a linea del switch de TaskUWB (no verbatim: el
@@ -56,7 +57,7 @@ static double range_one_anchor(emu::DW3000Emu& radio, int anchor_id) {
   while (true) {
     if (radio.receivedFrameSucc()) {
       radio.clearSystemStatus();
-      if (radio.ds_getStage() == 4) break;
+      if (radio.ds_getStage() == 4 && radio.getSenderID() == anchor_id) break;
     }
     radio.advance_ms(0.5); waited++;
     if (waited * 0.5 >= RESPONSE_TIMEOUT_MS) return -1.0;
@@ -208,6 +209,25 @@ int main() {
     CHECK(rx_ < 0.10 && ry_ < 0.10, "RMSE xy excede prediccion del simulador x1.6");
     CHECK(rz_ > 0.05 && rz_ < 0.45, "RMSE z fuera de lo predicho (filtros calientes)");
     printf("%s: OK (fixes %d/150, RMSE x=%.3f y=%.3f z=%.3f m)\n", test, fixes, rx_, ry_, rz_);
+  }
+  {
+    test = "E7 report de ancla equivocada se rechaza";
+    emu::DW3000Emu radio(31);
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+      emu::AnchorSim a; a.x = anchorsPos[i][0]; a.y = anchorsPos[i][1]; a.z = anchorsPos[i][2];
+      a.sigma_m = 0.0; radio.anchors.push_back(a);
+    }
+    radio.setTagPos(3.9, 2.0, 1.2);
+    double d_control = range_one_anchor(radio, 1);
+    double truth = emu::DW3000Emu::dist3(radio.anchors[0], 3.9, 2.0, 1.2);
+    CHECK(d_control > 0 && fabs(d_control - truth) < 0.01, "control con sender correcto no mide");
+    radio.wrong_report_sender_next = true; // el report stage-4 dira ser de otra ancla
+    double d_wrong = range_one_anchor(radio, 1);
+    CHECK(d_wrong < 0, "report de otra ancla ACEPTADO como propio (bug cross-tag)");
+    double d_recover = range_one_anchor(radio, 1); // el report ajeno no debe envenenar el estado
+    CHECK(d_recover > 0 && fabs(d_recover - truth) < 0.01, "no se recupera tras rechazar el report ajeno");
+    printf("%s: OK (control %.3f m, report ajeno -> timeout, siguiente %.3f m)\n",
+           test, d_control, d_recover);
   }
   if (failures == 0) printf("EMU TESTS: TODOS OK\n");
   else printf("EMU TESTS: %d FALLOS\n", failures);
