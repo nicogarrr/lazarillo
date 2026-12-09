@@ -351,6 +351,11 @@ sección "Conectar la nube" que los scripts citan ahora existe de verdad
 en README.md, y `.env` entra en .gitignore (la contraseña del usuario
 device se escribe ahí en claro; auditoría 9 dic, R4).
 
+El flujo real de instalación y las alternativas sin ordenador están en
+[docs/INSTALACION-SIN-ORDENADOR.md](docs/INSTALACION-SIN-ORDENADOR.md); el
+payload de QR y el DPC que falta, en
+[docs/QR-PROVISIONING.md](docs/QR-PROVISIONING.md).
+
 ## El motor de alertas avanza siempre y sobrevive al reinicio (C3, 9 dic 2026)
 
 Dos huecos de la revisión, cerrados:

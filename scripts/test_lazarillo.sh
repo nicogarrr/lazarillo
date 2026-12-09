@@ -29,6 +29,7 @@ case "${1:-quick}" in
     python3 Indoor-UWB/tests/sim/test_wind_tunnel.py
     python3 Indoor-UWB/tests/sim/test_wind_tunnel_bench.py
     python3 -m unittest discover -s Indoor-UWB/installer -p 'test_*.py'
+    python3 apps/lazarilloos/tools/test_qr_provisioning.py
     LAZARILLO_SOLVER="$PWD/Indoor-UWB/modules/csi/fusion/range-constraint/target/debug/lazarillo_refine" python3 -m unittest discover -s Indoor-UWB/modules/fusion -p 'test_*.py'
     ;;
   full)
