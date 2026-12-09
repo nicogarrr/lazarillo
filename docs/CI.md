@@ -52,11 +52,12 @@ puede demostrar que la CI remota pase. No se debe afirmar "CI verde".
 
 `scripts/ci_local.sh` ejecuta, en este orden:
 
-1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`) y guarda de marca (`scripts/check_branding.py`).
-2. `bash scripts/test_lazarillo.sh quick`.
-3. Tests host de Android (si hay SDK) con JUnit + Robolectric.
-4. Migraciones y tests RLS de Supabase (PostgreSQL local o Docker).
-5. iOS: `xcodegen generate` + `xcodebuild test` en simulador (solo macOS).
+1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`), guarda de marca (`scripts/check_branding.py`) y guarda del 112 (`scripts/check_112_guard.py`).
+2. Edge Function `push-dispatch` con Node y fetch simulado (`node --experimental-strip-types supabase/functions/push-dispatch/test.mjs`).
+3. `bash scripts/test_lazarillo.sh quick`.
+4. Tests host de Android (si hay SDK) con JUnit + Robolectric.
+5. Migraciones y tests RLS de Supabase (PostgreSQL local o Docker).
+6. iOS: `xcodegen generate` + `xcodebuild test` en simulador (solo macOS).
 
 Uso:
 
@@ -167,6 +168,12 @@ este cambio.
   table seed_009`). Ese árbol tenía cambios sin commit ajenos a este ámbito
   (migración 015 y tests modificados), así que el fallo **no se atribuye al
   HEAD** ni se declara verde: hay que repetirlo sobre un árbol limpio.
+  **Actualización 2026-12-09 (rama `audit/prod-integrations`):** repetido con
+  Docker `postgres:16` sobre este árbol limpio: `ALL LOCAL SUPABASE TESTS
+  PASSED` (migraciones 001-016 + RLS). El script
+  `scripts/supabase_remote_check.sh` también se probó en ese Postgres con stubs
+  de Supabase: 16 migraciones aplicadas y `--check` verde. Sigue sin probarse
+  contra un Supabase real; ver [SUPABASE-REAL.md](SUPABASE-REAL.md).
 - **Escáner de secretos:** la comprobación de esta sesión devolvió 1 hallazgo
   heurístico en `apps/lazarilloos/src/org/lazarillo/os/alerts/AlertWebhook.java:97`
   (asignación desde `LazarilloStore`, probable falso positivo). Ese archivo es

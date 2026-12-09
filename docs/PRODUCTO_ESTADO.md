@@ -39,8 +39,9 @@ build hecha aquí).
 ## Mapa de evidencia LazarilloOS (2026-12)
 
 `apps/` contiene el móvil del mayor (Android), la app Familia Android y la app
-Familia iOS. `supabase/` contiene migraciones, tests SQL y la Edge Function
-EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
+Familia iOS. `supabase/` contiene migraciones, tests SQL y las Edge Functions
+(family-join, device-claim, push-dispatch y el adaptador experimental EMTUSA).
+Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 
 | Módulo | Evidencia | Qué está conectado | No probado / pendiente |
 |---|---|---|---|
@@ -48,7 +49,8 @@ EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 | App Familia (Android) | 46 `@Test` presentes (conteo estático; ejecución no re-verificada aquí) | 5 pestañas (Estado, Contactos, Medicinas, Su móvil, Avisos) + bus + fotos + Keystore | contraseña precargada en `FamilyLinkDialog`; notifica avisos solo con la app viva; sin push/FCM; sin dispositivo real |
 | App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de mayores | compilación y UI sin verificar; contraseña precargada en `CloudSettingsView`; `pendingElderFields` no se persiste; no notifica avisos |
 | Supabase (multi-familia) | MEDIDO migraciones 001-016 + RLS en Postgres local (12 ficheros SQL de test, Docker en verde) | Auth email/contraseña, RLS por familia, device por mayor (011), invitaciones (012), fotos (013), bus (014), log de alertas (006) | sin despliegue real; huecos P0/P1 de RLS, device, invitaciones, Storage y GDPR (abajo) |
-| Edge Function `emtusa-bus` | DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no desplegada ni probada contra EMTUSA real; sin secrets responde llegadas simuladas marcadas `simulado:true` |
+| Edge Function `push-dispatch` | 14 tests Node con fetch simulado (FCM access token/service account, APNs .p8, webhook, dry-run, idempotencia, timeout) | contrato POST + adaptadores por variables de entorno; no guarda claves ni tokens | no desplegada ni probada contra FCM/APNs reales; las apps de familia aún no registran tokens de push |
+| Edge Function `emtusa-bus` | **EXPERIMENTAL, no MVP**; DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no es necesidad central del MVP; no desplegada ni probada contra EMTUSA real; expansión nacional fuera de esta rama |
 | CI | 4 workflows (`ci`, `supabase-tests`, `android-tests`, `ios-build`) | definidos en `.github/workflows/` | Actions con `startup_failure`/BuildFailed desde el 8-dic; no hay checks verdes ni ejecución actual |
 | Avisos | MEDIDO motor local y filas en `elder_alert_messages` (006) | motor local + cola que sube a Supabase; la familia lee | todo texto lleva `[Lazarillo SIMULADO]`; no hay acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas |
 
@@ -96,7 +98,7 @@ release completo ni garantía médica.
 | PIN offline | **CORREGIDO**: el provisionado acepta solo PIN; el panel técnico queda bloqueado sin PIN. Test host añadido; sin móvil real |
 | Rol SMS | **CORREGIDO**: `SmsRoleStatus` comprueba el rol y el provisionado lo solicita; sigue sin probarse en un móvil real |
 | SOS pendiente | **CORREGIDO**: `SosScheduler` + `SosAlarmReceiver` mantienen el aviso al salir de la pantalla; test host; sin móvil real |
-| Avisos a personas | Sigue **SIMULADO** el canal real (sin FCM/APNs); el motor, el acuse y la resolución ya existen y están medidos en tests |
+| Avisos a personas | Sigue **SIMULADO** el canal real. `push-dispatch` está preparada y probada con fetch simulado, pero faltan credenciales FCM/APNs y el registro de tokens en las apps; el motor, el acuse y la resolución ya existen y están medidos en tests |
 | `invite_code` y seed | **CORREGIDO**: 015 rota el seed a 32 hex/90 días y oculta el código a viewer/device |
 | `family_members` expone `apns_voip_token`/`apns_push_token` a cualquier miembro de la familia | leído en 001/004: el SELECT de miembros no oculta columnas |
 | Identidad device | **CORREGIDO**: 015 añade device único, FK/unique, limpieza de membresías device y rechazo de roles no device; test 015 |
@@ -128,7 +130,7 @@ release completo ni garantía médica.
 | Caídas: solo CANDIDATO sintético; umbrales por defecto sin calibrar con caídas reales | SIMULADO |
 | BLE/pulsera no instanciada; teleasistencia solo etiqueta y número local | DISEÑO / SIMULADO |
 | Geocerca con la última posición (~10 min), no en tiempo real; falta el flag `alarma` por zona | leído en `FenceCore`/servicio |
-| BUS EMTUSA sin secrets reales: la función responde SIMULADO; no desplegada | DISEÑO / SIMULADO |
+| BUS EMTUSA: adaptador experimental, no MVP; sin secrets reales responde SIMULADO y no está desplegado | EXPERIMENTAL / SIMULADO |
 | Sync | **CORREGIDO**: eliminado el sync de 10 s; queda la nube cada 3 min. Doze/consumo no medidos en móvil real |
 | UI #118 bloqueada, HA real sin comisionar y tuning de IMU/CIR/Kalman/GTSAM solo con verdad medida | DISEÑO / NO PROBADO |
 | Análisis de mercado en [MERCADO.md](MERCADO.md); hoja de ruta en [ROADMAP.md](ROADMAP.md); no se duplican aquí | MERCADO.md disponible; ROADMAP.md pendiente de aterrizar |

@@ -13,7 +13,24 @@ import android.util.Log;
 public final class TelecomHelper {
     private static final String TAG = "LazarilloTelecom";
 
+    /**
+     * Numeros de emergencia que NUNCA se marcan automaticamente desde esta app.
+     * La guarda vive aqui para que ningun camino pueda usar placeDirectCall con
+     * ellos: se abre el marcador (ACTION_DIAL) y la persona decide.
+     */
+    private static final java.util.Set<String> EMERGENCIAS =
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "112", "061", "062", "080", "085", "091", "092"));
+
     private TelecomHelper() {}
+
+    static boolean esNumeroEmergencia(String clean) {
+        if (clean == null) return false;
+        String n = clean.replaceAll("[^0-9+]", "");
+        if (n.startsWith("+34")) n = n.substring(3);
+        else if (n.startsWith("34") && n.length() > 9) n = n.substring(2);
+        return EMERGENCIAS.contains(n);
+    }
 
     /**
      * Abre el marcador del sistema con el número escrito, sin intentar iniciar
@@ -35,6 +52,14 @@ public final class TelecomHelper {
         if (rawPhone == null || rawPhone.trim().isEmpty()) return;
         String clean = rawPhone.replaceAll("[^0-9+]", "");
         if (clean.isEmpty()) return;
+        // Guarda dura: una app normal no puede llamar sola a emergencias. Si
+        // algun camino futuro intenta placeDirectCall("112"), se degrada a
+        // ACTION_DIAL; nunca se llama automaticamente.
+        if (esNumeroEmergencia(clean)) {
+            Log.w(TAG, "placeDirectCall rechazo un numero de emergencia; se abre el marcador");
+            dialOnly(c, clean);
+            return;
+        }
         NoticeCenter.clearMissedCallsForNumber(c, clean);
         Uri uri = Uri.fromParts("tel", clean, null);
         try {
