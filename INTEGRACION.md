@@ -10,7 +10,7 @@ No borra ni mueve nada de lo existente: solo añade `apps/`, `supabase/` y
   más `scripts/` de aprovisionamiento y `.env.example` (plantilla sin secretos).
 - `apps/familia-android/` — app Android de la familia (con tests).
 - `apps/familia-ios/` — app iPhone de la familia.
-- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-007
+- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-010
   y su banco de pruebas con Postgres local.
 - `docs/ARQUITECTURA-LAZARILLOOS.md` — cómo encaja con Indoor-UWB.
 - `docs/PERFILES-SIMPLIFICACION.md` — perfiles Esencial/Medio/Avanzado (v2.5).
@@ -59,13 +59,13 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
 - `dpm set-device-owner` exige **0 cuentas** en el móvil [leído:
   github.com/googlesamples/android-testdpc/issues/48 y documentación de
   Android Enterprise]. La cuenta se añade **después** de aprovisionar, lo que
-  Android permite si el DPC no aplica `DISALLOW_MODIFY_ACCOUNTS` (AbueloOS no
+  Android permite si el DPC no aplica `DISALLOW_MODIFY_ACCOUNTS` (LazarilloOS no
   la aplica, y hay test que lo garantiza) [leído:
   android.googlesource.com b6c0ce4 y docs de UserManager].
 - Flujo acotado e implementado: ventana de mantenimiento (4 s sobre la hora)
   + `scripts/add_google_account.sh` (comprueba Device Owner y la restricción
   y abre Ajustes > Añadir cuenta) + instalar las apps desde Play Store dentro
-  de la ventana + permitir sus paquetes en `extra_apps` desde AbueloOS
+  de la ventana + permitir sus paquetes en `extra_apps` desde LazarilloOS
   Familia. Override opcional por perfil: `"google_account": true` documenta en
   elders.profile_overrides que la familia activó este flujo.
 - Play Store sigue FUERA del kiosk siempre (ver sección anterior) y
@@ -87,7 +87,7 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
 ## Lo que más "se desconfigura" a los mayores (hilo del autor, 9 dic 2026)
 
 - **Volumen de llamadas**: ya estaba [leído]: `Ui.blockVolumeKeys` se traga
-  los botones laterales en las pantallas de AbueloOS y
+  los botones laterales en las pantallas de LazarilloOS y
   `AbueloCoreService.enforceSafeState` sube todos los canales (incluido voz de
   llamada) al máximo si bajan. Ahora con test (`VolumeKeyBlockTest`).
 - **Modo avión**: ya estaba bloqueado (`DISALLOW_AIRPLANE_MODE`). Ahora con
@@ -242,8 +242,8 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
   con la anon; si el elder no es visible y hay
   ABUELOOS_DEVICE_CLAIM_CODE, canjea el código. Los mensajes ya no
   mencionan la 003: el camino soportado es el código de vinculación.
-- Mientras la app de familia no muestre el código (parche siguiente), el
-  admin lo obtiene con su sesión: `select abuelo_device_invite('<elder>');`
+- El código se ve en la app de familia (C4b, 9 dic): el admin lo genera y
+  lo muestra para su abuelo sin tocar SQL a mano.
 - [sin verificar] contra un Supabase real: el signup del usuario device y
   el canje van ensayados en Postgres local + revisión de la API de GoTrue,
   no contra un proyecto vivo.
@@ -338,6 +338,32 @@ granularidad de 30 s aceptable; hasta 30 s de pérdida de eventos de banda
 Android sin medir; el contador de fallos del tick solo se lee vía
 adb/prefs hasta A1.
 
+## Sin perfiles de demo y con el nombre del mayor (A2, 9 dic 2026)
+
+- Fuera los 4 perfiles de demo (Carmen/Paco/Manolo/Pilar) de la pantalla
+  técnica: elegir uno SOBRESCRIBÍA el elder_id real provisionado por USB.
+- El provisionado USB lleva ahora también el NOMBRE (`elder_name`, 2-60
+  chars; sin él el config se rechaza con mensaje claro) y
+  `CloudConfigReceiver` lo guarda con `setElderProfile` (id + nombre y
+  re-aplica la identidad al motor): la app ya no dice "Abuelo" hasta la
+  primera sincronización, y los textos de alerta llevan el nombre real
+  ("Carmen"), nunca "persona sin identificar".
+
+## Id de arranque y cola robusta (C3d, 9 dic 2026)
+
+- El motor persiste `Settings.Global.BOOT_COUNT`: un cambio de boot o un
+  retroceso del monótono se toma por reinicio y el motor continúa desde lo
+  persistido (lado seguro: retrasa, nunca adelanta). Un llamador sin
+  BOOT_COUNT pasa -1 y NO se interpreta como reinicio (con test).
+- `tick(t)` y `procesar(ev, t)` quedan `@Deprecated` solo-tests (mono=t);
+  el móvil llama a las variantes completas con mono y boot.
+- Cola: un mensaje persistido con un escape roto (%ZZ) decodifica a texto
+  null; con él el POST de subida fallaba (columna not null) y bloqueaba la
+  cola entera hasta el reinicio. Ahora ese mensaje se descarta con Log.w y
+  la cola sigue.
+
+Tests: 133/133 [medido].
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -358,16 +384,24 @@ adb/prefs hasta A1.
   OK tras la v2 del escudo (avisos puntuales con ventana, nombre del
   provisionamiento; +2 tests) [medido, 9 dic 2026]; 98 tests OK tras la v3
   (recuento de silenciados en el siguiente aviso, identidad re-aplicada al
-  provisionar; +1 test) [medido, 9 dic 2026].
+  provisionar; +1 test) [medido, 9 dic 2026]; 101 tests OK tras C3 (+3 de
+  `AlertPersistenceTest`); 128 tests OK tras C3b, C3c y A4-integridad; 133
+  tests OK tras C3d (boot persistido, sobrecargas solo-tests, cola robusta;
+  +5) [todo medido, 9 dic 2026].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
   `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de
   avisos (4 nuevos de `AlertsCore`) [medido, 9 dic 2026].
 - `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
-  sobre Postgres local [medido, 8 dic 2026]. La 008 y su test van con el
-  mismo arnés; en este entorno no hay servidor Postgres local, así que la
-  ejecución de 008 queda [sin verificar] aquí (sí revisada contra el seed
-  de test_004 y la sintaxis de 004-007).
+  sobre Postgres local [medido, 8 dic 2026]. La 008 va con el mismo arnés;
+  en este entorno no había servidor Postgres local, así que su ejecución
+  queda [sin verificar] aquí (sí revisada contra el seed de test_004 y la
+  sintaxis de 004-007). La 009 (unirse a familia sin distinguir
+  mayúsculas) va con el mismo arnés [sin verificar en este entorno]. La
+  010 (alta del usuario device) trae asserts nuevos en el sim de Postgres,
+  incluido "un viewer no lee el código ni por la tabla" [medido, 9 dic
+  2026]; el signup del device y el canje contra un Supabase real quedan
+  [sin verificar].
 
 ## Pendiente (bloquea producción, no la integración)
 

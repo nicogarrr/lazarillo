@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-side tests for AbueloOS Android app: JUnit + Robolectric (binary resources, native graphics).
+# Host-side tests for LazarilloOS Android app: JUnit + Robolectric (binary resources, native graphics).
 # No emulator, no device. Usage: ./run.sh [fully.qualified.TestClass ...]
 # Without arguments runs every *Test class found in tests/src.
 set -euo pipefail
