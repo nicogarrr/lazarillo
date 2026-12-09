@@ -173,6 +173,10 @@ final class FamilyStore: ObservableObject {
     @Published private(set) var cloud: CloudState
     @Published private(set) var supabaseUrl: String
     @Published private(set) var supabaseKey: String
+    /// Supabase Auth login (enlace multifamilia, migración 004/008): desde la 004 la anon key
+    /// sola no lee ni escribe nada; cada llamada lleva el token de sesión de la cuenta.
+    @Published private(set) var authEmail: String
+    @Published private(set) var authPassword: String
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastElderSync: SyncOutcome?
 
@@ -188,6 +192,8 @@ final class FamilyStore: ObservableObject {
         let key = UserDefaults.standard.string(forKey: "supabase_key") ?? ""
         supabaseUrl = url
         supabaseKey = key
+        authEmail = UserDefaults.standard.string(forKey: "auth_email") ?? ""
+        authPassword = UserDefaults.standard.string(forKey: "auth_password") ?? ""
         cloud = (url.isEmpty || key.isEmpty) ? .notConfigured : .untested
 
         if let snap = Self.loadSnapshot() {
@@ -601,13 +607,26 @@ final class FamilyStore: ObservableObject {
 
     // MARK: Cloud
 
-    func saveCloudCredentials(url: String, key: String) async {
+    /// Guarda dirección, clave pública y login de Supabase Auth (espejo de la app Android).
+    /// Email/password vacíos mantienen el modo legado contra una nube antigua sin RLS.
+    func saveCloudCredentials(url: String, key: String, email: String, password: String) async {
         var trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        if trimmed.hasSuffix("/rest/v1") { trimmed = String(trimmed.dropLast("/rest/v1".count)) }
+        if !trimmed.isEmpty && !trimmed.contains("://") { trimmed = "https://" + trimmed }
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        let loginChanged = trimmed != supabaseUrl || e != authEmail || p != authPassword
         supabaseUrl = trimmed
         supabaseKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        authEmail = e
+        authPassword = p
         UserDefaults.standard.set(supabaseUrl, forKey: "supabase_url")
         UserDefaults.standard.set(supabaseKey, forKey: "supabase_key")
+        UserDefaults.standard.set(authEmail, forKey: "auth_email")
+        UserDefaults.standard.set(authPassword, forKey: "auth_password")
+        // Cambiar el login invalida la sesión guardada: la próxima llamada entra de nuevo.
+        if loginChanged { signOutAuthSession() }
         guard isCloudConfigured else { cloud = .notConfigured; return }
         if case .ok = await testConnection() {
             await uploadLocalWork()
@@ -618,8 +637,13 @@ final class FamilyStore: ObservableObject {
     func disconnectCloud() {
         supabaseUrl = ""
         supabaseKey = ""
+        authEmail = ""
+        authPassword = ""
         UserDefaults.standard.removeObject(forKey: "supabase_url")
         UserDefaults.standard.removeObject(forKey: "supabase_key")
+        UserDefaults.standard.removeObject(forKey: "auth_email")
+        UserDefaults.standard.removeObject(forKey: "auth_password")
+        signOutAuthSession()
         cloud = .notConfigured
     }
 
@@ -823,7 +847,14 @@ final class FamilyStore: ObservableObject {
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = method
         req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
-        req.setValue("Bearer \(supabaseKey)", forHTTPHeaderField: "Authorization")
+        let token = await bearerToken()
+        if !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if authEmail.isEmpty && supabaseKey.hasPrefix("eyJ") {
+            // Legado pre-004 SOLO sin login configurado: con cuenta, un Bearer vacío
+            // (login fallido o red caída) nunca cae a la anon key (auditoría R3).
+            req.setValue("Bearer \(supabaseKey)", forHTTPHeaderField: "Authorization")
+        }
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
         if let body { req.httpBody = try? JSONSerialization.data(withJSONObject: body) }
@@ -832,6 +863,105 @@ final class FamilyStore: ObservableObject {
             return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0, nil)
         } catch {
             return (nil, 0, "no hay conexión con la nube (\(error.localizedDescription)).")
+        }
+    }
+
+    // MARK: Auth (login de la cuenta, migración 004)
+
+    /// Token de sesión de Supabase Auth (espejo de SupabaseAuth en Android): reutiliza el token
+    /// guardado mientras le queden > 60 s, lo refresca al caducar y, si el refresh murió, entra
+    /// de nuevo con email y contraseña. "" = sin login configurado (modo legado).
+    func bearerToken() async -> String {
+        let d = UserDefaults.standard
+        let now = Date().timeIntervalSince1970
+        let access = d.string(forKey: "auth_access") ?? ""
+        if !access.isEmpty && d.double(forKey: "auth_expires") - 60 > now { return access }
+        let refresh = d.string(forKey: "auth_refresh") ?? ""
+        if !refresh.isEmpty, let t = await authToken(grant: "refresh_token", refreshToken: refresh) {
+            return t
+        }
+        guard !authEmail.isEmpty, !authPassword.isEmpty else { return "" }
+        return await authToken(grant: "password", refreshToken: nil) ?? ""
+    }
+
+    private func authToken(grant: String, refreshToken: String?) async -> String? {
+        guard let url = URL(string: "\(supabaseUrl)/auth/v1/token?grant_type=\(grant)") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = [:]
+        if let refreshToken {
+            body["refresh_token"] = refreshToken
+        } else {
+            body["email"] = authEmail
+            body["password"] = authPassword
+        }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let access = o["access_token"] as? String, !access.isEmpty else {
+            // Refresh muerto: se tira la sesión y la próxima llamada hace login completo.
+            if refreshToken != nil { signOutAuthSession() }
+            return nil
+        }
+        let d = UserDefaults.standard
+        d.set(access, forKey: "auth_access")
+        if let r = o["refresh_token"] as? String, !r.isEmpty { d.set(r, forKey: "auth_refresh") }
+        let expiresIn = (o["expires_in"] as? Double) ?? 3600
+        d.set(Date().timeIntervalSince1970 + expiresIn, forKey: "auth_expires")
+        return access
+    }
+
+    private func signOutAuthSession() {
+        let d = UserDefaults.standard
+        d.removeObject(forKey: "auth_access")
+        d.removeObject(forKey: "auth_refresh")
+        d.removeObject(forKey: "auth_expires")
+    }
+
+    // MARK: RPC y signup (enlace familia ⇄ LazarilloOS, migración 008)
+
+    /// POST a /rest/v1/rpc/<fn> con el token de sesión. Lo usa «Familia y LazarilloOS».
+    func rpc(_ fn: String, _ args: [String: Any]) async -> (status: Int, body: Any?, error: String?) {
+        guard let url = URL(string: "\(supabaseUrl)/rest/v1/rpc/\(fn)") else {
+            return (0, nil, "la dirección de la nube no es válida.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        let token = await bearerToken()
+        if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: args)
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let body = try? JSONSerialization.jsonObject(with: data)
+            return (code, body, nil)
+        } catch {
+            return (0, nil, "no hay conexión con la nube (\(error.localizedDescription)).")
+        }
+    }
+
+    /// Alta de cuenta (Supabase Auth signup) desde «Familia y LazarilloOS».
+    func signUp(email: String, password: String) async -> (status: Int, body: [String: Any]?, error: String?) {
+        guard let url = URL(string: "\(supabaseUrl)/auth/v1/signup") else {
+            return (0, nil, "la dirección de la nube no es válida.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return (code, body, nil)
+        } catch {
+            return (0, nil, "no hay conexión con la nube (\(error.localizedDescription)).")
         }
     }
 

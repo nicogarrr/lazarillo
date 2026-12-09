@@ -137,6 +137,24 @@ final class CloudSettingsDialog {
         body.addView(Ui.footer(a, "Borra de esta app los contactos, medicinas, fotos y lugares que hayas "
                 + "añadido en las pruebas."));
 
+        // ---- Familia y LazarilloOS ---------------------------------------------------------
+        body.addView(Ui.sectionHeader(a, "Familia y LazarilloOS"));
+        LinearLayout linkCard = Ui.card(a, 0);
+        LinearLayout linkBox = Ui.vertical(a);
+        linkBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
+        TextView openLink = Ui.primaryButton(a, "Crear familia, unirse con código o dar de alta un abuelo",
+                Ui.ACCENT, null);
+        linkBox.addView(openLink, Ui.matchWrap());
+        linkCard.addView(linkBox);
+        body.addView(linkCard);
+        body.addView(Ui.footer(a, "Aquí se enlaza la familia con el LazarilloOS: crear la familia, "
+                + "sumar a alguien con el código de invitación y dar de alta al abuelo (su id va "
+                + "en el .env del provisionado USB)."));
+        openLink.setOnClickListener(v -> {
+            s.dismiss();
+            FamilyLinkDialog.show(a);
+        });
+
         // ---- Live updates while shown ------------------------------------------------------
         Runnable refreshState = () -> {
             fillStatus(a, statusCard, store, busy[0]);

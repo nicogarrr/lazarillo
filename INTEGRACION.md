@@ -103,6 +103,36 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
   AYUDA/SOS mantiene su propia confirmación de 30 s. [sin verificar] la
   interacción real en móvil; la lógica de perfil tiene test.
 
+## Enlace familia ⇄ LazarilloOS desde la app (9 dic 2026, migración 008)
+
+Petición de Nico: «que las familias puedan estar enlazadas con LazarilloOS,
+ya sea desde Android como desde iPhone». Antes el alta era SQL a mano;
+migración 004 ya tenía `abuelo_create_family()` / `abuelo_join_family()` pero
+ninguna app las llamaba, y la app de iPhone ni siquiera llevaba login (mandaba
+la anon key como Bearer: contra una nube con RLS no veía nada).
+
+Flujo resultante, igual en las dos apps (botón «Familia y LazarilloOS» en los
+ajustes de la nube):
+
+1. **Cuenta**: crear cuenta (signup de Supabase Auth) o entrar con email y
+   contraseña. iPhone gana aquí su `bearerToken()` (login + refresh, espejo
+   del `SupabaseAuth` de Android).
+2. **Familia**: «Crear mi familia» (quedas admin) o «Unirme con un código»
+   (quedas viewer). El código lo ve quien ya está dentro, en cualquiera de
+   las dos plataformas.
+3. **Alta del abuelo** (solo admin): nombre (+ edad) → `abuelo_add_elder`
+   crea la ficha y el SERVIDOR genera el id (nombre normalizado + sufijo
+   aleatorio corto; elders.id es PK global y un id elegido por el cliente
+   chocaría entre familias, delataría ids ajenos y permitiría reservarlos).
+   Ese id va en `ABUELOOS_ELDER_ID` del `.env` al provisionar su LazarilloOS
+   por USB (`provision_phone.sh` + `connect_cloud.sh`). En cuanto el móvil
+   conecta, aparece en la app.
+
+Backend: migración 008 (`abuelo_family_state()` + `abuelo_add_elder()`,
+security definer, solo `authenticated`) y su test SQL. Apps: lógica pura
+compartida como espejo (`FamilyLinkCore.java` con tests de host /
+`FamilyLinkText` en Swift) y las vistas `FamilyLinkDialog` / `FamilyLinkView`.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -118,12 +148,27 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
 - `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026];
   89 tests OK tras los cambios del 9 dic (kiosk dinámico, cuenta Google,
   datos móviles, confirm_tap) [medido, 9 dic 2026].
-- `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026].
+- `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
+  16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
+  `FamilyLinkCore`) [medido, 9 dic 2026].
 - `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
-  sobre Postgres local [medido, 8 dic 2026].
+  sobre Postgres local [medido, 8 dic 2026]. La 008 y su test van con el
+  mismo arnés; en este entorno no hay servidor Postgres local, así que la
+  ejecución de 008 queda [sin verificar] aquí (sí revisada contra el seed
+  de test_004 y la sintaxis de 004-007).
 
 ## Pendiente (bloquea producción, no la integración)
 
 - Canal de aviso real a personas: hoy todo es cola SIMULADA [leído: cola.py].
 - Verificación legal del aviso al 112 (perfil simultáneo, OFF por defecto).
 - `Indoor-UWB/security/secretos.py`: marcado para revisar con Nico (no leído).
+- Deuda conocida del enlace (auditoría 9 dic): sin cuota de familias/elders
+  por cuenta (alta libre de momento) y el invite_code sigue siendo 8 hex sin
+  límite de intentos de unión; pendiente endurecer ambos. La edad del alta
+  sí queda validada (0-120).
+- App de iPhone: los cambios de enlace (auth + `FamilyLinkView`) son espejo
+  de la lógica testada en Android, pero aquí no hay toolchain Swift:
+  compilación y UI [sin verificar]. Pendiente compilar en Xcode y probar el
+  flujo completo en un iPhone real. La contraseña se guarda en UserDefaults
+  en claro (Android: SharedPreferences, igual): pendiente pasarla a Keychain
+  / Keystore (auditoría R4).

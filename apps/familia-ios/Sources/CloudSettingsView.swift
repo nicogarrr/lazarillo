@@ -5,8 +5,11 @@ struct CloudSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var url = ""
     @State private var key = ""
+    @State private var email = ""
+    @State private var password = ""
     @State private var busy = false
     @State private var confirmReset = false
+    @State private var showFamilyLink = false
 
     var body: some View {
         NavigationStack {
@@ -23,10 +26,16 @@ struct CloudSettingsView: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     SecureField("Clave pública (anon)", text: $key)
+                    TextField("Tu email (login Supabase Auth)", text: $email)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                    SecureField("Tu contraseña (login Supabase Auth)", text: $password)
                     Button {
                         busy = true
                         Task {
-                            await store.saveCloudCredentials(url: url, key: key)
+                            await store.saveCloudCredentials(url: url, key: key, email: email, password: password)
                             if case .ok = store.cloud { await store.refresh() }
                             busy = false
                         }
@@ -37,6 +46,16 @@ struct CloudSettingsView: View {
                         }
                     }
                     .disabled(busy || url.isEmpty || key.isEmpty)
+                } footer: {
+                    Text("La dirección y la clave están en Supabase, en Project Settings › API (usa la clave pública, anon o publishable, nunca la secreta). El email y la contraseña son tu usuario de Supabase Auth: desde la migración 004 la clave sola ya no lee ni escribe nada. ¿Sin cuenta? Se crea en «Familia y LazarilloOS».")
+                }
+
+                Section("Familia y LazarilloOS") {
+                    Button("Crear familia, unirse con código o dar de alta un abuelo") {
+                        showFamilyLink = true
+                    }
+                } footer: {
+                    Text("Aquí se enlaza la familia con el LazarilloOS: crear la familia, sumar a alguien con el código de invitación y dar de alta al abuelo (su id va en el .env del provisionado USB).")
                 }
 
                 if store.isCloudConfigured {
@@ -45,6 +64,8 @@ struct CloudSettingsView: View {
                             store.disconnectCloud()
                             url = ""
                             key = ""
+                            email = ""
+                            password = ""
                         }
                     }
                 }
@@ -65,9 +86,12 @@ struct CloudSettingsView: View {
             .confirmationDialog("¿Borrar lo añadido en las pruebas?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Borrar y volver al ejemplo", role: .destructive) { store.resetToSample() }
             }
+            .sheet(isPresented: $showFamilyLink) { FamilyLinkView() }
             .onAppear {
                 url = store.supabaseUrl
                 key = store.supabaseKey
+                email = store.authEmail
+                password = store.authPassword
             }
         }
     }
