@@ -1,6 +1,7 @@
 package org.abueloos.familia;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
@@ -19,6 +20,63 @@ import java.util.TimeZone;
  */
 public final class AlertsCore {
     private AlertsCore() {}
+
+    /** Tope de avisos recordados: los más recientes primero (la consulta ya viene desc). */
+    public static final int MAX_KNOWN_KEYS = 200;
+
+    /** Línea base de avisos conocidos, persistida para sobrevivir al proceso. */
+    public static final class Baseline {
+        public final boolean loaded;
+        public final List<String> keysRecentFirst;
+
+        private Baseline(boolean loaded, List<String> keysRecentFirst) {
+            this.loaded = loaded;
+            this.keysRecentFirst = keysRecentFirst;
+        }
+    }
+
+    /**
+     * Serializa la línea base (JSON pequeño en SharedPreferences). Sin esto,
+     * cada proceso nuevo solo "aprende" la lista y no notifica nada: con el
+     * sondeo con la app cerrada (AlertsPollReceiver) un SOS no llegaría NUNCA.
+     */
+    public static String encodeBaseline(List<String> keysRecentFirst, boolean loaded) {
+        JSONObject o = new JSONObject();
+        JSONArray arr = new JSONArray();
+        if (keysRecentFirst != null) {
+            int n = Math.min(keysRecentFirst.size(), MAX_KNOWN_KEYS);
+            for (int i = 0; i < n; i++) {
+                String k = keysRecentFirst.get(i);
+                if (k != null && !k.isEmpty()) arr.put(k);
+            }
+        }
+        try {
+            o.put("loaded", loaded);
+            o.put("keys", arr);
+        } catch (JSONException ignored) {
+            // claves y booleano nunca fallan
+        }
+        return o.toString();
+    }
+
+    /** Lo guardado; cualquier cosa rota es línea base vacía sin cargar (no notifica de más). */
+    public static Baseline decodeBaseline(String raw) {
+        if (raw == null || raw.isEmpty()) return new Baseline(false, new ArrayList<>());
+        try {
+            JSONObject o = new JSONObject(raw);
+            JSONArray arr = o.optJSONArray("keys");
+            List<String> keys = new ArrayList<>();
+            if (arr != null) {
+                for (int i = 0; i < arr.length() && keys.size() < MAX_KNOWN_KEYS; i++) {
+                    String k = arr.optString(i, "");
+                    if (!k.isEmpty()) keys.add(k);
+                }
+            }
+            return new Baseline(o.optBoolean("loaded", false), keys);
+        } catch (JSONException e) {
+            return new Baseline(false, new ArrayList<>());
+        }
+    }
 
     /** Nivel de severidad para el distintivo: 0 INFO … 3 CRITICO. */
     public static int nivelRank(String nivel) {

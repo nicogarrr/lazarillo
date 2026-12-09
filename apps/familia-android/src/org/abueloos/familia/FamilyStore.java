@@ -63,6 +63,7 @@ final class FamilyStore {
     private static final String KEY_EMAIL = "auth_email";
     private static final String KEY_PASS = "auth_password";
     private static final String KEY_SNAPSHOT = "snapshot";
+    private static final String KEY_ALERT_BASELINE = "alert_baseline";
     private static final int SNAPSHOT_VERSION = 1;
 
     private static final String T_CONTACTS = "elder_contacts";
@@ -108,8 +109,9 @@ final class FamilyStore {
     private final Map<String, JSONObject> inFlightElderFields = new HashMap<>();
     private final Map<String, Runnable> elderPushTasks = new HashMap<>();
     private final Map<String, Bitmap> imageCache = new HashMap<>();
-    /** Avisos ya conocidos, para no notificar los de la primera carga ni repetir los mismos. */
-    private final Set<String> knownAlertKeys = new HashSet<>();
+    /** Avisos ya conocidos, para no notificar los de la primera carga ni repetir los mismos.
+     *  Orden de inserción = más recientes primero (la consulta viene desc). */
+    private final LinkedHashSet<String> knownAlertKeys = new LinkedHashSet<>();
     private boolean alertsBaselineLoaded;
 
     private String supabaseUrl;
@@ -155,6 +157,13 @@ final class FamilyStore {
         };
         cloudState = isCloudConfigured() ? CLOUD_UNTESTED : CLOUD_NOT_CONFIGURED;
         if (!loadSnapshot()) loadSample();
+        // La línea base de avisos sobrevive al proceso: sin ella, el sondeo con
+        // la app cerrada (AlertsPollReceiver) levanta un proceso nuevo que solo
+        // "aprendería" la lista, y un SOS no notificaría NUNCA con la app cerrada.
+        AlertsCore.Baseline alertBaseline =
+                AlertsCore.decodeBaseline(prefs.getString(KEY_ALERT_BASELINE, null));
+        knownAlertKeys.addAll(alertBaseline.keysRecentFirst);
+        alertsBaselineLoaded = alertBaseline.loaded;
         // Sample telemetry should look like "today", not like the day it was seeded.
         String today = Models.todayString();
         for (Models.Elder e : elders) if (e.telemetryIsSample) e.morningCheckinDate = today;
@@ -1003,6 +1012,8 @@ final class FamilyStore {
         }
         cloudState = CLOUD_UNTESTED;
         notifyOnly();
+        // Con nube ya hay algo que sondear: arranca la cadena con la app cerrada.
+        AlertsPollScheduler.scheduleNext(app);
         testConnection(cloudIds -> {
             if (cloudState != CLOUD_OK) {
                 if (done != null) done.run();
@@ -1021,6 +1032,7 @@ final class FamilyStore {
         prefs.edit().remove(KEY_URL).remove(KEY_KEY).remove(KEY_EMAIL).remove(KEY_PASS).apply();
         SupabaseAuth.signOut(app);
         resetAlertBaseline();
+        AlertsPollScheduler.cancel(app); // sin nube, la cadena de sondeo muere
         cloudState = CLOUD_NOT_CONFIGURED;
         cloudError = "";
         notifyOnly();
@@ -1029,6 +1041,7 @@ final class FamilyStore {
     private void resetAlertBaseline() {
         knownAlertKeys.clear();
         alertsBaselineLoaded = false;
+        prefs.edit().remove(KEY_ALERT_BASELINE).apply();
     }
 
     /** Checks address, key and access rules. done (may be null) runs on the main thread afterwards. */
@@ -1432,6 +1445,17 @@ final class FamilyStore {
             knownAlertKeys.clear();
             for (AlertsCore.AlertMsg m : fresh) knownAlertKeys.add(alertKey(m));
             alertsBaselineLoaded = true;
+            // Tope: se recuerdan las más recientes (primeras de la lista desc).
+            if (knownAlertKeys.size() > AlertsCore.MAX_KNOWN_KEYS) {
+                List<String> cap = new ArrayList<>(knownAlertKeys)
+                        .subList(0, AlertsCore.MAX_KNOWN_KEYS);
+                knownAlertKeys.clear();
+                knownAlertKeys.addAll(cap);
+            }
+            // Persistida: el sondeo con la app cerrada arranca procesos nuevos
+            // y tienen que saber qué avisos ya se notificaron.
+            prefs.edit().putString(KEY_ALERT_BASELINE, AlertsCore.encodeBaseline(
+                    new ArrayList<>(knownAlertKeys), true)).apply();
             alertMessages.clear();
             alertMessages.addAll(fresh);
             if (!nuevos.isEmpty()) AlertsNotifier.notifyNewAlerts(app, nuevos);

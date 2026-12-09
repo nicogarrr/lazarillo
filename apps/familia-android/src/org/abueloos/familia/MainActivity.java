@@ -112,6 +112,9 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
             tab = getIntent().getIntExtra("tab", tab);
         }
         AlertsNotifier.ensureChannel(this);
+        // Avisos con la app cerrada: con nube configurada, la alarma periódica
+        // sondea aunque nadie abra la app (AlertsPollReceiver).
+        if (store.isCloudConfigured()) AlertsPollScheduler.scheduleNext(this);
         builtForFontScale = getResources().getConfiguration().fontScale;
         builtForDensity = getResources().getConfiguration().densityDpi;
         buildChrome();

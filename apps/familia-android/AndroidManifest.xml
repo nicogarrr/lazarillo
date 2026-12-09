@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Notificación local de avisos nuevos (Android 13+ la pide en runtime). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Rearmar el sondeo de avisos tras reiniciar el móvil (las alarmas no sobreviven). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:label="@string/app_name"
@@ -32,5 +34,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Sondeo de avisos con la app cerrada: alarma periódica (inexacta a
+             propósito, amable con la batería) y rearme tras el arranque. -->
+        <receiver
+            android:name=".AlertsPollReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.abueloos.familia.action.POLL_ALERTS" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
