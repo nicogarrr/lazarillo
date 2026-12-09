@@ -168,15 +168,20 @@ public final class FamilySyncClient {
                 if (arr.length() > 0 || AbueloStore.cloudContactsSeen(c, elderKey)) {
                     List<AbueloStore.ContactItem> list = new ArrayList<>();
                     Set<String> seen = new HashSet<>();
+                    Set<String> fotosUsadas = new HashSet<>();
+                    int[] fotoEstado = new int[]{0, 0}; // [descargas intentadas, fallos]
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject o = arr.getJSONObject(i);
                         seen.add(o.optString("id"));
+                        String fotoPath = contactPhoto(c, base, elderKey,
+                                o.isNull("photo_url") ? "" : o.optString("photo_url", ""),
+                                fotosUsadas, fotoEstado);
                         list.add(new AbueloStore.ContactItem(
                                 o.optString("id"),
                                 o.optString("name"),
                                 o.optString("relation", "Familia"),
                                 o.optString("phone"),
-                                "",
+                                fotoPath,
                                 CONTACT_COLORS[i % CONTACT_COLORS.length],
                                 o.optBoolean("is_speed_dial", i < 3),
                                 o.optBoolean("auto_answer", false)
@@ -188,6 +193,9 @@ public final class FamilySyncClient {
                     }
                     AbueloStore.saveContacts(c, list);
                     contactCount = list.size();
+                    // Fotos que ya no usa ningún contacto. Si alguna descarga falló no se limpia:
+                    // la foto anterior de ese contacto sigue en disco hasta el próximo intento.
+                    if (fotoEstado[1] == 0) cleanContactPhotos(c, fotosUsadas);
                 }
             }
 
@@ -517,6 +525,91 @@ public final class FamilySyncClient {
             return URLEncoder.encode(v, "UTF-8");
         } catch (java.io.UnsupportedEncodingException e) {
             return v;
+        }
+    }
+
+    // ---- Fotos de contactos editadas a distancia (mejora G, migración 013) ----
+
+    private static final int MAX_PHOTO_DOWNLOADS_PER_SYNC = 6;
+
+    private static java.io.File photosDir(Context c) {
+        return new java.io.File(c.getFilesDir(), "contact-photos");
+    }
+
+    /**
+     * Ruta local de la foto de un contacto, o "" (iniciales). Solo descarga rutas válidas de la
+     * carpeta del propio mayor y nunca más de 6 por sincronización. Cualquier fallo es "sin foto".
+     * estado = {descargas intentadas, fallos}.
+     */
+    private static String contactPhoto(Context c, String base, String elderId, String photoUrl,
+                                       Set<String> usadas, int[] estado) {
+        if (!PhotoCore.rutaValida(elderId, photoUrl)) return "";
+        java.io.File dir = photosDir(c);
+        java.io.File f = PhotoCore.ficheroLocal(dir, photoUrl);
+        if (f.isFile()) {
+            usadas.add(f.getName());
+            return f.getAbsolutePath();
+        }
+        if (estado[0] >= MAX_PHOTO_DOWNLOADS_PER_SYNC) {
+            estado[1]++; // pendiente para la próxima sincronización
+            return "";
+        }
+        estado[0]++;
+        byte[] bytes = downloadPhoto(PhotoCore.urlDescarga(base, photoUrl), AbueloStore.supabaseAnonKey(c));
+        if (!PhotoCore.esImagen(bytes)) {
+            estado[1]++;
+            return "";
+        }
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) { estado[1]++; return ""; }
+            java.io.File tmp = new java.io.File(dir, f.getName() + ".tmp");
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(tmp)) {
+                os.write(bytes);
+            }
+            if (!tmp.renameTo(f)) { tmp.delete(); estado[1]++; return ""; }
+            usadas.add(f.getName());
+            return f.getAbsolutePath();
+        } catch (java.io.IOException e) {
+            estado[1]++;
+            return "";
+        }
+    }
+
+    private static void cleanContactPhotos(Context c, Set<String> usadas) {
+        java.io.File dir = photosDir(c);
+        for (String name : PhotoCore.huerfanas(dir.list(), usadas)) {
+            new java.io.File(dir, name).delete();
+        }
+    }
+
+    /** GET binario con la sesión del dispositivo (el bucket es privado). null si falla o pesa de más. */
+    private static byte[] downloadPhoto(String urlStr, String apiKey) {
+        if (sessionBearer == null) return null;
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(18000);
+            conn.setRequestMethod("GET");
+            conn.setRequestProperty("apikey", apiKey);
+            conn.setRequestProperty("Authorization", "Bearer " + sessionBearer);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                Log.w(TAG, "GET photo -> HTTP " + code);
+                return null;
+            }
+            try (InputStream is = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) {
+                    bo.write(buf, 0, n);
+                    if (bo.size() > PhotoCore.MAX_BYTES) return null;
+                }
+                return bo.toByteArray();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "photo download failed: " + e.getClass().getSimpleName());
+            return null;
         }
     }
 
