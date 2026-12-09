@@ -200,6 +200,86 @@ public class SosCancelTest {
                 b.statusTextForTests().contains("el aviso sigue"));
     }
 
+    @Test
+    public void recrear_tras_cancelar_no_reabre_el_aviso() {
+        // F3c (crítico del auditor): Android puede recrear la pantalla (giro,
+        // memoria). Sin persistir afterCancel, la nueva instancia armaba el
+        // ticker con 30 s nuevos y el aviso se REABRÍA solo.
+        org.robolectric.android.controller.ActivityController<SosActivity> ctl =
+                Robolectric.buildActivity(SosActivity.class).setup();
+        SosActivity a = ctl.get();
+        click(a, "NECESITO AYUDA");
+        click(a, "ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000));
+        click(a, "TOCA OTRA VEZ PARA CANCELAR");
+        assertTrue(AlertCenter.engine(a).abiertas().isEmpty());
+
+        android.os.Bundle saved = new android.os.Bundle();
+        ctl.saveInstanceState(saved);
+        ctl.pause().stop().destroy();
+        SosActivity b = Robolectric.buildActivity(SosActivity.class)
+                .create(saved).start().resume().visible().get();
+
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60)); // sobra para un plazo rearmado
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue("recrear tras cancelar NUNCA reabre el aviso solo",
+                AlertCenter.engine(b).abiertas().isEmpty());
+        assertTrue("pedir ayuda otra vez es con el botón", b.helpButtonVisibleForTests());
+        assertTrue("ESTOY BIEN vuelve como salida clara", b.fineButtonVisibleForTests());
+        assertFalse("el botón de cancelar no reaparece", b.cancelVisibleForTests());
+        assertTrue(b.statusTextForTests().contains("cancelado"));
+        assertTrue("el copy sigue siendo honesto", b.statusTextForTests().contains("PRUEBA"));
+        // y pedir ayuda a propósito sigue funcionando tras recrear
+        click(b, "NECESITO AYUDA");
+        assertEquals(1, AlertCenter.engine(b).abiertas().size());
+        assertTrue(b.cancelVisibleForTests());
+    }
+
+    @Test
+    public void recrear_tras_estoy_bien_no_reabre_el_aviso() {
+        // El mismo hueco por la otra puerta: tras ESTOY BIEN, una recreación
+        // no puede rearmar la cuenta atrás.
+        org.robolectric.android.controller.ActivityController<SosActivity> ctl =
+                Robolectric.buildActivity(SosActivity.class).setup();
+        SosActivity a = ctl.get();
+        click(a, "ESTOY BIEN");
+        assertTrue(a.statusTextForTests().contains("Perfecto"));
+
+        android.os.Bundle saved = new android.os.Bundle();
+        ctl.saveInstanceState(saved);
+        ctl.pause().stop().destroy();
+        SosActivity b = Robolectric.buildActivity(SosActivity.class)
+                .create(saved).start().resume().visible().get();
+
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60));
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue("recrear tras ESTOY BIEN NUNCA reabre el aviso solo",
+                AlertCenter.engine(b).abiertas().isEmpty());
+        assertTrue(b.statusTextForTests().contains("Perfecto"));
+    }
+
+    @Test
+    public void recrear_mientras_cuenta_no_regala_otros_30s() {
+        // F3c (c): la cuenta atrás sobrevive a la recreación; no reinicia.
+        org.robolectric.android.controller.ActivityController<SosActivity> ctl =
+                Robolectric.buildActivity(SosActivity.class).setup();
+        SosActivity a = ctl.get();
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(20)); // quedan ~10 s
+
+        android.os.Bundle saved = new android.os.Bundle();
+        ctl.saveInstanceState(saved);
+        ctl.pause().stop().destroy();
+        SosActivity b = Robolectric.buildActivity(SosActivity.class)
+                .create(saved).start().resume().visible().get();
+        assertFalse("todavía no ha pedido ayuda", b.statusTextForTests().contains("Anotado"));
+
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11)); // 20 + 11 = 31 s totales
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue("la cuenta siguió donde estaba: a los 31 s pide ayuda",
+                b.statusTextForTests().contains("Anotado"));
+        assertTrue(b.cancelVisibleForTests());
+    }
+
     private static void click(SosActivity a, String text) {
         walk(a.getWindow().getDecorView(), text);
     }

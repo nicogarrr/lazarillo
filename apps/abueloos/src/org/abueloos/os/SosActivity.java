@@ -209,11 +209,21 @@ public final class SosActivity extends Activity {
 
     private static final String ST_HELP_SENT = "sos_help_sent";
     private static final String ST_LAST_CALL = "sos_last_call_mono";
+    private static final String ST_AFTER_CANCEL = "sos_after_cancel";
+    private static final String ST_FINE = "sos_fine";
+    private static final String ST_DEADLINE_MONO = "sos_deadline_mono";
 
     /** Si la pantalla se recrea (giro, memoria) no se pierde que ya se pidió ayuda ni la llamada. */
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean(ST_HELP_SENT, helpSent && !cancelled);
+        // F3c (auditor): afterCancel y ESTOY BIEN también sobreviven a una
+        // recreación. Sin esto, la nueva instancia armaba el ticker con 30 s
+        // nuevos y al cumplirse llamaba a needHelp(false): el aviso se
+        // REABRÍA solo, justo lo contrario de lo que el mayor acababa de decidir.
+        out.putBoolean(ST_AFTER_CANCEL, afterCancel);
+        out.putBoolean(ST_FINE, decided && !helpSent && !afterCancel);
+        out.putLong(ST_DEADLINE_MONO, deadline);
         out.putLong(ST_LAST_CALL, lastCallMono);
     }
 
@@ -232,6 +242,45 @@ public final class SosActivity extends Activity {
                     + "Llama tú ahora con los botones.");
             countdown.setText("✓");
             countdown.setTextColor(Color.rgb(0x61, 0x61, 0x61));
+            return;
+        }
+        if (saved.getBoolean(ST_AFTER_CANCEL, false)) {
+            // El aviso quedó cancelado: la cuenta atrás NO vuelve a armarse
+            // (el ticker sale al ver afterCancel) y pedir ayuda otra vez es
+            // solo con el botón, a propósito.
+            afterCancel = true;
+            cancelFirstTapMono = SosCancelCore.NONE;
+            cancelButton.setVisibility(View.GONE);
+            hideButtons();
+            helpButton.setVisibility(View.VISIBLE);
+            fineButton.setVisibility(View.VISIBLE);
+            status.setText("Aviso cancelado. El registro lo deja como resuelto. "
+                    + "Esto sigue siendo una PRUEBA: no se había avisado a nadie. "
+                    + "Si ahora sí necesitas ayuda, pulsa NECESITO AYUDA.");
+            countdown.setText("✓");
+            countdown.setTextColor(Color.rgb(0x61, 0x61, 0x61));
+            return;
+        }
+        if (saved.getBoolean(ST_FINE, false)) {
+            decided = true;
+            hideButtons();
+            status.setText("Perfecto. No hemos avisado a nadie.");
+            countdown.setText("✓");
+            countdown.setTextColor(Color.rgb(0x2E, 0x7D, 0x32));
+            handler.postDelayed(this::finish, 1500);
+            return;
+        }
+        // (c): la cuenta atrás no se reinicia en una recreación. Solo se
+        // acepta un plazo de ESTA sesión: como mucho CONFIRM_MS en el futuro
+        // (uno de otro arranque quedaría más lejos y se descarta). Un plazo ya
+        // cumplido también se acepta: el ticker actúa en el primer tick (lado
+        // seguro: actúa, nunca regala otros 30 s).
+        long dl = saved.getLong(ST_DEADLINE_MONO, Long.MIN_VALUE);
+        long nowMono = SystemClock.elapsedRealtime();
+        if (dl != Long.MIN_VALUE && dl <= nowMono + CONFIRM_MS) {
+            deadline = dl;
+            long left = deadline - nowMono;
+            if (left > 0) countdown.setText(String.valueOf((left + 999) / 1000));
         }
     }
 
@@ -330,6 +379,9 @@ public final class SosActivity extends Activity {
         afterCancel = true; // el ticker no pide ayuda solo al volver a la pantalla
         decided = false;
         if (helpButton != null) helpButton.setVisibility(View.VISIBLE);
+        // (b): la pantalla no se queda en un callejón: ESTOY BIEN vuelve y
+        // cierra ("Perfecto. No hemos avisado a nadie.", cierto tras cancelar).
+        if (fineButton != null) fineButton.setVisibility(View.VISIBLE);
         status.setText("Aviso cancelado. El registro lo deja como resuelto. "
                 + "Esto sigue siendo una PRUEBA: no se había avisado a nadie. "
                 + "Si ahora sí necesitas ayuda, pulsa NECESITO AYUDA.");
@@ -385,6 +437,10 @@ public final class SosActivity extends Activity {
     /** Solo tests: el botón de cancelar y su texto. */
     boolean helpButtonVisibleForTests() {
         return helpButton != null && helpButton.getVisibility() == View.VISIBLE;
+    }
+
+    boolean fineButtonVisibleForTests() {
+        return fineButton != null && fineButton.getVisibility() == View.VISIBLE;
     }
 
     boolean cancelVisibleForTests() {
