@@ -81,3 +81,18 @@ Esto cierra cableado local, no valida el producto en vivienda. Permanecen:
 
 La evidencia es MEDIDO en host/navegador/TCP local, SIMULADO para datos y
 alarmas, NO PROBADO para hardware, vivienda, HA real y aviso a personas.
+
+## Apps del mayor y de la familia, LazarilloOS (2026-12-08)
+
+`apps/` (móvil del mayor, Familia Android, Familia iOS) y `supabase/` están
+integrados desde la copia MIT de htsecurity/movil-abuelos (ver
+[INTEGRACION.md](../INTEGRACION.md) y [arquitectura](ARQUITECTURA-LAZARILLOOS.md)).
+Marca: [MARCA.md](MARCA.md). Perfiles de simplificación Esencial/Medio/Avanzado:
+[PERFILES-SIMPLIFICACION.md](PERFILES-SIMPLIFICACION.md).
+
+| Módulo | Evidencia | Conectado | No probado / pendiente |
+|---|---|---|---|
+| App del mayor (Android) | MEDIDO 74 tests Robolectric, capturas de los 3 perfiles | sincroniza perfil/contactos/avisos con Supabase (versión de perfil) | sin dispositivo real; avisos a personas SIMULADO |
+| App Familia (Android) | MEDIDO 7 tests Robolectric, capturas del alta y personalización | elige perfil, overrides por ficha, espejo show_* | sin dispositivo real |
+| App Familia (iOS) | SIN COMPILAR en este entorno (sin toolchain Swift) | mismas capacidades que Android por diseño | compilación y tests pendientes |
+| Supabase (multi-familia) | MEDIDO migraciones 001-007 + RLS en Postgres local | Auth, RLS, pulsera/TV, log de alertas, perfiles | sin despliegue real ni canal de aviso autorizado |

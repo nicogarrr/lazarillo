@@ -96,21 +96,24 @@ public final class R {
     public static final int battery_low=0x7f040003;
     public static final int battery_normal=0x7f040004;
     public static final int brand=0x7f040005;
-    public static final int btn_home=0x7f040006;
-    public static final int btn_sos=0x7f040007;
-    public static final int clock_description=0x7f040008;
-    public static final int family_all_apps=0x7f040009;
-    public static final int family_hint=0x7f04000a;
-    public static final int family_home=0x7f04000b;
-    public static final int family_lock=0x7f04000c;
-    public static final int family_settings=0x7f04000d;
-    public static final int family_splash=0x7f04000e;
-    public static final int family_title=0x7f04000f;
-    public static final int lock_done=0x7f040010;
-    public static final int lock_failed=0x7f040011;
-    public static final int lock_subtitle=0x7f040012;
-    public static final int lock_title=0x7f040013;
-    public static final int splash_company=0x7f040014;
+    /**
+     * Si la marca cambia, se toca SOLO esta línea (ver docs/MARCA.md).
+     */
+    public static final int brand_name=0x7f040006;
+    public static final int btn_home=0x7f040007;
+    public static final int btn_sos=0x7f040008;
+    public static final int clock_description=0x7f040009;
+    public static final int family_all_apps=0x7f04000a;
+    public static final int family_hint=0x7f04000b;
+    public static final int family_home=0x7f04000c;
+    public static final int family_lock=0x7f04000d;
+    public static final int family_settings=0x7f04000e;
+    public static final int family_splash=0x7f04000f;
+    public static final int family_title=0x7f040010;
+    public static final int lock_done=0x7f040011;
+    public static final int lock_failed=0x7f040012;
+    public static final int lock_subtitle=0x7f040013;
+    public static final int lock_title=0x7f040014;
     public static final int splash_starting=0x7f040015;
     public static final int tile_bank=0x7f040016;
     public static final int tile_camera=0x7f040017;

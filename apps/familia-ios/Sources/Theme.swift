@@ -1,9 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// Colours shared with AbueloOS on the phone (abueloos/res/values/colors.xml),
+/// Colours shared with LazarilloOS on the phone (abueloos/res/values/colors.xml),
 /// so the preview in this app looks like what the grandparent really sees.
 enum Brand {
+    /// Marca del producto: única fuente del nombre visible en iOS (ver docs/MARCA.md).
+    /// Los identificadores internos (bundle, directorios, nombres de tipo) se quedan como están.
+    static let name = "LazarilloOS"
+    static let familyAppName = "LazarilloOS Familia"
     static let night = Color(hex: 0x0F172A)
     /// App accent: Abuelo navy in light mode, pale slate in dark mode (navy vanishes on black).
     static let accent = Color(light: 0x0F172A, dark: 0xE2E8F0)

@@ -12,7 +12,7 @@ import android.graphics.Typeface;
 
 import java.io.IOException;
 
-/** Puts the family photo, with "AbueloOS / open source", on the lock screen (the first screen after power-on). */
+/** Puts the family photo, with the lock title/subtitle from strings.xml, on the lock screen (the first screen after power-on). */
 final class LockWallpaper {
     private static final float SCRIM_FROM = 0.50f;
     /** The lock screen clock sits in the top third; darken it so the white digits read over a bright photo. */

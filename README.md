@@ -21,12 +21,12 @@ identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
 ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
 `RuView/` completo se ha retirado tras extraer y probar la selección; procedencia, licencias e inventario conservados en `Indoor-UWB/modules/csi/provenance`. No hay submódulos.
 
-## AbueloOS: apps del mayor y de la familia
+## LazarilloOS: apps del mayor y de la familia
 
-`apps/` y `supabase/` integran AbueloOS (copia MIT de
+`apps/` y `supabase/` integran LazarilloOS (antes AbueloOS; copia MIT de
 [htsecurity/movil-abuelos](https://github.com/htsecurity/movil-abuelos) con
 mejoras propias; licencia conservada en `LICENSE.abueloos`). Detalle:
-[INTEGRACION.md](INTEGRACION.md) y [arquitectura](docs/ARQUITECTURA-ABUELOOS.md).
+[INTEGRACION.md](INTEGRACION.md) y [arquitectura](docs/ARQUITECTURA-LAZARILLOOS.md).
 
 Estado honesto: **todo aviso a personas es SIMULADO** (cola local + log en
 nube; canal real solo cuando se autorice), **sin hardware probado** (tests
@@ -54,6 +54,7 @@ clínica**. Nada aquí infiere caídas: solo registra lo declarado por la fuente
 | [Guía de arranque](docs/GUIA_ARRANQUE.md) | De cero al banco de pruebas verde sin hardware; qué falta para las placas |
 | [Un repo, límites explícitos](docs/one-repo.md) | Fronteras de componentes, contrato de sensores y entrada común de pruebas (del piloto de integración) |
 | [Plan del TFM](docs/TFM-PLAN.md) | Pregunta de investigación, experimentos E1-E6 y decisiones abiertas |
+| [Marca](docs/MARCA.md) | LazarilloOS: única fuente del nombre en cada app, qué no cambia y por qué |
 | [Resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Qué está medido, dónde y con qué límites |
 | [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |
 | [Banco de pruebas](Indoor-UWB/tests/README.md) | Cómo se prueba el firmware sin hardware |

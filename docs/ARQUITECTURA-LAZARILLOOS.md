@@ -1,4 +1,4 @@
-# Arquitectura: AbueloOS dentro de Lazarillo
+# Arquitectura: LazarilloOS dentro de Lazarillo
 
 Estado: DISEÑO + SIMULADO. Nada de lo aquí descrito avisa a personas reales
 mientras el canal siga siendo la cola local simulada. [leído: contrato de
@@ -19,7 +19,7 @@ alerts/cola.py — el canal real solo cuando Nico lo autorice]
 ```
 Pulsera UWB ──MQTT──► Indoor-UWB (MotorAlertas, policy.py)
                             │  certeza declarada por la fuente
-Móvil del mayor (AbueloOS) ◄┘  vía módulo pulsera (BLE/UWB) o botón AYUDA
+Móvil del mayor (LazarilloOS) ◄┘  vía módulo pulsera (BLE/UWB) o botón AYUDA
     AlertEngine (Java, port de policy.py)
         │  mensajes con marca [Lazarillo SIMULADO] + etiqueta de evidencia
         ▼
