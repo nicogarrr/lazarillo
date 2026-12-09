@@ -220,7 +220,10 @@ public final class Ui {
         if (photoPath != null && !photoPath.isEmpty()) {
             File f = new File(photoPath);
             if (f.exists()) {
-                src = BitmapFactory.decodeFile(f.getAbsolutePath());
+                // Mejora G: decodificación acotada (inSampleSize). El archivo llega
+                // del bucket con tope de 512 KB, pero los PÍXELES no están acotados:
+                // a tamaño completo podrían ser decenas de MB y tumbar el móvil.
+                src = PhotoScaleCore.decodeBounded(f.getAbsolutePath(), px);
             }
         }
 
