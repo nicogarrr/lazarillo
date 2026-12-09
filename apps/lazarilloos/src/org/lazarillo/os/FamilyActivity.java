@@ -155,18 +155,26 @@ public class FamilyActivity extends Activity {
         addBtn(col, "🏠 Cambiar Launcher predeterminado", () -> open(new Intent(Settings.ACTION_HOME_SETTINGS)));
 
         if (isOwner) {
-            addBtn(col, "🔓 Liberar Device Owner (Desbloqueo total familiar)", () -> {
-                if (LazarilloDeviceAdminReceiver.releaseDeviceOwner(this)) {
-                    toast("Device Owner liberado limpiamente.");
-                    render();
-                }
-            });
+            addBtn(col, "🔓 Liberar Device Owner (Desbloqueo total familiar)", () ->
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("¿Quitar el modo kiosco?")
+                            .setMessage("El móvil dejará de estar blindado: se podrán abrir Ajustes, "
+                                    + "la Play Store y desinstalar apps. Para recuperar el kiosco "
+                                    + "habrá que volver a aprovisionarlo por USB.")
+                            .setPositiveButton("Liberar", (d, w) -> {
+                                if (LazarilloDeviceAdminReceiver.releaseDeviceOwner(this)) {
+                                    toast("Device Owner liberado limpiamente.");
+                                    render();
+                                }
+                            })
+                            .setNegativeButton("Cancelar", null)
+                            .show());
         }
 
         // A1: el PIN que pide la entrada al panel desde el inicio.
         String pinActual = LazarilloStore.familyPin(this);
         addBtn(col, pinActual.isEmpty()
-                ? "🔑 Poner PIN al panel técnico (ahora entra cualquiera)"
+                ? "🔑 Poner PIN al panel técnico (necesario para abrirlo)"
                 : "🔑 Cambiar el PIN del panel técnico", () -> {
             final android.widget.EditText campo = new android.widget.EditText(this);
             campo.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
@@ -174,7 +182,7 @@ public class FamilyActivity extends Activity {
             campo.setContentDescription("Nuevo PIN del panel técnico");
             new android.app.AlertDialog.Builder(this)
                     .setTitle("PIN del panel técnico")
-                    .setMessage("4-8 dígitos. Lo pedirá la entrada al panel desde el inicio.")
+                    .setMessage("4-8 dígitos. Sin PIN, el panel no se abre desde el inicio; el primero se pone en el aprovisionado por USB (LAZARILLO_FAMILY_PIN).")
                     .setView(campo)
                     .setPositiveButton("Guardar", (d, w) -> {
                         String nuevo = campo.getText().toString().trim();

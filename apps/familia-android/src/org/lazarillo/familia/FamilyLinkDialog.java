@@ -73,7 +73,13 @@ final class FamilyLinkDialog {
         email.setContentDescription("Email de la cuenta");
         form.addView(email);
         form.addView(Ui.divider(a, 16));
-        EditText password = Ui.textField(a, "Contraseña (mínimo 6 caracteres)", store.authPassword(),
+        // La contraseña guardada no se precarga en pantalla (un hombro curioso
+        // puede leerla). Si se deja en blanco y hay una guardada, se usa esa.
+        boolean hasStoredPassword = !store.authPassword().isEmpty();
+        EditText password = Ui.textField(a,
+                hasStoredPassword ? "Contraseña (en blanco: usa la guardada)"
+                        : "Contraseña (mínimo 6 caracteres)",
+                "",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setSingleLine(true);
         password.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -89,14 +95,21 @@ final class FamilyLinkDialog {
         form.addView(buttons);
         body.addView(form);
         body.addView(Ui.footer(a, "La cuenta se guarda en «Conexión con los móviles» y sirve para "
-                + "todo lo demás (contactos, medicinas y ajustes)."));
+                + "todo lo demás (contactos, medicinas y ajustes). La contraseña guardada no se "
+                + "muestra: déjala en blanco para usarla."));
 
         enter.setOnClickListener(v -> {
             if (busy[0]) return;
             String e = trimmed(email);
             String p = trimmed(password);
+            // Solo se reutiliza la guardada para el MISMO email: cambiarlo con
+            // la contraseña vieja daría un error de login que confunde.
+            if (p.isEmpty() && e.equals(store.authEmail())) p = store.authPassword();
             if (e.isEmpty() || p.isEmpty()) {
-                store.showToast("Escribe tu email y tu contraseña.", FamilyStore.TOAST_INFO);
+                store.showToast(e.equals(store.authEmail())
+                                ? "Escribe tu email y tu contraseña."
+                                : "Escribe la contraseña de ese email.",
+                        FamilyStore.TOAST_INFO);
                 return;
             }
             busy[0] = true;
@@ -418,11 +431,16 @@ final class FamilyLinkDialog {
                             FamilyStore.TOAST_INFO);
                     return;
                 }
+                String a2 = trimmed(age);
+                if (!FamilyLinkCore.validAge(a2)) {
+                    store.showToast("La edad debe ser un número entre 0 y 130.",
+                            FamilyStore.TOAST_INFO);
+                    return;
+                }
                 JSONObject args = new JSONObject();
                 try {
                     args.put("p_name", n);
                     if (!st.familyId.isEmpty()) args.put("p_family_id", st.familyId);
-                    String a2 = trimmed(age);
                     if (!a2.isEmpty()) args.put("p_age", Integer.parseInt(a2));
                 } catch (Exception ignored) {
                     return;

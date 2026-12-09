@@ -48,6 +48,21 @@ public class FamilyLinkCoreTest {
     }
 
     @Test
+    public void age_esOpcionalYSeValidaAntesDeEnviar() {
+        assertTrue(FamilyLinkCore.validAge(""));
+        assertTrue(FamilyLinkCore.validAge("  "));
+        assertTrue(FamilyLinkCore.validAge(null));
+        assertTrue(FamilyLinkCore.validAge("0"));
+        assertTrue(FamilyLinkCore.validAge("87"));
+        assertTrue(FamilyLinkCore.validAge("130"));
+        assertFalse(FamilyLinkCore.validAge("131"));
+        assertFalse(FamilyLinkCore.validAge("-1"));
+        assertFalse(FamilyLinkCore.validAge("ochenta"));
+        assertFalse(FamilyLinkCore.validAge("8 años"));
+        assertFalse(FamilyLinkCore.validAge("999999999999"));
+    }
+
+    @Test
     public void parseElderId_escalarJsonDeLaRpc() {
         // PostgREST sirve el text de la RPC como escalar JSON entre comillas.
         assertEquals("carmen-a1b2c3", FamilyLinkCore.parseElderId("\"carmen-a1b2c3\""));

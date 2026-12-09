@@ -539,8 +539,10 @@ public class HomeActivity extends Activity {
         String pin = LazarilloStore.familyPin(this);
         if (pin.isEmpty()) {
             // A1 (9 dic): sin PIN el panel NO abre. Antes entraba cualquiera
-            // que cogiera el móvil (liberar kiosk, tocar configuración).
-            showMessage("Configura el PIN desde la app Familia o el aprovisionamiento.");
+            // que cogiera el móvil (liberar kiosk, tocar configuración). La app
+            // Familia todavía no puede escribir este PIN: el primero se pone en
+            // el aprovisionado USB (LAZARILLO_FAMILY_PIN), no desde el móvil.
+            showMessage("Sin PIN el panel no se abre. Se configura en el aprovisionado por USB (LAZARILLO_FAMILY_PIN).");
             return;
         }
         // A1 (9 dic): el panel técnico pide el PIN de la familia. Antes

@@ -43,6 +43,11 @@ public class ProfileSuggestTest {
         assertEquals(ProfileSuggest.MEDIO, ProfileSuggest.suggest(0, 0, 0, 90));
         // ...pero no decide sola: mayor de 85 con poca soltura sigue en Esencial.
         assertEquals(ProfileSuggest.ESENCIAL, ProfileSuggest.suggest(2, 2, 1, 90));
+        // Sin edad (0) también sugiere: el alta no puede quedarse sin salida porque
+        // la familia no sepa o no quiera escribir la edad.
+        assertEquals(ProfileSuggest.AVANZADO, ProfileSuggest.suggest(0, 0, 0, 0));
+        assertEquals(ProfileSuggest.MEDIO, ProfileSuggest.suggest(1, 1, 1, 0));
+        assertEquals(ProfileSuggest.ESENCIAL, ProfileSuggest.suggest(2, 2, 2, 0));
     }
 
     private static void collect(View v, List<String> out) {

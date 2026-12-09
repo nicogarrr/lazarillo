@@ -126,7 +126,14 @@ public final class MoreAppsActivity extends Activity {
                 return;
             }
             Intent i = pm.getLaunchIntentForPackage(pkg);
-            if (i == null) return; // fila en gris: no hace nada, no lleva a ninguna tienda
+            if (i == null) {
+                // Fila en gris: se explica que falta y que no lleva a ninguna
+                // tienda, en vez de que el toque no haga nada (error silencioso).
+                String msg = "Esta app no está instalada. Pide a tu familia que la instale.";
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                VoiceSpeaker.speak(this, msg);
+                return;
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             try {
                 startActivity(i);

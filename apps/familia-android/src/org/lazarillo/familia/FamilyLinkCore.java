@@ -77,6 +77,17 @@ final class FamilyLinkCore {
         return name != null && name.trim().length() >= 2;
     }
 
+    /** Edad opcional del alta: vacía o un entero entre 0 y 130. */
+    static boolean validAge(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return true;
+        try {
+            int age = Integer.parseInt(raw.trim());
+            return age >= 0 && age <= 130;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     /**
      * El id devuelto por rpc/lazarillo_add_elder: PostgREST sirve el text como escalar JSON
      * ("carmen-a1b2c3"). "" si el cuerpo no es un id con esa forma (nombre-sufijo hex).
