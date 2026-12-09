@@ -60,7 +60,8 @@ public final class ScamShieldCore {
     public static void reportar(Context c, String tipo) {
         try {
             long t = System.currentTimeMillis() / 1000L;
-            AlertCenter.engine(c).procesar(evento(tipo, AlertCenter.sosTag(c), t), t);
+            long mono = android.os.SystemClock.elapsedRealtime() / 1000L;
+            AlertCenter.engine(c).procesar(evento(tipo, AlertCenter.sosTag(c), t), t, mono);
             AlertCenter.guardar(c);
         } catch (RuntimeException ex) {
             Log.w(TAG, "no se pudo registrar el bloqueo " + tipo, ex);

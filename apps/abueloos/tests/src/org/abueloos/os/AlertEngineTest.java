@@ -548,4 +548,153 @@ public class AlertEngineTest {
         assertTrue(eng.procesar(e, 1000).isEmpty());
         assertTrue(eng.abiertas().isEmpty());
     }
+
+    // ---------------- C3c (auditoría 9 dic): reloj monótono ----------------
+    // El móvil puede arrancar con la hora ATRÁS y NTP corregirla de golpe.
+    // Con la pared como base, eso disparaba el escalado de un SOS vivo a
+    // los pocos segundos reales (NO-FAV del auditor). Ahora escalado y TTL
+    // corren en tiempo motor (base monótona con ancla persistida).
+
+    @Test
+    public void saltoDeHoraNoAdelantaElEscaladoDeUnSosVivo() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        long pared = 1000, mono = 500;
+        eng.procesar(ev("sos", "pulsado", "7", pared), pared, mono);
+
+        // 20 s reales después, NTP corrige la pared +600 s de golpe: nada.
+        assertTrue(eng.tick(pared + 600, mono + 20).isEmpty());
+        // El paso 1 (30 s) sale a los 30 s REALES, no por la pared.
+        assertTrue(eng.tick(pared + 629, mono + 29).isEmpty());
+        List<Message> paso1 = eng.tick(pared + 630, mono + 30);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+        // Y la familia (paso +930 s) a los 960 s reales.
+        assertTrue(eng.tick(pared + 3000, mono + 959).isEmpty());
+        List<Message> paso2 = eng.tick(pared + 3000, mono + 960);
+        assertEquals(1, paso2.size());
+        assertEquals(Arrays.asList("hija-ana", "hijo-luis"), paso2.get(0).destinatarios);
+    }
+
+    @Test
+    public void saltoDeHoraNoCaducaUnSosVivoPorTtl() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        long pared = 1000, mono = 500;
+        eng.procesar(ev("sos", "pulsado", "7", pared), pared, mono);
+        // La pared salta +5000 s (> ttl 3600): con base pared el SOS caducaba.
+        assertTrue(eng.tick(pared + 5000, mono + 20).isEmpty());
+        assertEquals(1, eng.abiertas().size());
+        // El TTL corre en tiempo real (monótono): a los 3600 s reales sí
+        // caduca por FALTA DE DATOS.
+        List<Message> exp = eng.tick(pared + 6000, mono + 20 + 3601);
+        assertEquals(1, exp.size());
+        assertEquals("expirar", exp.get(0).accion);
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void retrocesoDeLaParedNoCongelaElEscalado() {
+        // C3b clampaba la pared y el escalado se quedaba quieto hasta que la
+        // hora le alcanzara. C3c: el monótono avanza y el escalado NO se
+        // congela.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("sos", "pulsado", "7", 1000), 1000, 500);
+        List<Message> paso1 = eng.tick(970, 530);   // pared atrás, 30 s reales
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+        List<Message> paso2 = eng.tick(940, 500 + 960);
+        assertEquals(1, paso2.size());
+        assertEquals(Arrays.asList("hija-ana", "hijo-luis"), paso2.get(0).destinatarios);
+    }
+
+    @Test
+    public void cooldownDiferidoSigueAlMonotono() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("band", "inmovilidad", "7", 1000), 1000, 500);
+        eng.procesar(ev("band", "sin_inmovilidad", "7", 1000), 1000, 500); // cooldown 1800
+        // Reabre dentro del cooldown: el mensaje se difiere al fin del cooldown.
+        assertTrue(eng.procesar(ev("band", "inmovilidad", "7", 1010), 1010, 510).isEmpty());
+        assertEquals(1, eng.abiertas().size());
+        // La pared salta +5000 s: NO dispara el diferido antes de tiempo.
+        assertTrue(eng.tick(6010, 610).isEmpty());
+        // Y un retroceso de la pared tampoco lo congela: sale a los 1800 s
+        // reales desde el cierre.
+        assertTrue(eng.tick(900, 500 + 1799).isEmpty());
+        List<Message> sale = eng.tick(890, 500 + 1800);
+        assertEquals(1, sale.size());
+        assertEquals("silenciada", sale.get(0).accion);
+    }
+
+    @Test
+    public void avisoPuntualCuentaSuVentanaEnMonotono() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("escudo", "sms_bloqueado", "7", 1000), 1000, 500);
+        assertEquals(1, q.messages.size());
+        // La pared salta +20000 s (> escudoCooldown 4 h): la ventana NO vence.
+        assertTrue(eng.procesar(ev("escudo", "sms_bloqueado", "7", 21000), 21000, 560).isEmpty());
+        assertEquals(1, q.messages.size());
+        // A las 4 h reales sí vuelve a salir, con el recuento silenciado.
+        List<Message> otra = eng.procesar(ev("escudo", "sms_bloqueado", "7", 22000), 22000, 500 + 4 * 3600);
+        assertEquals(1, otra.size());
+        assertTrue(otra.get(0).texto.contains("hubo 1 más"));
+    }
+
+    @Test
+    public void banoCuentaSusTiemposEnMonotono() {
+        Config c = cfg();
+        c.banoSinUsoH = 1;          // aviso si 1 h sin usar el baño
+        c.banoPermanenciaMin = 30;  // aviso si 30 min dentro
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        Event entra = ev("band", "zone_enter", "7", 1000);
+        entra.zone = "bano";
+        eng.procesar(entra, 1000, 500);
+        // La pared salta +10000 s: ni la permanencia ni el "sin uso" se adelantan.
+        assertTrue(eng.tick(11000, 600).isEmpty());
+        // A los 30 min REALES dentro sale el aviso de permanencia.
+        List<Message> perm = eng.tick(11000, 500 + 1800);
+        assertEquals(1, perm.size());
+        assertEquals("bano_permanencia", eng.abiertas().get(0).regla);
+        // Sale del baño (cierra la permanencia) y la pared da otro salto:
+        // el "sin uso" tampoco se adelanta; llega a la hora REAL.
+        Event sale = ev("band", "zone_exit", "7", 11000);
+        sale.zone = "bano";
+        eng.procesar(sale, 11000, 500 + 1800);
+        assertTrue(eng.tick(30000, 500 + 1800 + 100).isEmpty());
+        List<Message> sinUso = eng.tick(30000, 500 + 3600);
+        assertEquals(1, sinUso.size());
+        assertEquals("bano_sin_uso", eng.abiertas().get(0).regla);
+    }
+
+    @Test
+    public void retagConservaLosTiemposEnMonotono() {
+        // Tras retag (llega el provisionamiento USB) los relojes de zona,
+        // las ventanas puntuales y el rate limit siguen contando en tiempo
+        // motor con el tag nuevo: ni se pierden ni se reinician.
+        Config c = cfg();
+        c.banoPermanenciaMin = 30;
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(ev("escudo", "sms_bloqueado", "movil", 1000), 1000, 500);
+        eng.procesar(ev("escudo", "sms_bloqueado", "movil", 1000), 1000, 500); // silenciado (1)
+        Event entra = ev("band", "zone_enter", "movil", 1000);
+        entra.zone = "bano";
+        eng.procesar(entra, 1000, 500);
+        eng.retag("movil", "7");
+
+        // La ventana puntual sobrevive al retag (aunque la pared salte).
+        assertTrue(eng.procesar(ev("escudo", "sms_bloqueado", "7", 21000), 21000, 560).isEmpty());
+        // El reloj de permanencia sobrevive: avisa a los 30 min reales.
+        List<Message> perm = eng.tick(11000, 500 + 1800);
+        assertEquals(1, perm.size());
+        assertEquals("bano_permanencia", eng.abiertas().get(0).regla);
+        // Y a las 4 h reales el puntual vuelve con el recuento acumulado.
+        List<Message> otra = eng.procesar(ev("escudo", "sms_bloqueado", "7", 22000), 22000, 500 + 4 * 3600);
+        assertEquals(1, otra.size());
+        assertTrue(otra.get(0).texto.contains("hubo 2 más"));
+    }
 }

@@ -220,4 +220,111 @@ public class AlertPersistenceTest {
         // Y el motor sigue funcionando después.
         e.tick(1234567L);
     }
+
+    // ------------- C3c (auditoría 9 dic): ancla monótona persistida -------------
+
+    @Test
+    public void anclaMonotonaPersistidaSigueElEscaladoEnElMismoArranque() {
+        // Mismo arranque (elapsedRealtime continúa): el motor restaurado
+        // sigue el escalado en el instante exacto, sin saltos de pared.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300);
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        // 30 s reales después (mono continúa) aunque la pared salte +5000.
+        assertTrue(e2.tick(pared + 5000, 329).isEmpty());
+        List<Message> paso1 = e2.tick(pared + 5000, 330);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    @Test
+    public void anclaMonotonaPersistidaSobreviveAlReinicioSinRafaga() {
+        // Tras reiniciar, elapsedRealtime vuelve a 0: el tiempo apagado NO
+        // cuenta (lado seguro) y el escalado continúa sin disparar ráfagas.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300);
+        e1.tick(pared + 10, 310);   // 10 s reales de SOS antes de apagar
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        // Nuevo arranque: mono reiniciado y la pared 20 min más tarde.
+        assertTrue("sin ráfaga de escalado tras el reinicio",
+                e2.tick(pared + 1200, 5).isEmpty());
+        // El paso 1 (30 s) sale cuando se cumplen 30 s reales CONTADOS:
+        // 10 antes de apagar + 20 ahora.
+        assertTrue(e2.tick(pared + 1200, 24).isEmpty());
+        List<Message> paso1 = e2.tick(pared + 1200, 25);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    @Test
+    public void estadoDeVersionAnteriorSinAnclaReiniciaPlazosSeguro() {
+        // Un estado exportado por C3b o anterior no trae líneas de ancla ni
+        // campos motor en las alertas. Al restaurarlo, los plazos siguen en
+        // la base del reloj persistido: ni un salto de pared dispara el
+        // escalado ni el TTL caduca nada antes de tiempo.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300);
+        String estado = e1.exportState();
+
+        // Reconstruye el formato antiguo: sin ancla y alertas de 23 campos.
+        StringBuilder viejo = new StringBuilder();
+        for (String linea : estado.split("\n")) {
+            if (linea.startsWith("motor\t") || linea.startsWith("monoancla\t")
+                    || linea.startsWith("motorancla\t")) continue;
+            if (linea.startsWith("alert\t")) {
+                String[] f = linea.split("\t", -1);
+                StringBuilder l = new StringBuilder();
+                for (int i = 0; i < 23; i++) {
+                    if (i > 0) l.append('\t');
+                    l.append(f[i]);
+                }
+                linea = l.toString();
+            }
+            viejo.append(linea).append('\n');
+        }
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(viejo.toString());
+        assertEquals(1, e2.abiertas().size());
+        // Salto de pared de +20000 s (> TTL): ni caduca ni escala.
+        assertTrue(e2.tick(pared + 20000, 5).isEmpty());
+        assertEquals(1, e2.abiertas().size());
+        // El escalado continúa en su base original: paso 1 a los 30 s del
+        // reloj persistido.
+        assertTrue(e2.tick(pared + 20000, 34).isEmpty());
+        List<Message> paso1 = e2.tick(pared + 20000, 35);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    @Test
+    public void marcasMotorDeLasAlertasSobrevivenAlExportImport() {
+        // Los campos motor de cada alerta (apertura/ultimo/critico) van en
+        // el estado: tras restaurar, el TTL no reinicia de golpe ni el
+        // escalado pierde su sitio.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300);
+        e1.tick(pared + 10, 310);
+        Alert antes = e1.abiertas().get(0);
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        Alert r = e2.abiertas().get(0);
+        assertEquals(antes.aperturaMotor, r.aperturaMotor);
+        assertEquals(antes.ultimoMotor, r.ultimoMotor);
+        assertEquals(antes.criticoMotor, r.criticoMotor);
+        assertEquals(antes.proxEscT, r.proxEscT);
+        assertEquals(antes.pendiente, r.pendiente);
+    }
 }

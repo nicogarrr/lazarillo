@@ -60,10 +60,14 @@ public final class SosActivity extends Activity {
             }
             countdown.setText(String.valueOf((left + 999) / 1000));
             // Un tick por segundo: el motor avisa/escala mientras tanto.
-            AlertCenter.tick(SosActivity.this, nowS());
+            AlertCenter.tick(SosActivity.this, nowS(), monoS());
             handler.postDelayed(this, 250);
         }
     };
+
+    private long monoS() {
+        return SystemClock.elapsedRealtime() / 1000L;
+    }
 
     private long nowS() {
         // C3b (auditor): una sola base de tiempo en todo el móvil: reloj de
@@ -200,8 +204,8 @@ public final class SosActivity extends Activity {
         e.type = "pulsado";
         e.tag = AlertCenter.sosTag(this);
         e.evidenceT = t;
-        AlertCenter.engine(this).procesar(e, t);
-        AlertCenter.tick(this, t);
+        AlertCenter.engine(this).procesar(e, t, monoS());
+        AlertCenter.tick(this, t, monoS());
         // C1: NUNCA prometer un aviso que no llega. El evento queda en el
         // log de la nube (la familia puede verlo en su pestaña Avisos), pero
         // nadie recibe nada en tiempo real: la salida real es llamar.

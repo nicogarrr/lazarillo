@@ -91,9 +91,11 @@ public final class AlertCenter {
      * Un tick del motor + persistencia (C3). Lo llaman SosActivity (1 s con
      * la pantalla abierta) y AbueloCoreService (30 s en segundo plano: el
      * escalado a familia 1+2 avanza aunque el mayor no toque el móvil).
+     * monoS es el reloj monótono (SystemClock.elapsedRealtime()/1000, C3c):
+     * el escalado/TTL lo sigue a él, no a la hora de pared.
      */
-    public static synchronized void tick(Context c, long nowS) {
-        engine(c).tick(nowS);
+    public static synchronized void tick(Context c, long nowS, long monoS) {
+        engine(c).tick(nowS, monoS);
         guardar(c);
     }
 

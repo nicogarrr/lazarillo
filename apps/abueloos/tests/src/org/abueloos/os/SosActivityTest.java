@@ -70,8 +70,11 @@ public class SosActivityTest {
         // 30 s después sin acuse: paso de confirmación; a los 930 s: familia 1+2.
         long t0 = AlertCenter.outbox(a).messages.get(0).t;
         // tras_s corre desde la escalada anterior: confirmación a t0+30, familia 1+2 a t0+30+930.
-        assertEquals(1, eng.tick(t0 + 30).size());
-        assertEquals(1, eng.tick(t0 + 960).size());
+        // C3c: los plazos corren en el reloj monótono; el test lo avanza en
+        // la misma base con la que la activity abrió el aviso.
+        long mono0 = android.os.SystemClock.elapsedRealtime() / 1000L;
+        assertEquals(1, eng.tick(t0 + 30, mono0 + 30).size());
+        assertEquals(1, eng.tick(t0 + 960, mono0 + 960).size());
         Screenshot.capture(a.getWindow().getDecorView(), "mejora5-sos-avisando");
     }
 

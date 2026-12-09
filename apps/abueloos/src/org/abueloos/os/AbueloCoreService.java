@@ -105,7 +105,8 @@ public final class AbueloCoreService extends Service {
             // misma hace tick cada 1 s. Nunca lanza: un fallo aquí no puede
             // tumbar las guardias del kiosk.
             try {
-                org.abueloos.os.alerts.AlertCenter.tick(AbueloCoreService.this, System.currentTimeMillis() / 1000L);
+                org.abueloos.os.alerts.AlertCenter.tick(AbueloCoreService.this,
+                        System.currentTimeMillis() / 1000L, SystemClock.elapsedRealtime() / 1000L);
             } catch (RuntimeException ex) {
                 // C3b (auditor): nunca un catch mudo. Un fallo del motor no
                 // puede tumbar las guardias del kiosk, pero tampoco morir

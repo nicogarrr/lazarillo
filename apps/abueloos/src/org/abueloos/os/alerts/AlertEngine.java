@@ -33,9 +33,18 @@ import java.util.Map;
  *  - CSI solo anota prioridad en el mensaje; nunca cierra ni baja un aviso.
  *  - Sin destinatarios configurados para un rol, encolar falla en voz alta.
  *  - Reloj inyectado (segundos); el motor no lee el reloj del sistema: es
- *    ensayable en el host. Un retroceso de la hora (tras un reinicio, un
- *    ajuste NTP) se CLAMPA al último valor conocido: el motor se queda
- *    quieto hasta que la hora le alcanza; nunca retrocede ni muere (C3b).
+ *    ensayable en el host. Dos entradas: la hora de pared (t) y un reloj
+ *    MONÓTONO (mono; elapsedRealtime en el móvil). La pared solo estampa
+ *    evidencia y textos; el ESCALADO y el TTL corren en "tiempo motor",
+ *    derivado del monótono con un ancla persistida (C3c): un salto NTP o
+ *    un ajuste manual no adelanta avisos ni caduca un SOS vivo, y un
+ *    retroceso de la pared no congela el escalado. Si el monótono
+ *    retrocede (reinicio del terminal) el tiempo motor continúa desde lo
+ *    persistido: el tiempo apagado no cuenta (lado seguro: retrasa,
+ *    nunca adelanta). Las sobrecargas sin mono usan mono=t, es decir, el
+ *    comportamiento de C3b (clamp de pared). Deriva menor y segura: con
+ *    mono=t los retrocesos de pared de 1 s acumulan como mucho segundos
+ *    de retraso; con mono real ninguno (el monótono no retrocede).
  */
 public final class AlertEngine {
 
@@ -243,6 +252,11 @@ public final class AlertEngine {
         public boolean simultaneoActivo;  // el aviso conjunto familia+112 ya salió
         public int escPaso;
         public Long proxEscT;
+        // C3c: marcas en tiempo motor (base monótona) para escalado/TTL;
+        // openedT/evidenceT/criticoT siguen en hora de pared (textos).
+        public Long aperturaMotor;
+        public Long ultimoMotor;
+        public Long criticoMotor;
         String key() { return tag + "|" + regla; }
     }
 
@@ -264,6 +278,11 @@ public final class AlertEngine {
     private final ArrayDeque<Long> enviosGlobal = new ArrayDeque<>();
     private int n;
     private Long reloj;
+    // C3c: ancla del tiempo motor (persistida). motor = motorAncla +
+    // (mono - monoAncla), monótono creciente; la hora de pared no lo mueve.
+    private Long monoAncla;
+    private Long motorAncla;
+    private Long motor;
 
     public AlertEngine(Config cfg, MessageSink sink) {
         if (cfg == null) throw new IllegalArgumentException("config ausente");
@@ -321,14 +340,44 @@ public final class AlertEngine {
     }
 
     private void reloj(long t) {
+        reloj(t, t);
+    }
+
+    private void reloj(long t, long mono) {
         if (t < 0) throw new IllegalArgumentException("t debe ser >= 0");
+        if (mono < 0) throw new IllegalArgumentException("mono debe ser >= 0");
         // C3b (auditor): tras un reinicio el reloj de pared puede ir por
         // DETRÁS del estado persistido (ajuste NTP, hora manual). Antes esto
         // lanzaba en cada tick/procesar y el catch del servicio se tragaba la
-        // excepción: motor muerto en silencio. Ahora se clampa: el motor no
-        // retrocede; se queda quieto hasta que la hora le alcanza.
+        // excepción: motor muerto en silencio. Ahora se clampa: la pared no
+        // retrocede; se queda quieta hasta que la hora le alcanza.
         if (reloj != null && t < reloj) t = reloj;
         reloj = t;
+        // C3c (auditor): escalado y TTL en base monótona. El móvil puede
+        // arrancar con la hora atrás y NTP corregirla de golpe: con la
+        // pared como base eso disparaba el escalado de un SOS vivo a los
+        // pocos segundos. El tiempo motor solo sigue al monótono.
+        if (monoAncla == null) {
+            monoAncla = mono;
+            if (motor == null) {
+                motorAncla = reloj;
+                motor = reloj;
+            } else {
+                // Estado de una versión anterior (sin ancla persistida):
+                // el tiempo motor arranca del último valor guardado, no de
+                // la pared de ahora (que puede haber saltado con NTP).
+                motorAncla = motor;
+            }
+        } else if (mono < monoAncla) {
+            // El monótono retrocedió: reinicio del terminal (elapsedRealtime
+            // vuelve a 0). El tiempo motor continúa desde el último valor:
+            // el tiempo apagado no cuenta (lado seguro).
+            monoAncla = mono;
+            motorAncla = motor;
+        } else {
+            long cand = motorAncla + (mono - monoAncla);
+            if (cand > motor) motor = cand;  // el motor nunca retrocede
+        }
     }
 
     /**
@@ -453,7 +502,12 @@ public final class AlertEngine {
 
     /** Traga un evento de origen; devuelve los mensajes encolados. */
     public List<Message> procesar(Event ev, long t) {
-        reloj(t);
+        return procesar(ev, t, t);
+    }
+
+    /** Variante con reloj monótono inyectado (C3c): escalado/TTL en base mono. */
+    public List<Message> procesar(Event ev, long t, long mono) {
+        reloj(t, mono);
         if (ev == null) throw new IllegalArgumentException("evento nulo");
         if (ev.tag == null || ev.tag.isEmpty()) {
             contadores.put("rechazados", contadores.get("rechazados") + 1);
@@ -464,7 +518,7 @@ public final class AlertEngine {
             contadores.put("stale", contadores.get("stale") + 1);
             return Collections.emptyList();
         }
-        vistoT.putIfAbsent(ev.tag, t);
+        vistoT.putIfAbsent(ev.tag, motor);
         // Eventos de zona declarados por la fuente (p. ej. band): alimentan las
         // reglas de bienestar de baño; nunca abren aviso por sí mismos.
         if ("band".equals(ev.source)
@@ -481,7 +535,7 @@ public final class AlertEngine {
         // una señal que la familia debe poder ver repetirse.
         if ("puntual".equals(accion)) {
             Long ult = puntualUltimo.get(key);
-            if (ult != null && t - ult < cfg.escudoCooldownS) {
+            if (ult != null && motor - ult < cfg.escudoCooldownS) {
                 // Silenciado por ventana: se CUENTA y va en el siguiente aviso.
                 puntualSuprimidos.merge(key, 1, Integer::sum);
                 contadores.put("cooldown", contadores.get("cooldown") + 1);
@@ -506,7 +560,7 @@ public final class AlertEngine {
                 // nuevo con todo acumulado).
                 return Collections.emptyList();
             }
-            puntualUltimo.put(key, t);
+            puntualUltimo.put(key, motor);
             puntualSuprimidos.remove(key);
             return Collections.singletonList(msg);
         }
@@ -517,13 +571,14 @@ public final class AlertEngine {
             Alert a = abiertas.get(key);
             if (a != null) {
                 a.evidenceT = ev.evidenceT;
+                a.ultimoMotor = motor;
                 if (ev.zone != null) a.zone = ev.zone;
                 if (ev.stillS != null) a.stillS = ev.stillS;
                 if (ev.csi != null) a.csi = ev.csi;
                 if (ORDEN.indexOf(nivel) > ORDEN.indexOf(a.nivel)) {
                     // subida de nivel: misma alerta, nuevo mensaje, escalado del nivel nuevo
                     a.nivel = nivel;
-                    if (CRITICO.equals(nivel)) a.criticoT = t;
+                    if (CRITICO.equals(nivel)) { a.criticoT = t; a.criticoMotor = motor; }
                     a.certeza = certeza;
                     a.fall = fall;
                     a.pendiente = null;
@@ -544,15 +599,17 @@ public final class AlertEngine {
             a.fall = fall;
             a.openedT = t;
             a.evidenceT = ev.evidenceT;
+            a.aperturaMotor = motor;
+            a.ultimoMotor = motor;
             a.zone = ev.zone;
             a.stillS = ev.stillS;
             a.csi = ev.csi;
             a.label = ev.label;
-            if (CRITICO.equals(nivel)) a.criticoT = t;
+            if (CRITICO.equals(nivel)) { a.criticoT = t; a.criticoMotor = motor; }
             abiertas.put(key, a);
             programarEscalado(a, t);
             Long frio = cooldownHasta.get(key);
-            if (!sinFreno(nivel) && frio != null && t < frio) {
+            if (!sinFreno(nivel) && frio != null && motor < frio) {
                 // cooldown: el aviso EXISTE y se ve en abiertas(), pero el mensaje
                 // se difiere al fin del cooldown (anti tormenta)
                 contadores.put("cooldown", contadores.get("cooldown") + 1);
@@ -604,18 +661,28 @@ public final class AlertEngine {
         return false;
     }
 
-    /** Avanza el reloj: escalados sin acuse, mensajes diferidos y TTL. */
     public List<Message> tick(long t) {
-        reloj(t);
+        return tick(t, t);
+    }
+
+    /** Avanza el reloj: escalados sin acuse, mensajes diferidos y TTL.
+     *  mono es el reloj monótono inyectado (C3c): los plazos lo siguen a él. */
+    public List<Message> tick(long t, long mono) {
+        reloj(t, mono);
         List<Message> salida = new ArrayList<>();
         for (Alert a : new ArrayList<>(abiertas.values())) {
-            if (a.pendiente != null && t >= a.pendiente) {
+            if (a.pendiente != null && motor >= a.pendiente) {
                 a.pendiente = null;
                 Message msg = enviar(a, "silenciada", t, null, null, false, null);
                 if (msg != null) salida.add(msg);
             }
             if (!ABIERTA.equals(a.estado)) continue;
-            if (!a.regla.startsWith("bano_") && t - a.evidenceT > cfg.ttlS) {
+            // Estado restaurado de una versión anterior: sin marcas motor,
+            // el plazo reinicia desde ya (lado seguro: nunca caduca antes).
+            if (a.ultimoMotor == null) a.ultimoMotor = motor;
+            if (a.aperturaMotor == null) a.aperturaMotor = motor;
+            if (a.criticoT != null && a.criticoMotor == null) a.criticoMotor = motor;
+            if (!a.regla.startsWith("bano_") && motor - a.ultimoMotor > cfg.ttlS) {
                 // la fuente calló: caduca por FALTA DE DATOS, no por mejoría
                 if (a.msgs > 0) {
                     Message msg = enviar(a, "expirar", t, null, INFO, true, null);
@@ -634,37 +701,38 @@ public final class AlertEngine {
                     if ("caida".equals(a.regla) && CRITICO.equals(a.nivel)
                             && "OBSERVADO".equals(a.fall)
                             && a.stillS != null && a.stillS >= cfg.simultaneo112InmovilidadS
-                            && a.criticoT != null && t - a.criticoT >= cfg.simultaneo112PrealarmaS) {
+                            && a.criticoMotor != null
+                            && motor - a.criticoMotor >= cfg.simultaneo112PrealarmaS) {
                         disparar = true;
                     } else if ("sos".equals(a.regla)
-                            && t - a.openedT >= cfg.simultaneo112ConfirmacionBotonS) {
+                            && motor - a.aperturaMotor >= cfg.simultaneo112ConfirmacionBotonS) {
                         disparar = true;
                     }
                     if (disparar) a.simultaneoActivo = true;
                 }
-                if (a.simultaneoActivo && (disparar || (a.proxEscT != null && t >= a.proxEscT))) {
+                if (a.simultaneoActivo && (disparar || (a.proxEscT != null && motor >= a.proxEscT))) {
                     List<String> roles = Arrays.asList(
                             ROL_FAMILIA_1, ROL_FAMILIA_2, ROL_FAMILIA_3, ROL_112);
                     Message msg = enviar(a, "escalar", t, roles, null, true, "simultaneo_112");
                     if (msg != null) salida.add(msg);
                     List<Step> pasos0 = cfg.escalation.get(a.nivel);
                     a.escPaso = pasos0 == null ? 0 : pasos0.size();  // el escalado normal queda consumido
-                    a.proxEscT = t + cfg.simultaneo112RepiteS;
+                    a.proxEscT = motor + cfg.simultaneo112RepiteS;
                     continue;
                 }
             }
             List<Step> pasos = cfg.escalation.get(a.nivel);
             if (pasos == null) pasos = Collections.emptyList();
-            while (!pasos.isEmpty() && a.proxEscT != null && t >= a.proxEscT) {
+            while (!pasos.isEmpty() && a.proxEscT != null && motor >= a.proxEscT) {
                 int i = Math.min(a.escPaso, pasos.size() - 1);
                 Step paso = pasos.get(i);
                 Message msg = enviar(a, "escalar", t, paso.roles, null, true, null);
                 if (msg != null) salida.add(msg);
                 a.escPaso++;
                 if (a.escPaso < pasos.size()) {
-                    a.proxEscT = t + pasos.get(a.escPaso).trasS;
+                    a.proxEscT = motor + pasos.get(a.escPaso).trasS;
                 } else if (paso.repiteCadaS != null) {
-                    a.proxEscT = t + paso.repiteCadaS;
+                    a.proxEscT = motor + paso.repiteCadaS;
                 } else {
                     a.proxEscT = null;
                 }
@@ -677,7 +745,7 @@ public final class AlertEngine {
                 String tag = e.getKey();
                 if (abiertas.containsKey(tag + "|bano_sin_uso")) continue;
                 long desde = ultimoBanoT.containsKey(tag) ? ultimoBanoT.get(tag) : e.getValue();
-                if (t - desde >= cfg.banoSinUsoH * 3600L) {
+                if (motor - desde >= cfg.banoSinUsoH * 3600L) {
                     abrirBienestar(tag, "bano_sin_uso", t, salida);
                 }
             }
@@ -686,7 +754,7 @@ public final class AlertEngine {
             for (Map.Entry<String, Long> e : banoDentroT.entrySet()) {
                 String tag = e.getKey();
                 if (abiertas.containsKey(tag + "|bano_permanencia")) continue;
-                if (t - e.getValue() >= cfg.banoPermanenciaMin * 60L) {
+                if (motor - e.getValue() >= cfg.banoPermanenciaMin * 60L) {
                     abrirBienestar(tag, "bano_permanencia", t, salida);
                 }
             }
@@ -702,8 +770,8 @@ public final class AlertEngine {
             return salida;
         }
         if ("zone_enter".equals(ev.type)) {
-            ultimoBanoT.put(ev.tag, t);
-            banoDentroT.put(ev.tag, t);
+            ultimoBanoT.put(ev.tag, motor);
+            banoDentroT.put(ev.tag, motor);
             cerrarBienestar(ev.tag, "bano_sin_uso", t, salida);
             cerrarBienestar(ev.tag, "bano_permanencia", t, salida);
         } else {
@@ -724,6 +792,8 @@ public final class AlertEngine {
         a.fall = "NOT_INFERRED";       // NUNCA es una caída
         a.openedT = t;
         a.evidenceT = t;
+        a.aperturaMotor = motor;
+        a.ultimoMotor = motor;
         a.zone = "bano";
         abiertas.put(a.key(), a);
         a.proxEscT = null;             // sin escalado: un aviso, no urgencia
@@ -750,15 +820,16 @@ public final class AlertEngine {
     private void programarEscalado(Alert a, long t) {
         List<Step> pasos = cfg.escalation.get(a.nivel);
         a.escPaso = 0;
-        a.proxEscT = (pasos != null && !pasos.isEmpty()) ? t + pasos.get(0).trasS : null;
+        // C3c: los plazos de escalado viven en tiempo motor (base monótona).
+        a.proxEscT = (pasos != null && !pasos.isEmpty()) ? motor + pasos.get(0).trasS : null;
     }
 
     private void cerrar(Alert a, String estado) {
         a.estado = estado;
         abiertas.remove(a.key());
         historial.add(a);
-        if (!sinFreno(a.nivel) && cfg.cooldownWatchS > 0 && reloj != null) {
-            cooldownHasta.put(a.key(), reloj + cfg.cooldownWatchS);
+        if (!sinFreno(a.nivel) && cfg.cooldownWatchS > 0 && motor != null) {
+            cooldownHasta.put(a.key(), motor + cfg.cooldownWatchS);
         }
     }
 
@@ -868,7 +939,7 @@ public final class AlertEngine {
                            String nivelMsg, boolean fuerza, String reglaTxt) {
         String nivel = nivelMsg != null ? nivelMsg : a.nivel;
         String key = a.key();
-        if (!fuerza && !sinFreno(nivel) && limitado(key, t)) {
+        if (!fuerza && !sinFreno(nivel) && limitado(key, motor)) {
             contadores.put("rate_limit", contadores.get("rate_limit") + 1);
             return null;
         }
@@ -885,8 +956,8 @@ public final class AlertEngine {
         msg.fall = a.fall;
         msg.evidenciaOrigen = a.label;
         sink.enqueue(msg);
-        enviosClave.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(t);
-        enviosGlobal.addLast(t);
+        enviosClave.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(motor);
+        enviosGlobal.addLast(motor);
         a.msgs++;
         return msg;
     }
@@ -902,6 +973,8 @@ public final class AlertEngine {
     // importState NUNCA lanza: una línea corrupta se ignora, no tumba el
     // arranque del móvil del mayor. Lo que no se persiste (declarado):
     // historial de alertas cerradas y contadores de métricas.
+    // C3c: se persisten también el tiempo motor y su ancla monótona, para
+    // que el escalado/TTL sobreviva al reinicio sin depender de la pared.
     // ------------------------------------------------------------------
 
     private static final String STATE_MAGIC = "LZENG1";
@@ -941,6 +1014,9 @@ public final class AlertEngine {
         StringBuilder b = new StringBuilder(1024);
         b.append(STATE_MAGIC).append('\n');
         b.append("reloj\t").append(numOr(reloj)).append('\n');
+        b.append("motor\t").append(numOr(motor)).append('\n');
+        b.append("monoancla\t").append(numOr(monoAncla)).append('\n');
+        b.append("motorancla\t").append(numOr(motorAncla)).append('\n');
         b.append("n\t").append(n).append('\n');
         for (Map.Entry<String, Long> e : cooldownHasta.entrySet()) {
             b.append("cooldown\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
@@ -987,6 +1063,9 @@ public final class AlertEngine {
                     .append('\t').append(a.simultaneoActivo ? "1" : "0")
                     .append('\t').append(a.escPaso)
                     .append('\t').append(numOr(a.proxEscT))
+                    .append('\t').append(numOr(a.aperturaMotor))
+                    .append('\t').append(numOr(a.ultimoMotor))
+                    .append('\t').append(numOr(a.criticoMotor))
                     .append('\n');
         }
         return b.toString();
@@ -1013,6 +1092,10 @@ public final class AlertEngine {
                 // Una línea corrupta no puede impedir el arranque del motor.
             }
         }
+        // Estado exportado por una versión anterior (C3b o antes): sin
+        // ancla. El tiempo motor se siembra del reloj persistido para que
+        // los plazos restaurados sigan contando en su misma base (C3c).
+        if (motor == null && reloj != null) motor = reloj;
     }
 
     private void importLine(String line) {
@@ -1021,6 +1104,15 @@ public final class AlertEngine {
         switch (f[0]) {
             case "reloj":
                 if (f.length >= 2 && !"-1".equals(f[1])) reloj = parseLong(f[1], 0);
+                break;
+            case "motor":
+                if (f.length >= 2 && !"-1".equals(f[1])) motor = parseLong(f[1], 0);
+                break;
+            case "monoancla":
+                if (f.length >= 2 && !"-1".equals(f[1])) monoAncla = parseLong(f[1], 0);
+                break;
+            case "motorancla":
+                if (f.length >= 2 && !"-1".equals(f[1])) motorAncla = parseLong(f[1], 0);
                 break;
             case "n":
                 if (f.length >= 2) n = (int) parseLong(f[1], 0);
@@ -1098,6 +1190,13 @@ public final class AlertEngine {
         a.simultaneoActivo = "1".equals(f[20]);
         a.escPaso = (int) parseLong(f[21], 0);
         a.proxEscT = "-1".equals(f[22]) ? null : parseLong(f[22], 0);
+        // C3c: marcas en tiempo motor (ausentes en estados de versiones
+        // anteriores: null = el plazo reinicia en el primer tick, lado seguro).
+        if (f.length >= 26) {
+            a.aperturaMotor = "-1".equals(f[23]) ? null : parseLong(f[23], 0);
+            a.ultimoMotor = "-1".equals(f[24]) ? null : parseLong(f[24], 0);
+            a.criticoMotor = "-1".equals(f[25]) ? null : parseLong(f[25], 0);
+        }
         abiertas.put(a.key(), a);
     }
 }
