@@ -25,14 +25,25 @@ insert into public.elders (id, family_id, name, age)
 values ('rosa', '00000000-0000-0000-0000-000000000002', 'Rosa', 79);
 insert into public.elder_contacts (elder_id, name, phone, sort_order, is_speed_dial)
 values ('carmen', 'Hija Carmen', '+34600000001', 0, true);
+insert into public.elder_contacts (elder_id, name, phone)
+values ('paco', 'Hija Paco', '+34600000004');
 insert into public.elder_reminders (elder_id, time_hm, title)
 values ('carmen', '09:00', 'Pastilla de la tensión');
+insert into public.elder_reminders (elder_id, time_hm, title)
+values ('paco', '20:00', 'Pastilla de Paco');
+insert into public.elder_telemetry (elder_id, battery_percent)
+values ('paco', 50);
 
 insert into public.family_members (family_id, user_id, role, display_name) values
   ('00000000-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'admin',  'Admin1'),
   ('00000000-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'viewer', 'Viewer1'),
   ('00000000-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 'device', 'Móvil de Carmen'),
   ('00000000-0000-0000-0000-000000000002', '44444444-4444-4444-4444-444444444444', 'admin',  'Admin2');
+
+-- H3 (011): el device D1 es el móvil de Carmen, no de toda la familia.
+update public.elders
+set device_user_id = '33333333-3333-3333-3333-333333333333'
+where id = 'carmen';
 
 -- ---------------------------------------------------------------------------
 -- 1. La clave anon ya no puede NADA (privilegios revocados).
@@ -119,11 +130,22 @@ exception when insufficient_privilege then
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 5. D1 (device F1): lee config, escribe SU telemetría, confirma recordatorios,
+-- 5. D1 (device F1): SOLO ve y escribe lo de su elder (Carmen, H3/011),
 --    no toca contactos ni la familia de al lado.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
-select test_assert((select count(*) from public.elders) = 4, 'D1 lee elders de F1 (su configuración)');
+select test_assert((select count(*) from public.elders) = 1,
+                   'D1 ve SOLO a su elder (Carmen), no los 4 de F1');
+select test_assert((select count(*) from public.elders where id = 'paco') = 0,
+                   'D1 no ve a Paco (mismo family, otro elder)');
+select test_assert((select count(*) from public.elder_contacts where elder_id = 'paco') = 0,
+                   'D1 no ve los contactos de Paco');
+select test_assert((select count(*) from public.elder_telemetry where elder_id = 'paco') = 0,
+                   'D1 no ve la telemetría de Paco');
+select test_assert(public.abuelo_is_elder_device('carmen'),
+                   'helper: D1 es el device de Carmen');
+select test_assert(not public.abuelo_is_elder_device('paco'),
+                   'helper: D1 NO es el device de Paco');
 
 insert into public.elder_telemetry (elder_id, battery_percent) values ('carmen', 87)
 on conflict (elder_id) do update set battery_percent = excluded.battery_percent;
@@ -150,6 +172,56 @@ begin
   delete from public.elder_contacts where elder_id = 'carmen';
   if found then raise exception 'FAIL: device borró contactos'; end if;
   raise notice 'ok: device no borra contactos';
+end $$;
+
+-- H3: escrituras del device limitadas a su propio elder.
+do $$
+begin
+  insert into public.elder_telemetry (elder_id) values ('manolo');
+  raise exception 'FAIL: device F1 escribió telemetry de otro elder';
+exception when insufficient_privilege then
+  raise notice 'ok: device no escribe telemetry de otro elder';
+end $$;
+
+do $$
+begin
+  update public.elder_telemetry set battery_percent = 1 where elder_id = 'paco';
+  if found then raise exception 'FAIL: device actualizó telemetry de Paco'; end if;
+  raise notice 'ok: device no actualiza telemetry de Paco (0 filas)';
+end $$;
+
+do $$
+begin
+  insert into public.elder_band_state (elder_id) values ('manolo');
+  raise exception 'FAIL: device F1 escribió band_state de otro elder';
+exception when insufficient_privilege then
+  raise notice 'ok: device no escribe band_state de otro elder';
+end $$;
+
+do $$
+begin
+  insert into public.elder_band_events (elder_id, kind, occurred_at)
+  values ('manolo', 'state', now());
+  raise exception 'FAIL: device F1 escribió band_events de otro elder';
+exception when insufficient_privilege then
+  raise notice 'ok: device no escribe band_events de otro elder';
+end $$;
+
+do $$
+begin
+  insert into public.elder_alert_messages
+      (elder_id, alerta_id, nivel, accion, destinatarios, texto, occurred_at)
+  values ('manolo', 'A-X', 'INFO', 'abrir', '[]', 'x', now());
+  raise exception 'FAIL: device F1 escribió avisos de otro elder';
+exception when insufficient_privilege then
+  raise notice 'ok: device no escribe avisos de otro elder';
+end $$;
+
+do $$
+begin
+  update public.elder_reminders set confirmed_date = '2026-12-08' where elder_id = 'paco';
+  if found then raise exception 'FAIL: device confirmó recordatorio de Paco'; end if;
+  raise notice 'ok: device no confirma recordatorios de otro elder (0 filas)';
 end $$;
 
 do $$

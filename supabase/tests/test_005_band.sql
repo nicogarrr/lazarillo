@@ -13,6 +13,11 @@ begin
   raise notice 'ok: %', msg;
 end $$;
 
+-- Fixture H3 (011): pulsera de OTRO elder de la misma familia (Paco). D1, que
+-- es el device de Carmen, no debe verla ni tocarla.
+insert into public.elder_band_events (elder_id, tag_id, kind, room, zone_state, seq, occurred_at)
+values ('paco', 8, 'state', 'cocina', 'ok', 1, '2026-12-08T08:00:00Z');
+
 set role authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -67,6 +72,8 @@ select test_assert((select count(*) from public.elder_band_state where elder_id 
                    'admin F1 lee el estado de pulsera de su mayor');
 select test_assert((select count(*) from public.elder_band_events where elder_id = 'carmen') >= 4,
                    'admin F1 lee el log de eventos');
+select test_assert((select count(*) from public.elder_band_state where elder_id = 'paco') = 1,
+                   'admin F1 SÍ ve el estado de la pulsera de Paco');
 do $$
 begin
   insert into public.elder_band_events (elder_id, kind, occurred_at) values ('carmen', 'state', now());
@@ -75,11 +82,35 @@ exception when insufficient_privilege then
   raise notice 'ok: admin NO inserta eventos de pulsera (eso es del device)';
 end $$;
 
+-- Petición de tele para Paco (la crea el admin) para probar el aislamiento del
+-- device también al consumir la cola.
+insert into public.elder_tv_requests (elder_id, kind, payload)
+values ('paco', 'message', '{"texto": "Paco"}');
+
 set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';  -- A2 admin F2
 select test_assert((select count(*) from public.elder_band_state) = 0, 'A2 no ve band_state de F1');
 select test_assert((select count(*) from public.elder_band_events) = 0, 'A2 no ve band_events de F1');
 
 set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';  -- D1 device F1
+select test_assert((select count(*) from public.elder_band_state) = 1,
+                   'D1 solo ve el estado de SU pulsera (Carmen)');
+select test_assert((select count(*) from public.elder_band_state where elder_id = 'paco') = 0,
+                   'D1 no ve el estado de la pulsera de Paco');
+select test_assert((select count(*) from public.elder_band_events where elder_id = 'paco') = 0,
+                   'D1 no ve los eventos de la pulsera de Paco');
+do $$
+begin
+  update public.elder_band_state set room = 'x' where elder_id = 'paco';
+  if found then raise exception 'FAIL: device F1 actualizó el estado de Paco'; end if;
+  raise notice 'ok: device F1 no actualiza el estado de otro elder (0 filas)';
+end $$;
+do $$
+begin
+  insert into public.elder_band_events (elder_id, kind, occurred_at) values ('paco', 'state', now());
+  raise exception 'FAIL: device F1 insertó evento de Paco';
+exception when insufficient_privilege then
+  raise notice 'ok: device F1 no inserta eventos de otro elder';
+end $$;
 do $$
 begin
   insert into public.elder_band_events (elder_id, kind, occurred_at) values ('rosa', 'state', now());
@@ -105,6 +136,15 @@ where elder_id = 'carmen' and status = 'pending';
 select test_assert((select count(*) from public.elder_tv_requests
                     where elder_id = 'carmen' and status = 'done') = 1,
                    'device marca la petición como hecha');
+select test_assert((select count(*) from public.elder_tv_requests where elder_id = 'paco') = 0,
+                   'device no ve la cola de otro elder (Paco)');
+do $$
+begin
+  update public.elder_tv_requests set status = 'done'
+  where elder_id = 'paco' and status = 'pending';
+  if found then raise exception 'FAIL: device consumió la petición de Paco'; end if;
+  raise notice 'ok: device no consume peticiones de otro elder (0 filas)';
+end $$;
 do $$
 begin
   insert into public.elder_tv_requests (elder_id, kind) values ('carmen', 'message');

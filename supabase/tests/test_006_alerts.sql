@@ -13,6 +13,13 @@ begin
   raise notice 'ok: %', msg;
 end $$;
 
+-- Fixture H3 (011): un aviso de OTRO elder de la misma familia (Paco). D1,
+-- device de Carmen, no debe verlo ni poder insertar avisos suyos.
+insert into public.elder_alert_messages
+    (elder_id, alerta_id, nivel, accion, destinatarios, texto, occurred_at)
+values ('paco', 'A-P1', 'INFO', 'abrir', '["familia-1"]',
+        '[Lazarillo SIMULADO] Paco', '2026-12-08T10:55:00Z');
+
 set role authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -33,6 +40,8 @@ select test_assert((select count(*) from public.elder_alert_messages
 select test_assert((select texto from public.elder_alert_messages
                     where alerta_id = 'A-0001') like '[Lazarillo SIMULADO]%',
                    'el texto conserva la marca de simulado');
+select test_assert((select count(*) from public.elder_alert_messages where elder_id = 'paco') = 0,
+                   'device no ve los avisos de otro elder (Paco)');
 
 -- Idempotencia del reintento del móvil: mismo (elder, alerta, accion, instante) no duplica.
 insert into public.elder_alert_messages
@@ -52,6 +61,8 @@ select test_assert((select count(*) from public.elder_alert_messages
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 select test_assert((select count(*) from public.elder_alert_messages where elder_id = 'carmen') = 1,
                    'viewer de F1 lee los mensajes de su mayor');
+select test_assert((select count(*) from public.elder_alert_messages where elder_id = 'paco') = 1,
+                   'viewer de F1 SÍ ve también los avisos de Paco (familia entera)');
 
 set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
 select test_assert((select count(*) from public.elder_alert_messages where elder_id = 'carmen') = 0,
@@ -72,6 +83,15 @@ exception when insufficient_privilege then
 end $$;
 
 set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
+do $$
+begin
+  insert into public.elder_alert_messages
+      (elder_id, alerta_id, nivel, accion, destinatarios, texto, fall, occurred_at)
+  values ('paco', 'A-0005', 'AVISO', 'abrir', '["familia-1"]', 'x', 'NOT_INFERRED', '2026-12-08T11:04:00Z');
+  raise exception 'FAIL: device de F1 pudo insertar para Paco (otro elder de F1)';
+exception when insufficient_privilege then
+  raise notice 'ok: device de F1 NO puede insertar para otro elder de SU familia';
+end $$;
 do $$
 begin
   insert into public.elder_alert_messages
