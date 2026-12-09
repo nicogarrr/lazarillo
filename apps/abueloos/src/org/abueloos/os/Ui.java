@@ -223,7 +223,11 @@ public final class Ui {
                 // Mejora G: decodificación acotada (inSampleSize). El archivo llega
                 // del bucket con tope de 512 KB, pero los PÍXELES no están acotados:
                 // a tamaño completo podrían ser decenas de MB y tumbar el móvil.
-                src = PhotoScaleCore.decodeBounded(f.getAbsolutePath(), px);
+                src = PhotoScaleCore.decodeBoundedCached(f.getAbsolutePath(), px);
+                // Recorte centrado cuadrado antes de escalar: sin él una foto 4:3
+                // o vertical salía deformada al estirarla a px*px. Si el recorte
+                // falla, null y cae en iniciales como cualquier foto rota.
+                src = PhotoScaleCore.recortarCentradoCuadrado(src);
             }
         }
 
