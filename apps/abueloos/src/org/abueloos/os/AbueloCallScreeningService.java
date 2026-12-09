@@ -27,6 +27,9 @@ public final class AbueloCallScreeningService extends CallScreeningService {
         if (isTrustedCaller(number)) {
             respondToCall(callDetails, new CallResponse.Builder().build());
         } else {
+            // Aviso a la familia (escudo anti-estafa): la llamada se
+            // rechaza igual, pero queda registrada en elder_alert_messages.
+            ScamShieldCore.reportar(this, ScamShieldCore.T_LLAMADA);
             respondToCall(callDetails, new CallResponse.Builder()
                     .setDisallowCall(true)
                     .setRejectCall(true)

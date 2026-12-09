@@ -128,6 +128,12 @@ public final class AlertEngine {
         public long rateLimitVentanaClaveS = 3600;
         public int rateLimitGlobal = 20;
         public long rateLimitVentanaGlobalS = 3600;
+        /** Escudo anti-estafa: avisos PUNTUALES (sin alerta abierta), como
+         *  máximo 1 por tipo y persona en esta ventana (SUPUESTO, a calibrar).
+         *  El primer bloqueo de cada tipo avisa en el momento; las
+         *  repeticiones dentro de la ventana se CUENTAN y el siguiente aviso
+         *  que salga lleva el recuento ("y N más desde el último aviso"). */
+        public long escudoCooldownS = 4 * 3600;
         public Map<String, List<Step>> escalation = defaultEscalation();
 
         // ---- Perfil SIMULTANEO 112 (decisión de Nico, 8-dic-2026) ----
@@ -230,6 +236,7 @@ public final class AlertEngine {
         public Boolean csi;
         public String label;
         public Long pendiente;      // fin de cooldown diferido
+        public String notaExtra;    // p. ej. recuento de avisos puntuales silenciados
         public Long criticoT;       // cuándo subió a CRITICO (pre-alarma del perfil simultáneo)
         public boolean simultaneoActivo;  // el aviso conjunto familia+112 ya salió
         public int escPaso;
@@ -243,6 +250,10 @@ public final class AlertEngine {
     private final Map<String, Alert> abiertas = new LinkedHashMap<>();
     public final List<Alert> historial = new ArrayList<>();
     private final Map<String, Long> cooldownHasta = new HashMap<>();
+    // Avisos puntuales (escudo anti-estafa): último envío por tag|regla y
+    // repeticiones silenciadas desde entonces (van en el siguiente aviso).
+    private final Map<String, Long> puntualUltimo = new HashMap<>();
+    private final Map<String, Integer> puntualSuprimidos = new HashMap<>();
     // Reglas de bienestar de baño: primera vez visto, último uso y entrada actual.
     private final Map<String, Long> vistoT = new HashMap<>();
     private final Map<String, Long> ultimoBanoT = new HashMap<>();
@@ -335,6 +346,15 @@ public final class AlertEngine {
             if ("sin_inmovilidad".equals(ev.type)) return new String[]{"cerrar_resuelta", "inmovilidad", null, null};
             if ("inmovilidad".equals(ev.type)) return new String[]{"abrir", "inmovilidad", VIGILANCIA, "OBSERVADO"};
             throw new IllegalArgumentException("tipo band desconocido: " + ev.type);
+        } else if ("escudo".equals(ev.source)) {
+            // Escudo anti-estafa del propio móvil (ScamShieldCore): certeza
+            // NOT_INFERRED porque el móvil no infiere estafas; informa de
+            // que su escudo actuó. VIGILANCIA: aviso a familia-1, sin
+            // escalado y con freno anti-tormenta.
+            if ("sms_bloqueado".equals(ev.type)) return new String[]{"puntual", "escudo_smishing", VIGILANCIA, "NOT_INFERRED"};
+            if ("llamada_rechazada".equals(ev.type)) return new String[]{"puntual", "escudo_llamada", VIGILANCIA, "NOT_INFERRED"};
+            if ("app_en_llamada".equals(ev.type)) return new String[]{"puntual", "escudo_app", VIGILANCIA, "NOT_INFERRED"};
+            throw new IllegalArgumentException("tipo escudo desconocido: " + ev.type);
         } else {
             throw new IllegalArgumentException("source desconocida: " + ev.source);
         }
@@ -366,6 +386,42 @@ public final class AlertEngine {
         String[] m = map(ev);
         String accion = m[0], regla = m[1], nivel = m[2], certeza = m[3];
         String key = ev.tag + "|" + regla;
+
+        // Aviso PUNTUAL (escudo anti-estafa): no abre alerta (no dedupea para
+        // siempre ni queda pendiente de tick()); emite como máximo 1 por tipo
+        // y persona dentro de cfg.escudoCooldownS. Cada bloqueo del escudo es
+        // una señal que la familia debe poder ver repetirse.
+        if ("puntual".equals(accion)) {
+            Long ult = puntualUltimo.get(key);
+            if (ult != null && t - ult < cfg.escudoCooldownS) {
+                // Silenciado por ventana: se CUENTA y va en el siguiente aviso.
+                puntualSuprimidos.merge(key, 1, Integer::sum);
+                contadores.put("cooldown", contadores.get("cooldown") + 1);
+                return Collections.emptyList();
+            }
+            Alert a = new Alert();
+            a.id = String.format("P-%04d", ++n);
+            a.tag = ev.tag;
+            a.regla = regla;
+            a.nivel = nivel;
+            a.certeza = certeza;
+            a.fall = certeza == null ? "NOT_INFERRED" : certeza;
+            a.openedT = t;
+            a.evidenceT = ev.evidenceT;
+            a.label = ev.label;
+            int extras = puntualSuprimidos.containsKey(key) ? puntualSuprimidos.get(key) : 0;
+            if (extras > 0) a.notaExtra = "Desde el último aviso de este tipo hubo " + extras + " más.";
+            Message msg = enviar(a, "abrir", t, null, null, false, null);
+            if (msg == null) {
+                // Rate limit del motor: el aviso NO salió; no consumir la
+                // ventana ni el recuento (D1a: el siguiente lo intenta de
+                // nuevo con todo acumulado).
+                return Collections.emptyList();
+            }
+            puntualUltimo.put(key, t);
+            puntualSuprimidos.remove(key);
+            return Collections.singletonList(msg);
+        }
         String fall = certeza == null ? "NOT_INFERRED" : certeza;
         List<Message> salida = new ArrayList<>();
 
@@ -661,6 +717,19 @@ public final class AlertEngine {
                 if ("bano_permanencia".equals(regla))
                     return nivel + ": " + quien + " lleva mucho tiempo seguido en el baño"
                             + " (aviso de bienestar, no urgente). Conviene comprobar cómo está.";
+                String nota = a.notaExtra == null ? "" : " " + a.notaExtra;
+                if ("escudo_smishing".equals(regla))
+                    return nivel + ": el escudo anti-estafa del móvil de " + quien
+                            + " bloqueó un SMS con un enlace de un remitente desconocido."
+                            + " Conviene recordarle que no pulse enlaces recibidos por SMS." + nota;
+                if ("escudo_llamada".equals(regla))
+                    return nivel + ": el escudo anti-estafa del móvil de " + quien
+                            + " rechazó una llamada de un número desconocido."
+                            + " Si esperaba alguna llamada, conviene comprobarlo." + nota;
+                if ("escudo_app".equals(regla))
+                    return nivel + ": " + quien + " intentó abrir una app mientras hablaba por"
+                            + " teléfono. Es una pauta que se da a veces en estafas guiadas"
+                            + " por teléfono; conviene llamarle y preguntarle con quién hablaba." + nota;
                 return nivel + ": aviso de " + regla + " de " + quien + donde + ".";
             case "subir":
                 return nivel + ": el aviso de " + regla + " de " + quien + donde + " sube de nivel"
@@ -690,8 +759,14 @@ public final class AlertEngine {
                 return INFO + ": la posible caída de " + quien + " quedó descartada por la fuente.";
             case "expirar":
                 // Mensaje de dispositivo: NUNCA "la persona está bien".
-                return INFO + ": sin datos recientes de la pulsera de " + quien
-                        + "; el aviso de " + regla + " se cierra por falta de datos, no por mejoría.";
+                if ("datos".equals(regla) || "caida".equals(regla)
+                        || "inmovilidad".equals(regla) || "boton".equals(regla))
+                    return INFO + ": sin datos recientes de la pulsera de " + quien
+                            + "; el aviso de " + regla + " se cierra por falta de datos, no por mejoría.";
+                // Reglas que no son de pulsera (escudo, sos, bienestar):
+                // texto genérico y verdadero; se cierra por tiempo, no por mejoría.
+                return INFO + ": el aviso de " + regla + " de " + quien
+                        + " se cierra por antigüedad, no por mejoría.";
             default:
                 return nivel + ": " + regla + " de " + quien + donde + ".";
         }

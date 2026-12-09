@@ -209,6 +209,9 @@ public final class NoticeCenter {
         // Anti-Smishing Shield: unknown sender + any link = dropped silently before the elder ever sees it
         if (contact == null && SUSPICIOUS_URL.matcher(body).find()) {
             Log.i(TAG, "Blocked suspicious SMS containing link from non-contact sender");
+            // Aviso a la familia (escudo anti-estafa): el SMS se tira igual,
+            // pero queda registrado en elder_alert_messages vía AlertEngine.
+            ScamShieldCore.reportar(c, ScamShieldCore.T_SMS);
             return;
         }
 

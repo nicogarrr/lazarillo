@@ -1,7 +1,10 @@
 package org.abueloos.os;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.telecom.TelecomManager;
+import android.widget.Toast;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -112,6 +115,16 @@ public final class MoreAppsActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Ui.styleColoredCard(row, R.color.card, R.color.card_border, 18f, () -> {
+            // Anti-estafa en llamada: con una llamada activa no se abre ninguna
+            // app externa (pauta típica de la estafa guiada por teléfono). El
+            // intento queda registrado para la familia (escudo anti-estafa).
+            if (isPhoneInCall()) {
+                String msg = getString(R.string.vishing_block);
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                VoiceSpeaker.speak(this, msg);
+                ScamShieldCore.reportar(this, ScamShieldCore.T_APP);
+                return;
+            }
             Intent i = pm.getLaunchIntentForPackage(pkg);
             if (i == null) return; // fila en gris: no hace nada, no lleva a ninguna tienda
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
@@ -122,5 +135,15 @@ public final class MoreAppsActivity extends Activity {
             }
         });
         return row;
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private boolean isPhoneInCall() {
+        try {
+            TelecomManager tm = (TelecomManager) getSystemService(Context.TELECOM_SERVICE);
+            return tm != null && tm.isInCall();
+        } catch (RuntimeException e) {
+            return false; // sin telecom: no bloqueamos (fail-open como el screening)
+        }
     }
 }

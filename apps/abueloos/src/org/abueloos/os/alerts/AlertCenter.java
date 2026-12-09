@@ -2,6 +2,8 @@ package org.abueloos.os.alerts;
 
 import android.content.Context;
 
+import org.abueloos.os.AbueloStore;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,7 @@ public final class AlertCenter {
     private AlertCenter() {}
 
     private static AlertEngine engine;
+    private static AlertEngine.Config cfgRef;   // viva: la identidad puede llegar después
     private static AlertEngine.SimulatedQueue outbox;
     private static String tag = "movil";
 
@@ -32,10 +35,30 @@ public final class AlertCenter {
             rec.put(AlertEngine.ROL_FAMILIA_2, java.util.Collections.singletonList("familia-2"));
             rec.put(AlertEngine.ROL_FAMILIA_3, java.util.Collections.singletonList("familia-3"));
             cfg.recipients = rec;
+            cfgRef = cfg;
             outbox = new AlertEngine.SimulatedQueue();
             engine = new AlertEngine(cfg, outbox);
+            // Identidad del provisionamiento USB (AbueloStore.setElderProfile):
+            // el tag es el elder_id de la nube y el nombre sale en los textos
+            // ("Carmen"), nunca "persona sin identificar (tag movil)".
+            aplicarIdentidad(c);
         }
         return engine;
+    }
+
+    /**
+     * Re-aplica tag y nombre del provisionamiento al motor YA creado. La
+     * llama AbueloStore.setElderProfile: si el motor nació antes del
+     * provisionamiento, el siguiente aviso ya sale con el nombre (D3).
+     * Aplica a TODAS las alertas del móvil (SOS incluido), no solo al escudo.
+     */
+    public static synchronized void aplicarIdentidad(Context c) {
+        String id = AbueloStore.elderId(c);
+        if (id != null && !id.isEmpty()) tag = id;
+        if (cfgRef != null) {
+            String nombre = AbueloStore.elderName(c);
+            if (nombre != null && !nombre.isEmpty()) cfgRef.personas.put(tag, nombre);
+        }
     }
 
     public static synchronized AlertEngine.SimulatedQueue outbox(Context c) {
@@ -55,6 +78,7 @@ public final class AlertCenter {
     /** Solo tests: reinicia el motor y la cola. */
     public static synchronized void resetForTests() {
         engine = null;
+        cfgRef = null;
         outbox = null;
         tag = "movil";
     }

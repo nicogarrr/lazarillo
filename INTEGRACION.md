@@ -133,6 +133,47 @@ security definer, solo `authenticated`) y su test SQL. Apps: lógica pura
 compartida como espejo (`FamilyLinkCore.java` con tests de host /
 `FamilyLinkText` en Swift) y las vistas `FamilyLinkDialog` / `FamilyLinkView`.
 
+## Escudo anti-estafa con aviso a la familia (9 dic 2026)
+
+El móvil del mayor ya bloqueaba solo (firewall de llamadas a desconocidos,
+anti-smishing de SMS, banco bloqueado durante llamadas). Ahora además:
+
+- **Todo bloqueo del escudo llega a la familia** por `elder_alert_messages`
+  (migración 006): SMS con enlace de desconocido tirado, llamada de
+  desconocido rechazada e intento de abrir app durante una llamada. Van por
+  el AlertEngine como aviso PUNTUAL VIGILANCIA a familia-1 (sin alerta
+  abierta: cada bloqueo es una señal que la familia debe poder ver
+  repetirse; auditoría 9 dic, D1), con marca `[Lazarillo SIMULADO]` mientras
+  el canal no esté autorizado, certeza NOT_INFERRED (el móvil no decide qué
+  es estafa: informa de que su escudo actuó) y ventana anti-tormenta de 4 h
+  por tipo y persona (`escudoCooldownS`, SUPUESTO a calibrar); los avisos
+  silenciados por la ventana se cuentan y el siguiente aviso lleva el
+  recuento ("Desde el último aviso de este tipo hubo N más", D1b). El
+  nombre en los textos es el del provisionamiento USB (`elder_name`), nunca
+  "persona sin identificar" (D3). OJO, cambio de comportamiento declarado
+  (D3, 9 dic): ese tag/nombre aplica a TODAS las alertas del móvil —SOS,
+  pulsera, bienestar y escudo—, no solo a las del escudo, y
+  `setElderProfile` re-aplica la identidad aunque el motor ya estuviera
+  creado.
+- **Bloqueo de apps en llamada generalizado**: antes solo el banco; ahora
+  con una llamada activa no se abre NINGUNA app externa, ni desde Home ni
+  desde "Más apps" (pauta típica de la estafa guiada: "abra su app mientras
+  hablamos"). Las pantallas internas del kiosk (Llamar, Avisos,
+  Recordatorios, Familia) siguen disponibles y AYUDA nunca se bloquea.
+- Lógica pura testable en `ScamShieldCore` (`bloquearApertura`); hooks en
+  `NoticeCenter`, `AbueloCallScreeningService`, `HomeActivity` y
+  `MoreAppsActivity`. `reportar` NUNCA lanza: un fallo al registrar no
+  puede tumbar el filtro que avisa.
+- Deuda (D4, declarada): la cola del AlertEngine vive en MEMORIA; los
+  avisos llegan a `elder_alert_messages` solo cuando `FamilySyncClient`
+  sincroniza (cada pocos minutos con el móvil encendido y nube configurada).
+  Si el móvil se apaga antes de sincronizar, los avisos en cola se pierden.
+  Aceptado de momento: el bloqueo local (SMS/llamada/app) es inmediato y no
+  depende de la nube; el aviso es informativo.
+- Deuda: la app de la familia aún no tiene pantalla que lea
+  `elder_alert_messages` (lector en construcción, parche aparte); de
+  momento el aviso queda en la tabla que ya sube `FamilySyncClient`.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -147,7 +188,13 @@ compartida como espejo (`FamilyLinkCore.java` con tests de host /
 
 - `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026];
   89 tests OK tras los cambios del 9 dic (kiosk dinámico, cuenta Google,
-  datos móviles, confirm_tap) [medido, 9 dic 2026].
+  datos móviles, confirm_tap) [medido, 9 dic 2026]; 95 tests OK tras el
+  escudo anti-estafa con aviso a la familia (5 nuevos de `ScamShieldTest`;
+  main había sumado 1 test más entretanto) [medido, 9 dic 2026]; 97 tests
+  OK tras la v2 del escudo (avisos puntuales con ventana, nombre del
+  provisionamiento; +2 tests) [medido, 9 dic 2026]; 98 tests OK tras la v3
+  (recuento de silenciados en el siguiente aviso, identidad re-aplicada al
+  provisionar; +1 test) [medido, 9 dic 2026].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
   `FamilyLinkCore`) [medido, 9 dic 2026].

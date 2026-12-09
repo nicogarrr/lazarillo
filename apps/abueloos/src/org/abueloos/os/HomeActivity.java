@@ -452,10 +452,16 @@ public class HomeActivity extends Activity {
             return;
         }
 
-        // Anti-Vishing Shield: Never open Banking app while on an active phone call!
-        if ("bank".equals(tile.key) && isPhoneInCall()) {
+        // Anti-estafa en llamada (antes Anti-Vishing solo para el banco, 9-dic-2026):
+        // con una llamada activa NO se abre ninguna app externa. La pauta típica de
+        // la estafa guiada es "abra su banco / su app mientras hablamos". Las
+        // pantallas internas del kiosk (Llamar, Avisos, Recordatorios, Familia)
+        // siguen disponibles; AYUDA ya salió arriba y NUNCA se bloquea.
+        // El intento queda registrado para la familia (escudo anti-estafa).
+        if (tile.internalActivity == null && isPhoneInCall()) {
             showMessage(getString(R.string.vishing_block));
             VoiceSpeaker.speak(this, getString(R.string.vishing_block));
+            ScamShieldCore.reportar(this, ScamShieldCore.T_APP);
             return;
         }
 

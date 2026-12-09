@@ -121,6 +121,13 @@ public final class AbueloStore {
                 .putString("elder_name", name)
                 .putString("secret_word", secretWord)
                 .apply();
+        // Si el AlertEngine ya existía (p. ej. un aviso antes de provisionar),
+        // que el siguiente salga ya con este tag y nombre (D3, 9 dic).
+        try {
+            org.abueloos.os.alerts.AlertCenter.aplicarIdentidad(c);
+        } catch (RuntimeException ignored) {
+            // La identidad se aplicará en el próximo arranque del motor.
+        }
     }
 
     public static String elderId(Context c) {
