@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Dependencias host de los tests Android de apps/abueloos y apps/familia-android.
+  No es un artefacto publicable: solo existe para que
+  scripts/fetch_android_testlib.sh las copie a $TESTLIB.
+
+  Versiones elegidas:
+    - JUnit 4.13.2 (runner que usan apps/*/tests/run.sh)
+    - Robolectric 4.14.1 (soporta @Config(sdk = 34), Java 17)
+    - androidx.test:core 1.6.1 (ApplicationProvider)
+    - androidx.test:monitor 1.7.2 (InstrumentationRegistry; versión que
+      declara Robolectric 4.14.1)
+  androidx.test se publica en Google Maven, no en Maven Central.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>org.abueloos</groupId>
+  <artifactId>android-testlib</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+
+  <name>android-testlib</name>
+  <description>JUnit + Robolectric + androidx.test para los tests host de las apps</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <junit.version>4.13.2</junit.version>
+    <robolectric.version>4.14.1</robolectric.version>
+    <androidx.test.core.version>1.6.1</androidx.test.core.version>
+    <androidx.test.monitor.version>1.7.2</androidx.test.monitor.version>
+  </properties>
+
+  <repositories>
+    <repository>
+      <id>google</id>
+      <name>Google Maven</name>
+      <url>https://maven.google.com</url>
+    </repository>
+  </repositories>
+
+  <dependencies>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.robolectric</groupId>
+      <artifactId>robolectric</artifactId>
+      <version>${robolectric.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>androidx.test</groupId>
+      <artifactId>core</artifactId>
+      <version>${androidx.test.core.version}</version>
+      <type>aar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>androidx.test</groupId>
+      <artifactId>monitor</artifactId>
+      <version>${androidx.test.monitor.version}</version>
+      <type>aar</type>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

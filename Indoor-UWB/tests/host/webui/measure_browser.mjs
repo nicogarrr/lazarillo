@@ -59,7 +59,12 @@ for (const [name,sk] of [['old',sketchOld],['new',sketchNew]]) {
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
   let ok=false;
   for (let i=0;i<40;i++){ try { await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); ok=true; break; } catch { await sleep(250); } }
-  if(!ok){ console.log(name,'SIN CHROME'); continue; }
+  if(!ok){
+    console.log(name,'SIN CHROME');
+    if(process.env.ALLOW_SKIP_BROWSER==='1'){ console.log('AVISO: medicion omitida por ALLOW_SKIP_BROWSER=1'); continue; }
+    console.log('FAIL: Chrome no arranco para',name,'(exporta ALLOW_SKIP_BROWSER=1 solo para omitir)');
+    process.exit(2);
+  }
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent('file:///tmp/web_'+name+'.html')}`, {method:'PUT'})).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   let id=0; const pend={};
