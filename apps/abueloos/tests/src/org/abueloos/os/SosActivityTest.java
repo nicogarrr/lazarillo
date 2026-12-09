@@ -17,9 +17,11 @@ import org.abueloos.os.alerts.AlertCenter;
 import org.abueloos.os.alerts.AlertEngine;
 
 /**
- * Mejora 5 (cableado): la pantalla AYUDA da 30 s de confirmación y, si el
- * mayor pide ayuda (o no toca nada), el AlertEngine abre el AVISO con su
- * escalado. "ESTOY BIEN" no avisa a nadie.
+ * Mejora 5 (cableado) + C1 (9-dic-2026): la pantalla AYUDA da 30 s de
+ * confirmación y, si el mayor pide ayuda (o no toca nada), el AlertEngine
+ * abre el AVISO con su escalado. C1: mientras no haya canal real, la
+ * pantalla NUNCA promete un aviso que no llega y ofrece llamada real
+ * (familia / 112) siempre visible. "ESTOY BIEN" no avisa a nadie.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -35,14 +37,17 @@ public class SosActivityTest {
     public void screenRendersWithCountdownAndBothButtons() throws Exception {
         SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
         Screenshot.capture(a.getWindow().getDecorView(), "mejora5-sos-confirmacion");
-        assertTrue(a.statusTextForTests().contains("avisamos a tu familia"));
+        // C1: la pantalla dice la verdad ANTES de decidir.
+        assertTrue(a.statusTextForTests().contains("NO avisa a nadie"));
+        assertTrue(a.statusTextForTests().contains("PRUEBA"));
+        assertTrue(a.callButtonsVisibleForTests());
     }
 
     @Test
     public void estoyBienDoesNotAlertAnyone() {
         SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
         click(a, "ESTOY BIEN");
-        assertTrue(a.statusTextForTests().contains("No avisamos a nadie"));
+        assertTrue(a.statusTextForTests().contains("No hemos avisado a nadie"));
         assertTrue(AlertCenter.outbox(a).messages.isEmpty());
         assertTrue(AlertCenter.engine(a).abiertas().isEmpty());
     }
@@ -51,7 +56,10 @@ public class SosActivityTest {
     public void necesitoAyudaOpensAvisoAndEscalates() throws Exception {
         SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
         click(a, "NECESITO AYUDA");
-        assertTrue(a.statusTextForTests().contains("Avisando a tu familia"));
+        // C1: tras pedir ayuda el texto sigue siendo honesto y los botones
+        // de llamada real quedan a la vista.
+        assertTrue(a.statusTextForTests().contains("NO hemos avisado a nadie"));
+        assertTrue(a.callButtonsVisibleForTests());
         AlertEngine eng = AlertCenter.engine(a);
         assertEquals(1, eng.abiertas().size());
         assertEquals(AlertEngine.AVISO, eng.abiertas().get(0).nivel);
@@ -72,7 +80,7 @@ public class SosActivityTest {
         SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
         // Avanza el reloj de la pantalla más allá de la confirmación.
         Robolectric.getForegroundThreadScheduler().advanceBy(31, java.util.concurrent.TimeUnit.SECONDS);
-        assertTrue(a.statusTextForTests().contains("Avisando a tu familia"));
+        assertTrue(a.statusTextForTests().contains("NO hemos avisado a nadie"));
         assertEquals(1, AlertCenter.engine(a).abiertas().size());
     }
 

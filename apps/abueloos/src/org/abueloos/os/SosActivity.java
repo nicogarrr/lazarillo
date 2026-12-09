@@ -16,15 +16,25 @@ import org.abueloos.os.alerts.AlertCenter;
 import org.abueloos.os.alerts.AlertEngine;
 
 /**
- * Pantalla AYUDA (mejora 5): al pulsar la ficha AYUDA el mayor tiene 30 s
- * para decir "ESTOY BIEN" (no pasa nada, se cierra) o "NECESITO AYUDA".
- * Si no toca nada, al acabarse la cuenta atrás se entiende que necesita
- * ayuda: el AlertEngine abre un AVISO y escala (familia 1/2/3; 112 solo si
- * alguien lo configura, nunca por defecto).
+ * Pantalla AYUDA (mejora 5, textos C1 9-dic-2026): al pulsar la ficha AYUDA
+ * el mayor tiene 30 s para decir "ESTOY BIEN" (no pasa nada, se cierra) o
+ * "NECESITO AYUDA". El AlertEngine registra el evento y escala (familia
+ * 1/2/3; 112 automático solo si alguien lo configura, nunca por defecto),
+ * pero MIENTRAS NO HAYA CANAL REAL NADIE RECIBE NADA: la pantalla lo dice
+ * en letra grande y en voz, nunca promete un aviso que no llega (C1: falsa
+ * sensación de seguridad).
+ *
+ * Por eso hay botones de LLAMADA REAL siempre visibles: "LLAMAR A MI
+ * FAMILIA" (primer contacto de familia con teléfono) y "LLAMAR AL 112".
+ * Son llamadas normales que hace el propio mayor con un toque (como desde
+ * su marcador): no son el aviso automático al 112, que sigue SIMULADO y
+ * APAGADO pendiente de verificación legal.
  *
  * Mientras la pantalla está abierta, un tick por segundo hace avanzar el
  * motor (confirmación y escalados). Los mensajes quedan en la cola local
- * simulada de AlertCenter (sin envío real: SIMULADO).
+ * simulada de AlertCenter y, con nube configurada, llegan al log
+ * elder_alert_messages que la familia puede consultar en su app (pestaña
+ * Avisos): consulta manual, NO aviso en tiempo real.
  */
 public final class SosActivity extends Activity {
 
@@ -36,6 +46,8 @@ public final class SosActivity extends Activity {
     private TextView status;
     private Button fineButton;
     private Button helpButton;
+    private Button callFamilyButton;
+    private Button call112Button;
     private boolean decided;
     private long openedAtS;
 
@@ -86,7 +98,8 @@ public final class SosActivity extends Activity {
         root.addView(countdown, cdLp);
 
         status = new TextView(this);
-        status.setText("Si no tocas nada, avisamos a tu familia.");
+        status.setText("Esto es una PRUEBA: todavía NO avisa a nadie. "
+                + "Si necesitas ayuda de verdad, llama tú con los botones de abajo.");
         status.setTextSize(20);
         status.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-1, -2);
@@ -98,7 +111,7 @@ public final class SosActivity extends Activity {
         fine.setTextSize(28);
         fine.setBackgroundColor(Color.rgb(0x2E, 0x7D, 0x32));
         fine.setTextColor(Color.WHITE);
-        fine.setContentDescription("Estoy bien, cancelar el aviso");
+        fine.setContentDescription("Estoy bien, no necesito ayuda");
         fineButton = fine;
         LinearLayout.LayoutParams fineLp = new LinearLayout.LayoutParams(-1, dp(96));
         fineLp.setMargins(0, 0, 0, dp(20));
@@ -110,10 +123,38 @@ public final class SosActivity extends Activity {
         help.setTextSize(28);
         help.setBackgroundColor(Color.rgb(0xC6, 0x28, 0x28));
         help.setTextColor(Color.WHITE);
-        help.setContentDescription("Necesito ayuda, avisar a mi familia");
+        help.setContentDescription("Necesito ayuda, queda anotado y luego puedes llamar");
         helpButton = help;
         root.addView(help, new LinearLayout.LayoutParams(-1, dp(96)));
         help.setOnClickListener(v -> needHelp());
+
+        // C1: salida REAL siempre visible. Son llamadas que hace el mayor
+        // (no el aviso automático): la salida honesta mientras el canal de
+        // avisos no existe. Nunca se ocultan tras decidir.
+        Button callFamily = new Button(this);
+        callFamily.setText("LLAMAR A MI FAMILIA");
+        callFamily.setTextSize(24);
+        callFamily.setBackgroundColor(Color.rgb(0x03, 0x69, 0xA1));
+        callFamily.setTextColor(Color.WHITE);
+        callFamily.setContentDescription("Llamar a mi familia ahora");
+        callFamilyButton = callFamily;
+        LinearLayout.LayoutParams cfLp = new LinearLayout.LayoutParams(-1, dp(80));
+        cfLp.setMargins(0, dp(20), 0, 0);
+        root.addView(callFamily, cfLp);
+        callFamily.setOnClickListener(v -> callFamily());
+
+        Button call112 = new Button(this);
+        call112.setText("LLAMAR AL 112");
+        call112.setTextSize(24);
+        call112.setBackgroundColor(Color.rgb(0x1E, 0x29, 0x3B));
+        call112.setTextColor(Color.WHITE);
+        call112.setContentDescription("Llamar al 112 ahora");
+        call112Button = call112;
+        LinearLayout.LayoutParams c112Lp = new LinearLayout.LayoutParams(-1, dp(80));
+        c112Lp.setMargins(0, dp(16), 0, 0);
+        root.addView(call112, c112Lp);
+        call112.setOnClickListener(v ->
+                TelecomHelper.placeDirectCall(SosActivity.this, "112"));
 
         setContentView(root);
     }
@@ -138,10 +179,10 @@ public final class SosActivity extends Activity {
         decided = true;
         handler.removeCallbacks(ticker);
         hideButtons();
-        status.setText("Perfecto. No avisamos a nadie.");
+        status.setText("Perfecto. No hemos avisado a nadie.");
         countdown.setText("✓");
         countdown.setTextColor(Color.rgb(0x2E, 0x7D, 0x32));
-        VoiceSpeaker.speak(this, "Perfecto. No avisamos a nadie.");
+        VoiceSpeaker.speak(this, "Perfecto. No hemos avisado a nadie.");
         handler.postDelayed(this::finish, 1500);
     }
 
@@ -158,9 +199,28 @@ public final class SosActivity extends Activity {
         e.evidenceT = t;
         AlertCenter.engine(this).procesar(e, t);
         AlertCenter.engine(this).tick(t);
-        status.setText("Avisando a tu familia. Quédate en esta pantalla.");
+        // C1: NUNCA prometer un aviso que no llega. El evento queda en el
+        // log de la nube (la familia puede verlo en su pestaña Avisos), pero
+        // nadie recibe nada en tiempo real: la salida real es llamar.
+        status.setText("Anotado. Esto es una PRUEBA: NO hemos avisado a nadie. "
+                + "Llama tú ahora con los botones.");
         countdown.setText("!");
-        VoiceSpeaker.speak(this, "Avisando a tu familia.");
+        VoiceSpeaker.speak(this,
+                "Esto es una prueba y no se ha avisado a nadie. Llama a tu familia o al 112.");
+    }
+
+    /** LLAMAR A MI FAMILIA: primer contacto de familia con teléfono. */
+    private void callFamily() {
+        java.util.List<AbueloStore.ContactItem> contacts = AbueloStore.contacts(this);
+        for (AbueloStore.ContactItem ci : contacts) {
+            if (ci.phone != null && !ci.phone.trim().isEmpty()) {
+                TelecomHelper.placeDirectCall(this, ci.phone);
+                return;
+            }
+        }
+        status.setText("No hay ningún contacto de familia con teléfono guardado. "
+                + "Pide a tu familia que lo añada desde su app.");
+        VoiceSpeaker.speak(this, "No hay ningún contacto de familia guardado.");
     }
 
     private int dp(int v) {
@@ -170,5 +230,11 @@ public final class SosActivity extends Activity {
     /** Solo tests: el estado visible tras decidir. */
     String statusTextForTests() {
         return status == null ? "" : status.getText().toString();
+    }
+
+    /** Solo tests: los botones de llamada real (C1) nunca se ocultan. */
+    boolean callButtonsVisibleForTests() {
+        return callFamilyButton != null && callFamilyButton.getVisibility() == View.VISIBLE
+                && call112Button != null && call112Button.getVisibility() == View.VISIBLE;
     }
 }

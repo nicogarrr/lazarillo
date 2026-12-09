@@ -193,6 +193,25 @@ deja leer a la familia autenticada. Parseo puro en `AlertsCore` (tests
 JVM). iPhone: pendiente, va en el parche siguiente [sin verificar aquí:
 no hay toolchain Swift].
 
+## SOS honesto y llamada real (C1, 9 dic 2026)
+
+La pantalla AYUDA ya no promete lo que no hay: dice "Esto es una PRUEBA:
+todavía NO avisa a nadie" al abrirse, "Perfecto. No hemos avisado a nadie"
+al cancelar y "Anotado... NO hemos avisado a nadie. Llama tú ahora" tras
+NECESITO AYUDA (voz incluida). Los contentDescription que lee TalkBack
+tampoco prometen aviso ("Estoy bien, no necesito ayuda" / "Necesito
+ayuda, queda anotado y luego puedes llamar"). Mientras el canal de aviso
+real no exista, ninguna pantalla puede decir "avisamos a tu familia".
+Comportamiento conocido y aceptado (auditoría 9 dic): la palabra PRUEBA
+aparece también cuando el mayor pide ayuda de verdad; desaparecerá cuando
+exista el canal real.
+
+Salida real añadida: botones siempre visibles "LLAMAR A MI FAMILIA" (primer
+contacto con teléfono; si no hay, lo dice y pide añadirlo desde la app de
+familia) y "LLAMAR AL 112". OJO: son llamadas normales que hace el propio
+mayor con un toque (como desde su marcador); NO son el aviso automático al
+112, que sigue SIMULADO y APAGADO pendiente de verificación legal.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
