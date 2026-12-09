@@ -34,6 +34,72 @@ plantillas de issues, su `backend/waitlist/` y los keystores locales de firma
 (que el repo de origen tiene en .gitignore; cada quien genera los suyos con
 build.sh).
 
+## Apps de la familia dentro del kiosk (9 dic 2026)
+
+La lista del kiosk LockTask ya NO es fija: `KioskPackages.resolve()` la calcula
+como base del sistema + `extra_apps` de la familia (profile_overrides) -
+DENIED. Con eso:
+
+- **Facebook arreglado**: estaba en `extra_apps` del perfil Avanzado pero fuera
+  del kiosk y oculta como bloatware, así que su fila de "Más apps" no la
+  abría. Ahora lo que la familia permite se desoculta y se abre
+  (`reconcileHiddenApps`), y lo que la familia quita se vuelve a ocultar.
+- **Play Store nunca entra en el kiosk** (`KioskPackages.DENIED`), aunque la
+  familia la añada por error: con la tienda abierta el blindaje deja de valer.
+- El móvil aplica la lista nueva en cuanto sincroniza (`FamilySyncClient`
+  llama a `enforceKioskShield` tras aplicar overrides).
+
+## Cuenta Google y apps de España (Cl@ve, tarjeta sanitaria)
+
+Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
+
+- `dpm set-device-owner` exige **0 cuentas** en el móvil [leído:
+  github.com/googlesamples/android-testdpc/issues/48 y documentación de
+  Android Enterprise]. La cuenta se añade **después** de aprovisionar, lo que
+  Android permite si el DPC no aplica `DISALLOW_MODIFY_ACCOUNTS` (AbueloOS no
+  la aplica, y hay test que lo garantiza) [leído:
+  android.googlesource.com b6c0ce4 y docs de UserManager].
+- Flujo acotado e implementado: ventana de mantenimiento (4 s sobre la hora)
+  + `scripts/add_google_account.sh` (comprueba Device Owner y la restricción
+  y abre Ajustes > Añadir cuenta) + instalar las apps desde Play Store dentro
+  de la ventana + permitir sus paquetes en `extra_apps` desde AbueloOS
+  Familia. Override opcional por perfil: `"google_account": true` documenta en
+  elders.profile_overrides que la familia activó este flujo.
+- Play Store sigue FUERA del kiosk siempre (ver sección anterior) y
+  `DISALLOW_INSTALL_UNKNOWN_SOURCES` sigue activa: fuera de Play Store no se
+  instala nada salvo por cable con `provision_phone.sh`.
+- Riesgos aceptados al añadir la cuenta: sincronización de contactos/fotos de
+  Google si se activa, y avisos de Google en la ventana de mantenimiento. Se
+  recomienda una cuenta dedicada del mayor gestionada por la familia.
+- Instalación por cable alternativa para apps con descarga oficial directa
+  (patrón WhatsApp): `provision_phone.sh` generaliza
+  `install_verified_apk` (SHA-256 del certificado, sin excepciones: sin
+  apksigner no se instala) y lee `vendor/extra_apps.tsv`, configurable por
+  familia. El repo NO trae hashes ni paquetes de terceros; ver
+  `vendor/extra_apps.example.tsv`.
+- **[sin verificar]**: que Cl@ve PIN y la tarjeta sanitaria funcionen sin
+  Google Play Services, y el flujo completo de añadir la cuenta con el kiosk
+  activo. Solo se prueba en un móvil real.
+
+## Lo que más "se desconfigura" a los mayores (hilo del autor, 9 dic 2026)
+
+- **Volumen de llamadas**: ya estaba [leído]: `Ui.blockVolumeKeys` se traga
+  los botones laterales en las pantallas de AbueloOS y
+  `AbueloCoreService.enforceSafeState` sube todos los canales (incluido voz de
+  llamada) al máximo si bajan. Ahora con test (`VolumeKeyBlockTest`).
+- **Modo avión**: ya estaba bloqueado (`DISALLOW_AIRPLANE_MODE`). Ahora con
+  test (`DeviceAdminPolicyTest`).
+- **Datos móviles**: pendiente en upstream; implementado con la restricción
+  DPC `DISALLOW_CONFIG_MOBILE_NETWORKS` (el mayor no puede apagar datos ni
+  tocar la red móvil; el Device Owner sí). Con test. [sin verificar] en
+  móvil real.
+- **Segundo toque de confirmación**: nuevo override por perfil
+  `"confirm_tap": true` (apagado por defecto): abrir una app desde una ficha
+  pide un segundo toque dentro de 5 s, con aviso en pantalla y en voz alta.
+  Va ENCIMA del antirrebote (launchDebounceMs 900/600/300 ms según perfil) y
+  AYUDA/SOS mantiene su propia confirmación de 30 s. [sin verificar] la
+  interacción real en móvil; la lógica de perfil tiene test.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -46,7 +112,9 @@ build.sh).
 
 ## Verificación
 
-- `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026].
+- `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026];
+  89 tests OK tras los cambios del 9 dic (kiosk dinámico, cuenta Google,
+  datos móviles, confirm_tap) [medido, 9 dic 2026].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026].
 - `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
   sobre Postgres local [medido, 8 dic 2026].

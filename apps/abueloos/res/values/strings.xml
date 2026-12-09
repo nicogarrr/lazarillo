@@ -30,6 +30,7 @@
     <string name="clock_description">Hora actual</string>
 
     <string name="app_missing">No está disponible %1$s. Avisa a tu familia.</string>
+    <string name="confirm_open">%1$s: TOCA OTRA VEZ PARA ABRIR</string>
     <string name="vishing_block">SEGURIDAD FAMILIAR: Estás en una llamada. Nadie del banco pide entrar aquí por teléfono.</string>
 
     <string name="family_title">Panel Técnico Familiar</string>

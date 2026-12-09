@@ -33,24 +33,56 @@ fi
 echo "==> 2. Instalando AbueloOS ($APK)..."
 adb install -r "$APK"
 
+# Instala un APK SOLO si está firmado por el certificado esperado (SHA-256).
+# Sin apksigner o sin coincidencia de hash, la app NO se instala: ningún APK
+# entra en el móvil del mayor sin verificar su firma.
+# Uso: install_verified_apk <paquete> <sha256_cert> <ruta_apk> <nombre>
+APKSIGNER="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$(brew --prefix 2>/dev/null || echo /opt/homebrew)/share/android-commandlinetools}}"/build-tools/*/apksigner 2>/dev/null | tail -1)"
+install_verified_apk() {
+  local pkg="$1" sha="$2" apk="$3" label="$4"
+  if adb shell pm path "$pkg" >/dev/null 2>&1; then
+    echo "    $label ($pkg) ya está instalado."
+    return 0
+  fi
+  [[ "$apk" = /* ]] || apk="$ROOT/$apk"
+  if [ ! -f "$apk" ]; then
+    echo "    (Opcional) Sin $label: falta el APK ($apk)."
+    return 0
+  fi
+  if [ -z "$APKSIGNER" ]; then
+    echo "    ⚠️  Sin apksigner (Android SDK build-tools): $label NO se instala sin verificar."
+    return 0
+  fi
+  if ! "$APKSIGNER" verify --print-certs "$apk" 2>/dev/null | grep -qi "SHA-256 digest: $sha"; then
+    echo "    ⚠️  $apk no está firmado por el certificado esperado de $label. No se instala."
+    return 0
+  fi
+  echo "    Instalando $label ($pkg)..."
+  adb install -r "$apk"
+}
+
 # WhatsApp comes preinstalled so its button shows on the home screen from day one.
 # Download it from https://www.whatsapp.com/android and leave it at vendor/WhatsApp.apk
 # (or point WHATSAPP_APK at it). The APK is checked against WhatsApp's signing certificate.
 WHATSAPP_APK="${WHATSAPP_APK:-$ROOT/vendor/WhatsApp.apk}"
 WHATSAPP_CERT_SHA256="fb920d381bee1b2093f27dc8f13d994da629dc91887d0529b35c9a2dc4f4a6c2"
-if adb shell pm path com.whatsapp >/dev/null 2>&1; then
-  echo "==> 2b. WhatsApp ya está instalado."
-elif [ -f "$WHATSAPP_APK" ]; then
-  APKSIGNER="$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$(brew --prefix 2>/dev/null || echo /opt/homebrew)/share/android-commandlinetools}}"/build-tools/*/apksigner 2>/dev/null | tail -1)"
-  if [ -n "$APKSIGNER" ] && ! "$APKSIGNER" verify --print-certs "$WHATSAPP_APK" 2>/dev/null \
-       | grep -qi "SHA-256 digest: $WHATSAPP_CERT_SHA256"; then
-    echo "    ⚠️  $WHATSAPP_APK no está firmado por WhatsApp. No se instala."
-  else
-    echo "==> 2b. Instalando WhatsApp..."
-    adb install -r "$WHATSAPP_APK"
-  fi
-else
-  echo "==> 2b. (Opcional) Sin WhatsApp: deja el APK en vendor/WhatsApp.apk para instalarlo."
+echo "==> 2b. Apps verificadas por firma..."
+install_verified_apk "com.whatsapp" "$WHATSAPP_CERT_SHA256" "$WHATSAPP_APK" "WhatsApp"
+
+# Apps extra de la familia (sanidad, Cl@ve, banco...): lista configurable en
+# vendor/extra_apps.tsv (formato y cómo sacar el SHA-256: vendor/extra_apps.example.tsv).
+# El repo NO trae hashes ni paquetes de terceros: cada familia añade los suyos
+# tras verificarlos, y sin las 4 columnas completas la app no se instala.
+# Ojo: para las apps de España con cuenta Google (Cl@ve, tarjeta sanitaria) el
+# camino recomendado es Play Store en la ventana de mantenimiento
+# (ver INTEGRACION.md > Cuenta Google y apps de España), no un APK suelto.
+EXTRA_APPS_TSV="${EXTRA_APPS_TSV:-$ROOT/vendor/extra_apps.tsv}"
+if [ -f "$EXTRA_APPS_TSV" ]; then
+  while IFS=$'\t' read -r pkg sha apk label; do
+    pkg="${pkg%$'\r'}"
+    case "$pkg" in ''|'#'*) continue;; esac
+    install_verified_apk "$pkg" "$sha" "$apk" "${label:-$pkg}"
+  done < "$EXTRA_APPS_TSV"
 fi
 
 echo "==> 3. Activando modo Device Owner oficial (conservando Bootloader cerrado y Play Integrity)..."
