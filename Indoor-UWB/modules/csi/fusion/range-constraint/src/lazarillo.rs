@@ -26,7 +26,16 @@ pub fn refine_associated(key:FrameKey,now_ns:u64,max_age_ns:u64,prior:Associated
  }
  if ranges.len()<4{return Err(InputError::Insufficient)}
  // Uses the actual extracted upstream solver. Geometry remains caller-validated.
- Ok(RangeConstraintFusion::default().refine_with_staleness(prior.position_m,&ranges,now_ns,max_age_ns))
+ let fusion=RangeConstraintFusion::default();
+ let res=fusion.refine_with_staleness(prior.position_m,&ranges,now_ns,max_age_ns);
+ if res.is_finite(){
+  Ok(res)
+ }else{
+  // Bad prior or all ranges gated: do NOT keep the prior and do NOT fail the
+  // person pipeline. Fall back to UWB-only multilateration. CSI is advisory
+  // and never suppresses or closes an alarm; this path only changes the fix.
+  Ok(fusion.multilaterate(&ranges))
+ }
 }
 #[cfg(test)] mod tests {
  use super::*;
@@ -38,4 +47,24 @@ pub fn refine_associated(key:FrameKey,now_ns:u64,max_age_ns:u64,prior:Associated
  #[test]fn wrong_tag_boot_frame_fail(){for field in 0..3{let(k,p,mut u)=fixture();match field{0=>u[0].key.tag_id=8,1=>u[0].key.boot_id=4,_=>u[0].key.frame_id=2};assert_eq!(refine_associated(k,100,20,p,&u).unwrap_err(),InputError::Identity);}}
  #[test]fn stale_future_duplicate_nan_fail(){for field in 0..4{let(k,p,mut u)=fixture();match field{0=>u[0].range.at_ns=0,1=>u[0].range.at_ns=101,2=>u[1].range.anchor_id=0,_=>u[0].range.measured_range_m=f64::NAN};assert!(refine_associated(k,100,20,p,&u).is_err());}}
  #[test]fn missing_csi_or_ranges_not_zero_motion(){let(k,p,u)=fixture();assert_eq!(refine_associated(k,100,20,p,&[]).unwrap_err(),InputError::Empty);assert_eq!(refine_associated(k,100,20,p,&u[..3]).unwrap_err(),InputError::Insufficient);let mut stale=p;stale.at_ns=0;assert_eq!(refine_associated(k,100,20,stale,&u).unwrap_err(),InputError::Clock);}
+ #[test]fn all_ranges_gated_falls_back_to_uwb_only(){
+  // Prior ~2.9 m off with sigma 0.1 (gate 0.3 m): plain refine rejects every
+  // range and returns the prior with rms=inf. refine_associated must instead
+  // return a finite UWB-only multilateration near the true position.
+  let(k,mut p,u)=fixture();p.position_m=[0.0,0.0,0.0];
+  let res=refine_associated(k,100,20,p,&u).unwrap();
+  assert!(res.rms_residual_sigma.is_finite());
+  assert!(res.position.iter().all(|v|v.is_finite()));
+  assert!(res.position.iter().zip([2.0,2.0,1.0]).all(|(a,b)|(a-b).abs()<0.15));
+  assert!(res.rejected_anchors.is_empty()); // fallback uses all UWB ranges
+ }
+ #[test]fn nonfinite_solver_output_is_fatal_marker(){
+  // The host binary checks RefineResult::is_finite(); a non-finite solve must
+  // never be presented as a valid refined fix.
+  let r=RefineResult{position:[f64::NAN,0.0,0.0],rms_residual_sigma:1.0,
+   rejected_anchors:Vec::new(),stale_dropped:Vec::new(),iterations:0};
+  assert!(!r.is_finite());
+  let r2=RefineResult{position:[0.0;3],rms_residual_sigma:f64::INFINITY,..r};
+  assert!(!r2.is_finite());
+ }
 }

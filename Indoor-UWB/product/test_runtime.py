@@ -4,12 +4,14 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 for p in (HERE,HERE.parent/'service',HERE.parent/'security'):sys.path.insert(0,str(p))
 from lazarillo import Product
+from _test_fixture import product_config
 from service import LiveService,ServiceCore
 from operator_http import OperatorHTTP
 from auth import hash_token
 class Integration(unittest.TestCase):
  def setUp(self):
-  self.cfg=json.loads((HERE/'config.sim.json').read_text());self.p=Product(self.cfg,HERE)
+  self.cfg,path=product_config();self.base=path.resolve().parent
+  self.p=Product(self.cfg,self.base)
  def env(self,t,seq=0):return dict(received_s=t,frame_id=self.cfg['frame_id'],topic='uwb/tag/7/status',payload=dict(tag_id=7,boot_id=1,seq=seq,units='m',fix_valid=True,fix_age_ms=10,z_clamped=False,position=dict(x=2,y=2,z=1)))
  def test_timer_creates_simulated_data_alert_without_telemetry(self):
   c=ServiceCore(self.p,{'no_data_s':5});c.handle_mqtt(self.env(0),0);c.on_tick(6)
@@ -33,8 +35,8 @@ class Integration(unittest.TestCase):
   self.p.tick(1802)
   self.assertIsNotNone(self.p.alerts.abiertas()[0]['ack'])
  def test_tick_cannot_overtake_queued_input(self):
-  svc=LiveService(self.p,{'schema':'lazarillo/service/1'},clock=lambda:20)
-  svc.transport.q.put((1,'mqtt','uwb/tag/7/status',self.env(1)['payload'],False))
+  svc=LiveService(self.p,{'schema':'lazarillo/service/1'},clock=lambda:20,wall_clock=lambda:20)
+  svc.transport.q.put((1,1.0,'mqtt','uwb/tag/7/status',self.env(1)['payload'],False))
   svc._do_tick()
   self.assertIsNone(self.p.alerts._t)
   svc._do_entry(svc.transport.q.get_nowait())
@@ -64,7 +66,7 @@ class Integration(unittest.TestCase):
     self.assertTrue(response['acknowledged']);svc._record.close();svc._record=None
     line=json.loads(rec.read_text());self.assertEqual(line['kind'],'ack')
     from service import replay_session
-    p2=Product(self.cfg,HERE);p2.data_event(7,'aviso',0)
+    p2=Product(self.cfg,self.base);p2.data_event(7,'aviso',0)
     replay_session(p2,{'schema':'lazarillo/service/1'},rec)
     self.assertEqual(p2.alerts.abiertas()[0]['ack'],self.p.alerts.abiertas()[0]['ack'])
    finally:http.stop()

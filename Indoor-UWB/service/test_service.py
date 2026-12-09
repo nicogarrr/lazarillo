@@ -19,13 +19,17 @@ for p in (HERE, ROOT / 'product', ROOT / 'mqtt'):
 
 import service
 from lazarillo import Product
+from _test_fixture import product_config
 
 PRODUCT_CFG_PATH = ROOT / 'product' / 'config.sim.json'
 UDP_PORT = 50599
 
 
 def make_product():
-    return Product(json.loads(PRODUCT_CFG_PATH.read_text()), PRODUCT_CFG_PATH.parent)
+    # Config sim + solver falso solo para la validacion de existencia: estos
+    # tests no ejecutan Rust (no hay binario compilado aqui).
+    cfg, path = product_config()
+    return Product(cfg, path.resolve().parent)
 
 
 def svc_cfg(**over):
@@ -153,6 +157,94 @@ class CoreTest(unittest.TestCase):
         c.handle_mqtt(env(1.0, tag=8, seq=0), 1.0)    # mismo t, otro tag: si
         self.assertEqual(len(c.results), 2)
 
+    def test_wall_clock_separate_and_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = Path(d) / 'session.jsonl'
+            svc = service.LiveService(self.p, svc_cfg(), record_path=str(rec),
+                                      clock=lambda: 5.0,
+                                      wall_clock=lambda: 1700000000.0)
+            svc._record = open(rec, 'w')
+            svc.transport.put(('mqtt', 'uwb/tag/7/status',
+                               json.dumps(env(0.0)['payload']), False))
+            entry = svc.transport.q.get_nowait()
+            self.assertEqual(entry[0], 5.0)              # orden: monotono
+            self.assertEqual(entry[1], 1700000000.0)     # epoch de pared
+            svc._do_entry(entry)
+            svc._record.close(); svc._record = None
+            lines = [json.loads(x) for x in rec.read_text().splitlines()]
+            mqtt = [x for x in lines if x['kind'] == 'mqtt'][0]
+            self.assertEqual(mqtt['received_s'], 5.0)
+            self.assertEqual(mqtt['wall_s'], 1700000000.0)
+            self.assertTrue(all('wall_s' in x for x in lines))
+            # replay reproduce el wall_s grabado (paridad)
+            rep = service.replay_session(make_product(), svc_cfg(), rec)
+            self.assertEqual(rep.results[0]['wall_s'], 1700000000.0)
+            self.assertEqual(rep.results[0]['wall_s_source'], 'ENVELOPE')
+
+    def test_replay_without_wall_s_warns_and_falls_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = Path(d) / 'old.jsonl'
+            rec.write_text(json.dumps({'kind': 'mqtt', 'received_s': 3.0,
+                                       'frame_id': 'demo-meters-floor0',
+                                       'topic': 'uwb/tag/7/status',
+                                       'payload': env(3.0)['payload'],
+                                       'retained': False}) + '\n')
+            with self.assertWarns(RuntimeWarning):
+                rep = service.replay_session(make_product(), svc_cfg(), rec)
+            self.assertEqual(rep.results[0]['wall_s'], 3.0)
+            self.assertEqual(rep.results[0]['wall_s_source'], 'RECEIVED_S_FALLBACK')
+
+    def test_internal_product_failure_rejected_loop_alive(self):
+        c = self.core()
+        orig = self.p.step
+        state = {'first': True}
+
+        def boom(envelope):
+            if state['first']:
+                state['first'] = False
+                raise RuntimeError('solver exploded')
+            return orig(envelope)
+
+        self.p.step = boom
+        try:
+            self.assertIsNone(c.handle_mqtt(env(0.0), 0.0))
+            self.assertEqual(c.rejected, 1)
+            self.assertEqual(c.events[-1]['type'], 'REJECTED_MQTT')
+            self.assertIn('RuntimeError', c.events[-1]['reason'])
+            self.assertTrue(c.events[-1]['internal_error'])
+            r = c.handle_mqtt(env(1.0, seq=1), 1.0)   # el bucle sigue vivo
+            self.assertIsNotNone(r)
+        finally:
+            self.p.step = orig
+
+    def test_tick_internal_failure_is_contained(self):
+        svc = service.LiveService(self.p, svc_cfg())
+        orig = self.p.tick
+
+        def boom(t):
+            raise RuntimeError('wall clock jump')
+
+        self.p.tick = boom
+        try:
+            svc._do_tick()          # no debe propagar fuera del bucle
+            self.assertEqual(svc.core.rejected, 1)
+            self.assertEqual(svc.core.events[-1]['type'], 'REJECTED_TICK')
+        finally:
+            self.p.tick = orig
+
+    def test_udp_observation_updates_elder_hint(self):
+        c = self.core()
+        c.handle_mqtt(env(0.0), 0.0)                 # elder en 'salon'
+        self.assertTrue(c.handle_udp(udp_packet(ts=1000, flags=0),
+                                     '127.0.0.1', 1.0))
+        self.assertIs(self.p.elders[(7, 1)].csi_empty, True)
+        ev = [e for e in c.events if e['type'] == 'UDP_OBSERVATION'][0]
+        self.assertEqual(ev['zone'], 'salon')
+        self.assertTrue(ev['csi_room_empty'])
+        self.assertTrue(c.handle_udp(udp_packet(ts=1001, flags=1),
+                                     '127.0.0.1', 2.0))
+        self.assertIs(self.p.elders[(7, 1)].csi_empty, False)
+
     def test_udp_observation_feeds_advisory_and_dup_rejected(self):
         c = self.core()
         self.assertTrue(c.handle_udp(udp_packet(ts=1000), '127.0.0.1', 1.0))
@@ -260,7 +352,9 @@ class LiveParityTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             record = str(Path(d) / 'session.jsonl')
             cfg = svc_cfg(udp={'enabled': True, 'bind': '127.0.0.1', 'port': UDP_PORT})
-            svc = service.LiveService(make_product(), cfg, record_path=record)
+            product = make_product()
+            product_cfg_path = product.base / 'config.json'
+            svc = service.LiveService(product, cfg, record_path=record)
             svc.start()
             try:
                 fw = svc.broker.connect('fw-sim')
@@ -301,7 +395,7 @@ class LiveParityTest(unittest.TestCase):
             self.assertEqual(service.extract_offline_input(record, offline_in), 6)
             proc = subprocess.run(
                 [sys.executable, str(ROOT / 'product' / 'lazarillo.py'),
-                 '--config', str(PRODUCT_CFG_PATH), '--input', str(offline_in)],
+                 '--config', str(product_cfg_path), '--input', str(offline_in)],
                 capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             offline_lines = [l for l in proc.stdout.splitlines() if l.strip()]

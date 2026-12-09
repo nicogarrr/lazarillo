@@ -14,6 +14,17 @@ contains plan, anchor coordinates, node-zone mapping, frame, solver, age limit
 and OFFLINE mode. PLY/scan import still needs manual geometry/anchor registration
 review; no automatic scan→installed configuration claim.
 
+Envelopes carry two clocks: `received_s` (ordering; monotonic live / replay)
+and `wall_s` (epoch; used ONLY for eldercare day/night and alert timing).
+Legacy input without `wall_s` warns and falls back to `received_s`.
+
+Real CSI path: `Product.ingest_udp` consumes the 32-byte edge-vitals packet
+(same validated Consumer parser), stores the observation and updates the
+`csi_room_empty` hint of the ElderMonitor in that zone. CSI only prioritises
+alerts; it never closes or suppresses them. `csi_replay.py` replays JSONL/CSV
+packets through that same path (format documented in the module); the MQTT
+topic `lazarillo/csi/+/activity` is LEGACY/TEST-ONLY with no firmware producer.
+
 Output JSONL includes offline evidence, mode, advisory, rules and simulated HA
 messages. No sockets, cloud, real MQTT publication, messages to caregivers or
 clinical claims. The alternative ESPHome firmware is not the primary runtime.

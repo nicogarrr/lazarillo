@@ -1,7 +1,7 @@
 # Servicio en vivo MQTT/UDP (brecha 2 de docs/PRODUCTO_ESTADO.md)
 
 La MISMA tuberia validada del replay offline (`product/lazarillo.py`, clase
-`Product`, **sin modificarla**) alimentada en vivo por adaptadores MQTT y UDP
+`Product`) alimentada en vivo por adaptadores MQTT y UDP
 a traves de **un unico transporte interno**. Solo loopback / broker simulado.
 Etiqueta de evidencia de todo lo de este directorio:
 **SIMULADO en loopback/proceso; NO PROBADO en hardware; €0.**
@@ -11,12 +11,23 @@ adaptadores:  MQTT sim (SimBroker) | MQTT TCP loopback (mqtt_client.py) | UDP lo
                    \______________|______________|______________/
                                   v
                   SingleTransport: UNA cola acotada, UN esquema de item,
-                  UN orden; received_s estampado bajo candado (monotono)
+                  UN orden; received_s (monotono) y wall_s (epoch) bajo candado
                                   v
                   ServiceCore: sincrono, sin hilos ni reloj propio
                                   v
-            Product.step / Consumer.ingest_udp  (logica ya validada)
+            Product.step / Product.ingest_udp  (logica ya validada)
 ```
+
+**Dos relojes**: `received_s` ordena; `wall_s` (epoch, estampado al encolar)
+es el unico que usan eldercare para dia/noche y el motor de alertas. Replay
+reproduce ambos; un registro antiguo sin `wall_s` avisa y usa `received_s`
+como fallback.
+
+**CSI real**: el firmware emite edge-vitals de 32 B por UDP. `handle_udp` ->
+`Product.ingest_udp` guarda la observacion y actualiza el hint de estancia
+vacia de los `ElderMonitor` de esa zona (solo prioriza alarmas). El topic
+MQTT `lazarillo/csi/+/activity` es **LEGACY/TEST-ONLY**: no tiene productor
+de firmware.
 
 ## Contrato de interfaz
 
@@ -28,9 +39,10 @@ adaptadores:  MQTT sim (SimBroker) | MQTT TCP loopback (mqtt_client.py) | UDP lo
   `reconnect.initial_s/max_s`, `keepalive_s`, `history.max_results /
   max_events`. Todo lo no loopback se rechaza en validacion con la guarda
   COMPARTIDA `security.require_loopback` (Indoor-UWB/security, #175).
-- **Registro de sesion** (`--record`, JSONL): una linea por item procesado:
-  `{"kind":"mqtt","received_s","frame_id","topic","payload"|"payload_b64","retained"}`,
-  `{"kind":"udp","received_s","source_ip","packet_b64"}`,
+- **Registro de sesion** (`--record`, JSONL): una linea por item procesado,
+  todas con `received_s` (orden) y `wall_s` (epoch):
+  `{"kind":"mqtt","received_s","wall_s","frame_id","topic","payload"|"payload_b64","retained"}`,
+  `{"kind":"udp","received_s","wall_s","source_ip","packet_b64"}`,
   `{"kind":"tick","received_s"}`, trailer `{"kind":"end"}`.
   Las lineas `kind:"mqtt"` son **entrada valida de `product/lazarillo.py`**.
 - **Flujo de resultados**: los dicts EXACTOS de `Product.step`, uno por
@@ -85,7 +97,10 @@ vive en el boot nuevo.
   (nunca perdida silenciosa; lo viejo es lo menos util para posicionar).
 - `mqtt_client.py`: MQTT 3.1.1 QoS0 minimo solo-loopback, reconexion con
   backoff exponencial acotado, resuscripcion automatica, keepalive con
-  PINGREQ/PINGRESP. Probado contra un broker de prueba escrito en
+  PINGREQ/PINGRESP. El keepalive se decide por el ultimo paquete ENVIADO
+  (`_last_sent`), no por la telemetria entrante (`_last_io`), para que un
+  flujo continuo de PUBLISH no impida el PINGREQ. Probado contra un broker
+  de prueba escrito en
   `test_mqtt_client.py` (conecta, recibe, propaga `retained`, reconecta
   tras corte y vuelve a recibir, hace ping).
 

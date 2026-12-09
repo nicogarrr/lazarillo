@@ -16,11 +16,19 @@ Propiedades:
   sobre un Product nuevo y produce resultados/eventos identicos. Las lineas
   kind="mqtt" del registro son, ademas, entrada valida de
   product/lazarillo.py -> paridad con la entrada offline byte a byte.
+- DOS RELOJES: received_s (monotono en vivo / replay) ordena; wall_s (epoch,
+  estampado al encolar) es el unico que usan eldercare (dia/noche) y alertas.
+  Ambos se registran y replay_session los reproduce; si un registro viejo no
+  trae wall_s se avisa y se usa received_s como fallback documentado.
 - TIMERS sin mensajes nuevos: el nucleo recibe ticks aunque no llegue nada y
   emite TAG_NO_DATA / TAG_DATA_RESUMED (por tag+boot) y CSI_ADVISORY_EXPIRED
   (por nodo, misma ventana de frescura que el consumer). NO toca ElderMonitor:
   la quietud/inmovilidad solo avanza con muestras reales, como en el replay;
   TAG_NO_DATA es un aviso de DATOS/dispositivo, nunca de persona.
+- CSI REAL: el firmware emite edge-vitals de 32B por UDP. handle_udp ->
+  Product.ingest_udp guarda la observacion y actualiza el hint de estancia
+  vacia de los ElderMonitor de esa zona. La ruta MQTT
+  lazarillo/csi/+/activity es LEGACY/TEST-ONLY (sin productor de firmware).
 - RECHAZO fail-closed por mensaje: un mensaje malo se rechaza y se cuenta, el
   servicio sigue (el replay offline aborta: diferencia deliberada documentada).
 - BACKPRESSURE: cola llena -> drop_oldest + contador + evento. Nunca silencioso.
@@ -43,6 +51,7 @@ import socket
 import sys
 import threading
 import time
+import warnings
 from collections import deque
 from pathlib import Path
 
@@ -59,6 +68,9 @@ from sim_broker import SimBroker         # broker MQTT simulado en proceso
 from lazarillo_topics import FW_STATUS_FILTER
 from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
 
+# LEGACY/TEST-ONLY: no firmware publishes this topic (the ESP32 node emits
+# 32-byte edge-vitals over UDP; Product.ingest_udp is the real path). Kept for
+# backwards-compatible replay/tests, never presented as the primary CSI path.
 CSI_ACTIVITY_FILTER = 'lazarillo/csi/+/activity'
 SERVICE_SCHEMA = 'lazarillo/service/1'
 EVIDENCE = 'SIMULATED_SERVICE_LOOPBACK_NOT_HARDWARE'
@@ -142,17 +154,18 @@ class ServiceCore:
         self.rejected = 0
         self._seen_dropped = 0
 
-    def _event(self, t, type_, **kw):
+    def _event(self, t, type_, wall=None, **kw):
         ev = {'kind': 'service' if type_.startswith(('REJECTED', 'BACKPRESSURE')) else 'timer',
               't': t, 'type': type_, 'evidence': EVIDENCE}
         ev.update(kw)
         self.events_total += 1
         self.events.append(ev)
         if type_ in ('TAG_NO_DATA','TAG_DATA_RESUMED'):
-            self.p.data_event(kw['tag_id'],'no_datos' if type_=='TAG_NO_DATA' else 'datos_ok',t)
+            self.p.data_event(kw['tag_id'],'no_datos' if type_=='TAG_NO_DATA' else 'datos_ok',
+                              t,wall_t=wall if wall is not None else t)
 
     def handle_mqtt(self, envelope, now):
-        """Un sobre normalizado {received_s,frame_id,topic,payload,retained}."""
+        """Un sobre normalizado {received_s,wall_s,frame_id,topic,payload,retained}."""
         try:
             r = self.p.step(envelope)
         except (ValueError, KeyError, TypeError) as e:
@@ -160,8 +173,15 @@ class ServiceCore:
             self._event(now, 'REJECTED_MQTT', reason=str(e),
                         topic=envelope.get('topic'))
             return None
+        except Exception as e:  # solver/IPC o cualquier fallo interno: no matar el bucle
+            self.rejected += 1
+            self._event(now, 'REJECTED_MQTT',
+                        reason='internal %s: %s' % (type(e).__name__, e),
+                        topic=envelope.get('topic'), internal_error=True)
+            return None
         self.accepted += 1
-        pos = r.get('position')
+        wall = envelope.get('wall_s', now)
+        pos = (r or {}).get('position')
         if pos:
             key = (pos['tag_id'], pos['boot_id'])
             # Reboot: el boot nuevo SUPERSIDE al viejo. Sin esto, el last_fix
@@ -171,7 +191,7 @@ class ServiceCore:
                 del self.last_fix[old]
                 was_silent = old in self.no_data
                 self.no_data.discard(old)
-                self._event(now, 'TAG_BOOT_SUPERSEDED', tag_id=key[0],
+                self._event(now, 'TAG_BOOT_SUPERSEDED', wall=wall, tag_id=key[0],
                             old_boot_id=old[1], new_boot_id=key[1],
                             old_boot_was_no_data=was_silent,
                             note='el boot viejo deja de vigilarse; vive el nuevo')
@@ -179,40 +199,49 @@ class ServiceCore:
             self.last_fix[key] = now
             if key in self.no_data:
                 self.no_data.discard(key)
-                self._event(now, 'TAG_DATA_RESUMED', tag_id=key[0], boot_id=key[1],
+                self._event(now, 'TAG_DATA_RESUMED', wall=wall, tag_id=key[0], boot_id=key[1],
                             silent_s=round(now - prev, 3) if prev is not None else None)
         self.results_total += 1
         self.results.append(r)
         return r
 
-    def handle_udp(self, packet, source_ip, now):
+    def handle_udp(self, packet, source_ip, now, wall_s=None):
         """Paquete CSI edge de 32B: MISMA logica validada (Consumer.ingest_udp)
-        sobre la MISMA instancia de consumer que usa Product."""
+        sobre la MISMA instancia de consumer que usa Product, y ademas guarda
+        la observacion y actualiza el hint CSI de la zona del elder."""
         try:
-            self.p.consumer.ingest_udp(packet, source_ip,
-                                       self.p.cfg.get('udp_sources', {}),
-                                       int(now * 1000))
+            obs = self.p.ingest_udp(packet, source_ip, now)
         except (ValueError, KeyError, TypeError) as e:
             self.rejected += 1
             self._event(now, 'REJECTED_UDP', reason=str(e), source_ip=source_ip)
             return False
+        except Exception as e:  # nunca matar el bucle por un paquete
+            self.rejected += 1
+            self._event(now, 'REJECTED_UDP',
+                        reason='internal %s: %s' % (type(e).__name__, e),
+                        source_ip=source_ip, internal_error=True)
+            return False
         self.accepted += 1
-        node = packet[4]
-        self._event(now, 'UDP_OBSERVATION', node_id=node, source_ip=source_ip,
-                    presence=bool(packet[5] & 1))
+        self._event(now, 'UDP_OBSERVATION', wall=wall_s, node_id=obs['node_id'],
+                    zone=obs['room_id'], source_ip=source_ip,
+                    presence=obs['presence'],
+                    csi_room_empty=not obs['presence'],
+                    note='hint CSI solo prioriza; nunca suprime alarmas')
         return True
 
-    def on_tick(self, now):
+    def on_tick(self, now, wall_now=None):
         """Timers que corren AUNQUE no lleguen mensajes. Solo salud de datos;
-        nunca fabrica evidencia de persona ni toca la dinamica de ElderMonitor."""
+        nunca fabrica evidencia de persona ni toca la dinamica de ElderMonitor.
+        `wall_now` (epoch) alimenta alertas; si falta se usa `now` (tests)."""
+        wall = now if wall_now is None else wall_now
         for key in sorted(self.last_fix):
             silent = now - self.last_fix[key]
             if silent > self.no_data_s and key not in self.no_data:
                 self.no_data.add(key)
-                self._event(now, 'TAG_NO_DATA', tag_id=key[0], boot_id=key[1],
+                self._event(now, 'TAG_NO_DATA', wall=wall, tag_id=key[0], boot_id=key[1],
                             silent_s=round(silent, 3),
                             note='aviso de datos/dispositivo, NUNCA de persona; no suprime nada')
-        self.p.tick(now)
+        self.p.tick(wall)
         csi = self.p.consumer.csi
         for node in sorted(csi):
             age_ms = now * 1000 - csi[node][0]
@@ -249,27 +278,29 @@ class ServiceCore:
 
 class SingleTransport:
     """UN unico transporte interno: una cola acotada, un unico esquema de item
-    (received_s, kind, datos...), un unico orden. Los adaptadores estampan
-    received_s bajo candado para que el orden de la cola sea monotonico."""
+    (received_s, wall_s, kind, datos...), un unico orden. Los adaptadores
+    estampan received_s (monotono) y wall_s (epoch) bajo candado."""
 
-    def __init__(self, capacity, clock):
+    def __init__(self, capacity, clock, wall_clock=None):
         if not (isinstance(capacity, int) and capacity > 0):
             raise ValueError('capacity entero positivo')
         self.q = queue.Queue(maxsize=capacity)
         self.clock = clock
+        self.wall_clock = wall_clock or time.time
         self.lock = threading.Lock()
         self.dropped = 0
 
     def put(self, item):
         with self.lock:
             t = self.clock()
+            wall = self.wall_clock()
             while self.q.full():
                 try:
                     self.q.get_nowait()
                     self.dropped += 1
                 except queue.Empty:
                     break
-            self.q.put_nowait((t,) + tuple(item))
+            self.q.put_nowait((t, wall) + tuple(item))
             return t
 
 
@@ -282,13 +313,15 @@ class LiveService:
     """Runtime en vivo: adaptadores en hilos -> SingleTransport -> bucle del
     nucleo. Registra la sesion (JSONL) para replay/paridad. Solo loopback/sim."""
 
-    def __init__(self, product, service_cfg, record_path=None, clock=None):
+    def __init__(self, product, service_cfg, record_path=None, clock=None,
+                 wall_clock=None):
         self.cfg = validate_service_config(service_cfg)
         self.p = product
         self.clock = clock or time.monotonic
+        self.wall_clock = wall_clock or time.time
         self.core = ServiceCore(product, self.cfg['timers'], self.cfg['history'])
         self.transport = SingleTransport(self.cfg['transport'].get('capacity', 1024),
-                                         self.clock)
+                                         self.clock, self.wall_clock)
         self.record_path = record_path
         self._record = None
         self._stop = threading.Event()
@@ -389,45 +422,59 @@ class LiveService:
             self._do_entry(entry)
         self._do_tick()
         if self._record is not None:
-            self._rec({'kind': 'end', 'received_s': self.clock()})
+            self._rec({'kind': 'end', 'received_s': self.clock(),
+                       'wall_s': self.wall_clock()})
             self._record.close()
             self._record = None
+
+    def _tick_safe(self, t, wall):
+        """Un fallo del tick (p.ej. salto de reloj de pared) no mata el bucle."""
+        try:
+            self.core.on_tick(t, wall)
+        except Exception as e:
+            self.core.rejected += 1
+            self.core._event(t, 'REJECTED_TICK',
+                             reason='internal %s: %s' % (type(e).__name__, e),
+                             internal_error=True)
 
     def _do_entry(self, entry):
         with self.state_lock:self._do_entry_locked(entry)
 
     def _do_entry_locked(self, entry):
-        t = entry[0]
-        if entry[1] == 'mqtt':
-            _t, _k, topic, payload, retained = entry
+        t, wall = entry[0], entry[1]
+        if entry[2] == 'mqtt':
+            _t, _w, _k, topic, payload, retained = entry
             if isinstance(payload, bytes):
                 try:
                     payload = payload.decode('utf-8')
                 except UnicodeDecodeError:
-                    self._rec({'kind': 'mqtt', 'received_s': t,
+                    self._rec({'kind': 'mqtt', 'received_s': t, 'wall_s': wall,
                                'frame_id': self.p.cfg['frame_id'], 'topic': topic,
                                'payload_b64': base64.b64encode(payload).decode('ascii'),
                                'retained': bool(retained)})
                     self.core.handle_mqtt(
-                        {'received_s': t, 'frame_id': self.p.cfg['frame_id'],
+                        {'received_s': t, 'wall_s': wall,
+                         'frame_id': self.p.cfg['frame_id'],
                          'topic': topic, 'payload': payload, 'retained': bool(retained)}, t)
-                    self.core.on_tick(t)
-                    self._rec({'kind':'tick','received_s':t})
+                    self._tick_safe(t, wall)
+                    self._rec({'kind':'tick','received_s':t,'wall_s':wall})
                     self.core.sync_drops(self.transport.dropped, t)
                     return
-            self._rec({'kind': 'mqtt', 'received_s': t,
+            self._rec({'kind': 'mqtt', 'received_s': t, 'wall_s': wall,
                        'frame_id': self.p.cfg['frame_id'], 'topic': topic,
                        'payload': payload, 'retained': bool(retained)})
             self.core.handle_mqtt(
-                {'received_s': t, 'frame_id': self.p.cfg['frame_id'],
+                {'received_s': t, 'wall_s': wall,
+                 'frame_id': self.p.cfg['frame_id'],
                  'topic': topic, 'payload': payload, 'retained': bool(retained)}, t)
         else:
-            _t, _k, packet, source_ip = entry
-            self._rec({'kind': 'udp', 'received_s': t, 'source_ip': source_ip,
+            _t, _w, _k, packet, source_ip = entry
+            self._rec({'kind': 'udp', 'received_s': t, 'wall_s': wall,
+                       'source_ip': source_ip,
                        'packet_b64': base64.b64encode(packet).decode('ascii')})
-            self.core.handle_udp(packet, source_ip, t)
-        self.core.on_tick(t)
-        self._rec({'kind':'tick','received_s':t})
+            self.core.handle_udp(packet, source_ip, t, wall_s=wall)
+        self._tick_safe(t, wall)
+        self._rec({'kind':'tick','received_s':t,'wall_s':wall})
         self.core.sync_drops(self.transport.dropped, t)
 
     def _do_tick(self):
@@ -438,16 +485,20 @@ class LiveService:
 
     def _do_tick_locked(self):
         now = self.clock()
-        self._rec({'kind': 'tick', 'received_s': now})
-        self.core.on_tick(now)
+        wall = self.wall_clock()
+        self._rec({'kind': 'tick', 'received_s': now, 'wall_s': wall})
+        self._tick_safe(now, wall)
         self.core.sync_drops(self.transport.dropped, now)
 
 
 def replay_session(product, service_cfg, session_path):
     """Reejecuta una sesion registrada sobre un Product NUEVO con el mismo
-    nucleo. Mismo orden y mismos tiempos -> mismos resultados y eventos."""
+    nucleo. Mismo orden y mismos tiempos (received_s + wall_s) -> mismos
+    resultados y eventos. Registros antiguos sin wall_s: aviso y fallback a
+    received_s (documentado, no paridad de hora del dia)."""
     cfg = validate_service_config(service_cfg)
     core = ServiceCore(product, cfg['timers'], cfg['history'])
+    warned = False
     with open(session_path) as f:
         for raw in f:
             raw = raw.strip()
@@ -456,19 +507,30 @@ def replay_session(product, service_cfg, session_path):
             r = json.loads(raw)
             k = r.get('kind')
             t = r['received_s']
+            wall = r.get('wall_s')
+            if wall is None:
+                wall = t
+                if not warned:
+                    warnings.warn('sesion sin wall_s: se usa received_s para '
+                                  'eldercare/alertas (fallback documentado)',
+                                  RuntimeWarning, stacklevel=2)
+                    warned = True
             if k == 'mqtt':
                 payload = r['payload'] if 'payload' in r \
                     else base64.b64decode(r['payload_b64'])
-                core.handle_mqtt({'received_s': t, 'frame_id': r['frame_id'],
-                                  'topic': r['topic'], 'payload': payload,
-                                  'retained': r.get('retained', False)}, t)
+                envelope = {'received_s': t, 'frame_id': r['frame_id'],
+                            'topic': r['topic'], 'payload': payload,
+                            'retained': r.get('retained', False)}
+                if 'wall_s' in r:
+                    envelope['wall_s'] = wall
+                core.handle_mqtt(envelope, t)
             elif k == 'udp':
                 core.handle_udp(base64.b64decode(r['packet_b64']),
-                                r['source_ip'], t)
+                                r['source_ip'], t, wall_s=wall)
             elif k == 'tick':
-                core.on_tick(t)
+                core.on_tick(t, wall)
             elif k == 'ack':
-                product.alerts.ack(r['alerta_id'],t,r['principal'])
+                product.alerts.ack(r['alerta_id'],wall,r['principal'])
             elif k == 'end':
                 break
             else:
@@ -486,12 +548,14 @@ def extract_offline_input(session_path, out_path):
             r = json.loads(raw)
             if r.get('kind') != 'mqtt' or 'payload' not in r:
                 continue
-            out.write(json.dumps({'received_s': r['received_s'],
-                                  'frame_id': r['frame_id'],
-                                  'topic': r['topic'],
-                                  'payload': r['payload'],
-                                  'retained': r.get('retained', False)},
-                                 allow_nan=False) + '\n')
+            line = {'received_s': r['received_s'],
+                    'frame_id': r['frame_id'],
+                    'topic': r['topic'],
+                    'payload': r['payload'],
+                    'retained': r.get('retained', False)}
+            if 'wall_s' in r:
+                line['wall_s'] = r['wall_s']
+            out.write(json.dumps(line, allow_nan=False) + '\n')
             n += 1
     return n
 
