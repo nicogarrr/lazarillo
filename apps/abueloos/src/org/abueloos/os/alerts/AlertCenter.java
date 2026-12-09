@@ -106,8 +106,14 @@ public final class AlertCenter {
      * el escalado/TTL lo sigue a él, no a la hora de pared.
      */
     public static synchronized void tick(Context c, long nowS, long monoS) {
-        engine(c).tick(nowS, monoS);
+        engine(c).tick(nowS, monoS, bootCount(c));
         guardar(c);
+    }
+
+    /** Id de arranque del terminal (C3d); -1 si no se puede leer. */
+    public static int bootCount(Context c) {
+        return android.provider.Settings.Global.getInt(
+                c.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1);
     }
 
     /** Persiste el estado del motor tras eventos que no van seguidos de tick. */
@@ -215,6 +221,10 @@ public final class AlertCenter {
                 m.fall = dec(f[9]);
                 m.evidenciaOrigen = f.length > 10 ? dec(f[10]) : null;
                 if (m.alertaId == null || m.accion == null) continue;
+                // C3d (auditor): un escape roto (%ZZ) da texto null; con él
+                // el POST de subida falla (columna not null) y bloquearía la
+                // cola entera hasta el reinicio. Se descarta ese mensaje.
+                if (m.texto == null) continue;
                 outbox.enqueue(m);
             } catch (RuntimeException ignored) {
                 // Una línea corrupta no puede impedir el arranque.

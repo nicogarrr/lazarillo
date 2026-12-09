@@ -204,7 +204,7 @@ public final class SosActivity extends Activity {
         e.type = "pulsado";
         e.tag = AlertCenter.sosTag(this);
         e.evidenceT = t;
-        AlertCenter.engine(this).procesar(e, t, monoS());
+        AlertCenter.engine(this).procesar(e, t, monoS(), AlertCenter.bootCount(this));
         AlertCenter.tick(this, t, monoS());
         // C1: NUNCA prometer un aviso que no llega. El evento queda en el
         // log de la nube (la familia puede verlo en su pestaña Avisos), pero

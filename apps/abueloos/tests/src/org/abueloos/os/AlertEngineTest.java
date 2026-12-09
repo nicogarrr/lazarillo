@@ -697,4 +697,40 @@ public class AlertEngineTest {
         assertEquals(1, otra.size());
         assertTrue(otra.get(0).texto.contains("hubo 2 más"));
     }
+
+    // ---------------- C3d (auditoría 9 dic): gaps con mono ----------------
+
+    @Test
+    public void simultaneo112CuentaLaConfirmacionEnMonotono() {
+        // El perfil simultáneo 112 también corre en tiempo motor: un salto
+        // de hora no adelanta el aviso conjunto familia+112.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg112(), q);
+        long pared = 1000, mono = 500;
+        eng.procesar(ev("sos", "pulsado", "7", pared), pared, mono);
+        // Salto de pared +600: sin confirmar, NO se dispara el conjunto.
+        eng.tick(pared + 600, mono + 5);
+        assertFalse(vioDestinatario(q, "emergencias"));
+        // A los 10 s REALES (confirmación del botón) sí: familia + 112.
+        eng.tick(pared + 600, mono + 10);
+        assertTrue(vioDestinatario(q, "emergencias"));
+        assertTrue(vioDestinatario(q, "hija-ana"));
+    }
+
+    @Test
+    public void rateLimitCuentaSusVentanasEnMonotono() {
+        // Las ventanas de rate-limit (enviosGlobal/enviosClave) corren en
+        // tiempo motor: un salto de hora no las reinicia.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        for (int i = 0; i < 20; i++) {
+            eng.procesar(ev("band", "offline", "t" + i, 1000), 1000, 500);
+        }
+        assertEquals(20, q.messages.size());
+        // Salto de pared +10000: la ventana global (20/h) NO se reinicia.
+        assertTrue(eng.procesar(ev("band", "offline", "t20", 11000), 11000, 560).isEmpty());
+        assertEquals(20, q.messages.size());
+        // A la hora REAL vuelve a salir.
+        assertEquals(1, eng.procesar(ev("band", "offline", "t21", 12000), 12000, 500 + 3600).size());
+    }
 }

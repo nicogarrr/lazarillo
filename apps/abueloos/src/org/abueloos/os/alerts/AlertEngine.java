@@ -283,6 +283,11 @@ public final class AlertEngine {
     private Long monoAncla;
     private Long motorAncla;
     private Long motor;
+    // C3d: id de arranque (Settings.Global.BOOT_COUNT) persistido. Sin él,
+    // un reinicio con uptime MAYOR que el de la ancla guardada (dos
+    // reinicios seguidos, arranque tardío del servicio) parecía el mismo
+    // arranque y un SOS vivo podía caducar [medido por el auditor].
+    private Long boot;
 
     public AlertEngine(Config cfg, MessageSink sink) {
         if (cfg == null) throw new IllegalArgumentException("config ausente");
@@ -344,6 +349,10 @@ public final class AlertEngine {
     }
 
     private void reloj(long t, long mono) {
+        reloj(t, mono, -1);
+    }
+
+    private void reloj(long t, long mono, long bootActual) {
         if (t < 0) throw new IllegalArgumentException("t debe ser >= 0");
         if (mono < 0) throw new IllegalArgumentException("mono debe ser >= 0");
         // C3b (auditor): tras un reinicio el reloj de pared puede ir por
@@ -357,6 +366,7 @@ public final class AlertEngine {
         // arrancar con la hora atrás y NTP corregirla de golpe: con la
         // pared como base eso disparaba el escalado de un SOS vivo a los
         // pocos segundos. El tiempo motor solo sigue al monótono.
+        boolean reinicio = false;
         if (monoAncla == null) {
             monoAncla = mono;
             if (motor == null) {
@@ -368,16 +378,28 @@ public final class AlertEngine {
                 // la pared de ahora (que puede haber saltado con NTP).
                 motorAncla = motor;
             }
+        } else if (bootActual >= 0 && boot != null && bootActual != boot) {
+            // C3d: el id de arranque cambió. Sin esta comprobación, un
+            // reinicio cuyo uptime YA supera al de la ancla guardada (dos
+            // reinicios seguidos, servicio que arranca tarde) parecía el
+            // mismo arranque y el tiempo motor saltaba: un SOS vivo podía
+            // caducar o escalar de golpe [medido por el auditor].
+            reinicio = true;
         } else if (mono < monoAncla) {
             // El monótono retrocedió: reinicio del terminal (elapsedRealtime
-            // vuelve a 0). El tiempo motor continúa desde el último valor:
-            // el tiempo apagado no cuenta (lado seguro).
+            // vuelve a 0). Respaldo para cuando no hay BOOT_COUNT (-1).
+            reinicio = true;
+        }
+        if (reinicio) {
+            // El tiempo motor continúa desde el último valor: el tiempo
+            // apagado no cuenta (lado seguro: retrasa, nunca adelanta).
             monoAncla = mono;
             motorAncla = motor;
         } else {
             long cand = motorAncla + (mono - monoAncla);
             if (cand > motor) motor = cand;  // el motor nunca retrocede
         }
+        if (bootActual >= 0) boot = bootActual;
     }
 
     /**
@@ -501,13 +523,23 @@ public final class AlertEngine {
     // ---------------------------------------------------------------- entrada
 
     /** Traga un evento de origen; devuelve los mensajes encolados. */
+    /**
+     * @deprecated solo tests: equivale a mono=t (comportamiento C3b). El
+     * móvil debe llamar a {@link #procesar(Event, long, long, long)}.
+     */
+    @Deprecated
     public List<Message> procesar(Event ev, long t) {
         return procesar(ev, t, t);
     }
 
     /** Variante con reloj monótono inyectado (C3c): escalado/TTL en base mono. */
     public List<Message> procesar(Event ev, long t, long mono) {
-        reloj(t, mono);
+        return procesar(ev, t, mono, -1);
+    }
+
+    /** Variante completa (C3d): boot es Settings.Global.BOOT_COUNT o -1. */
+    public List<Message> procesar(Event ev, long t, long mono, long boot) {
+        reloj(t, mono, boot);
         if (ev == null) throw new IllegalArgumentException("evento nulo");
         if (ev.tag == null || ev.tag.isEmpty()) {
             contadores.put("rechazados", contadores.get("rechazados") + 1);
@@ -661,6 +693,11 @@ public final class AlertEngine {
         return false;
     }
 
+    /**
+     * @deprecated solo tests: equivale a mono=t (comportamiento C3b). El
+     * móvil debe llamar a {@link #tick(long, long, long)}.
+     */
+    @Deprecated
     public List<Message> tick(long t) {
         return tick(t, t);
     }
@@ -668,7 +705,12 @@ public final class AlertEngine {
     /** Avanza el reloj: escalados sin acuse, mensajes diferidos y TTL.
      *  mono es el reloj monótono inyectado (C3c): los plazos lo siguen a él. */
     public List<Message> tick(long t, long mono) {
-        reloj(t, mono);
+        return tick(t, mono, -1);
+    }
+
+    /** Variante completa (C3d): boot es Settings.Global.BOOT_COUNT o -1. */
+    public List<Message> tick(long t, long mono, long boot) {
+        reloj(t, mono, boot);
         List<Message> salida = new ArrayList<>();
         for (Alert a : new ArrayList<>(abiertas.values())) {
             if (a.pendiente != null && motor >= a.pendiente) {
@@ -1017,6 +1059,7 @@ public final class AlertEngine {
         b.append("motor\t").append(numOr(motor)).append('\n');
         b.append("monoancla\t").append(numOr(monoAncla)).append('\n');
         b.append("motorancla\t").append(numOr(motorAncla)).append('\n');
+        b.append("boot\t").append(numOr(boot)).append('\n');
         b.append("n\t").append(n).append('\n');
         for (Map.Entry<String, Long> e : cooldownHasta.entrySet()) {
             b.append("cooldown\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
@@ -1113,6 +1156,9 @@ public final class AlertEngine {
                 break;
             case "motorancla":
                 if (f.length >= 2 && !"-1".equals(f[1])) motorAncla = parseLong(f[1], 0);
+                break;
+            case "boot":
+                if (f.length >= 2 && !"-1".equals(f[1])) boot = parseLong(f[1], 0);
                 break;
             case "n":
                 if (f.length >= 2) n = (int) parseLong(f[1], 0);

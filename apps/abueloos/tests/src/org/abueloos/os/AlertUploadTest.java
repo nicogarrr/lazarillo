@@ -227,6 +227,25 @@ public class AlertUploadTest {
     }
 
     @Test
+    public void escapeRotoEnElTextoNoBloqueaLaCola() {
+        // C3d (auditor): un texto con escape roto (%ZZ) daba dec()=null, se
+        // encolaba con texto null, el POST fallaba (columna not null) y
+        // bloqueaba la cola entera hasta el reinicio. Ahora se descarta ese
+        // mensaje y el resto de la cola sigue.
+        AbueloStore.setAlertOutboxState(c,
+                "LZOUT1\n"
+                + "msg\tA-0001\tAVISO\tabrir\tfamilia-1\ttexto+bueno\t1733700000\tOBSERVADO\tSIN_CSI\tOBSERVADO\t\n"
+                + "msg\tA-0002\tAVISO\tabrir\tfamilia-1\t%ZZ\t1733700001\tOBSERVADO\tSIN_CSI\tOBSERVADO\t\n");
+        AlertCenter.resetForTests();
+
+        assertEquals(1, AlertCenter.outbox(c).messages.size());
+        assertEquals("A-0001", AlertCenter.outbox(c).messages.get(0).alertaId);
+        assertEquals("texto bueno", AlertCenter.outbox(c).messages.get(0).texto);
+        http.respond(true);
+        assertEquals(1, FamilySyncClient.uploadAlertMessages(c));
+    }
+
+    @Test
     public void estadoCorruptoDeLaColaNoImpideArrancar() {
         AbueloStore.setAlertOutboxState(c, "basura\nsin\tmagia\nmsg\t1\t2");
         // Al crear el motor se intenta restaurar: tolerante, cola vacía.

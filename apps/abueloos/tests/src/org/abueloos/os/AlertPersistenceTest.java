@@ -327,4 +327,48 @@ public class AlertPersistenceTest {
         assertEquals(antes.proxEscT, r.proxEscT);
         assertEquals(antes.pendiente, r.pendiente);
     }
+
+    // ------------- C3d (auditoría 9 dic): id de arranque -------------
+
+    @Test
+    public void bootDistintoConUptimeMayorNoSeConfundeConElMismoArranque() {
+        // C3d (auditor, medido): tras un reinicio cuyo uptime YA supera al
+        // de la ancla guardada (dos reinicios seguidos o arranque tardío
+        // del servicio), sin id de arranque parecía el MISMO arranque: el
+        // tiempo motor saltaba y un SOS vivo podía caducar o escalar de
+        // golpe.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300, 7);   // boot 7
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        // Nuevo arranque (boot 8) con uptime 400 (> 300 de la ancla) y la
+        // pared 3 h más tarde: sin boot el motor saltaría 100 s de golpe.
+        assertTrue(e2.tick(pared + 10800, 400, 8).isEmpty());
+        assertEquals(1, e2.abiertas().size());
+        // El escalado sigue desde lo persistido: paso 1 a los 30 s contados.
+        List<Message> paso1 = e2.tick(pared + 10800, 430, 8);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    @Test
+    public void bootDesconocidoCaeAlRespaldoDelMonotono() {
+        // Sin BOOT_COUNT (-1) manda la comparación del monótono (C3c).
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300, -1);
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        // Mono reiniciado (retrocede): se detecta reinicio sin boot.
+        assertTrue(e2.tick(pared + 1200, 5, -1).isEmpty());
+        assertTrue(e2.tick(pared + 1200, 34, -1).isEmpty());
+        List<Message> paso1 = e2.tick(pared + 1200, 35, -1);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
 }
