@@ -288,6 +288,56 @@ Dos huecos de la revisión, cerrados:
   SIGUE tras el "reinicio", ventana anti-tormenta del escudo que no se
   reinicia, e import tolerante a basura. 101/101 [medido].
 
+## El motor de alertas siempre avanza, sobrevive al reinicio y no pierde avisos (C3, C3b, C3c y A4-integridad, 9 dic 2026)
+
+Cuatro huecos de la revisión, cerrados en cadena:
+
+- **C3 — tick en segundo plano y persistencia**: el AlertEngine solo
+  avanzaba con la pantalla AYUDA abierta; un SOS con la pantalla apagada
+  nunca escalaba a familia 2. Ahora `AbueloCoreService` (siempre vivo en el
+  kiosk) hace `AlertCenter.tick` en su ciclo de 30 s, y el estado del motor
+  (alertas abiertas con su paso de escalado, cooldowns, ventanas puntuales
+  del escudo, relojes de bienestar, rate-limit) se exporta/importa en texto
+  plano (`exportState`/`importState`, Java puro sin org.json, import
+  tolerante: una línea corrupta nunca impide arrancar). Declarado: no se
+  persisten el historial de cerradas ni los contadores de métricas.
+- **C3b — reloj y duplicados**: retroceso de hora tolerado (clamp),
+  `retag` para que un cambio de identidad mueva alertas y claves
+  «tag|regla» sin duplicados, y el catch del servicio con Log.e + contador
+  persistente (`AbueloStore.alertTickErrors`, legible vía adb/prefs; la
+  pantalla técnica llega con A1).
+- **C3c — reloj monótono**: la hora de pared ya no gobierna los plazos.
+  Escalado, TTL, cooldown diferido, ventana del escudo, rate-limit y
+  relojes de baño corren en «tiempo motor», derivado del reloj monótono
+  inyectado (elapsedRealtime) con un ancla persistida: un salto NTP o un
+  ajuste manual no adelanta avisos ni caduca un SOS vivo (el caso del
+  auditor: móvil que arranca con la hora atrás y NTP la corrige de golpe),
+  y un retroceso de la pared no congela el escalado. Si el terminal se
+  reinicia, el tiempo apagado no cuenta (lado seguro: retrasa, nunca
+  adelanta) y los estados de versiones anteriores siembran el motor del
+  reloj persistido. La pared solo estampa evidencia y textos.
+- **A4-integridad — la cola tampoco se pierde**: los mensajes encolados y
+  aún no aceptados por la nube vivían solo en memoria; un reinicio los
+  perdía para siempre. Ahora `AlertCenter.guardar` persiste el SUFIJO sin
+  subir de la cola (desde `alertUploadOffset`, mismo formato de texto
+  tolerante) y lo restaura al arrancar. El offset de subida vuelve a cero
+  SIEMPRE al crear el motor: la cola restaurada es solo el sufijo, y sin
+  cola guardada (móvil actualizado desde una versión anterior) un offset
+  viejo k dejaría los k primeros avisos nuevos sin subir jamás [medido por
+  el auditor]. La restauración acepta mensajes con texto vacío, igual que
+  la cola en memoria [medido por el auditor: se descartaban]. El sufijo
+  persistido se acota a 500 mensajes (los más nuevos): con la nube caída
+  crecía sin límite y se reescribía entero cada segundo con la pantalla
+  SOS abierta; los más antiguos se descartan solo de la persistencia,
+  nunca de la memoria. El reintento sigue siendo idempotente por la
+  restricción unique de la 006.
+
+Tests: 128/128 [medido por autor]. Reservas documentadas del auditor:
+granularidad de 30 s aceptable; hasta 30 s de pérdida de eventos de banda
+(la persistencia se escribe en el tick); Doze sin medir; compilación
+Android sin medir; el contador de fallos del tick solo se lee vía
+adb/prefs hasta A1.
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay

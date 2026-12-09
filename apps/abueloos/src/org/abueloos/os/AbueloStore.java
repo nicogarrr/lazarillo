@@ -371,6 +371,15 @@ public final class AbueloStore {
                 java.util.Collections.emptySet()));
     }
 
+    /** Cola de alertas local: sufijo aún no aceptado por la nube, serializado (A4-integridad). */
+    public static String alertOutboxState(Context c) {
+        return prefs(c).getString("alert_outbox_state", "");
+    }
+
+    public static void setAlertOutboxState(Context c, String state) {
+        prefs(c).edit().putString("alert_outbox_state", state == null ? "" : state).apply();
+    }
+
     /** Messages of the local alert queue (mejora 5) already accepted by the cloud (006). */
     public static int alertUploadOffset(Context c) {
         return prefs(c).getInt("alert_upload_offset", 0);

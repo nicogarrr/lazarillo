@@ -61,6 +61,8 @@ public class AlertUploadTest {
         AbueloStore.setSupabaseConfig(c, "https://proyecto.supabase.co", "anon-simulada");
         AbueloStore.setElderId(c, "carmen");
         AbueloStore.setAlertUploadOffset(c, 0);
+        AbueloStore.setAlertEngineState(c, "");
+        AbueloStore.setAlertOutboxState(c, "");
     }
 
     @After public void tearDown() {
@@ -142,6 +144,94 @@ public class AlertUploadTest {
         AlertCenter.outbox(c).enqueue(msg("A-0001", "abrir", 1_733_700_000L, "pantalla-mayor"));
         assertEquals(0, FamilySyncClient.uploadAlertMessages(c));
         assertEquals(0, http.calls.size());
+    }
+
+    @Test
+    public void reinicioNoPierdeLosPendientesDeSubir() {
+        // A4-integridad (auditor): la cola era solo memoria; un reinicio del
+        // móvil perdía para siempre lo encolado y no aceptado aún por la nube.
+        AlertCenter.outbox(c).enqueue(msg("A-0001", "abrir", 1_733_700_000L, "pantalla-mayor"));
+        AlertCenter.outbox(c).enqueue(msg("A-0001", "escalar", 1_733_700_030L, "familia-1", "familia-2"));
+        http.respond(true).respond(false);   // entra el primero, cae el segundo
+        assertEquals(1, FamilySyncClient.uploadAlertMessages(c));
+
+        AlertCenter.guardar(c);              // lo hace el servicio en cada tick
+        AlertCenter.resetForTests();         // reinicio del proceso
+
+        // El pendiente vuelve con texto y destinatarios intactos y el
+        // siguiente sync sube SOLO ese: ni pérdida ni duplicado.
+        assertEquals(1, FamilySyncClient.uploadAlertMessages(c));
+        assertTrue(http.calls.get(2).body.contains("\"accion\":\"escalar\""));
+        assertTrue(http.calls.get(2).body.contains("familia-2"));
+        assertEquals(1, AlertCenter.outbox(c).messages.size());
+        assertEquals(AlertEngine.AVISO, AlertCenter.outbox(c).messages.get(0).nivel);
+    }
+
+    @Test
+    public void mensajeConTextoVacioSobreviveAlReinicio() {
+        // A4 v2 (auditor): un mensaje con texto "" se exportaba como campo
+        // vacío y dec("") lo devolvía null: se DESCARTABA al restaurar. La
+        // cola en memoria lo acepta; la restauración debe ser igual de
+        // permisiva.
+        AlertEngine.Message m = msg("A-0009", "abrir", 1_733_700_000L, "familia-1");
+        m.texto = "";
+        AlertCenter.outbox(c).enqueue(m);
+        AlertCenter.guardar(c);
+        AlertCenter.resetForTests();
+
+        assertEquals(1, AlertCenter.outbox(c).messages.size());
+        assertEquals("", AlertCenter.outbox(c).messages.get(0).texto);
+        http.respond(true);
+        assertEquals(1, FamilySyncClient.uploadAlertMessages(c));
+    }
+
+    @Test
+    public void offsetViejoSinColaGuardadaVuelveACero() {
+        // A4 v2 (auditor, medido): un móvil que actualiza desde una versión
+        // sin cola persistida arranca con cola vacía y offset k > 0: los k
+        // primeros avisos nuevos no se subirían nunca. El offset se reinicia
+        // a 0 al crear el motor siempre que la cola arranca vacía.
+        AbueloStore.setAlertUploadOffset(c, 3);
+        AbueloStore.setAlertOutboxState(c, "");
+        AlertCenter.resetForTests();
+
+        AlertCenter.outbox(c);   // crea el motor (y restaura)
+        assertEquals(0, AbueloStore.alertUploadOffset(c));
+        AlertCenter.outbox(c).enqueue(msg("A-0010", "abrir", 1_733_700_000L, "familia-1"));
+        http.respond(true);
+        assertEquals(1, FamilySyncClient.uploadAlertMessages(c));
+    }
+
+    @Test
+    public void sufijoPersistidoEstaAcotado() {
+        // A4 v2 (auditor): con la nube caída el sufijo crecía sin límite y
+        // se reescribía entero cada segundo con el SOS abierto. Se persisten
+        // como máximo 500, los MÁS NUEVOS.
+        for (int i = 0; i < 510; i++) {
+            AlertCenter.outbox(c).enqueue(
+                    msg("A-" + (1000 + i), "abrir", 1_733_700_000L + i, "familia-1"));
+        }
+        AlertCenter.guardar(c);
+        String estado = AbueloStore.alertOutboxState(c);
+        int lineas = 0;
+        for (String l : estado.split("\n")) {
+            if (l.startsWith("msg\t")) lineas++;
+        }
+        assertEquals(500, lineas);
+        assertTrue("se conserva el más nuevo", estado.contains("A-1509"));
+        assertTrue("se descarta el más antiguo", !estado.contains("A-1000\t"));
+
+        // Y al restaurar no falta el más nuevo.
+        AlertCenter.resetForTests();
+        assertEquals(500, AlertCenter.outbox(c).messages.size());
+    }
+
+    @Test
+    public void estadoCorruptoDeLaColaNoImpideArrancar() {
+        AbueloStore.setAlertOutboxState(c, "basura\nsin\tmagia\nmsg\t1\t2");
+        // Al crear el motor se intenta restaurar: tolerante, cola vacía.
+        assertEquals(0, AlertCenter.outbox(c).messages.size());
+        assertEquals(0, FamilySyncClient.uploadAlertMessages(c));
     }
 
     @Test

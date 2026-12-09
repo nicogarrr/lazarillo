@@ -44,6 +44,17 @@ public final class AlertCenter {
             if (guardado != null && !guardado.isEmpty()) {
                 engine.importState(guardado);
             }
+            // A4-integridad: la cola también se restaura. Solo viaja el
+            // sufijo SIN subir, así que el offset viejo (que apuntaba a la
+            // cola completa de antes del reinicio) vuelve a cero. Y sin
+            // cola guardada (móvil actualizado desde una versión anterior)
+            // un offset viejo k dejaría los k primeros avisos nuevos sin
+            // subir jamás [medido por el auditor]: siempre a cero al crear.
+            String cola = AbueloStore.alertOutboxState(c);
+            if (cola != null && !cola.isEmpty()) {
+                importOutboxSuffix(cola);
+            }
+            AbueloStore.setAlertUploadOffset(c, 0);
             // Identidad del provisionamiento USB (AbueloStore.setElderProfile):
             // el tag es el elder_id de la nube y el nombre sale en los textos
             // ("Carmen"), nunca "persona sin identificar (tag movil)".
@@ -103,6 +114,111 @@ public final class AlertCenter {
     public static synchronized void guardar(Context c) {
         if (engine != null) {
             AbueloStore.setAlertEngineState(c, engine.exportState());
+            AbueloStore.setAlertOutboxState(c, exportOutboxSuffix(c));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Persistencia de la cola (A4-integridad, auditoría 9 dic): los mensajes
+    // encolados y AÚN no aceptados por la nube sobrevivían solo en memoria:
+    // un reinicio del móvil los perdía para siempre. Se guarda el SUFIJO sin
+    // subir (desde alertUploadOffset) en texto plano, mismo estilo que
+    // AlertEngine.exportState (Java puro, URLEncoder, import tolerante: una
+    // línea corrupta se ignora y nunca impide arrancar).
+    // ------------------------------------------------------------------
+
+    private static final String OUTBOX_MAGIC = "LZOUT1";
+
+    /** Máximo de mensajes del sufijo que se persisten (A4 v2, auditor): con
+     *  la nube caída el sufijo crece sin límite y se reescribía entero cada
+     *  segundo con la pantalla SOS abierta. Se conservan los MÁS NUEVOS; los
+     *  más antiguos se descartan solo de la persistencia (siguen en memoria
+     *  y se suben si la nube vuelve antes del reinicio). */
+    private static final int MAX_OUTBOX_PERSISTIDOS = 500;
+
+    private static String enc(String v) {
+        if (v == null) return "";
+        try {
+            return java.net.URLEncoder.encode(v, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return "";
+        }
+    }
+
+    private static String dec(String v) {
+        if (v == null || v.isEmpty()) return null;
+        try {
+            return java.net.URLDecoder.decode(v, "UTF-8");
+        } catch (IllegalArgumentException | java.io.UnsupportedEncodingException e) {
+            return null;
+        }
+    }
+
+    /** El sufijo sin subir de la cola, serializado. "" si no hay motor. */
+    static synchronized String exportOutboxSuffix(Context c) {
+        if (outbox == null) return "";
+        int offset = Math.max(0, AbueloStore.alertUploadOffset(c));
+        java.util.List<AlertEngine.Message> msgs = outbox.messages;
+        StringBuilder b = new StringBuilder(512);
+        b.append(OUTBOX_MAGIC).append('\n');
+        int desde = Math.max(offset, msgs.size() - MAX_OUTBOX_PERSISTIDOS);
+        for (int i = desde; i < msgs.size(); i++) {
+            AlertEngine.Message m = msgs.get(i);
+            StringBuilder dest = new StringBuilder();
+            for (String d : m.destinatarios) {
+                if (dest.length() > 0) dest.append(',');
+                dest.append(enc(d));
+            }
+            b.append("msg")
+                    .append('\t').append(enc(m.alertaId))
+                    .append('\t').append(enc(m.nivel))
+                    .append('\t').append(enc(m.accion))
+                    .append('\t').append(dest)
+                    .append('\t').append(enc(m.texto))
+                    .append('\t').append(m.t)
+                    .append('\t').append(enc(m.certeza))
+                    .append('\t').append(enc(m.prioridadCsi))
+                    .append('\t').append(enc(m.fall))
+                    .append('\t').append(enc(m.evidenciaOrigen))
+                    .append('\n');
+        }
+        return b.toString();
+    }
+
+    /** Restaura el sufijo exportado por exportOutboxSuffix. Nunca lanza. */
+    static synchronized void importOutboxSuffix(String state) {
+        if (state == null || outbox == null) return;
+        String[] lines = state.split("\n");
+        if (lines.length == 0 || !OUTBOX_MAGIC.equals(lines[0])) return;
+        for (int i = 1; i < lines.length; i++) {
+            try {
+                String[] f = lines[i].split("\t", -1);
+                if (f.length < 10 || !"msg".equals(f[0])) continue;
+                AlertEngine.Message m = new AlertEngine.Message();
+                m.alertaId = dec(f[1]);
+                m.nivel = dec(f[2]);
+                m.accion = dec(f[3]);
+                java.util.List<String> dest = new java.util.ArrayList<>();
+                if (f[4] != null && !f[4].isEmpty()) {
+                    for (String d : f[4].split(",")) dest.add(dec(d));
+                }
+                m.destinatarios = dest;
+                // El texto puede ser "" (la cola en memoria lo acepta y el
+                // export lo escribe como campo vacío): dec("") da null y lo
+                // descartaba al restaurar [medido por el auditor]. El filtro
+                // queda tan permisivo como el origen: solo se salta lo que
+                // no es un mensaje (sin id o sin acción).
+                m.texto = f[5].isEmpty() ? "" : dec(f[5]);
+                m.t = Long.parseLong(f[6]);
+                m.certeza = dec(f[7]);
+                m.prioridadCsi = dec(f[8]);
+                m.fall = dec(f[9]);
+                m.evidenciaOrigen = f.length > 10 ? dec(f[10]) : null;
+                if (m.alertaId == null || m.accion == null) continue;
+                outbox.enqueue(m);
+            } catch (RuntimeException ignored) {
+                // Una línea corrupta no puede impedir el arranque.
+            }
         }
     }
 
