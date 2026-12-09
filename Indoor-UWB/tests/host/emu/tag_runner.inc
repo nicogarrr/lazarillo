@@ -25,8 +25,9 @@ size_t g_cadence_idx = 0;
 std::vector<std::array<double,6>> g_replay_rows;
 size_t g_replay_idx = 0;
 // [carril 3] contadores de cross-talk de REPORT (stage 4) medidos en bancos con solape real.
-// g_check_report_sender=1 modela la mejora propuesta (exigir getSenderID()==ancla en el report). 0 = firmware actual.
-int g_check_report_sender = 0;
+// g_check_report_sender=1 = firmware actual: exige getSenderID()==ancla en el report.
+// 0 = comportamiento ANTIGUO (aceptaba cualquier report stage-4), solo para el A/B de crosstalk.
+int g_check_report_sender = 1;
 struct XtStats { long reports = 0, wrong_anchor = 0, wrong_tag = 0, wrong_plausible_big = 0, rejected_by_check = 0; double worst_err_m = 0; };
 XtStats g_xt;
 

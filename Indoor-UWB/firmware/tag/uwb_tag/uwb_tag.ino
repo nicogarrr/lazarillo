@@ -926,6 +926,25 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
+// Stage 3 also needs to know WHICH anchor produced the stage-4 report: the
+// report is addressed to destination 0 (library wire format), so the stage
+// check alone accepts a report from any anchor. A tag hearing another
+// exchange's report would then compute a distance to the wrong anchor with
+// the other pair's timestamps.
+//
+// Wire detail (DW3000.cpp, ds_sendRTInfo): the library writes the anchor's
+// `destination` variable into byte 0x12:0x01 (the byte getSenderID() reads)
+// and the anchor's `sender` into 0x12:0x02 (getDestinationID()). This
+// anchor.ino sets destination = ID_PONG before the stage-2 response, so byte
+// 0x12:0x01 carries the anchor ID in its reports. That makes
+// getSenderID()==ID_PONG the correct check even though the field is named
+// "sender" in the driver. An anchor firmware that does not populate that
+// byte would now be rejected (fail closed): reflash anchors and tag together.
+static bool isExpectedReportFrame(int rx_status, int expected_sender) {
+    if (!isExpectedRangingFrame(rx_status, 4, -1)) return false;
+    if (expected_sender >= 0 && DW3000.getSenderID() != expected_sender) return false;
+    return true;
+}
 // DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
 // Masking the delta to 40 bits survives the wrap; the result must still fit
 // the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
@@ -1225,16 +1244,18 @@ void TaskUWB(void *pvParameters) {
                             case 3: // Wait for Report
                                 if ((rx_status = DW3000.receivedFrameSucc())) {
                                     DW3000.clearSystemStatus();
-                                    if (isExpectedRangingFrame(rx_status, 4, -1)) {
+                                    if (isExpectedReportFrame(rx_status, ID_PONG[ii])) {
                                         clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
                                     } else if (!foreign_grace_used) {
                                         foreign_grace_used = true; timeoutStart = millis();
                                     }
                                     // Same as stage 1: ignore foreign/late
                                     // frames, let RESPONSE_TIMEOUT fail the
-                                    // exchange. (The RT report carries
-                                    // destination 0 by library design, so only
-                                    // the stage identifies it.)
+                                    // exchange. The RT report carries
+                                    // destination 0 by library design, so its
+                                    // sender byte (the anchor ID set by
+                                    // ds_sendRTInfo) is what rejects another
+                                    // anchor's report; see isExpectedReportFrame.
                                 }
                                 break;
                             case 4: // Calculate

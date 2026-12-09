@@ -62,11 +62,13 @@ The ESP32 has two cores (Core 0 and Core 1). We utilize both to decouple critica
     *   **Mutex (`dataMutex`)**: Protects shared global variables to prevent race conditions when reading/writing status data.
 
 ### 3. DS-TWR Protocol (Distance Measurement)
-We implement the **Double-Sided Two-Way Ranging (DS-TWR)** protocol for sub-10cm precision. Unlike Single-Sided TWR, this method cancels out clock drift errors between the Tag and Anchors.
+We implement the **Double-Sided Two-Way Ranging (DS-TWR)** protocol. Unlike
+Single-Sided TWR, it cancels first-order clock drift between tag and anchors.
+It is **not** a sub-10 cm guarantee: see the measured figures below.
 *   **Step 1 (Poll)**: Tag sends a Poll message.
 *   **Step 2 (Response)**: Anchor replies with a Response message.
 *   **Step 3 (Final)**: Tag sends a Final message containing timestamps.
-*   **Step 4 (Report)**: Anchor calculates the time-of-flight and sends a Report back to the Tag with the distance.
+*   **Step 4 (Report)**: Anchor calculates the time-of-flight and sends a Report back to the Tag with the distance. The tag accepts the report only if `getSenderID()` matches the anchor being ranged (a report from another anchor is ignored).
 
 Data Format
 -----------
@@ -76,18 +78,35 @@ Data Format
   * Columns: `timestamp,tag_id,x,y,z,anchor_1_dist,anchor_2_dist,anchor_3_dist,anchor_4_dist,anchor_5_dist,anchor_6_dist,device_timestamp`  
   (Older captures may lack `z` and/or `device_timestamp`.)
 
-System Performance
-------------------
-Based on experimental data (Nov 28, 2025), the system achieves the following precision metrics:
+System Performance (current state, 2026-12-09)
+------------------------------------------------
+There is **no new hardware validation**. The figures below come from the
+firmware plus the host/emulator bank, or from older real captures where
+stated; they are not a guarantee for a new deployment. Evidence and limits
+are tracked in [`docs/RESUMEN_VALIDACION.md`](docs/RESUMEN_VALIDACION.md).
 
-* **Update Frequency**: ~36 Hz (Real-Time)
-* **Static Precision (Jitter)**:
-  * **X-Axis**: ±0.10 m (10 cm)
-  * **Y-Axis**: ±0.09 m (9 cm)
-* **Dynamic Accuracy (Walking)**:
-  * **Linearity (RMSE)**: ~0.20 m (20 cm)
-  * **Mean Deviation**: ~0.13 m (13 cm)
-* **Latency**: < 25ms per position update
+* **Update rate**: TDMA with **2 tags, 33 ms slot** -> 66 ms cycle ->
+  **~15 Hz per tag**. The old "~36 Hz" claim does not match this firmware.
+* **Static (emulator, 6 anchors at 0.8/1.8 m)**: xy CEP95 ~0.05 m;
+  **z RMSE 0.32-0.48 m**. Height is the weak axis with this geometry.
+* **Walking (emulator)**: xy CEP95 ~0.19 m, z RMSE ~0.22 m.
+* **Not proven**: sub-10 cm hardware accuracy, 36 Hz, <25 ms latency,
+  more than 2 tags on real boards, WiFi/SPI coexistence, antenna-delay
+  calibration. Do not quote these as measured.
+
+### TDMA and configuration notes
+* **4 track tags**: set `TDMA_NUM_TAGS 4` in `firmware/tag/uwb_tag/uwb_tag.ino`
+  and give each tag its own `TAG_ID` (1..4). The slot stays at 33 ms, so the
+  per-tag rate drops to ~7.6 Hz (1000 / (4 * 33 ms)). The emulator shows that
+  4-6 tags at 33 ms degrade sprint accuracy; see `docs/RESUMEN_VALIDACION.md`.
+* **Compile-time deployment**: anchor IDs (`ID_PONG`), anchor positions
+  (`anchorsPos`) and `NUM_ANCHORS` are constants. Changing a room or the
+  anchor order requires recompiling/reflashing.
+* **No NVS**: the firmware stores no configuration or calibration in flash.
+  A reboot returns to the values compiled into the sketch. `ANCHOR_BIAS_M`
+  is zero by default; do not invent bias/antenna-delay values, measure them
+  with `tools/calibrate_anchor_bias.py` and review the result before editing
+  the array.
 
 Technical Resources
 -------------------

@@ -389,6 +389,11 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
         return false;
     }
     setMode(1);
+    // Wire contract: byte 0x01 (what the receiver reads as getSenderID())
+    // carries the anchor ID (the `destination` variable, which anchor.ino
+    // sets to ID_PONG), and byte 0x02 (getDestinationID()) carries `sender`
+    // (0). The tag's stage-3 check uses byte 0x01 to reject a report from
+    // another anchor; do not swap these fields without updating uwb_tag.ino.
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
     write(0x14, 0x03, 4);

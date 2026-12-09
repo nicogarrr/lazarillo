@@ -59,6 +59,20 @@ int main() {
     DW3000.current = {1, 0, 2, false};
     CHECK(!isExpectedRangingFrame(1, 4, -1), "report: wrong stage rejected");
 
+    // ---- Stage 3 ALSO checks the report sender (cross-tag / cross-anchor fix) ----
+    // The mock models the real wire format: the report's byte read by
+    // getSenderID() is the anchor's own ID; destination stays 0.
+    DW3000.current = {1, 0, 4, false, 5};
+    CHECK(isExpectedReportFrame(1, 5), "report: report from the expected anchor accepted");
+    DW3000.current = {1, 0, 4, false, 6};
+    CHECK(!isExpectedReportFrame(1, 5), "report: report from another anchor rejected (was accepted)");
+    DW3000.current = {1, 0, 4, false, 0};
+    CHECK(!isExpectedReportFrame(1, 5), "report: report without an anchor ID rejected");
+    DW3000.current = {1, 0, 3, false, 5}; // another tag's FINAL still cannot pass as a report
+    CHECK(!isExpectedReportFrame(1, 5), "report: stage-3 frame rejected even with a valid sender");
+    DW3000.current = {1, 0, 4, true, 5};  // poisoned report
+    CHECK(!isExpectedReportFrame(1, 5), "report: error frame rejected even with a valid sender");
+
     // ---- 40-bit timestamp deltas (wrap every ~4.8 h) ----
     int dv = 0;
     CHECK(deltaTs40(2000000, 1000000, &dv) && dv == 1000000, "ts40: normal delta");
