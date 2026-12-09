@@ -108,6 +108,11 @@ echo "==> 5. Asignando Abuelo como Pantalla de Inicio y Teléfono Principal XXL 
 adb shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" 0 >/dev/null 2>&1 || true
 adb shell cmd role add-role-holder --user 0 android.app.role.DIALER "$PKG" 0 >/dev/null 2>&1 || true
 adb shell cmd role add-role-holder --user 0 android.app.role.CALL_SCREENING "$PKG" 0 >/dev/null 2>&1 || true
+# Rol SMS (best effort): sin él Android puede no entregar todos los SMS a la app,
+# así que el filtro anti-estafa NO se promete; solo se intenta y se avisa.
+if ! adb shell cmd role add-role-holder --user 0 android.app.role.SMS "$PKG" 0 >/dev/null 2>&1; then
+  echo "    AVISO: no se pudo conceder el rol SMS; el filtro de SMS funcionará solo con los mensajes que Android entregue a AbueloOS (no se promete filtrar todos)."
+fi
 
 echo "==> 6. Permisos especiales (Brillo mínimo, No Molestar, Exención de batería y Alarmas exactas)..."
 adb shell appops set "$PKG" WRITE_SETTINGS allow >/dev/null 2>&1 || true
@@ -115,10 +120,8 @@ adb shell appops set "$PKG" SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1 || true
 adb shell cmd notification allow_dnd "$PKG" >/dev/null 2>&1 || true
 adb shell dumpsys deviceidle whitelist "+$PKG" >/dev/null 2>&1 || true
 
-echo "==> 7. Ajustes de fluidez y sincronización horaria..."
-# A1 (9 dic): el bloqueo de pantalla YA NO se desactiva. Quitarlo dejaba el
-# móvil (y sus cuentas) abiertos a cualquiera que lo cogiera; el mayor entra
-# igual porque LazarilloOS es el launcher y el kiosk se reanuda solo.
+echo "==> 7. Ajustes de fluidez, pantalla sin bloqueo intermedio (Efecto Móvil de Tapa) y sincronización horaria..."
+adb shell locksettings set-disabled true || true
 adb shell settings put system screen_off_timeout 120000
 adb shell settings put system screen_brightness_mode 0
 adb shell settings put system screen_brightness 185
@@ -139,6 +142,21 @@ done
 echo "==> 9. Lanzando AbueloOS..."
 adb shell am start -n "$PKG/.HomeActivity" >/dev/null
 
+# PIN del panel familiar: se genera una sola vez y connect_cloud.sh lo envía
+# al receptor junto con el resto de la configuración de nube.
+ENV_FILE="$ROOT/.env"
+FPIN="$(grep -E '^ABUELOOS_FAMILY_PIN=[0-9]' "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r' || true)"
+if ! [[ "$FPIN" =~ ^[0-9]{4,12}$ ]]; then
+  SEED="$(od -An -N4 -tu4 /dev/urandom | tr -d ' \n')"
+  FPIN="$(printf '%06d' $((10#$SEED % 1000000)))"
+  printf 'ABUELOOS_FAMILY_PIN=%s\n' "$FPIN" >> "$ENV_FILE"
+  echo "==> PIN del panel familiar (guárdalo; no se volverá a mostrar): $FPIN"
+fi
+# Se envía ya al receptor (protegido por DUMP): el panel queda usable aunque
+# este móvil no tenga nube configurada todavía.
+adb shell am broadcast -f 0x20 -n "$PKG/.CloudConfigReceiver" -a "$PKG.SET_CLOUD" \
+  --es family_pin "$FPIN" >/dev/null 2>&1 || true
+
 echo "==> 10. Conectando con la nube familiar (AbueloOS Familia)..."
 if grep -q '^ABUELOOS_SUPABASE_URL=' "$ROOT/.env" 2>/dev/null; then
   bash "$ROOT/scripts/connect_cloud.sh" || echo "    No se pudo conectar ahora; repetir luego con scripts/connect_cloud.sh"
@@ -150,7 +168,8 @@ fi
 echo ""
 echo "============================================================================"
 echo "✅ ¡LISTO! $MODEL aprovisionado con AbueloOS."
-echo "   - Para elegir perfil (Carmen / Paco / Manolo / Pilar) o conectar Wi-Fi / Gmail:"
+echo "   - Para abrir el panel técnico (con el PIN familiar) o conectar Wi-Fi / Gmail:"
 echo "     Mantén pulsada 4 segundos la parte derecha de la franja oscura de la hora."
+echo "   - El abuelo de este móvil se asigna desde la app AbueloOS Familia (no en el panel)."
 echo "   - Recuerda quitar el código PIN de la tarjeta SIM antes de entregárselo al abuelo."
 echo "============================================================================"

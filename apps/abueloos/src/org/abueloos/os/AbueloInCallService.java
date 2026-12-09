@@ -153,7 +153,7 @@ public final class AbueloInCallService extends InCallService {
                 AbueloStore.ReminderItem due = ReminderScheduler.findContextualDueReminder(getApplicationContext());
                 if (due != null) {
                     Intent rem = new Intent(getApplicationContext(), ReminderActivity.class)
-                            .putExtra(SystemEventReceiver.EXTRA_REMINDER_ID, due.id)
+                            .putExtra(MedicationAlarmReceiver.EXTRA_REMINDER_ID, due.id)
                             .putExtra(ReminderActivity.EXTRA_POST_CALL, true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                     startActivity(rem);

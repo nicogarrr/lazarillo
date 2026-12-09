@@ -47,7 +47,7 @@ public final class ReminderActivity extends Activity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        String id = getIntent() != null ? getIntent().getStringExtra(SystemEventReceiver.EXTRA_REMINDER_ID) : null;
+        String id = getIntent() != null ? getIntent().getStringExtra(MedicationAlarmReceiver.EXTRA_REMINDER_ID) : null;
         boolean loud = getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOUD_ALARM, false);
         AbueloStore.ReminderItem item = findById(id);
         if (item == null) {

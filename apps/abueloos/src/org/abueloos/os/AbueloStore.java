@@ -111,6 +111,31 @@ public final class AbueloStore {
         return storage.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // ---- Secretos en reposo (auditoría 9-dic, P1): cifrado + migración de planos ----
+
+    /**
+     * Lee un secreto cifrado. Si encuentra un valor plano heredado lo
+     * reescribe cifrado en la misma lectura (migración transparente).
+     */
+    private static String getSecret(Context c, String key) {
+        SharedPreferences p = prefs(c);
+        String raw = p.getString(key, "");
+        if (raw == null || raw.isEmpty()) return "";
+        String plain = SecretCrypto.decrypt(raw);
+        if (!SecretCrypto.isEncrypted(raw)) {
+            String enc = SecretCrypto.encrypt(plain);
+            if (SecretCrypto.isEncrypted(enc)) {
+                p.edit().putString(key, enc).apply();
+            }
+        }
+        return plain;
+    }
+
+    private static void putSecret(Context c, String key, String value) {
+        String v = value == null ? "" : value;
+        prefs(c).edit().putString(key, v.isEmpty() ? "" : SecretCrypto.encrypt(v)).apply();
+    }
+
     public static String elderName(Context c) {
         return prefs(c).getString("elder_name", "Abuelo");
     }
@@ -128,7 +153,8 @@ public final class AbueloStore {
         prefs(c).edit()
                 .putString("elder_id", elderId)
                 .putString("elder_name", name)
-                .putString("secret_word", secretWord)
+                .putString("secret_word",
+                        secretWord == null || secretWord.isEmpty() ? "" : SecretCrypto.encrypt(secretWord))
                 .apply();
         // Si el AlertEngine ya existía (p. ej. un aviso antes de provisionar),
         // que el siguiente salga ya con este tag y nombre (D3, 9 dic).
@@ -144,7 +170,7 @@ public final class AbueloStore {
     }
 
     public static String secretFamilyWord(Context c) {
-        return prefs(c).getString("secret_word", "");
+        return getSecret(c, "secret_word");
     }
 
     public static boolean autoSpeakerOnCall(Context c) {
@@ -353,24 +379,25 @@ public final class AbueloStore {
     }
 
     public static String devicePassword(Context c) {
-        return prefs(c).getString("device_password", "");
+        return getSecret(c, "device_password");
     }
 
     /** Written by provisioning (ADB / .env). Clearing the password also drops the session. */
     public static void setDeviceCredentials(Context c, String email, String password) {
         prefs(c).edit()
                 .putString("device_email", email == null ? "" : email.trim())
-                .putString("device_password", password == null ? "" : password)
+                .putString("device_password",
+                        password == null || password.isEmpty() ? "" : SecretCrypto.encrypt(password))
                 .apply();
         clearAuthSession(c);
     }
 
     public static String authAccessToken(Context c) {
-        return prefs(c).getString("auth_access_token", "");
+        return getSecret(c, "auth_access_token");
     }
 
     public static String authRefreshToken(Context c) {
-        return prefs(c).getString("auth_refresh_token", "");
+        return getSecret(c, "auth_refresh_token");
     }
 
     public static long authExpiresAt(Context c) {
@@ -378,9 +405,11 @@ public final class AbueloStore {
     }
 
     public static void setAuthSession(Context c, String accessToken, String refreshToken, long expiresAt) {
+        String access = accessToken == null ? "" : accessToken;
+        String refresh = refreshToken == null ? "" : refreshToken;
         prefs(c).edit()
-                .putString("auth_access_token", accessToken == null ? "" : accessToken)
-                .putString("auth_refresh_token", refreshToken == null ? "" : refreshToken)
+                .putString("auth_access_token", access.isEmpty() ? "" : SecretCrypto.encrypt(access))
+                .putString("auth_refresh_token", refresh.isEmpty() ? "" : SecretCrypto.encrypt(refresh))
                 .putLong("auth_expires_at", expiresAt)
                 .apply();
     }
@@ -421,11 +450,11 @@ public final class AbueloStore {
 
     /** PIN del panel técnico (A1). "" = aún no puesto: el panel abre sin pedirlo. */
     public static String familyPin(Context c) {
-        return prefs(c).getString("family_pin", "");
+        return getSecret(c, "family_pin");
     }
 
     public static void setFamilyPin(Context c, String pin) {
-        prefs(c).edit().putString("family_pin", pin == null ? "" : pin.trim()).apply();
+        putSecret(c, "family_pin", pin == null ? "" : pin.trim());
     }
 
     /** Cola de alertas local: sufijo aún no aceptado por la nube, serializado (A4-integridad). */
