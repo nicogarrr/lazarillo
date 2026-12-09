@@ -123,7 +123,7 @@ public class FamilyActivity extends Activity {
         addBtn(col, "💊 Probar Recordatorio Contextual de Medicina", () -> {
             // Shows the screen with a sample medicine; it is not saved, armed or sent to the family.
             startActivity(new Intent(this, ReminderActivity.class)
-                    .putExtra(SystemEventReceiver.EXTRA_REMINDER_ID, "demo"));
+                    .putExtra(MedicationAlarmReceiver.EXTRA_REMINDER_ID, "demo"));
         });
 
         addBtn(col, "📞 Probar Tarjeta de Llamada Perdida", () -> {

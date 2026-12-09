@@ -378,7 +378,7 @@ public class HomeActivity extends Activity {
                 fastingBanner.setVisibility(View.VISIBLE);
                 Ui.styleColoredCard(fastingBanner, R.color.warn_bg, R.color.warn_border, 0f, () -> {
                     Intent i = new Intent(this, ReminderActivity.class)
-                            .putExtra(SystemEventReceiver.EXTRA_REMINDER_ID, r.id);
+                            .putExtra(MedicationAlarmReceiver.EXTRA_REMINDER_ID, r.id);
                     startActivity(i);
                 });
                 return;
