@@ -1,0 +1,25 @@
+# Apps extra que la familia quiere preinstalar en el móvil del mayor durante
+# el aprovisionamiento, verificadas por el SHA-256 de su certificado de firma.
+# Copia este archivo como vendor/extra_apps.tsv y rellena tus filas.
+#
+# Columnas separadas por TAB (4, todas obligatorias):
+#   paquete <TAB> sha256_del_certificado <TAB> ruta_al_apk <TAB> nombre
+#
+# Reglas:
+# - El APK debe ser la descarga OFICIAL del fabricante u organismo.
+# - El SHA-256 se obtiene del APK YA descargado, nunca de una web:
+#     apksigner verify --print-certs ruta/al/app.apk
+#   (apksigner viene en Android SDK build-tools).
+# - Sin las 4 columnas completas y el hash coincidiendo, la app NO se instala.
+# - Las rutas de APK relativas se entienden desde la raíz del repo.
+#
+# Ejemplo (WhatsApp ya la instala provision_phone.sh con su propia variable,
+# no hace falta repetirla aquí):
+# com.whatsapp	fb920d381bee1b2093f27dc8f13d994da629dc91887d0529b35c9a2dc4f4a6c2	vendor/WhatsApp.apk	WhatsApp
+#
+# Apps de España (Cl@ve, tarjeta sanitaria de tu comunidad autónoma...):
+# el camino recomendado es instalarlas desde Play Store en la ventana de
+# mantenimiento tras añadir la cuenta Google (scripts/add_google_account.sh e
+# INTEGRACION.md > Cuenta Google y apps de España) y luego permitir su paquete
+# en extra_apps del perfil desde AbueloOS Familia. Usa este archivo solo si el
+# organismo ofrece descarga directa y oficial del APK.

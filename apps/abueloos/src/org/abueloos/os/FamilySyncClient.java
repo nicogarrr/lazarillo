@@ -140,6 +140,9 @@ public final class FamilySyncClient {
                 AbueloStore.setProfile(c, e.optString("profile", "esencial"));
                 AbueloStore.setProfileOverrides(c, overrides);
                 AbueloStore.setAppliedProfileVersion(c, serverVersion);
+                // La lista del kiosk sigue a la lista blanca de la familia en cuanto sincroniza
+                // (extra_apps entra/sale del LockTask y se desoculta/oculta). No-op si no somos DO.
+                AbueloDeviceAdminReceiver.enforceKioskShield(c);
             } else if (serverVersion == 0) {
                 // Nube sin migración 007: comportamiento heredado, fichas por show_*_tile.
                 AbueloStore.setTileEnabled(c, "radio", e.optBoolean("show_radio_tile", true));

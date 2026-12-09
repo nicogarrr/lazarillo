@@ -39,44 +39,51 @@ public final class AbueloDeviceAdminReceiver extends DeviceAdminReceiver {
             Manifest.permission.READ_SMS
     };
 
-    /** Safe system restrictions: NEVER include DISALLOW_ADJUST_VOLUME (which mutes master audio in AOSP). */
-    private static final String[] SAFE_RESTRICTIONS = {
+    /**
+     * Safe system restrictions: NEVER include DISALLOW_ADJUST_VOLUME (which mutes master audio
+     * in AOSP) ni DISALLOW_MODIFY_ACCOUNTS (impediría el flujo opcional de cuenta Google en la
+     * ventana de mantenimiento; el mayor no llega a Ajustes porque está fuera del kiosk).
+     * Visible para tests (DeviceAdminPolicyTest).
+     */
+    static final String[] SAFE_RESTRICTIONS = {
             UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
             UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY,
             UserManager.DISALLOW_FACTORY_RESET,
             UserManager.DISALLOW_SAFE_BOOT,
             UserManager.DISALLOW_ADD_USER,
             UserManager.DISALLOW_CONFIG_LOCALE,
-            UserManager.DISALLOW_AIRPLANE_MODE
+            UserManager.DISALLOW_AIRPLANE_MODE,
+            // Datos móviles (9 dic 2026, hilo de usuarios de AbueloOS): que el mayor no pueda
+            // apagar los datos ni tocar la red móvil por accidente. El Device Owner sí puede.
+            UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS
     };
 
     /**
-     * Strictly whitelisted packages allowed inside LockTask kiosk mode.
-     * Excludes OEM launchers (RecentsActivity), Android Settings, Play Store & Google Assistant
-     * so the elder can NEVER accidentally escape AbueloOS via bottom nav buttons or notifications.
+     * Kiosk LockTask whitelist: NO es una lista fija aquí, la calcula
+     * KioskPackages.resolve(profile_overrides) = base del sistema + extra_apps
+     * de la familia - DENIED (Play Store nunca). Así las apps que la familia
+     * permite en "Más apps" también se abren con el móvil blindado, y las que
+     * la familia quita dejan de abrirse. Sigue excluyendo launchers OEM,
+     * Ajustes de Android y Play Store para que el mayor NUNCA escape de
+     * AbueloOS por botones de navegación o notificaciones.
      */
-    private static final String[] LOCK_TASK_PACKAGES = {
-            "org.abueloos.os",
-            "com.whatsapp",
-            "com.whatsapp.w4b",
-            "es.lacaixa.mobile.android.newwapicon",
-            "com.bbva.bbvacontigo",
-            "es.bancosantander.apps",
-            "com.kutxabank.android",
-            "com.ing.mobile",
-            "com.android.phone",
-            "com.android.server.telecom",
-            "com.google.android.dialer",
-            "com.android.dialer",
-            "com.android.incallui",
-            "com.google.android.apps.safetyhub",
-            "com.google.android.permissioncontroller",
-            "com.android.permissioncontroller",
-            "com.google.android.documentsui",
-            "com.android.documentsui",
-            "com.google.android.providers.media.module",
-            "com.android.providers.media.module",
-            "com.google.android.tts"
+
+    /** Bloatware de operadora/fabricante que se oculta, salvo que la familia lo permita en extra_apps. */
+    private static final String[] BLOATWARE = {
+            "com.android.stk",
+            "com.taboola.mip",
+            "com.glance.lockscreenM",
+            "com.aura.oobe.motorola",
+            "com.orange.aura.oobe",
+            "com.aura.oobe.vodafone",
+            "com.motorola.brapps",
+            "com.facebook.katana",
+            "com.facebook.appmanager",
+            "com.facebook.system",
+            "com.facebook.services",
+            "com.instagram.android",
+            "com.google.android.videos",
+            "com.google.android.apps.youtube.music"
     };
 
     public static ComponentName component(Context c) {
@@ -156,27 +163,9 @@ public final class AbueloDeviceAdminReceiver extends DeviceAdminReceiver {
 
             // 6. Hide carrier SIM Toolkit popups & commercial OEM adware (Taboola, Glance, Aura, Meta),
             //    NEVER hiding Play Store (com.android.vending) or OEM Dialer (112 emergency calls).
-            String[] bloatware = {
-                    "com.android.stk",
-                    "com.taboola.mip",
-                    "com.glance.lockscreenM",
-                    "com.aura.oobe.motorola",
-                    "com.orange.aura.oobe",
-                    "com.aura.oobe.vodafone",
-                    "com.motorola.brapps",
-                    "com.facebook.katana",
-                    "com.facebook.appmanager",
-                    "com.facebook.system",
-                    "com.facebook.services",
-                    "com.instagram.android",
-                    "com.google.android.videos",
-                    "com.google.android.apps.youtube.music"
-            };
-            for (String junk : bloatware) {
-                try {
-                    dpm.setApplicationHidden(admin, junk, true);
-                } catch (RuntimeException ignored) {}
-            }
+            //    Una app de esta lista permitida por la familia (extra_apps) se DESOCULTA: si la
+            //    familia la permite, el mayor tiene que poder abrirla (caso Facebook, 9 dic 2026).
+            reconcileHiddenApps(dpm, admin, KioskPackages.resolve(AbueloStore.profileOverrides(c)));
 
             // 6b. Silence noisy marketing/tips notifications (e.g. Motorola Tips popup over clock!)
             String[] noisyPackages = {
@@ -238,7 +227,10 @@ public final class AbueloDeviceAdminReceiver extends DeviceAdminReceiver {
                 dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_APPS);
                 dpm.clearUserRestriction(admin, UserManager.DISALLOW_UNINSTALL_APPS);
             } else {
-                dpm.setLockTaskPackages(admin, LOCK_TASK_PACKAGES);
+                // Lista dinámica: base + extra_apps de la familia - DENIED (nunca Play Store).
+                java.util.List<String> kiosk = KioskPackages.resolve(AbueloStore.profileOverrides(c));
+                dpm.setLockTaskPackages(admin, kiosk.toArray(new String[0]));
+                reconcileHiddenApps(dpm, admin, kiosk);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     // Keep ONLY Home ('O') and Power menu; omit OVERVIEW ('|||'), NOTIFICATIONS & KEYGUARD!
                     dpm.setLockTaskFeatures(admin,
@@ -251,6 +243,24 @@ public final class AbueloDeviceAdminReceiver extends DeviceAdminReceiver {
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not update kiosk shield", e);
+        }
+    }
+
+    /**
+     * Oculta el bloatware salvo lo permitido por la familia y desoculta lo permitido.
+     * Idempotente: se puede llamar tras cada sync de profile_overrides.
+     */
+    private static void reconcileHiddenApps(DevicePolicyManager dpm, ComponentName admin,
+                                            java.util.List<String> whitelist) {
+        for (String junk : BLOATWARE) {
+            try {
+                dpm.setApplicationHidden(admin, junk, !whitelist.contains(junk));
+            } catch (RuntimeException ignored) {}
+        }
+        for (String pkg : whitelist) {
+            try {
+                dpm.setApplicationHidden(admin, pkg, false);
+            } catch (RuntimeException ignored) {}
         }
     }
 

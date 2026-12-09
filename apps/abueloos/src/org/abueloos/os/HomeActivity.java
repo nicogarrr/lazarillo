@@ -72,6 +72,11 @@ public class HomeActivity extends Activity {
     private TextView message;
     private View splash;
     private long lastLaunchAt;
+    /** Ficha armada esperando el segundo toque (confirm_tap del perfil), null si ninguna. */
+    private String pendingConfirmTileKey;
+    private long pendingConfirmAt;
+    /** Ventana del segundo toque de confirmación. */
+    private static final long CONFIRM_TAP_WINDOW_MS = 5_000L;
 
     private final BroadcastReceiver systemEvents = new BroadcastReceiver() {
         @Override
@@ -455,6 +460,22 @@ public class HomeActivity extends Activity {
         }
 
         String label = getString(tile.labelRes);
+
+        // Segundo toque de confirmación (perfil/overrides confirm_tap; apagado por defecto,
+        // 9 dic 2026): va ENCIMA del antirrebote. El primer toque arma la ficha y lo dice en
+        // voz alta; solo el segundo toque dentro de la ventana abre la app. AYUDA/SOS nunca
+        // pasa por aquí: tiene su propia confirmación de 30 s (mejora 5).
+        if (AbueloStore.profileConfig(this).confirmTap
+                && !(tile.key.equals(pendingConfirmTileKey)
+                        && now - pendingConfirmAt < CONFIRM_TAP_WINDOW_MS)) {
+            pendingConfirmTileKey = tile.key;
+            pendingConfirmAt = now;
+            String msg = getString(R.string.confirm_open, label);
+            showMessage(msg);
+            VoiceSpeaker.speak(this, msg);
+            return;
+        }
+        pendingConfirmTileKey = null;
         Intent i = tile.launchIntent(this);
         if (i == null) {
             showMessage(getString(R.string.app_missing, label));

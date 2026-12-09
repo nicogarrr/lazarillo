@@ -104,6 +104,21 @@ public class ProfileDefaultsTest {
     }
 
     @Test
+    public void googleAccountAndConfirmTapFlagsAreOptionalAndOffByDefault() throws Exception {
+        ProfileDefaults.Config def = ProfileDefaults.resolve("avanzado", null);
+        assertFalse(def.googleAccount);
+        assertFalse(def.confirmTap);
+        // La familia los activa como overrides, en cualquier perfil.
+        ProfileDefaults.Config on = ProfileDefaults.resolve("esencial", new JSONObject()
+                .put("google_account", true).put("confirm_tap", true));
+        assertTrue(on.googleAccount);
+        assertTrue(on.confirmTap);
+        // No cambian fichas ni lista blanca: solo gobiernan flujos fuera del perfil.
+        assertEquals(java.util.Arrays.asList("phone", "photos", "radio"), on.tiles);
+        assertTrue(on.whitelist.isEmpty());
+    }
+
+    @Test
     public void profilesNeverTouchSafety() {
         // Regla fija del diseño v2.5: AYUDA/SOS no sale de la configuración del
         // perfil — la añade Tile siempre, y el perfil no puede quitarla ni

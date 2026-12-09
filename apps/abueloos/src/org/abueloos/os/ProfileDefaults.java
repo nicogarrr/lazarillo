@@ -21,7 +21,20 @@ import java.util.List;
  *   {"tiles":{"bank":true,"whatsapp":false},
  *    "font_scale":1.2,
  *    "inactivity_hours":10,
- *    "extra_apps":["com.facebook.katana"]}
+ *    "extra_apps":["com.facebook.katana"],
+ *    "google_account":true,
+ *    "confirm_tap":true}
+ *
+ * google_account (9 dic 2026, Nico): la familia activó el flujo OPCIONAL de
+ * cuenta Google en la ventana de mantenimiento (scripts/add_google_account.sh)
+ * para las apps de España que la necesitan (Cl@ve, tarjeta sanitaria). Es un
+ * dato para la app Familia y la documentación; aquí no cambia fichas ni la
+ * lista blanca, y Play Store sigue fuera del kiosk siempre (KioskPackages).
+ *
+ * confirm_tap (9 dic 2026, hilo de usuarios de AbueloOS): si es true, abrir
+ * una app desde una ficha pide un SEGUNDO toque de confirmación, por encima
+ * del antirrebote (launchDebounceMs). Pensado para mayores con poco tacto
+ * fino que activan cosas sin querer. Apagado por defecto.
  */
 final class ProfileDefaults {
     static final String ESENCIAL = "esencial";
@@ -50,6 +63,10 @@ final class ProfileDefaults {
         final List<String> tiles = new ArrayList<>();
         /** Paquetes permitidos en "Más apps": lista blanca de la familia; NUNCA una tienda. */
         final List<String> whitelist = new ArrayList<>();
+        /** Flujo opcional de cuenta Google activado por la familia (ventana de mantenimiento). */
+        boolean googleAccount;
+        /** Segundo toque de confirmación para abrir apps (adicional al antirrebote). */
+        boolean confirmTap;
 
         Config(String profile) {
             this.profile = profile;
@@ -159,6 +176,8 @@ final class ProfileDefaults {
                 if (!pkg.isEmpty() && !cfg.whitelist.contains(pkg)) cfg.whitelist.add(pkg);
             }
         }
+        cfg.googleAccount = overrides.optBoolean("google_account", false);
+        cfg.confirmTap = overrides.optBoolean("confirm_tap", false);
         return cfg;
     }
 }
