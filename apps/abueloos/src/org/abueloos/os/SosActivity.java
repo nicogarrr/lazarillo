@@ -57,6 +57,12 @@ public final class SosActivity extends Activity {
     private Button callFamilyButton;
     private Button call112Button;
     private boolean decided;
+    /** Botón de cancelar: solo aparece tras NECESITO AYUDA (ver SosCancelCore). */
+    private Button cancelButton;
+    private boolean helpSent;
+    private boolean cancelled;
+    private long lastCallMono = SosCancelCore.NONE;
+    private long cancelFirstTapMono = SosCancelCore.NONE;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -149,6 +155,22 @@ public final class SosActivity extends Activity {
         root.addView(fine, fineLp);
         fine.setOnClickListener(v -> imFine());
 
+        // Cancelar el aviso tras pedir ayuda ("me equivoqué"): oculto hasta que
+        // se pulsa NECESITO AYUDA; doble toque y bloqueado tras una llamada real
+        // reciente (SosCancelCore). Neutro y pequeño: nunca el botón llamativo.
+        Button cancel = new Button(this);
+        cancel.setText("ME EQUIVOQUÉ: CANCELAR EL AVISO");
+        cancel.setTextSize(18);
+        cancel.setBackgroundColor(Color.rgb(0x61, 0x61, 0x61));
+        cancel.setTextColor(Color.WHITE);
+        cancel.setContentDescription("Me equivoqué, cancelar el aviso de ayuda");
+        cancel.setVisibility(View.GONE);
+        cancelButton = cancel;
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-1, dp(56));
+        cancelLp.setMargins(0, 0, 0, dp(8));
+        root.addView(cancel, cancelLp);
+        cancel.setOnClickListener(v -> onCancelTap());
+
         // C1: salida REAL siempre visible. Son llamadas que hace el mayor
         // (no el aviso automático): la salida honesta mientras el canal de
         // avisos no existe. Nunca se ocultan tras decidir.
@@ -162,7 +184,7 @@ public final class SosActivity extends Activity {
         LinearLayout.LayoutParams cfLp = new LinearLayout.LayoutParams(-1, dp(80));
         cfLp.setMargins(0, dp(20), 0, 0);
         root.addView(callFamily, cfLp);
-        callFamily.setOnClickListener(v -> callFamily());
+        callFamily.setOnClickListener(v -> { lastCallMono = SystemClock.elapsedRealtime(); callFamily(); });
 
         Button call112 = new Button(this);
         call112.setText("LLAMAR AL 112");
@@ -174,8 +196,10 @@ public final class SosActivity extends Activity {
         LinearLayout.LayoutParams c112Lp = new LinearLayout.LayoutParams(-1, dp(80));
         c112Lp.setMargins(0, dp(16), 0, 0);
         root.addView(call112, c112Lp);
-        call112.setOnClickListener(v ->
-                TelecomHelper.placeDirectCall(SosActivity.this, "112"));
+        call112.setOnClickListener(v -> {
+            lastCallMono = SystemClock.elapsedRealtime();
+            TelecomHelper.placeDirectCall(SosActivity.this, "112");
+        });
 
         setContentView(root);
     }
@@ -223,6 +247,8 @@ public final class SosActivity extends Activity {
         e.confirmadoPorMayor = deliberada;
         AlertCenter.engine(this).procesar(e, t, monoS(), AlertCenter.bootCount(this));
         AlertCenter.tick(this, t, monoS());
+        helpSent = true;
+        if (cancelButton != null) cancelButton.setVisibility(View.VISIBLE);
         // M5: confirmación física de que el toque ha registrado.
         vibrar(400);
         // C1: NUNCA prometer un aviso que no llega. El evento queda en el
@@ -234,6 +260,40 @@ public final class SosActivity extends Activity {
         countdown.setTextColor(Color.rgb(0x61, 0x61, 0x61));
         VoiceSpeaker.speak(this,
                 "Esto es una prueba y no se ha avisado a nadie. Llama a tu familia o al 112.");
+    }
+
+    /** Cancelar tras NECESITO AYUDA: doble toque + bloqueo tras llamada real (SosCancelCore). */
+    private void onCancelTap() {
+        if (!helpSent || cancelled) return;
+        long now = SystemClock.elapsedRealtime();
+        SosCancelCore.Decision d = SosCancelCore.onCancelTap(now, lastCallMono, cancelFirstTapMono);
+        if (d == SosCancelCore.Decision.BLOQUEADA_POR_LLAMADA) {
+            cancelFirstTapMono = SosCancelCore.NONE;
+            status.setText("Acabas de llamar, así que el aviso sigue. "
+                    + "Si fue un error, espera un momento y vuelve a intentarlo.");
+            VoiceSpeaker.speak(this, "Acabas de llamar, así que el aviso sigue.");
+            return;
+        }
+        if (d == SosCancelCore.Decision.PEDIR_CONFIRMACION) {
+            cancelFirstTapMono = now;
+            cancelButton.setText("TOCA OTRA VEZ PARA CANCELAR");
+            status.setText("¿Seguro que fue un error? Toca otra vez para cancelar el aviso.");
+            return;
+        }
+        cancelled = true;
+        long t = nowS();
+        AlertEngine.Event e = new AlertEngine.Event();
+        e.source = "sos";
+        e.type = "cancelado";
+        e.tag = AlertCenter.sosTag(this);
+        e.evidenceT = t;
+        AlertCenter.engine(this).procesar(e, t, monoS(), AlertCenter.bootCount(this));
+        AlertCenter.tick(this, t, monoS());
+        cancelButton.setVisibility(View.GONE);
+        status.setText("Aviso cancelado. Queda anotado que fue un error. "
+                + "Esto sigue siendo una PRUEBA: no se había avisado a nadie.");
+        countdown.setText("✓");
+        VoiceSpeaker.speak(this, "Aviso cancelado.");
     }
 
     /** Vibración corta de confirmación (M5). Nunca lanza. */
@@ -281,7 +341,12 @@ public final class SosActivity extends Activity {
                 && helpButton.getLayoutParams().height > fineButton.getLayoutParams().height;
     }
 
-    /** Solo tests: los botones de llamada real (C1) nunca se ocultan. */
+    /** Solo tests: el botón de cancelar y su texto. */
+    boolean cancelVisibleForTests() {
+        return cancelButton != null && cancelButton.getVisibility() == View.VISIBLE;
+    }
+
+        /** Solo tests: los botones de llamada real (C1) nunca se ocultan. */
     boolean callButtonsVisibleForTests() {
         return callFamilyButton != null && callFamilyButton.getVisibility() == View.VISIBLE
                 && call112Button != null && call112Button.getVisibility() == View.VISIBLE;
