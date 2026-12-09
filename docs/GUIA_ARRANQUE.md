@@ -200,6 +200,10 @@ bash apps/lazarilloos/tests/run.sh          # 228 @Test
 bash apps/familia-android/tests/run.sh   # 46 @Test
 ```
 
+El flujo real de instalación en un móvil y las alternativas sin ordenador
+están en [`INSTALACION-SIN-ORDENADOR.md`](INSTALACION-SIN-ORDENADOR.md); el
+payload de QR y el DPC que falta, en [`QR-PROVISIONING.md`](QR-PROVISIONING.md).
+
 Requiere `ANDROID_SDK_ROOT`, `platforms;android-36`, `build-tools;35.0.0`,
 JDK 17 y Pillow. No hay dispositivo real.
 

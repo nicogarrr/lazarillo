@@ -290,6 +290,8 @@ HEAD, `z_true` y fusión UWB+CSI medida; el TFG 2025 ya midió UWB 5/1 en futsal
 | [Arquitectura](docs/ARQUITECTURA.md) | Cómo encajan UWB, CSI, fusión y los tres usos |
 | [Arquitectura LazarilloOS](docs/ARQUITECTURA-LAZARILLOOS.md) | Apps, Supabase y flujo de una alerta simulada |
 | [Integración](INTEGRACION.md) | Diario de integración y provisionado |
+| [Instalación sin ordenador](docs/INSTALACION-SIN-ORDENADOR.md) | Flujo real con ADB y comparativa de vías sin PC (sideload, Play, QR, EMM/ROM) |
+| [QR provisioning](docs/QR-PROVISIONING.md) | Payload de Device Owner, DPC y lo que falta; no está implementado ni probado |
 | [Marca](docs/MARCA.md) | LazarilloOS y riesgo de marca |
 | [Plan del TFM](docs/TFM-PLAN.md) | Pregunta, experimentos E1-E6 y límites |
 | [Túnel de viento](docs/TUNEL_VIENTO.md) | Diseño software + HIL, casas sintéticas, matriz de experimentos y criterios de salida |
