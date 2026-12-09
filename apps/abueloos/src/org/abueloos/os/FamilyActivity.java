@@ -79,31 +79,18 @@ public class FamilyActivity extends Activity {
         lockLp.bottomMargin = Ui.dp(this, 16);
         col.addView(lockNowBtn, lockLp);
 
-        // Quick 1-Tap Profile Presets for the 4 Grandparents!
-        col.addView(Ui.text(this, "1. Asignar este móvil a un abuelo:", 19, R.color.ink, Ui.WEIGHT_HEAVY));
-        addBtn(col, "👵 Abuela Carmen", () -> {
-            AbueloStore.setElderProfile(this, "carmen", "Carmen", "");
-            toast("Perfil configurado para Abuela Carmen");
-            render();
-        });
-        addBtn(col, "👴 Abuelo Paco", () -> {
-            AbueloStore.setElderProfile(this, "paco", "Paco", "");
-            toast("Perfil configurado para Abuelo Paco");
-            render();
-        });
-        addBtn(col, "👴 Abuelo Manolo", () -> {
-            AbueloStore.setElderProfile(this, "manolo", "Manolo", "");
-            toast("Perfil configurado para Abuelo Manolo");
-            render();
-        });
-        addBtn(col, "👵 Abuela Pilar", () -> {
-            AbueloStore.setElderProfile(this, "pilar", "Pilar", "");
-            toast("Perfil configurado para Abuela Pilar");
-            render();
-        });
+        // A2 (9 dic): fuera los 4 perfiles de demo (Carmen/Paco/Manolo/Pilar):
+        // machacaban el elder_id provisionado por USB y el móvil quedaba
+        // sincronizando con la ficha de otra persona. La identidad llega SOLO
+        // del provisionado (scripts/connect_cloud.sh); aquí se muestra, no se cambia.
+        col.addView(Ui.text(this, "Móvil de: " + AbueloStore.elderName(this)
+                + (AbueloStore.elderId(this).isEmpty()
+                    ? " (sin provisionar: scripts/connect_cloud.sh le da su identidad por USB)"
+                    : " · id «" + AbueloStore.elderId(this) + "»"),
+                17, R.color.ink, Ui.WEIGHT_SEMIBOLD));
 
         // Modular screen toggles & Default Dialer role
-        col.addView(sectionHeader("2. Funciones y Permisos Clave:"));
+        col.addView(sectionHeader("1. Funciones y Permisos Clave:"));
         addBtn(col, "📞 Activar Abuelo como Teléfono Principal (Pantalla XXL)", () -> {
             Intent req = TelecomHelper.buildDefaultDialerRequestIntent(this);
             if (req != null) {
@@ -165,7 +152,7 @@ public class FamilyActivity extends Activity {
             });
         }
 
-        col.addView(sectionHeader("3. Todas las aplicaciones del sistema:"));
+        col.addView(sectionHeader("2. Todas las aplicaciones del sistema:"));
         for (ResolveInfo app : launchableApps()) {
             addAppRow(col, app);
         }

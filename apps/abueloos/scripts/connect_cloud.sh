@@ -5,6 +5,8 @@
 #   ABUELOOS_SUPABASE_URL=https://xxxx.supabase.co
 #   ABUELOOS_SUPABASE_ANON_KEY=eyJ...            (Project Settings > API Keys > anon / public)
 #   ABUELOOS_ELDER_ID=carmen-a1b2c3             (id of her row in public.elders, from the family app)
+#   ABUELOOS_ELDER_NAME=Carmen                  (her name; saved on the phone so it
+#                                                never shows the "Abuelo" placeholder)
 #   ABUELOOS_DEVICE_EMAIL=...                   (optional: the phone's own Supabase Auth user)
 #   ABUELOOS_DEVICE_PASSWORD=...                (optional: its password)
 #   ABUELOOS_DEVICE_CLAIM_CODE=abcdef12         (one-time link code; the family admin gets it
@@ -52,6 +54,7 @@ env_value() {
 URL="$(env_value ABUELOOS_SUPABASE_URL)"
 KEY="$(env_value ABUELOOS_SUPABASE_ANON_KEY)"
 ELDER="$(env_value ABUELOOS_ELDER_ID)"
+NAME="$(env_value ABUELOOS_ELDER_NAME)"
 DEMAIL="$(env_value ABUELOOS_DEVICE_EMAIL)"
 DPASS="$(env_value ABUELOOS_DEVICE_PASSWORD)"
 CLAIM="$(env_value ABUELOOS_DEVICE_CLAIM_CODE)"
@@ -61,6 +64,7 @@ missing=()
 [ -n "$URL" ] || missing+=(ABUELOOS_SUPABASE_URL)
 [ -n "$KEY" ] || missing+=(ABUELOOS_SUPABASE_ANON_KEY)
 [ -n "$ELDER" ] || missing+=(ABUELOOS_ELDER_ID)
+[ -n "$NAME" ] || missing+=(ABUELOOS_ELDER_NAME)
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Missing in $ENV_FILE: ${missing[*]} (see README.md, 'Conectar la nube')."
   exit 1
@@ -70,6 +74,9 @@ fi
 [[ "$URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "ABUELOOS_SUPABASE_URL must look like https://xxxx.supabase.co"; exit 1; }
 [[ "$KEY" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ABUELOOS_SUPABASE_ANON_KEY has unexpected characters"; exit 1; }
 [[ "$ELDER" =~ ^[a-z0-9_-]{1,40}$ ]] || { echo "ABUELOOS_ELDER_ID must be lowercase letters/digits (the id the family app shows)"; exit 1; }
+# The name reaches the phone through the device shell: no quote characters,
+# and it goes wrapped in single quotes so spaces and accents survive.
+[[ ${#NAME} -ge 2 && ${#NAME} -le 60 && ! "$NAME" =~ [\'\"] ]] || { echo "ABUELOOS_ELDER_NAME must be 2-60 chars without quotes (e.g. María José)"; exit 1; }
 
 # Extracts a top-level "field":"value" from a small JSON without jq.
 json_field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -1; }
@@ -156,7 +163,7 @@ echo "    OK"
 echo "==> Saving it on the phone..."
 adb logcat -c >/dev/null 2>&1 || true
 BC=(am broadcast -f 0x20 -n "$RECEIVER" -a "$PKG.SET_CLOUD"
-  --es url "$URL" --es key "$KEY" --es elder_id "$ELDER"
+  --es url "$URL" --es key "$KEY" --es elder_id "$ELDER" --es elder_name "'$NAME'"
   --es email "$DEMAIL" --es password "$DPASS")
 adb shell "${BC[@]}" | tail -1
 

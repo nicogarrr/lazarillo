@@ -10,7 +10,7 @@ import android.util.Log;
  *
  *   adb shell am broadcast -n org.abueloos.os/.CloudConfigReceiver \
  *       -a org.abueloos.os.SET_CLOUD --es url https://xxxx.supabase.co \
- *       --es key <anon key> --es elder_id carmen \
+ *       --es key <anon key> --es elder_id carmen-a1b2c3 --es elder_name Carmen \
  *       --es email <device user email> --es password <device user password>
  *
  * Since migration 004 the anon key alone reads and writes nothing, so provisioning
@@ -42,6 +42,7 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         String url = intent.getStringExtra("url");
         String key = intent.getStringExtra("key");
         String elderId = intent.getStringExtra("elder_id");
+        String elderName = intent.getStringExtra("elder_name");
         String email = intent.getStringExtra("email");
         String password = intent.getStringExtra("password");
         boolean hasEmail = email != null && !email.trim().isEmpty();
@@ -50,6 +51,10 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         if (url == null || !url.trim().startsWith("https://")) problem = "url must start with https://";
         else if (key == null || key.trim().length() < 20) problem = "key missing or too short";
         else if (elderId == null || !elderId.trim().matches("[a-z0-9_-]{1,40}")) problem = "elder_id missing or invalid";
+        // A2 (9 dic): el nombre viaja en el provisionado; sin él el móvil
+        // decía "Abuelo" hasta la primera sincronización.
+        else if (elderName == null || elderName.trim().length() < 2 || elderName.trim().length() > 60)
+            problem = "elder_name missing or invalid (2-60 chars)";
         else if (hasEmail != hasPassword) problem = "email and password must come together";
         else if (hasEmail && !email.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) problem = "device email invalid";
         else if (hasPassword && password.length() < 6) problem = "device password too short";
@@ -61,7 +66,11 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         }
 
         AbueloStore.setSupabaseConfig(context, url, key);
-        AbueloStore.setElderId(context, elderId);
+        // setElderProfile (no setElderId): guarda id + nombre y re-aplica la
+        // identidad al AlertEngine (aplicarIdentidad). La palabra secreta se
+        // conserva: el provisionado no la conoce, la pone la familia.
+        AbueloStore.setElderProfile(context, elderId, elderName.trim(),
+                AbueloStore.secretFamilyWord(context));
         if (hasEmail) {
             AbueloStore.setDeviceCredentials(context, email, password);
             Log.i(TAG, "device auth user saved over ADB (password never logged)");
