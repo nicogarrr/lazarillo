@@ -1,30 +1,77 @@
 name: ios-build
-# Sin Xcode en el entorno de desarrollo: este workflow esta escrito y
-# endurecido, pero NO se ha ejecutado. No es evidencia de que la app compile.
+# Verificacion iOS en dos niveles:
+#   ios-static: valida project.yml, Info.plist, fuentes, recursos y tests en
+#               Linux, sin macOS ni Xcode. Es la parte que puede correr aqui.
+#   ios:        xcodegen + xcodebuild test en un runner macOS real.
+# El job macOS esta escrito y endurecido, pero NO se ha ejecutado: el entorno
+# de desarrollo no tiene Xcode y GitHub Actions esta bloqueado
+# (startup_failure con 0 jobs; ver docs/CI.md). Nada de esto demuestra que la
+# app compile hasta que exista un run real en macOS.
 on:
   push:
     paths:
       - 'apps/familia-ios/**'
+      - 'scripts/check_ios_project.py'
+      - 'scripts/tests/**'
       - '.github/workflows/ios-build.yml'
   pull_request:
     paths:
       - 'apps/familia-ios/**'
+      - 'scripts/check_ios_project.py'
+      - 'scripts/tests/**'
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  ios-static:
+    name: Validacion estatica iOS (Linux, sin Xcode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
-      - name: XcodeGen
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: PyYAML (solo validacion estatica)
+        run: python3 -m pip install --user pyyaml
+
+      - name: Validar project.yml, Info.plist, fuentes, recursos y tests
         run: |
+          set -euo pipefail
+          test -f scripts/check_ios_project.py || {
+            echo "ERROR: falta scripts/check_ios_project.py" >&2
+            exit 1
+          }
+          python3 scripts/check_ios_project.py .
+
+      - name: Tests estaticos del validador
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+
+  ios:
+    name: xcodegen + xcodebuild test (macOS)
+    needs: ios-static
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode y XcodeGen disponibles
+        run: |
+          set -euo pipefail
+          xcodebuild -version
           if ! command -v xcodegen >/dev/null 2>&1; then
+            echo "xcodegen no esta en el runner; instalando con Homebrew..."
             brew install xcodegen
           fi
           xcodegen --version
@@ -33,19 +80,40 @@ jobs:
         working-directory: apps/familia-ios
         run: |
           set -euo pipefail
-          test -f project.yml || { echo "ERROR: falta apps/familia-ios/project.yml" >&2; exit 1; }
+          test -f project.yml || {
+            echo "ERROR: falta apps/familia-ios/project.yml" >&2
+            exit 1
+          }
           xcodegen generate --spec project.yml
           test -d LazarilloOSFamilia.xcodeproj || {
             echo "ERROR: xcodegen no genero LazarilloOSFamilia.xcodeproj" >&2
+            ls -la >&2 || true
             exit 1
           }
           echo "== xcodebuild -list"
           xcodebuild -list -project LazarilloOSFamilia.xcodeproj | tee "$RUNNER_TEMP/xcodebuild-list.txt"
-          if ! xcodebuild -list -json -project LazarilloOSFamilia.xcodeproj \
-              | python3 -c 'import json, sys; d = json.load(sys.stdin)["project"]; sys.exit(0 if "LazarilloOSFamilia" in d.get("schemes", []) else 1)'; then
-            echo "ERROR: el esquema LazarilloOSFamilia no existe en el proyecto generado" >&2
-            echo "Esquemas vistos:" >&2
-            cat "$RUNNER_TEMP/xcodebuild-list.txt" >&2
+          xcodebuild -list -json -project LazarilloOSFamilia.xcodeproj > "$RUNNER_TEMP/xcodebuild-list.json"
+          if ! python3 - "$RUNNER_TEMP/xcodebuild-list.json" <<'PY'
+          import json
+          import sys
+
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          project = data.get("project", data)
+          schemes = project.get("schemes", [])
+          targets = project.get("targets", [])
+          expected = ["LazarilloOSFamilia", "FamiliaTests"]
+          missing = [name for name in expected if name not in targets]
+          if "LazarilloOSFamilia" not in schemes or missing:
+              print("ERROR: el proyecto generado no tiene el esquema/target esperado.", file=sys.stderr)
+              print(f"  esquemas vistos: {schemes}", file=sys.stderr)
+              print(f"  targets vistos:  {targets}", file=sys.stderr)
+              print(f"  falta: esquema LazarilloOSFamilia o targets {missing or 'ninguno'}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: esquema LazarilloOSFamilia y targets {targets}")
+          PY
+          then
+            echo "ERROR: validacion del esquema LazarilloOSFamilia fallida (ver arriba)" >&2
+            echo "Revisa apps/familia-ios/project.yml y ejecuta scripts/check_ios_project.py en local." >&2
             exit 1
           fi
 
@@ -53,15 +121,42 @@ jobs:
         working-directory: apps/familia-ios
         run: |
           set -euo pipefail
-          if ! DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data = json.load(sys.stdin).get("devices", {}); ids = [d["udid"] for r in sorted(data) if "iOS" in r for d in data[r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(ids[0] if ids else ""); sys.exit(0 if ids else 1)')"; then
-            echo "ERROR: no hay simulador de iPhone disponible" >&2
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/simulators.json"
+          if ! DEVICE_ID="$(python3 - "$RUNNER_TEMP/simulators.json" <<'PY'
+          import json
+          import sys
+
+          data = json.load(open(sys.argv[1], encoding="utf-8")).get("devices", {})
+          for runtime in sorted(data, reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for device in data[runtime]:
+                  if device.get("isAvailable", True) and device.get("name", "").startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          PY
+          )"; then
+            echo "ERROR: no hay simulador de iPhone disponible en este runner." >&2
+            echo "Instala un runtime de iOS o revisa 'xcrun simctl list devices available'." >&2
             xcrun simctl list devices available >&2 || true
             exit 1
           fi
           echo "Simulador: $DEVICE_ID"
+          rm -rf "$RUNNER_TEMP/FamiliaTests.xcresult"
           xcodebuild -project LazarilloOSFamilia.xcodeproj \
             -scheme LazarilloOSFamilia \
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -resultBundlePath "$RUNNER_TEMP/FamiliaTests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             test
+
+      - name: Subir xcresult si fallan los tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-xcresult
+          path: ${{ runner.temp }}/FamiliaTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

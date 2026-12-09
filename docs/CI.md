@@ -10,7 +10,7 @@ inventar resultados.
 |---|---|---|---|
 | `ci.yml` | Escáner de secretos, guarda de marca, banco indoor/UWB, smoke de Windows | push, PR, manual | Ignora `docs/**`, `hardware/**`, `**/*.md`, `LICENSE*`, `.gitignore` |
 | `android-tests.yml` | JUnit + Robolectric de las apps Android | push, PR, manual | Solo `apps/lazarilloos/**`, `apps/familia-android/**`, scripts de testlib y el propio workflow |
-| `ios-build.yml` | `xcodegen generate` + `xcodebuild test` en simulador | push, PR, manual | Solo `apps/familia-ios/**` y el propio workflow |
+| `ios-build.yml` | Job estático en Linux (`project.yml`, `Info.plist`, recursos, tests) + `xcodegen generate` y `xcodebuild test` en simulador (macOS) | push, PR, manual | Solo `apps/familia-ios/**`, `scripts/check_ios_project.py`, `scripts/tests/**` y el propio workflow |
 | `supabase-tests.yml` | Migraciones y tests RLS en PostgreSQL | push, PR, manual | Solo `supabase/**` y el propio workflow |
 
 Los cuatro declaran `permissions: contents: read` y `workflow_dispatch`. El
@@ -69,6 +69,17 @@ SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
 ```
 
 Variables: `SKIP_ANDROID`, `SKIP_SUPABASE`, `SKIP_IOS` con `1`, `true` o `yes`.
+
+Para un diagnóstico rápido (YAML/BOM de workflows, marca, secretos, iOS
+estático y estado informativo de `gh run list`) sin lanzar los bancos pesados:
+
+```bash
+# Requiere Python 3 + PyYAML; `gh` y `actionlint` son opcionales (SKIP)
+bash scripts/ci_status.sh
+```
+
+No afirma que la CI remota esté verde: solo resume lo que se puede comprobar
+en local y marca como bloqueado/no verificado lo que depende de Actions.
 
 ### Requisitos
 
@@ -149,7 +160,8 @@ Get-ChildItem .github\workflows\*.yml | ForEach-Object {
 ```
 
 Los cuatro deben dar `BOM=False`. El BOM de `supabase-tests.yml` se retiró en
-este cambio.
+este cambio. `scripts/ci_status.sh` repite esta comprobación de BOM y valida el
+YAML con PyYAML sin depender de PowerShell.
 
 ## 5. Qué no se ha podido ejecutar
 
@@ -157,8 +169,9 @@ este cambio.
   escáner se ejecutó (1 hallazgo, arriba) y `ci_local.sh` falla con un mensaje
   claro antes de `test_lazarillo.sh quick`.
 - **CI remota:** bloqueada por billing/startup_failure; 0 jobs.
-- **iOS:** no hay Xcode en el entorno de desarrollo. El workflow está
-  endurecido, pero no se ha compilado ni ejecutado ningún test XCTest.
+- **iOS:** no hay Xcode en el entorno de desarrollo. La validación estática
+  (apartado 6) sí se ejecutó, pero no se ha generado el `.xcodeproj`, no se ha
+  compilado y no se ha ejecutado ningún test XCTest.
 - **Android:** no hay Android SDK en el entorno de desarrollo. Los 274 `@Test`
   siguen sin ejecutarse aquí.
 - **Supabase:** no hay PostgreSQL local en el entorno de desarrollo. Se intentó
@@ -174,6 +187,26 @@ este cambio.
   El resultado anterior de 0 hallazgos no se repite en este árbol.
 
 Los resultados que sí se obtuvieron en esta máquina se limitan a los comandos
-registrados en el apartado 4 y a la validación de sintaxis de
-`scripts/ci_local.sh` (`bash -n`). Cualquier otro banco queda **NO EJECUTADO**
-hasta que se corra con sus dependencias.
+registrados en el apartado 4, a la validación de sintaxis de
+`scripts/ci_local.sh` (`bash -n`) y a los checks estáticos del apartado 6.
+Cualquier otro banco queda **NO EJECUTADO** hasta que se corra con sus
+dependencias.
+
+## 6. Validación estática de iOS (sin Xcode)
+
+`scripts/check_ios_project.py` valida `apps/familia-ios/project.yml` y sus
+ficheros sin macOS: target/esquema `LazarilloOSFamilia`, bundle id
+`org.lazarillo.familia`, fuentes, `LazarilloArt`, target de tests,
+`Info.plist`, `TEST_HOST` y ausencia de nombres/rutas antiguas. Sus tests
+estáticos viven en `scripts/tests/`.
+
+```bash
+python3 -m pip install pyyaml
+python3 scripts/check_ios_project.py .
+python3 -m unittest discover -s scripts/tests -p "test_*.py" -v
+```
+
+El job `ios-static` de `ios-build.yml` ejecuta esto en Ubuntu antes del job de
+macOS. En este entorno (Windows, sin Xcode) se ejecutaron el validador y sus 14
+tests: **PASS**. No se generó el `.xcodeproj` ni se compiló Swift. Detalles y
+comandos reales de build: [IOS-BUILD.md](IOS-BUILD.md).
