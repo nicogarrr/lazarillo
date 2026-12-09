@@ -200,9 +200,29 @@ struct FamilyLinkView: View {
                 Text("Aún no hay ningún mayor enlazado.")
             } else {
                 ForEach(st.elders, id: \.id) { e in
-                    Text(e.name + (e.age >= 0 ? ", \(e.age) años" : "") + " · id «\(e.id)»")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(e.name + (e.age >= 0 ? ", \(e.age) años" : "") + " · id «\(e.id)»")
+                        if let payload = familyPayload(for: e, state: st) {
+                            Text(FamilyLinkPayload.deepLink(payload))
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                            HStack {
+                                ShareLink(item: FamilyLinkPayload.shareText(payload)) {
+                                    Label("Compartir datos", systemImage: "square.and.arrow.up")
+                                }
+                                Button("Copiar datos") {
+                                    UIPasteboard.general.string = FamilyLinkPayload.shareText(payload)
+                                    store.showToast("Datos copiados: enlace y JSON, sin claves privadas.")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
             }
+        } footer: {
+            Text("Los datos de vinculación llevan la dirección, la clave anon pública de Supabase, la familia, el mayor, su perfil y el código de un solo uso. Nunca llevan service_role, contraseñas, .env ni claves de firma. Esta app copia y comparte el payload; el QR se genera aparte (ver docs/QR-PROVISIONING.md).")
         }
         if st.isAdmin && !st.elders.isEmpty {
             Section("Vincular el móvil de un mayor") {
@@ -250,6 +270,20 @@ struct FamilyLinkView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func familyPayload(for elder: LinkState.Elder, state: LinkState) -> String? {
+        let profile = store.elders.first(where: { $0.id == elder.id })?.effectiveProfile ?? "esencial"
+        return FamilyLinkPayload.json(
+            familyId: state.familyId,
+            familyName: state.familyName,
+            inviteCode: state.inviteCode,
+            elderId: elder.id,
+            elderName: elder.name,
+            profile: profile,
+            supabaseUrl: store.supabaseUrl,
+            anonKey: store.supabaseKey,
+            deviceClaimCode: invites[elder.id]?.code ?? "")
     }
 
     /// Unirse con functions/v1/family-join (rate limit en el servidor) manteniendo el bearer.

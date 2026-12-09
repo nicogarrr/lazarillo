@@ -153,6 +153,10 @@ public class FamilyActivity extends Activity {
 
         addBtn(col, "⚙️ Abrir Ajustes de Android (Wi-Fi / Cuentas)", () -> open(new Intent(Settings.ACTION_SETTINGS)));
         addBtn(col, "🏠 Cambiar Launcher predeterminado", () -> open(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        addBtn(col, "🧭 Configuración inicial (modo simple / kiosco)",
+                () -> startActivity(new Intent(this, SetupActivity.class)));
+        addBtn(col, "🩺 Exportar diagnóstico para soporte (con consentimiento)",
+                this::confirmExportDiagnostics);
 
         if (isOwner) {
             addBtn(col, "🔓 Liberar Device Owner (Desbloqueo total familiar)", () -> {
@@ -238,6 +242,52 @@ public class FamilyActivity extends Activity {
         TextView t = Ui.text(this, title, 19, R.color.ink, Ui.WEIGHT_HEAVY);
         t.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 6));
         return t;
+    }
+
+    private void confirmExportDiagnostics() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Exportar diagnóstico")
+                .setMessage("Se abrirá el menú de compartir con un texto de diagnóstico. "
+                        + "Incluye modo, permisos y estado de la nube; no incluye nombres, "
+                        + "teléfonos, contactos, mensajes, ubicación, URLs, claves ni PIN. "
+                        + "No se sube solo a ningún sitio y no permite controlar el móvil. "
+                        + "Solo se comparte si tú eliges una app y destinatario.")
+                .setPositiveButton("Compartir", (d, w) -> exportDiagnostics())
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void exportDiagnostics() {
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        SupportDiagnostics.Fields fields = new SupportDiagnostics.Fields(
+                LazarilloDeviceAdminReceiver.isDeviceOwner(this),
+                LazarilloStore.setupCompleted(this),
+                LazarilloStore.setupMode(this),
+                LazarilloStore.profile(this),
+                SmsRoleStatus.estado(this),
+                org.lazarillo.os.band.BandManager.estadoDetallado(this),
+                org.lazarillo.os.alerts.AlertWebhook.estadoTexto(this),
+                LazarilloStore.alertTickErrors(this),
+                Build.MODEL,
+                Build.VERSION.RELEASE,
+                version,
+                !LazarilloStore.supabaseUrl(this).isEmpty()
+                        && !LazarilloStore.supabaseAnonKey(this).isEmpty(),
+                !LazarilloStore.familyPin(this).isEmpty());
+        String report = SupportDiagnostics.build(fields, System.currentTimeMillis());
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "Diagnóstico LazarilloOS")
+                .putExtra(Intent.EXTRA_TEXT, report);
+        try {
+            startActivity(Intent.createChooser(send, "Compartir diagnóstico"));
+        } catch (ActivityNotFoundException e) {
+            toast("Este móvil no tiene una app para compartir texto.");
+        }
     }
 
     private void addNote(LinearLayout col, String text) {

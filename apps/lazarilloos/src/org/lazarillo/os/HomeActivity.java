@@ -57,6 +57,7 @@ public class HomeActivity extends Activity {
     private LinearLayout dynamicArea;
     private Header header;
     private TextView maintenanceBanner;
+    private TextView simpleModeBanner;
     private TextView fastingBanner;
     private LinearLayout noticeBanner;
     private TextView noticeTitle;
@@ -107,6 +108,10 @@ public class HomeActivity extends Activity {
         mainColumn.addView(maintenanceBanner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        simpleModeBanner = buildSimpleModeBanner();
+        mainColumn.addView(simpleModeBanner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         fastingBanner = buildFastingBanner();
         mainColumn.addView(fastingBanner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -143,6 +148,8 @@ public class HomeActivity extends Activity {
 
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_SPLASH, false)) {
             maybeShowSplash();
+        } else {
+            maybeShowFirstRunSetup();
         }
     }
 
@@ -201,6 +208,28 @@ public class HomeActivity extends Activity {
         return b;
     }
 
+    private TextView buildSimpleModeBanner() {
+        TextView b = Ui.text(this, SetupFlow.limitsBannerText(), 14,
+                R.color.warn_ink, Ui.WEIGHT_HEAVY);
+        int p = Ui.dp(this, 6);
+        b.setPadding(p, p, p, p);
+        b.setGravity(Gravity.CENTER);
+        b.setVisibility(View.GONE);
+        Ui.styleColoredCard(b, R.color.warn_bg, R.color.warn_border, 0f, this::openSetup);
+        return b;
+    }
+
+    private void openSetup() {
+        startActivity(new Intent(this, SetupActivity.class));
+    }
+
+    private void maybeShowFirstRunSetup() {
+        if (SetupFlow.shouldShowFirstRun(LazarilloStore.setupCompleted(this),
+                LazarilloDeviceAdminReceiver.isDeviceOwner(this))) {
+            openSetup();
+        }
+    }
+
     private void syncKioskLockState() {
         KeyguardManager km = getSystemService(KeyguardManager.class);
         if (LazarilloStore.isMaintenanceModeActive(this) && km != null && km.isKeyguardLocked()) {
@@ -212,6 +241,10 @@ public class HomeActivity extends Activity {
         boolean isOwner = LazarilloDeviceAdminReceiver.isDeviceOwner(this);
         if (maintenanceBanner != null) {
             maintenanceBanner.setVisibility(isOwner && maintenance ? View.VISIBLE : View.GONE);
+        }
+        if (simpleModeBanner != null) {
+            simpleModeBanner.setVisibility(
+                    SetupFlow.showSimpleLimitBanner(isOwner) ? View.VISIBLE : View.GONE);
         }
         if (!isOwner) return;
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
@@ -581,6 +614,7 @@ public class HomeActivity extends Activity {
                 root.removeView(splash);
                 splash = null;
             }
+            maybeShowFirstRunSetup();
         });
         root.addView(splash, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

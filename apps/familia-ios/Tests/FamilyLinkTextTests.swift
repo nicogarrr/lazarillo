@@ -124,4 +124,50 @@ final class FamilyLinkTextTests: XCTestCase {
         XCTAssertEqual(alerts[0].levelRank, 3)
         XCTAssertEqual(alerts[1].levelRank, 2)
     }
+
+    func testFamilyLinkPayloadTieneElContrato() {
+        let json = FamilyLinkPayload.json(
+            familyId: "fam-1", familyName: "Familia García", inviteCode: "a1b2c3d4",
+            elderId: "carmen-a1b2c3", elderName: "Carmen", profile: "medio",
+            supabaseUrl: "https://casa.supabase.co",
+            anonKey: "PUBLIC_ANON_KEY_1234567890", deviceClaimCode: "0123456789ab")
+        XCTAssertNotNil(json)
+        let object = try! JSONSerialization.jsonObject(with: Data(json!.utf8)) as! [String: Any]
+        XCTAssertEqual(object["v"] as? Int, 1)
+        XCTAssertEqual(object["type"] as? String, "lazarillo.family-link")
+        XCTAssertEqual(object["family_id"] as? String, "fam-1")
+        XCTAssertEqual(object["elder_id"] as? String, "carmen-a1b2c3")
+        XCTAssertEqual(object["profile"] as? String, "medio")
+        XCTAssertEqual(object["supabase_anon_key"] as? String, "PUBLIC_ANON_KEY_1234567890")
+        XCTAssertEqual(object["device_claim_code"] as? String, "0123456789ab")
+    }
+
+    func testFamilyLinkDeepLinkYClavePrivada() {
+        let json = FamilyLinkPayload.json(
+            familyId: "fam-1", familyName: "F", inviteCode: "",
+            elderId: "carmen", elderName: "Carmen", profile: "esencial",
+            supabaseUrl: "https://casa.supabase.co",
+            anonKey: "PUBLIC_ANON_KEY_1234567890", deviceClaimCode: "")!
+        let link = FamilyLinkPayload.deepLink(json)
+        XCTAssertTrue(link.hasPrefix(FamilyLinkPayload.deepLinkPrefix))
+        let encoded = String(link.dropFirst(FamilyLinkPayload.deepLinkPrefix.count))
+        var base64 = encoded.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64 += "=" }
+        let decoded = String(data: Data(base64Encoded: base64)!, encoding: .utf8)
+        XCTAssertEqual(decoded, json)
+
+        let role = Data("{\"role\":\"service_role\"}".utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let serviceRole = "eyJhbGciOiJub25lIn0." + role + ".firma"
+        XCTAssertFalse(FamilyLinkPayload.isPublicAnonKey(serviceRole))
+        XCTAssertFalse(FamilyLinkPayload.isPublicAnonKey("service_role_1234567890"))
+        XCTAssertNil(FamilyLinkPayload.json(
+            familyId: "fam-1", familyName: "F", inviteCode: "",
+            elderId: "carmen", elderName: "Carmen", profile: "esencial",
+            supabaseUrl: "http://casa.supabase.co",
+            anonKey: "PUBLIC_ANON_KEY_1234567890", deviceClaimCode: ""))
+    }
 }

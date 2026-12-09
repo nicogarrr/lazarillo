@@ -113,6 +113,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:label="@string/app_name" />
+
         <!-- 2. Senior Default Phone / Dialer (ROLE_DIALER candidate, paginated 4-per-page, zero scroll) -->
         <activity
             android:name=".DialerActivity"

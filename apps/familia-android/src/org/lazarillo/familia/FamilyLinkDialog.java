@@ -1,5 +1,10 @@
 package org.lazarillo.familia;
 
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -373,10 +378,62 @@ final class FamilyLinkDialog {
                         });
                     });
                 }
+                Models.Elder profileElder = store.elder(e.id);
+                String payload = null;
+                try {
+                    payload = FamilyLinkPayload.build(st.familyId, st.familyName, st.inviteCode,
+                            e.id, e.name,
+                            profileElder == null ? "esencial" : profileElder.profile,
+                            store.supabaseUrl(), store.supabaseKey(),
+                            st.isAdmin() ? e.deviceCode : "", System.currentTimeMillis());
+                } catch (IllegalArgumentException ex) {
+                    store.showToast("No se pudo preparar la vinculación: " + ex.getMessage(),
+                            FamilyStore.TOAST_WARNING);
+                }
+                if (payload != null) {
+                    final String readyPayload = payload;
+                    LinearLayout shareBox = Ui.vertical(a);
+                    shareBox.setPadding(0, Ui.dp(a, 8), 0, 0);
+                    TextView copyBtn = Ui.secondaryButton(a, "Copiar datos de vinculación",
+                            Ui.ACCENT, v -> {
+                                ClipboardManager cm = (ClipboardManager)
+                                        a.getSystemService(Context.CLIPBOARD_SERVICE);
+                                if (cm == null) return;
+                                cm.setPrimaryClip(ClipData.newPlainText("LazarilloOS",
+                                        FamilyLinkPayload.shareText(readyPayload)));
+                                store.showToast("Datos copiados: enlace y JSON, sin claves privadas.",
+                                        FamilyStore.TOAST_SUCCESS);
+                            });
+                    shareBox.addView(copyBtn, Ui.matchWrap());
+                    TextView shareBtn = Ui.secondaryButton(a, "Compartir datos de vinculación",
+                            Ui.ACCENT, v -> {
+                                Intent send = new Intent(Intent.ACTION_SEND)
+                                        .setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT,
+                                                "LazarilloOS · vinculación de " + e.name)
+                                        .putExtra(Intent.EXTRA_TEXT,
+                                                FamilyLinkPayload.shareText(readyPayload));
+                                try {
+                                    a.startActivity(Intent.createChooser(send,
+                                            "Compartir datos de vinculación"));
+                                } catch (ActivityNotFoundException ex) {
+                                    store.showToast("Este móvil no tiene una app para compartir.",
+                                            FamilyStore.TOAST_WARNING);
+                                }
+                            });
+                    LinearLayout.LayoutParams shareLp = Ui.matchWrap();
+                    shareLp.topMargin = Ui.dp(a, 6);
+                    shareBox.addView(shareBtn, shareLp);
+                    eldersCard.addView(shareBox);
+                }
                 if (i + 1 < st.elders.size()) eldersCard.addView(Ui.divider(a, 16));
             }
         }
         body.addView(eldersCard);
+        body.addView(Ui.footer(a, "Los datos de vinculación llevan la dirección, la clave anon "
+                + "pública de Supabase, la familia, el mayor, su perfil y el código de un solo uso. "
+                + "Nunca llevan service_role, contraseñas, .env ni claves de firma. Esta app copia "
+                + "y comparte el payload; el QR se genera aparte (ver docs/QR-PROVISIONING.md)."));
         if (st.isAdmin() && !st.elders.isEmpty()) {
             body.addView(Ui.footer(a, "«Vincular su móvil» genera un código de un solo uso (24 h): "
                     + "ponlo como LAZARILLO_DEVICE_CLAIM_CODE en el .env al provisionar el "

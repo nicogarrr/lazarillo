@@ -151,6 +151,28 @@ public final class LazarilloStore {
         return prefs(c).getString("elder_name", "Mayor");
     }
 
+    public static boolean setupCompleted(Context c) {
+        return prefs(c).getBoolean(SetupFlow.PREFS_KEY_COMPLETED, false);
+    }
+
+    public static String setupMode(Context c) {
+        return SetupFlow.normalizeMode(prefs(c).getString(SetupFlow.PREFS_KEY_MODE, ""));
+    }
+
+    public static void completeSetup(Context c, String mode) {
+        prefs(c).edit()
+                .putBoolean(SetupFlow.PREFS_KEY_COMPLETED, true)
+                .putString(SetupFlow.PREFS_KEY_MODE, SetupFlow.normalizeMode(mode))
+                .apply();
+    }
+
+    public static void resetSetup(Context c) {
+        prefs(c).edit()
+                .putBoolean(SetupFlow.PREFS_KEY_COMPLETED, false)
+                .putString(SetupFlow.PREFS_KEY_MODE, SetupFlow.MODE_SIMPLE)
+                .apply();
+    }
+
     /** Fallos del tick del motor de alertas (C3b): contador persistente para diagnóstico. */
     public static int alertTickErrors(Context c) {
         return prefs(c).getInt("alert_tick_errors", 0);
