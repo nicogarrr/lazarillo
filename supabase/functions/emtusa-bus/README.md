@@ -8,7 +8,7 @@ solo con la pantalla visible y la función cachea 30 s por parada).
 ## Qué hace
 
 - `POST {action:"arrivals", elder_id}` → próximos buses de las paradas que la
-  familia guardó en `elder_bus_stops` (migración 012). La función lee la tabla
+  familia guardó en `elder_bus_stops` (migración 014). La función lee la tabla
   con el JWT del llamante: la RLS decide qué ve cada quién, la función no se
   salta ninguna política.
 - `POST {action:"paradas", q, lat?, lon?}` → búsqueda de paradas por nombre
@@ -33,7 +33,7 @@ familia valen tal cual.
   no tumba las demás.
 - El par OAuth `api:api` (público, embebido en la app oficial de EMTUSA) es el
   valor por defecto de `EMTUSA_CLIENT_BASIC`; no es una cuenta.
-- Límite de 4 paradas por mayor impuesto por trigger en la migración 012 (el
+- Límite de 4 paradas por mayor impuesto por trigger en la migración 014 (el
   upsert de una parada ya guardada no cuenta como quinta; mover paradas por
   UPDATE de elder_id también respeta el límite).
 - Sesiones ANÓNIMAS de Supabase (si el proyecto las tuviera activadas): la
@@ -68,7 +68,7 @@ alguna llamada extra a EMTUSA.
 
 ## Ensayos
 
-- `supabase/tests/test_012_bus.sql` (RLS de la tabla) — verde en Postgres
+- `supabase/tests/test_014_bus.sql` (RLS de la tabla) — verde en Postgres
   local con `run_local_tests.sh` [medido].
 - `supabase/functions/emtusa-bus/test.mjs` (`node test.mjs index.ts`, Node 22):
   11 ensayos sin red con fetch simulado — fuga de credenciales, clave anon,

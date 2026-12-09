@@ -9,7 +9,7 @@
 // Acciones (POST JSON):
 //   {action:"arrivals", elder_id:"carmen"}
 //     Lee las paradas de ESE mayor en elder_bus_stops con el JWT del llamante
-//     (la RLS de la migración 012 decide qué ve cada quién; la función no
+//     (la RLS de la migración 014 decide qué ve cada quién; la función no
 //     salta ninguna política) y devuelve los próximos buses por parada.
 //   {action:"paradas", q:"humedal", lat?:43.53, lon?:-5.66}
 //     Busca en el catálogo de paradas de EMTUSA (caché 1 h) por nombre, con
@@ -48,7 +48,7 @@ const EMTUSA_PASS = Deno.env.get("EMTUSA_PASS") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
-const MAX_PARADAS = 4;               // diseño F: la migración 012 lo impone (position 0..3)
+const MAX_PARADAS = 4;               // diseño F: la migración 014 lo impone (position 0..3)
 const ARRIVALS_TTL_MS = 30_000;      // caché de tiempos (30-60 s aprobado)
 const CATALOG_TTL_MS = 3_600_000;    // catálogo de paradas: 1 h
 const LOGIN_FAIL_TTL_MS = 60_000;    // caché negativa del login

@@ -1,5 +1,5 @@
 -- ============================================================================
--- 012 — Paradas de bus EMTUSA del mayor (mejora F)
+-- 014 — Paradas de bus EMTUSA del mayor (mejora F)
 --
 -- La familia guarda las paradas habituales del mayor (hasta 4, las que usa de
 -- verdad: la de casa, la del médico...) y el kiosk las muestra con sus tiempos
@@ -7,8 +7,10 @@
 -- Edge Function emtusa-bus (proxy con las credenciales en secrets de Supabase,
 -- 0 EUR). Esta migración solo crea la tabla y sus políticas.
 --
--- La 011 está reservada al trabajo de Nico (flag por zona del fence); por eso
--- esta es la 012 aunque aún no exista la 011 en el repo.
+-- RENUMERADA: se creó como 012_bus_emtusa.sql y chocaba con 012_invite_hardening.sql
+-- (carril de Nico). Ahora es la 014. Es idempotente de arriba abajo (create ... if not
+-- exists, create or replace, drop ... if exists + create): re-aplicarla en una base que
+-- ya la corrió como 012 no falla ni pierde paradas (lo comprueba test_014_bus.sql).
 --
 -- Reglas (mismo patrón que elder_contacts de la 004):
 --   * Lectura: cualquier miembro de la familia del mayor, incluido el 'device'

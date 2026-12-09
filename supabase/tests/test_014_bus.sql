@@ -1,5 +1,5 @@
--- Test de la migración 012 (paradas de bus EMTUSA, mejora F).
--- Se ejecuta tras 001-010+012 y test_004..010. Usuarios del seed de test_004:
+-- Test de la migración 014 (paradas de bus EMTUSA, mejora F; antes 012).
+-- Se ejecuta tras 001-013 y test_004..010. Usuarios del seed de test_004:
 --   A1=1111 admin F1, V1=2222 viewer F1, D1=3333 device F1, A2=4444 admin F2
 --   (mayor 'rosa'), Z=5555 fuera de todo. Mayor de F1: 'carmen'.
 
@@ -246,4 +246,22 @@ select test_assert(
   'borrar el mayor borra sus paradas (on delete cascade)');
 
 reset role;
-select 'test_012_bus OK' as resultado;
+-- ---------------------------------------------------------------------------
+-- 7. Re-aplicar la migración sobre una base que ya la corrió (p. ej. como 012):
+--    no falla y conserva datos, políticas, trigger y privilegios.
+-- ---------------------------------------------------------------------------
+insert into public.elder_bus_stops (elder_id, idparada, descripcion, position)
+values ('carmen', 9001, 'REAPLICAR', 0) on conflict do nothing;
+create temp table pre14 as
+  select (select count(*) from public.elder_bus_stops) as filas,
+         (select count(*) from pg_policies where tablename = 'elder_bus_stops') as politicas,
+         (select count(*) from pg_trigger where tgrelid = 'public.elder_bus_stops'::regclass and not tgisinternal) as triggers;
+\i ../migrations/014_bus_emtusa.sql
+\i ../migrations/014_bus_emtusa.sql
+select test_assert((select filas from pre14) = (select count(*) from public.elder_bus_stops), 're-aplicar conserva las paradas');
+select test_assert((select politicas from pre14) = (select count(*) from pg_policies where tablename = 'elder_bus_stops'), 're-aplicar no duplica politicas');
+select test_assert((select triggers from pre14) = (select count(*) from pg_trigger where tgrelid = 'public.elder_bus_stops'::regclass and not tgisinternal), 're-aplicar no duplica el trigger');
+select test_assert(not has_table_privilege('anon', 'public.elder_bus_stops', 'select'), 're-aplicar mantiene anon sin acceso');
+select test_assert(has_table_privilege('authenticated', 'public.elder_bus_stops', 'select'), 're-aplicar mantiene authenticated');
+delete from public.elder_bus_stops where idparada = 9001;
+select 'test_014_bus OK' as resultado;
