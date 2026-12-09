@@ -11,7 +11,8 @@
 #   LAZARILLO_DEVICE_EMAIL=...                   (optional: the phone's own Supabase Auth user)
 #   LAZARILLO_DEVICE_PASSWORD=...                (optional: its password)
 #   LAZARILLO_DEVICE_CLAIM_CODE=abcdef12         (one-time link code; the family admin gets it
-#                                                with rpc/lazarillo_device_invite, migration 010)
+#                                                with rpc/lazarillo_device_invite, migration 010;
+#                                                redeemed via Edge Function device-claim, 10/h)
 #   LAZARILLO_BAND_MAC=AA:BB:CC:DD:EE:FF         (optional: bracelet BLE MAC; without it the
 #                                                band bridge stays inactive)
 #   LAZARILLO_ALERT_WEBHOOK_URL=https://...      (optional: real alert channel, HTTPS webhook)
@@ -26,8 +27,8 @@
 #   2. It logs in as that user and checks the cloud with the DEVICE session,
 #      never with the anon key.
 #   3. If the elder is not visible yet and LAZARILLO_DEVICE_CLAIM_CODE is set,
-#      it redeems it (rpc/lazarillo_claim_device): the user joins the family with
-#      role 'device' and the code is consumed (one-time).
+#      it redeems it through the device-claim Edge Function (rate limit 10/h):
+#      the user joins the family with role 'device' and the code is consumed.
 #   4. It saves everything on the phone (broadcast to CloudConfigReceiver).
 #
 # Usage:
@@ -91,6 +92,11 @@ fi
 # The name reaches the phone through the device shell: no quote characters,
 # and it goes wrapped in single quotes so spaces and accents survive.
 [[ ${#NAME} -ge 2 && ${#NAME} -le 60 && ! "$NAME" =~ [\'\"] ]] || { echo "LAZARILLO_ELDER_NAME must be 2-60 chars without quotes (e.g. María José)"; exit 1; }
+# Optional: one-time claim code. It goes inside a JSON body, so reject quotes
+# and other characters that could break the request.
+if [ -n "$CLAIM" ]; then
+  [[ "$CLAIM" =~ ^[A-Za-z0-9]{8,64}$ ]] || { echo "LAZARILLO_DEVICE_CLAIM_CODE has unexpected characters"; exit 1; }
+fi
 # Optional: the technical panel PIN (A1). Digits only, so it is shell-safe.
 if [ -n "$FPIN" ]; then
   [[ "$FPIN" =~ ^[0-9]{4,8}$ ]] || { echo "LAZARILLO_FAMILY_PIN must be 4-8 digits"; exit 1; }
@@ -171,16 +177,35 @@ if [ "$HTTP" != "200" ]; then
 fi
 
 # --- 3. Not visible yet: redeem the one-time link code if we have it (migration 010).
+# The Edge Function enforces the 10 attempts/hour limit; never call the RPC
+# directly from this script or that limit is bypassed.
 if [ "$ROWS" = "[]" ] && [ -n "$CLAIM" ]; then
-  echo "==> Redeeming the link code (rpc/lazarillo_claim_device)..."
-  RESP="$(curl -s "$URL/rest/v1/rpc/lazarillo_claim_device" "${DEVICE[@]}" \
+  echo "==> Redeeming the link code (Edge Function device-claim, 10/h)..."
+  RESP="$(curl -s -w '\n%{http_code}' "$URL/functions/v1/device-claim" "${DEVICE[@]}" \
       -H "Content-Type: application/json" \
-      -d "{\"p_elder_id\":\"$ELDER\",\"p_code\":\"$CLAIM\"}" || true)"
-  if printf '%s' "$RESP" | grep -qi 'no válido\|invalid\|error'; then
-    echo "    The code was rejected ($RESP). Ask the family admin for a fresh one:"
-    echo "    select lazarillo_device_invite('$ELDER');  (with the admin's session)"
-    exit 1
-  fi
+      -d "{\"elder_id\":\"$ELDER\",\"code\":\"$CLAIM\"}" || true)"
+  HTTP="$(printf '%s' "$RESP" | tail -1)"
+  BODY="$(printf '%s' "$RESP" | sed '$d')"
+  case "$HTTP" in
+    200)
+      printf '%s' "$BODY" | grep -q '"ok"[[:space:]]*:[[:space:]]*true' || {
+        echo "    The claim service did not confirm success (HTTP $HTTP)."; exit 1;
+      }
+      ;;
+    429)
+      echo "    Too many claim attempts in the last hour. Wait and ask for a fresh code."
+      exit 1
+      ;;
+    400|401|403|404|409|422)
+      echo "    The code was rejected (HTTP $HTTP). Ask the family admin for a fresh one:"
+      echo "    select lazarillo_device_invite('$ELDER');  (with the admin's session)"
+      exit 1
+      ;;
+    *)
+      echo "    The claim service failed (HTTP ${HTTP:-?}). Retry later."
+      exit 1
+      ;;
+  esac
   RESP="$(curl -s "$URL/rest/v1/elders?id=eq.$ELDER&select=id" "${DEVICE[@]}" || true)"
   ROWS="$RESP"
 fi

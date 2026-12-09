@@ -18,9 +18,17 @@ import java.nio.file.Paths;
 public class ProvisionScriptTest {
 
     private static String script() throws Exception {
-        Path direct = Paths.get("../scripts/provision_phone.sh");
+        return readScript("provision_phone.sh");
+    }
+
+    private static String connectScript() throws Exception {
+        return readScript("connect_cloud.sh");
+    }
+
+    private static String readScript(String name) throws Exception {
+        Path direct = Paths.get("../scripts/" + name);
         if (!Files.exists(direct)) {
-            direct = Paths.get("apps/lazarilloos/scripts/provision_phone.sh");
+            direct = Paths.get("apps/lazarilloos/scripts/" + name);
         }
         return new String(Files.readAllBytes(direct), StandardCharsets.UTF_8);
     }
@@ -30,6 +38,17 @@ public class ProvisionScriptTest {
         String s = script();
         assertTrue(s.contains("^[0-9]{4,8}$"));
         assertFalse(s.contains("^[0-9]{4,12}$"));
+    }
+
+    @Test
+    public void claimUsaLaEdgeFunctionConRateLimit() throws Exception {
+        String s = connectScript();
+        assertTrue("el claim debe pasar por la Edge Function",
+                s.contains("/functions/v1/device-claim"));
+        assertFalse("el claim NO debe llamar a la RPC directamente",
+                s.contains("/rest/v1/rpc/lazarillo_claim_device"));
+        assertTrue("el script debe explicar el límite de 10/h",
+                s.contains("10/h"));
     }
 
     @Test
