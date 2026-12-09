@@ -268,7 +268,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Boot, Charging Dock Frame & Exact Medication Alarm Receiver -->
+        <!-- Boot & Charging Dock Frame Receiver -->
         <receiver
             android:name=".SystemEventReceiver"
             android:exported="true"
@@ -278,9 +278,14 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
-                <action android:name="org.abueloos.os.ACTION_MEDICATION_ALARM" />
             </intent-filter>
         </receiver>
+
+        <!-- Exact Medication Alarm Receiver: explicit PendingIntent from this app only -->
+        <receiver
+            android:name=".MedicationAlarmReceiver"
+            android:exported="false"
+            android:directBootAware="true" />
 
         <!-- Anti-Smishing SMS Receiver: filters out scam URLs, surfaces legitimate clinic/family SMS -->
         <receiver

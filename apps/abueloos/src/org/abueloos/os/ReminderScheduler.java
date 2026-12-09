@@ -122,9 +122,9 @@ public final class ReminderScheduler {
     }
 
     private static PendingIntent alarmIntent(Context c, String reminderId) {
-        Intent intent = new Intent(c, SystemEventReceiver.class)
-                .setAction(SystemEventReceiver.ACTION_MEDICATION_ALARM)
-                .putExtra(SystemEventReceiver.EXTRA_REMINDER_ID, reminderId);
+        Intent intent = new Intent(c, MedicationAlarmReceiver.class)
+                .setAction(MedicationAlarmReceiver.ACTION_MEDICATION_ALARM)
+                .putExtra(MedicationAlarmReceiver.EXTRA_REMINDER_ID, reminderId);
         return PendingIntent.getBroadcast(c, Math.abs(reminderId.hashCode()), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

@@ -197,9 +197,15 @@ public final class NoticeCenter {
         if (notify) notifyChanged(c);
     }
 
-    /** Filters incoming SMS against phishing links and stores legitimate family/clinic messages. */
-    public static void onIncomingSms(Context c, String rawSender, String rawBody, long whenMs) {
-        if (rawBody == null || rawBody.trim().isEmpty()) return;
+    /**
+     * Filtra un SMS entrante contra enlaces de phishing y guarda los mensajes
+     * legítimos de familia/centro de salud.
+     *
+     * @return true si el escudo decidió BLOQUEARLO (el receptor debe abortar
+     *         la difusión para que no llegue a la bandeja); false si se muestra.
+     */
+    public static boolean onIncomingSms(Context c, String rawSender, String rawBody, long whenMs) {
+        if (rawBody == null || rawBody.trim().isEmpty()) return false;
         String sender = rawSender == null ? "" : rawSender.trim();
         String body = rawBody.trim();
 
@@ -212,12 +218,12 @@ public final class NoticeCenter {
             // Aviso a la familia (escudo anti-estafa): el SMS se tira igual,
             // pero queda registrado en elder_alert_messages vía AlertEngine.
             ScamShieldCore.reportar(c, ScamShieldCore.T_SMS);
-            return;
+            return true;
         }
 
         // Strip raw URLs even from known contacts so TTS never spells out "https://..."
         String safeBody = SUSPICIOUS_URL.matcher(body).replaceAll("").replaceAll("\\s{2,}", " ").trim();
-        if (safeBody.isEmpty()) return;
+        if (safeBody.isEmpty()) return false;
 
         String displayName;
         String callablePhone = "";
@@ -236,6 +242,7 @@ public final class NoticeCenter {
                 KIND_SMS, displayName, callablePhone, safeBody, whenMs, 1));
         trimAndSave(c, list);
         notifyChanged(c);
+        return false;
     }
 
     /** Automatically clears missed-call notices when the elder calls that person back or talks to them. */
