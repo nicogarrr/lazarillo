@@ -1,7 +1,20 @@
 name: ios-build
+# Sin Xcode en el entorno de desarrollo: este workflow esta escrito y
+# endurecido, pero NO se ha ejecutado. No es evidencia de que la app compile.
 on:
   push:
+    paths:
+      - 'apps/familia-ios/**'
+      - '.github/workflows/ios-build.yml'
   pull_request:
+    paths:
+      - 'apps/familia-ios/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   ios:
     runs-on: macos-latest
@@ -10,21 +23,45 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: XcodeGen
-        run: brew install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
 
-      - name: Generar proyecto y ejecutar tests puros
+      - name: Generar, listar y comprobar proyecto y esquema
         working-directory: apps/familia-ios
         run: |
           set -euo pipefail
-          xcodegen generate
-          DEVICE_ID="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ {print $2; exit}')"
-          if [ -z "$DEVICE_ID" ]; then
-            echo "No hay simulador de iPhone disponible" >&2
+          test -f project.yml || { echo "ERROR: falta apps/familia-ios/project.yml" >&2; exit 1; }
+          xcodegen generate --spec project.yml
+          test -d LazarilloOSFamilia.xcodeproj || {
+            echo "ERROR: xcodegen no genero LazarilloOSFamilia.xcodeproj" >&2
+            exit 1
+          }
+          echo "== xcodebuild -list"
+          xcodebuild -list -project LazarilloOSFamilia.xcodeproj | tee "$RUNNER_TEMP/xcodebuild-list.txt"
+          if ! xcodebuild -list -json -project LazarilloOSFamilia.xcodeproj \
+              | python3 -c 'import json, sys; d = json.load(sys.stdin)["project"]; sys.exit(0 if "LazarilloOSFamilia" in d.get("schemes", []) else 1)'; then
+            echo "ERROR: el esquema LazarilloOSFamilia no existe en el proyecto generado" >&2
+            echo "Esquemas vistos:" >&2
+            cat "$RUNNER_TEMP/xcodebuild-list.txt" >&2
             exit 1
           fi
-          xcodebuild -project AbueloOSFamilia.xcodeproj \
-            -scheme AbueloOSFamilia \
+
+      - name: Tests en simulador (sin firma)
+        working-directory: apps/familia-ios
+        run: |
+          set -euo pipefail
+          if ! DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data = json.load(sys.stdin).get("devices", {}); ids = [d["udid"] for r in sorted(data) if "iOS" in r for d in data[r] if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(ids[0] if ids else ""); sys.exit(0 if ids else 1)')"; then
+            echo "ERROR: no hay simulador de iPhone disponible" >&2
+            xcrun simctl list devices available >&2 || true
+            exit 1
+          fi
+          echo "Simulador: $DEVICE_ID"
+          xcodebuild -project LazarilloOSFamilia.xcodeproj \
+            -scheme LazarilloOSFamilia \
             -configuration Debug \
-            -destination "id=$DEVICE_ID" \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
             CODE_SIGNING_ALLOWED=NO \
             test

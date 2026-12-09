@@ -1,6 +1,6 @@
-# Integración de LazarilloOS (antes AbueloOS) en Lazarillo
+# Integración de LazarilloOS en Lazarillo
 
-Contenido añadido por la PR de integración (rama `integracion/abueloos`).
+Contenido añadido por la PR de integración (rama `integracion/lazarilloos`).
 No borra ni mueve nada de lo existente: solo añade `apps/`, `supabase/` y
 `docs/` nuevos.
 
@@ -15,13 +15,13 @@ Arquitectura: [ARQUITECTURA-LAZARILLOOS.md](docs/ARQUITECTURA-LAZARILLOOS.md).
 
 Conteos actuales: **274 `@Test` Java** (228 app del mayor + 46 Familia
 Android), **6 XCTest iOS** escritos y no ejecutados, **635 funciones test
-Python**, **131 `#[test]` Rust** (22 solver + 109 vitals), **11 ficheros SQL**
-y migraciones **001-014**. Son conteos/estado: no se afirma que las suites
+Python**, **131 `#[test]` Rust** (22 solver + 109 vitals), **12 ficheros SQL**
+y migraciones **001-016**. Son conteos/estado: no se afirma que las suites
 nuevas pasen.
 
 | Novedad | Estado |
 |---|---|
-| 011 device por abuelo | `abuelo_is_elder_device`; MEDIDO en Postgres local, con huecos P0 de identidad |
+| 011 device por mayor | `lazarillo_is_elder_device`; MEDIDO en Postgres local, con huecos P0 de identidad |
 | 012 invitaciones | Código 32 hex/90 días, cuotas, rate limit, salir/borrar familia; rate limit solo cuenta completados |
 | 013 fotos de contacto | Bucket privado 512 KB; DISEÑO + esquema Storage simulado, no probado en Supabase real |
 | 014 bus EMTUSA | Paradas por elder + Edge Function; SIMULADO si faltan secrets, no desplegado |
@@ -33,12 +33,12 @@ nuevas pasen.
 
 ## Visión de producto y límites
 
-La propuesta Lazarillo + AbueloOS v2 (8-dic-2026) describe tres piezas. Este
+La propuesta Lazarillo + LazarilloOS v2 (8-dic-2026) describe tres piezas. Este
 repo implementa la 1; la 2 y la 3 son solo **DISEÑO**, sin hardware.
 
 | Pieza | Qué es | Estado |
 |---|---|---|
-| 1. Móvil Android kiosco AbueloOS | Perfiles Esencial/Medio/Avanzado, AYUDA/SOS y familia | Implementado en código; **NO PROBADO** en móvil real |
+| 1. Móvil Android kiosco LazarilloOS | Perfiles Esencial/Medio/Avanzado, AYUDA/SOS y familia | Implementado en código; **NO PROBADO** en móvil real |
 | 2. Pastilla colgante | SOS, LSM6DSOX, BMP390, DW3000, vibración/pitido, carga magnética; caída por impacto + pérdida de altura > 60 cm + posición tumbada; pre-alarma 25 s cancelable | **DISEÑO**; sin hardware |
 | 3. Casa | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional | **DISEÑO**; sin hardware |
 
@@ -65,7 +65,7 @@ ha probado con mayores.
 
 Estado de software a HEAD `22852e00`: **274 `@Test` Java** (228 app del mayor
 + 46 Familia Android), **6 XCTest iOS** escritos y no ejecutados, migraciones
-**001-014** con RLS, device por abuelo, invitaciones, fotos y bus EMTUSA;
+**001-016** con RLS, device por mayor, invitaciones, fotos y bus EMTUSA;
 avisos **SIMULADOS** sin push, iOS **SIN COMPILAR** y CI en
 `startup_failure`. Detalle y arquitectura:
 [ARQUITECTURA-LAZARILLOOS.md](docs/ARQUITECTURA-LAZARILLOOS.md). Contexto:
@@ -90,32 +90,31 @@ certificación y Fase 6.
 
 ## Contenido
 
-- `apps/abueloos/` — app Android del móvil del mayor (con tests Robolectric),
+- `apps/lazarilloos/` — app Android del móvil del mayor (con tests Robolectric),
   más `scripts/` de aprovisionamiento y `.env.example` (plantilla sin secretos).
 - `apps/familia-android/` — app Android de la familia (con tests).
 - `apps/familia-ios/` — app iPhone de la familia.
-- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-014
-  (device por abuelo, invitaciones, fotos y bus) y su banco de pruebas con
+- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-016
+  (device por mayor, invitaciones, fotos y bus) y su banco de pruebas con
   Postgres local.
 - `supabase/functions/emtusa-bus/` — Edge Function de paradas EMTUSA.
 - `docs/ARQUITECTURA-LAZARILLOOS.md` — cómo encaja con Indoor-UWB.
 - `docs/PERFILES-SIMPLIFICACION.md` — perfiles Esencial/Medio/Avanzado (v2.5).
 - `docs/MARCA.md` — decisión de marca LazarilloOS y su única fuente.
 - `docs/MAPEO-CONTRATOS-ALERTAS.md` — correspondencia policy.py ↔ AlertEngine.
-- `LICENSE.abueloos` — licencia MIT del repo de origen
-  (htsecurity/movil-abuelos), que hay que conservar.
+- `LICENSE.apps` — licencia MIT del repositorio de origen; hay que conservarla.
 
 ## Origen y licencia
 
-Copiado de https://github.com/htsecurity/movil-abuelos (MIT) con las mejoras
+Copiado del repositorio de origen (MIT; atribución completa en NOTICE) con las mejoras
 1-6 pedidas por Nico (botón AYUDA siempre visible, Auth+RLS, esquema de
 pulsera + tele, módulo BLE + simulador, escalado de alertas, pantalla de
 estado familia, subida del log de alertas, perfil 112 simultáneo opt-in y
 reglas de bienestar de baño). El historial de las mejoras se conserva en el
-repo `lazarillo-abueloos` (bundle git entregado aparte).
+repo `lazarillo` (bundle git entregado aparte).
 
 **No se incluyen** (decisión reversible): el sitio web de promoción del repo
-de origen (`docs/` de movil-abuelos: index.html, vídeo, badges), sus
+de origen (`docs/` de repositorio de origen: index.html, vídeo, badges), sus
 plantillas de issues, su `backend/waitlist/` y los keystores locales de firma
 (que el repo de origen tiene en .gitignore; cada quien genera los suyos con
 build.sh).
@@ -140,7 +139,7 @@ DENIED. Con eso:
 
 ## Cuenta Google y apps de España (Cl@ve, tarjeta sanitaria)
 
-Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
+Diseño (9 dic 2026, petición de Nico y del hilo del autor de LazarilloOS):
 
 - `dpm set-device-owner` exige **0 cuentas** en el móvil [leído:
   github.com/googlesamples/android-testdpc/issues/48 y documentación de
@@ -174,7 +173,7 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
 
 - **Volumen de llamadas**: ya estaba [leído]: `Ui.blockVolumeKeys` se traga
   los botones laterales en las pantallas de LazarilloOS y
-  `AbueloCoreService.enforceSafeState` sube todos los canales (incluido voz de
+  `LazarilloCoreService.enforceSafeState` sube todos los canales (incluido voz de
   llamada) al máximo si bajan. Ahora con test (`VolumeKeyBlockTest`).
 - **Modo avión**: ya estaba bloqueado (`DISALLOW_AIRPLANE_MODE`). Ahora con
   test (`DeviceAdminPolicyTest`).
@@ -193,7 +192,7 @@ Diseño (9 dic 2026, petición de Nico y del hilo del autor de AbueloOS):
 
 Petición de Nico: «que las familias puedan estar enlazadas con LazarilloOS,
 ya sea desde Android como desde iPhone». Antes el alta era SQL a mano;
-migración 004 ya tenía `abuelo_create_family()` / `abuelo_join_family()` pero
+migración 004 ya tenía `lazarillo_create_family()` / `lazarillo_join_family()` pero
 ninguna app las llamaba, y la app de iPhone ni siquiera llevaba login (mandaba
 la anon key como Bearer: contra una nube con RLS no veía nada).
 
@@ -206,15 +205,15 @@ ajustes de la nube):
 2. **Familia**: «Crear mi familia» (quedas admin) o «Unirme con un código»
    (quedas viewer). El código lo ve quien ya está dentro, en cualquiera de
    las dos plataformas.
-3. **Alta del abuelo** (solo admin): nombre (+ edad) → `abuelo_add_elder`
+3. **Alta del mayor** (solo admin): nombre (+ edad) → `lazarillo_add_elder`
    crea la ficha y el SERVIDOR genera el id (nombre normalizado + sufijo
    aleatorio corto; elders.id es PK global y un id elegido por el cliente
    chocaría entre familias, delataría ids ajenos y permitiría reservarlos).
-   Ese id va en `ABUELOOS_ELDER_ID` del `.env` al provisionar su LazarilloOS
+   Ese id va en `LAZARILLO_ELDER_ID` del `.env` al provisionar su LazarilloOS
    por USB (`provision_phone.sh` + `connect_cloud.sh`). En cuanto el móvil
    conecta, aparece en la app.
 
-Backend: migración 008 (`abuelo_family_state()` + `abuelo_add_elder()`,
+Backend: migración 008 (`lazarillo_family_state()` + `lazarillo_add_elder()`,
 security definer, solo `authenticated`) y su test SQL. Apps: lógica pura
 compartida como espejo (`FamilyLinkCore.java` con tests de host /
 `FamilyLinkText` en Swift) y las vistas `FamilyLinkDialog` / `FamilyLinkView`.
@@ -247,7 +246,7 @@ anti-smishing de SMS, banco bloqueado durante llamadas). Ahora además:
   hablamos"). Las pantallas internas del kiosk (Llamar, Avisos,
   Recordatorios, Familia) siguen disponibles y AYUDA nunca se bloquea.
 - Lógica pura testable en `ScamShieldCore` (`bloquearApertura`); hooks en
-  `NoticeCenter`, `AbueloCallScreeningService`, `HomeActivity` y
+  `NoticeCenter`, `LazarilloCallScreeningService`, `HomeActivity` y
   `MoreAppsActivity`. `reportar` NUNCA lanza: un fallo al registrar no
   puede tumbar el filtro que avisa.
 - Deuda (D4, declarada): la cola del AlertEngine vive en MEMORIA; los
@@ -308,9 +307,9 @@ vacío/401) y connect_cloud.sh comprobaba con la clave ANON antes de entrar
 y, al fallar, invitaba a parar en la 003 (las políticas abiertas del
 piloto: la clave anon leía y escribía TODA la base). Cerrado:
 
-- **Migración 010** (`abuelo_device_invite` + `abuelo_claim_device`): el
+- **Migración 010** (`lazarillo_device_invite` + `lazarillo_claim_device`): el
   admin genera un código de UN SOLO USO (12 hex, caduca a las 24 h) para
-  su abuelo; el usuario Auth recién creado del móvil lo canjea y entra en
+  su mayor; el usuario Auth recién creado del móvil lo canjea y entra en
   family_members con rol 'device'. El código vive en
   `public.elder_device_claims`, tabla SIN grants ni policies para
   anon/authenticated: solo la tocan las funciones security definer
@@ -320,17 +319,19 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
   GENÉRICO ("código no válido o ya usado": no oráculo de ids ni códigos).
   Sin contador de intentos: el rollback del savepoint de plpgsql lo
   desharía al capturar la excepción [medido]; la defensa es 48 bits + un
-  solo uso + caducidad. `abuelo_family_state` trae `device_linked` por
-  abuelo y el código pendiente SOLO al admin. Asserts nuevos en el sim de
+  solo uso + caducidad. `lazarillo_family_state` trae `device_linked` por
+  mayor y el código pendiente SOLO al admin. Asserts nuevos en el sim de
   Postgres [medido], incluido "viewer no lee el código ni por la tabla".
 - **connect_cloud.sh rehecho**: si .env no trae credenciales de device,
   CREA el usuario Auth (signup con la clave anon) y las guarda en .env;
   entra con ESA sesión y comprueba el elder con el token del device, nunca
   con la anon; si el elder no es visible y hay
-  ABUELOOS_DEVICE_CLAIM_CODE, canjea el código. Los mensajes ya no
-  mencionan la 003: el camino soportado es el código de vinculación.
+  LAZARILLO_DEVICE_CLAIM_CODE, canjea el código a través de la Edge Function
+  `device-claim` (10 intentos/hora); no llama a la RPC directamente para no
+  saltarse ese límite. Los mensajes ya no mencionan la 003: el camino
+  soportado es el código de vinculación.
 - El código se ve en la app de familia (C4b, 9 dic): el admin lo genera y
-  lo muestra para su abuelo sin tocar SQL a mano. Ojo: el servidor puede
+  lo muestra para su mayor sin tocar SQL a mano. Ojo: el servidor puede
   devolver un código ya caducado (caduca a las 24 h) y la app lo muestra
   tal cual [leído: migración 010, el listado no filtra por caducidad].
 - [sin verificar] contra un Supabase real: el signup del usuario device y
@@ -340,10 +341,10 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
 ## Provisionamiento: un solo .env y rutas reales (C5, 9 dic 2026)
 
 Las rutas de los scripts ya cuadran con el árbol: el APK es
-`apps/abueloos/abueloos.apk` (lo genera `apps/abueloos/build.sh`, no un
+`apps/lazarilloos/lazarilloos.apk` (lo genera `apps/lazarilloos/build.sh`, no un
 `android/build.sh` que no existe) y el `.env` canónico es
-`apps/abueloos/.env` para TODO (firma del APK y nube). Antes build.sh
-leía y escribía `apps/.env` y connect_cloud.sh `apps/abueloos/.env`:
+`apps/lazarilloos/.env` para TODO (firma del APK y nube). Antes build.sh
+leía y escribía `apps/.env` y connect_cloud.sh `apps/lazarilloos/.env`:
 dos archivos divergentes; si la contraseña de firma estaba en la ruta
 antigua, build.sh la migra al `.env` canónico avisando por pantalla. La
 sección "Conectar la nube" que los scripts citan ahora existe de verdad
@@ -356,7 +357,7 @@ Dos huecos de la revisión, cerrados:
 
 - **Tick en segundo plano**: el AlertEngine solo avanzaba mientras la
   pantalla AYUDA estaba abierta (tick de 1 s); un SOS con la pantalla
-  apagada nunca escalaba a familia 2. Ahora `AbueloCoreService` (que ya
+  apagada nunca escalaba a familia 2. Ahora `LazarilloCoreService` (que ya
   corre siempre como servicio en primer plano del kiosk) hace
   `AlertCenter.tick` en su ciclo de 30 s: el escalado AVISO/CRITICO y los
   avisos puntuales avanzan aunque el mayor no toque el móvil. Con la
@@ -371,7 +372,7 @@ Dos huecos de la revisión, cerrados:
   tests corren sin Android); import tolerante: una línea corrupta se
   ignora, nunca impide arrancar. AlertCenter restaura al crear el motor
   y guarda tras cada tick y tras cada evento del escudo/SOS
-  (AbueloStore, SharedPreferences). Declarado: no se persisten el
+  (LazarilloStore, SharedPreferences). Declarado: no se persisten el
   historial de alertas cerradas ni los contadores de métricas.
 - Tests nuevos (`AlertPersistenceTest`, 3): round-trip con escalado que
   SIGUE tras el "reinicio", ventana anti-tormenta del escudo que no se
@@ -383,7 +384,7 @@ Cuatro huecos de la revisión, cerrados en cadena:
 
 - **C3 — tick en segundo plano y persistencia**: el AlertEngine solo
   avanzaba con la pantalla AYUDA abierta; un SOS con la pantalla apagada
-  nunca escalaba a familia 2. Ahora `AbueloCoreService` (siempre vivo en el
+  nunca escalaba a familia 2. Ahora `LazarilloCoreService` (siempre vivo en el
   kiosk) hace `AlertCenter.tick` en su ciclo de 30 s, y el estado del motor
   (alertas abiertas con su paso de escalado, cooldowns, ventanas puntuales
   del escudo, relojes de bienestar, rate-limit) se exporta/importa en texto
@@ -393,7 +394,7 @@ Cuatro huecos de la revisión, cerrados en cadena:
 - **C3b — reloj y duplicados**: retroceso de hora tolerado (clamp),
   `retag` para que un cambio de identidad mueva alertas y claves
   «tag|regla» sin duplicados, y el catch del servicio con Log.e + contador
-  persistente (`AbueloStore.alertTickErrors`, legible vía adb/prefs; la
+  persistente (`LazarilloStore.alertTickErrors`, legible vía adb/prefs; la
   pantalla técnica llega con A1).
 - **C3c — reloj monótono**: la hora de pared ya no gobierna los plazos.
   Escalado, TTL, cooldown diferido, ventana del escudo, rate-limit y
@@ -434,7 +435,7 @@ adb/prefs hasta A1.
 - El provisionado USB lleva ahora también el NOMBRE (`elder_name`, 2-60
   chars; sin él el config se rechaza con mensaje claro) y
   `CloudConfigReceiver` lo guarda con `setElderProfile` (id + nombre y
-  re-aplica la identidad al motor): la app ya no dice "Abuelo" hasta la
+  re-aplica la identidad al motor): la app ya no muestra el nombre genérico hasta la
   primera sincronización, y los textos de alerta llevan el nombre real
   ("Carmen"), nunca "persona sin identificar".
 
@@ -585,7 +586,7 @@ zona en el texto y lo resuelve al volver a una zona conocida. La regla
 dura sigue intacta: el motor no infiere nada; quien declara es el fence.
 
 - Interino: TODA zona avisa al salir. El flag 'alarma' por zona sigue
-  pendiente; la migración 011 publicada es la de device por abuelo, no la del
+  pendiente; la migración 011 publicada es la de device por mayor, no la del
   flag. Hasta entonces, la familia controla el aviso creando o quitando zonas.
 - Cadencia: la del tick de posición (~10 min, FIX_INTERVAL) — NO es un
   fence en tiempo real [medido]; la salida se avisa como tarde en el
@@ -617,7 +618,7 @@ caídas y 2 de teleasistencia — bloqueo de emergencias y rol 112).
 | Familia iOS | 6 XCTest | escritos; NO EJECUTADOS (sin Xcode/toolchain Swift) |
 | Python | 635 funciones `test_` | tools 13 / installer 23 / eldercare 29 / service 27 en verde local; product 16/17 (el fallo es 0600 en Windows) |
 | Rust | 131 `#[test]` (22 solver + 109 vitals) | conteo estático; `cargo` no re-verificado en esta pasada |
-| SQL/Supabase | 11 ficheros de test | migraciones 001-014 + RLS en Docker local en verde |
+| SQL/Supabase | 12 ficheros de test | migraciones 001-016 + RLS en Docker local en verde |
 | Escáner de secretos | 0 hallazgos | ejecución local; el job `secret-scan` existe en `ci.yml`, pero Actions no arranca |
 | CI | 4 workflows | `startup_failure`/BuildFailed desde el 8-dic; no hay checks |
 
@@ -632,11 +633,11 @@ pasen.
   sin acuse ni resolución. Ver [PRODUCTO_ESTADO.md](docs/PRODUCTO_ESTADO.md).
 - Verificación legal del aviso al 112 (perfil simultáneo, OFF por defecto);
   teleasistencia sigue siendo una etiqueta simbólica.
-- Nube: desplegar 001-014 y probar Auth/RLS/Storage/Edge contra un Supabase
+- Nube: desplegar 001-016 y probar Auth/RLS/Storage/Edge contra un Supabase
   real. Huecos P0/P1: `elders.device_user_id` sin unique/FK, un usuario
   device de varios elders, admin que escribe `device_user_id` sin claim,
   miembro existente que canjea y conserva rol, tokens APNs visibles a
-  cualquier miembro, `invite_code` visible a viewer/device y seed `ABUELO01`
+  cualquier miembro, `invite_code` visible a viewer/device y seed `LAZARILLO01`
   sin caducidad.
 - Invitaciones: la 012 ya añade cuotas (5 familias/usuario, 20 miembros y 20
   elders por familia), código 32 hex/90 días y rate limit; quedan el seed sin

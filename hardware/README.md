@@ -7,8 +7,9 @@ lista de componentes.
 
 > **Estado honesto:** los STL/OpenSCAD son un punto de partida paramétrico.
 > No se han impreso, ajustado, probado con hardware real, certificado (CE/RED)
-> ni validado como IP67. No es un producto sanitario. No prometas IP67, CE,
-> “SOS garantizado” ni detección de caídas fiable con estos archivos.
+> ni validado como IP67. El cupón de ajuste y la plantilla de registro son
+> nuevos y tampoco se han ejecutado. No es un producto sanitario. No prometas
+> IP67, CE, “SOS garantizado” ni detección de caídas fiable con estos archivos.
 
 ## Mapa
 
@@ -23,8 +24,10 @@ lista de componentes.
 | `cad/wearable/pendant_mount.scad` | Colgante con argolla y cierre COTS |
 | `cad/clip/belt_clip.scad` | Clip de cinturón |
 | `cad/charger/dock.scad` | Dock pogo + imanes |
+| `cad/tests/fit_coupon.scad` | Cupón de ajuste (PCB, batería, boss M2 y junta) |
 | `bom/*.csv` | Componentes y coste orientativo |
 | `docs/GUIDE.md` | Impresión, montaje, pruebas, antena, IP67 y certificación |
+| `docs/TEST_LOG.csv` | Plantilla de registro de pruebas (fecha, pieza, material, ajuste, IP67, rango, notas) |
 | `LICENSE-HARDWARE.md` | Licencia propuesta para los diseños |
 | `THIRD_PARTY.md` | Referencias y licencias de diseños ajenos (no copiados) |
 
@@ -35,10 +38,11 @@ lista de componentes.
    `rugged` (`false` slim, `true` rugged).
 3. Revisa `cad/lib/params.scad` con las medidas reales de tu placa, batería y
    antena. Exporta STL: `F6` o `File > Export > Export as STL`.
-4. Imprime primero un **cupón de ajuste** (`docs/GUIDE.md`) antes de la caja
+4. Imprime primero el **cupón de ajuste**
+   (`cad/tests/fit_coupon.scad`; ver `docs/GUIDE.md`) antes de la caja
    completa.
-5. Monta, prueba y registra el resultado. Si cambias una medida, sube la
-   versión en el nombre del STL.
+5. Monta, prueba y registra el resultado en `docs/TEST_LOG.csv`. Si cambias una
+   medida, sube la versión en el nombre del STL.
 
 ## BOM resumido
 

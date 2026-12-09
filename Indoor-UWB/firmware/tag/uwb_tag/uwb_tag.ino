@@ -6,6 +6,7 @@
 #define MQTT_MAX_PACKET_SIZE 2048 
 #include <PubSubClient.h>
 #include <cmath>  // For fabs, sqrt, etc.
+#include <cstring>  // strlen for optional MQTT auth/TLS macros
 #include <ArduinoJson.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
@@ -53,13 +54,43 @@ AsyncWebServer server(HTTP_PORT);
 AsyncWebSocket ws("/ws");
 
 // MQTT Configuration
-const char* mqtt_server = "10.42.0.1"; 
-const int mqtt_port = 1883;
+const char* mqtt_server = "10.42.0.1";
+#ifndef MQTT_PORT
+#define MQTT_PORT 1883
+#endif
+const int mqtt_port = MQTT_PORT;
+
+// Optional MQTT auth/TLS, compile-time only. DEFAULTS KEEP TODAY'S BEHAVIOR:
+// plaintext anonymous LAN on port 1883. Define MQTT_USER/MQTT_PASS (in
+// secrets.h or -D) for user/password auth; set MQTT_USE_TLS=true and
+// MQTT_CA_CERT to the broker's real CA PEM for TLS. No certificate is
+// invented here: real TLS needs a TLS-enabled broker (typically 8883) and a
+// CA you obtained/verified yourself. With TLS on and no CA the tag refuses to
+// connect (fail closed) instead of silently using setInsecure().
+#ifndef MQTT_USE_TLS
+#define MQTT_USE_TLS false
+#endif
+#ifndef MQTT_USER
+#define MQTT_USER ""
+#endif
+#ifndef MQTT_PASS
+#define MQTT_PASS ""
+#endif
+#ifndef MQTT_CA_CERT
+#define MQTT_CA_CERT ""
+#endif
+#if MQTT_USE_TLS
+#include <WiFiClientSecure.h>
+#endif
 char status_topic[30];
 // Geometria del despliegue para la web UI (se construye en setup() desde
 // anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
-static char CONFIG_JSON[512];                      
+static char CONFIG_JSON[512];
+#if MQTT_USE_TLS
+WiFiClientSecure espClient;
+#else
 WiFiClient espClient;
+#endif
 PubSubClient client(espClient);
 
 // ===== TDMA Configuration (INDOOR) =====
@@ -731,7 +762,11 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
 
 // Sesgo de ranging por ancla (m). Ceros por defecto; medir en el despliegue
 // (procedimiento: tests/results/anchor_autocal.txt, APS014/ALADIn).
-static const float ANCHOR_BIAS_M[12] = {0,0,0,0,0,0,0,0,0,0,0,0};  // AJUSTAR POR DESPLIEGUE
+// INDICE INTERNO: es la posicion 0-based del array (ii), la MISMA fila que
+// anchorsPos[ii] y ID_PONG[ii]; NO es el id fisico del ancla. Con IDs
+// 1..6 el sesgo del ancla 3 va en ANCHOR_BIAS_M[2]. Debe tener exactamente
+// NUM_ANCHORS entradas; tools/check_firmware_config.py lo verifica.
+static const float ANCHOR_BIAS_M[NUM_ANCHORS] = {0,0,0,0,0,0};  // AJUSTAR POR DESPLIEGUE
 
 float kalmanFilterDistance(float measurement, int anchor_id) {
     // Correccion de sesgo por ancla [medido CSV: +-0.10..0.45 m; proyecta ~4.5x
@@ -1455,6 +1490,14 @@ void TaskComms(void *pvParameters) {
     server.begin();
 
     // MQTT Setup
+#if MQTT_USE_TLS
+    if (strlen(MQTT_CA_CERT) > 0) {
+        espClient.setCACert(MQTT_CA_CERT);
+        Serial.println("[MQTT] TLS enabled with configured CA");
+    } else {
+        Serial.println("[MQTT] TLS enabled but MQTT_CA_CERT is empty: refusing to connect (no setInsecure)");
+    }
+#endif
     client.setServer(mqtt_server, mqtt_port);
     snprintf(status_topic, sizeof(status_topic), "uwb/tag/%d/status", TAG_ID);
 #ifdef UWB_DIAG_RAW
@@ -1563,8 +1606,25 @@ void TaskComms(void *pvParameters) {
             if (millis() - lastMqttReconnect > 5000) {
                 lastMqttReconnect = millis();
                 String clientId = "ESP32-Tag-" + String(TAG_ID) + "-" + WiFi.macAddress();
-                if (client.connect(clientId.c_str())) {
-                    Serial.println("[MQTT] Connected");
+                bool tls_ready = true;
+#if MQTT_USE_TLS
+                tls_ready = strlen(MQTT_CA_CERT) > 0;  // fail closed without CA
+#endif
+                if (!tls_ready) {
+                    static bool ca_warned = false;
+                    if (!ca_warned) {
+                        ca_warned = true;
+                        Serial.println("[MQTT] no connect: TLS without CA");
+                    }
+                } else {
+                    // User/password are optional and only applied when set;
+                    // with the defaults this is byte-identical to connect(id).
+                    bool connected = strlen(MQTT_USER) > 0
+                        ? client.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)
+                        : client.connect(clientId.c_str());
+                    if (connected) {
+                        Serial.println("[MQTT] Connected");
+                    }
                 }
             }
         }

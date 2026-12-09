@@ -5,7 +5,7 @@ import Security
 /// Antes vivían en UserDefaults; `read(_:migratingFrom:)` mueve el valor la primera vez
 /// y borra la copia antigua. Nunca se registra el valor.
 enum Keychain {
-    private static let service = "org.abueloos.familia"
+    private static let service = "org.lazarillo.familia"
 
     private static func baseQuery(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,

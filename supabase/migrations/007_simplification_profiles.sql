@@ -55,7 +55,7 @@ where profile_overrides = '{}'::jsonb;
 
 -- profile_version sube en cada cambio de perfil u overrides (nunca baja).
 -- La función no consulta tablas: corre como invoker y no necesita SECURITY DEFINER.
-create or replace function public.abuelo_elder_profile_touch() returns trigger
+create or replace function public.lazarillo_elder_profile_touch() returns trigger
 language plpgsql as $$
 begin
   if new.profile is distinct from old.profile
@@ -68,4 +68,4 @@ end $$;
 drop trigger if exists elders_profile_touch on public.elders;
 create trigger elders_profile_touch
 before update on public.elders
-for each row execute function public.abuelo_elder_profile_touch();
+for each row execute function public.lazarillo_elder_profile_touch();

@@ -212,7 +212,7 @@ Integrado:
   única, y panel HTTP loopback con roles y ack [leído: `product/README.md`].
 - Scan-room con zonas sintéticas de los tres usos y validación con un PLY
   real licenciado (no iPhone) [leído: tools/scan-room/evidence/SOURCE.md].
-- Apps LazarilloOS Android/iOS y Supabase 001-014 (ver sección siguiente),
+- Apps LazarilloOS Android/iOS y Supabase 001-016 (ver sección siguiente),
   con avisos simulados y sin canal real.
 - 4 workflows de CI versionados, aunque no operativos a esta fecha.
 
@@ -241,10 +241,10 @@ Pendiente:
 
 | Pieza | Qué incluye | Evidencia / estado |
 |---|---|---|
-| `apps/abueloos/` (Android del mayor) | Kiosk/Device Owner, SOS con cancelación, candidato de caída, teleasistencia como etiqueta, geofence, BUS/EMTUSA, fotos de contactos, perfiles, escudo anti-estafa y motor de alertas local | 228 `@Test` Java; sin dispositivo real; avisos simulados sin push [reportado 2026-12-09] |
+| `apps/lazarilloos/` (Android del mayor) | Kiosk/Device Owner, SOS con cancelación, candidato de caída, teleasistencia como etiqueta, geofence, BUS/EMTUSA, fotos de contactos, perfiles, escudo anti-estafa y motor de alertas local | 228 `@Test` Java; sin dispositivo real; avisos simulados sin push [reportado 2026-12-09] |
 | `apps/familia-android/` | Estado, avisos, contactos, recordatorios, paradas de bus, subida de fotos y perfiles | 46 `@Test` Java; sin dispositivo real [reportado 2026-12-09] |
 | `apps/familia-ios/` | App iPhone de la familia con la misma nube por diseño | 6 XCTest; no compilada ni ejecutada aquí (sin toolchain Swift) [leído] |
-| `supabase/` | 14 migraciones (001-014), 11 tests SQL, RLS multi-familia, Storage de fotos y Edge Function `emtusa-bus` | Ensayo local 001-014 verde; sin despliegue real ni credenciales verificadas [reportado 2026-12-09] |
+| `supabase/` | 16 migraciones (001-016), 12 tests SQL, RLS multi-familia, Storage de fotos y Edge Function `emtusa-bus` | Ensayo local 001-016 verde; sin despliegue real ni credenciales verificadas [reportado 2026-12-09] |
 
 Las apps no cambian la regla de seguridad: ningún aviso llega a personas
 reales mientras el canal siga siendo la cola simulada. El 112 sigue opt-in,
@@ -261,9 +261,9 @@ del último escalón, nunca una llamada automática al centro.
 | iOS | 6 XCTest en `apps/familia-ios/Tests/`; no ejecutados [leído] |
 | Python | 635 funciones `def test_` [medido] |
 | Rust | 131 `#[test]` (22 solver + 109 vendored vitals) [medido] |
-| SQL | 14 migraciones 001-014 y 11 ficheros de test SQL [medido] |
+| SQL | 16 migraciones 001-016 y 12 ficheros de test SQL [medido] |
 | Escáner de secretos | 0 hallazgos [reportado 2026-12-09] |
-| Supabase | 001-014 verde en el ensayo local [reportado 2026-12-09] |
+| Supabase | 001-016 verde en el ensayo local [reportado 2026-12-09] |
 | Suites locales | tools 13, installer 23, eldercare 29 y service 27 [reportado 2026-12-09] |
 | Product | 16/17; el test de permisos 0600 no es fiable en Windows [reportado 2026-12-09] |
 | CI | 4 workflows, `startup_failure`, 0 jobs/checks; último éxito 31-oct-2026 [medido] |
@@ -280,7 +280,7 @@ loopback QoS0 sin auth/TLS. El producto offline usa una configuración única
 que incluye service y alerts; sus destinatarios son etiquetas simbólicas y
 la cola es simulada.
 
-Las apps y Supabase añaden el producto LazarilloOS: 14 migraciones, perfiles,
+Las apps y Supabase añaden el producto LazarilloOS: 16 migraciones, perfiles,
 fotos, BUS/EMTUSA y un lector de avisos en Familia Android. Nada de eso
 convierte la cadena en un servicio real: no hay hardware de esta evolución
 validado, push, canal autorizado, HA real ni validación clínica. La CI sigue

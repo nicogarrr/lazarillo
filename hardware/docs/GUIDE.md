@@ -17,10 +17,11 @@
 | Tolerancias | XY ±0,2–0,3 mm; agujeros +0,2; snap 0,2–0,3 |
 | PCB/batería | +0,3 mm de holgura; batería +0,5 mm por hinchazón |
 
-Imprime primero un **cupón de ajuste** con la cavidad del PCB, el boss M2 y
-la ranura de junta. Si el cupón no encaja, ajusta `params.scad` antes de la
-caja completa. Seca PA/TPU antes de imprimir. No uses PLA para el tag si va a
-estar al sol o cerca de una fuente de calor.
+Imprime primero un **cupón de ajuste** (`../cad/tests/fit_coupon.scad`) con la
+cavidad del PCB, la batería, el boss M2 y la ranura de junta. Si el cupón no
+encaja, ajusta `../cad/lib/params.scad` antes de la caja completa. Seca PA/TPU
+antes de imprimir. No uses PLA para el tag si va a estar al sol o cerca de una
+fuente de calor.
 
 ## 2. Montaje
 
@@ -50,6 +51,14 @@ estar al sol o cerca de una fuente de calor.
 | Rango UWB | 1/3/5 m, con y sin caja | Registrar RSSI/fix; comparar |
 | SOS simulado | Pulsación larga | Pre-alarma y cancelación; sin llamada real |
 | IP67 (si se declara) | IEC 60529, 1 m/30 min | Solo tras ensayo; no asumir |
+
+### Registro de pruebas
+
+Cada impresión y ensayo se anota en `TEST_LOG.csv` (misma carpeta). Columnas:
+`fecha`, `pieza`, `material`, `ajuste`, `IP67`, `rango`, `notas`. Escribe
+`NO PROBADO` o `NO MEDIDO` cuando no haya dato; no dejes celdas en blanco que
+puedan leerse como un resultado. La plantilla está vacía: no contiene ensayos
+reales.
 
 ## 4. Antena
 

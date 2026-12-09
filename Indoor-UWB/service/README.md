@@ -74,8 +74,8 @@ El nucleo recibe ticks aunque no llegue nada:
 - `TAG_NO_DATA` por (tag, boot) tras `no_data_s` sin fix aceptado;
   `TAG_DATA_RESUMED` al volver. Es un aviso de DATOS/dispositivo, **nunca
   de persona**; no suprime nada.
-- `CSI_ADVISORY_EXPIRED` por nodo al superar la ventana de frescura
-  (`max_age_ms` del config). CSI solo prioriza; **nunca suprime alarmas**.
+- `CSI_ADVISORY_EXPIRED` por nodo al superar su ventana de frescura
+  (`csi_max_age_ms`, 2000 ms por defecto; independiente de `max_age_ms` UWB). CSI solo prioriza; **nunca suprime alarmas**.
 - El nucleo **no toca `ElderMonitor`**: quietud/inmovilidad solo avanza con
   muestras reales, exactamente como en el replay (asi la paridad no se rompe
   y la pausa-por-hueco documentada en eldercare se conserva).

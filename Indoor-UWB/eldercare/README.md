@@ -17,7 +17,7 @@ plan = {'version': 1, 'units': 'm', 'zones': [
     {'id': 'salon', 'polygon': [[0,0],[5,0],[5,4],[0,4]]},
     {'id': 'aseo',  'polygon': [[6,0],[9,0],[9,3],[6,3]]},
 ]}
-m = ElderMonitor(plan, utc_offset_min=60)   # plano v1 de tools/scan-room
+m = ElderMonitor(plan, utc_offset_min=60)   # plano v1 (mqtt/zones_core)
 estado = m.step(t_orden, x, y, fix_valid=True, age_ms=40,
                 csi_room_empty=None, tag_worn=None,
                 wall_t=epoch_segundos)  # epoch solo para dia/noche; t_orden
@@ -38,6 +38,15 @@ estado = m.step(t_orden, x, y, fix_valid=True, age_ms=40,
   módulo **nunca publica MQTT**). La entrega real encaja con el blueprint
   HA `Indoor-UWB/modules/csi/examples/ha-blueprints/04-alert-elderly-inactivity-anomaly.yaml`
   (un `binary_sensor` alimentado por este estado); cablearlo es otro carril.
+
+## Plan de zonas (fuente unica)
+
+`ElderMonitor` valida y localiza con `mqtt/zones_core.py`, la misma fuente que
+`mqtt/zones_plan.py` (producto/HA/instalador) y `tools/scan-room/zones.py`.
+Semantica: borde excluido; solape sin prioridad -> UNKNOWN; `priority` maxima
+desempata zonas anidadas; `z_min`/`z_max` solo filtrarian con z finita, pero
+estas reglas son 2D y NUNCA usan z. Por eso un fix con `z_clamped=true` sigue
+aportando x/y validos a estancia/inmovilidad.
 
 ## Reglas duras (de lo medido en el repo)
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Dependencias host de los tests Android de apps/abueloos y apps/familia-android.
+  Dependencias host de los tests Android de apps/lazarilloos y apps/familia-android.
   No es un artefacto publicable: solo existe para que
   scripts/fetch_android_testlib.sh las copie a $TESTLIB.
 
@@ -17,7 +17,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>org.abueloos</groupId>
+  <groupId>org.lazarillo</groupId>
   <artifactId>android-testlib</artifactId>
   <version>1.0.0</version>
   <packaging>pom</packaging>

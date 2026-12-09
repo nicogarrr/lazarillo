@@ -13,11 +13,11 @@
 --   * Roles por familia:
 --       admin  app Familia: CRUD completo de los datos de SU familia.
 --       viewer app Familia: solo lectura de SU familia.
---       device el móvil del mayor (AbueloOS): lee su configuración,
+--       device el móvil del mayor (LazarilloOS): lee su configuración,
 --              escribe su telemetría y confirma sus recordatorios.
 --   * Multifamilia: ninguna política menciona UUIDs concretos; una familia
---     nueva se crea con abuelo_create_family() y se entra con
---     abuelo_join_family(invite_code).
+--     nueva se crea con lazarillo_create_family() y se entra con
+--     lazarillo_join_family(invite_code).
 --
 -- Cambio que exige en las apps (documentado en .env.example): el móvil del
 -- mayor inicia sesión con su usuario 'device' y la app Familia con el
@@ -35,7 +35,7 @@ alter table public.family_members add constraint family_members_role_check
 -- 1. Funciones de pertenencia. SECURITY DEFINER + row_security off: las
 --    políticas de family_members no pueden consultar family_members por RLS
 --    (recursión infinita), así que la comprobación la hace el dueño.
-create or replace function public.abuelo_my_family_ids()
+create or replace function public.lazarillo_my_family_ids()
 returns setof uuid
 language sql
 stable
@@ -48,7 +48,7 @@ as $$
     where m.user_id = auth.uid();
 $$;
 
-create or replace function public.abuelo_has_family_role(p_family_id uuid, p_roles text[])
+create or replace function public.lazarillo_has_family_role(p_family_id uuid, p_roles text[])
 returns boolean
 language sql
 stable
@@ -65,7 +65,7 @@ as $$
 $$;
 
 -- Rol del usuario actual respecto a un mayor concreto (null si no es de su familia).
-create or replace function public.abuelo_elder_role(p_elder_id text)
+create or replace function public.lazarillo_elder_role(p_elder_id text)
 returns text
 language sql
 stable
@@ -81,16 +81,16 @@ as $$
     limit 1;
 $$;
 
-revoke all on function public.abuelo_my_family_ids() from public;
-revoke all on function public.abuelo_has_family_role(uuid, text[]) from public;
-revoke all on function public.abuelo_elder_role(text) from public;
-grant execute on function public.abuelo_my_family_ids() to authenticated;
-grant execute on function public.abuelo_has_family_role(uuid, text[]) to authenticated;
-grant execute on function public.abuelo_elder_role(text) to authenticated;
+revoke all on function public.lazarillo_my_family_ids() from public;
+revoke all on function public.lazarillo_has_family_role(uuid, text[]) from public;
+revoke all on function public.lazarillo_elder_role(text) from public;
+grant execute on function public.lazarillo_my_family_ids() to authenticated;
+grant execute on function public.lazarillo_has_family_role(uuid, text[]) to authenticated;
+grant execute on function public.lazarillo_elder_role(text) to authenticated;
 
 -- 2. Alta multifamilia sin tocar SQL a mano.
 --    Crea la familia y hace admin al que la crea. Devuelve (family_id, invite_code).
-create or replace function public.abuelo_create_family(p_name text)
+create or replace function public.lazarillo_create_family(p_name text)
 returns table (family_id uuid, invite_code text)
 language plpgsql
 security definer
@@ -117,7 +117,7 @@ $$;
 
 -- Entrar en una familia con su código de invitación (como viewer; un admin
 -- puede subir el rol después). Devuelve el family_id.
-create or replace function public.abuelo_join_family(p_invite_code text)
+create or replace function public.lazarillo_join_family(p_invite_code text)
 returns uuid
 language plpgsql
 security definer
@@ -142,10 +142,10 @@ begin
 end;
 $$;
 
-revoke all on function public.abuelo_create_family(text) from public;
-revoke all on function public.abuelo_join_family(text) from public;
-grant execute on function public.abuelo_create_family(text) to authenticated;
-grant execute on function public.abuelo_join_family(text) to authenticated;
+revoke all on function public.lazarillo_create_family(text) from public;
+revoke all on function public.lazarillo_join_family(text) from public;
+grant execute on function public.lazarillo_create_family(text) to authenticated;
+grant execute on function public.lazarillo_join_family(text) to authenticated;
 
 -- 3. Fuera las políticas piloto del anon key (las creó 002).
 drop policy if exists pilot_elders_select on public.elders;
@@ -167,7 +167,7 @@ drop policy if exists pilot_telemetry_update on public.elder_telemetry;
 
 -- La función puente de 002 deja de usarse en políticas; se mantiene por
 -- compatibilidad con despliegues que la llamen, pero sin acceso para anon.
-revoke execute on function public.abuelo_is_pilot_elder(text) from anon;
+revoke execute on function public.lazarillo_is_pilot_elder(text) from anon;
 
 -- 4. Políticas por familia. Nada llega al rol anon: solo authenticated.
 
@@ -175,143 +175,143 @@ revoke execute on function public.abuelo_is_pilot_elder(text) from anon;
 drop policy if exists rls_families_select on public.families;
 create policy rls_families_select on public.families
     for select to authenticated
-    using (id in (select public.abuelo_my_family_ids()));
+    using (id in (select public.lazarillo_my_family_ids()));
 
 drop policy if exists rls_families_update on public.families;
 create policy rls_families_update on public.families
     for update to authenticated
-    using (public.abuelo_has_family_role(id, '{admin}'))
-    with check (public.abuelo_has_family_role(id, '{admin}'));
+    using (public.lazarillo_has_family_role(id, '{admin}'))
+    with check (public.lazarillo_has_family_role(id, '{admin}'));
 
 -- family_members: ves a los de tu familia; solo un admin gestiona miembros.
 drop policy if exists rls_members_select on public.family_members;
 create policy rls_members_select on public.family_members
     for select to authenticated
-    using (public.abuelo_has_family_role(family_id, '{admin,viewer,device}'));
+    using (public.lazarillo_has_family_role(family_id, '{admin,viewer,device}'));
 
 drop policy if exists rls_members_insert on public.family_members;
 create policy rls_members_insert on public.family_members
     for insert to authenticated
-    with check (public.abuelo_has_family_role(family_id, '{admin}'));
+    with check (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 drop policy if exists rls_members_update on public.family_members;
 create policy rls_members_update on public.family_members
     for update to authenticated
-    using (public.abuelo_has_family_role(family_id, '{admin}'))
-    with check (public.abuelo_has_family_role(family_id, '{admin}'));
+    using (public.lazarillo_has_family_role(family_id, '{admin}'))
+    with check (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 drop policy if exists rls_members_delete on public.family_members;
 create policy rls_members_delete on public.family_members
     for delete to authenticated
-    using (public.abuelo_has_family_role(family_id, '{admin}'));
+    using (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 -- elders: lectura para toda la familia (el device lee su propia ficha);
 -- altas/cambios/borrados solo admin.
 drop policy if exists rls_elders_select on public.elders;
 create policy rls_elders_select on public.elders
     for select to authenticated
-    using (public.abuelo_elder_role(id) is not null);
+    using (public.lazarillo_elder_role(id) is not null);
 
 drop policy if exists rls_elders_insert on public.elders;
 create policy rls_elders_insert on public.elders
     for insert to authenticated
-    with check (public.abuelo_has_family_role(family_id, '{admin}'));
+    with check (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 drop policy if exists rls_elders_update on public.elders;
 create policy rls_elders_update on public.elders
     for update to authenticated
-    using (public.abuelo_has_family_role(family_id, '{admin}'))
-    with check (public.abuelo_has_family_role(family_id, '{admin}'));
+    using (public.lazarillo_has_family_role(family_id, '{admin}'))
+    with check (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 drop policy if exists rls_elders_delete on public.elders;
 create policy rls_elders_delete on public.elders
     for delete to authenticated
-    using (public.abuelo_has_family_role(family_id, '{admin}'));
+    using (public.lazarillo_has_family_role(family_id, '{admin}'));
 
 -- elder_contacts: lectura familia + device; escritura solo admin.
 drop policy if exists rls_contacts_select on public.elder_contacts;
 create policy rls_contacts_select on public.elder_contacts
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_contacts_insert on public.elder_contacts;
 create policy rls_contacts_insert on public.elder_contacts
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_contacts_update on public.elder_contacts;
 create policy rls_contacts_update on public.elder_contacts
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin')
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin')
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_contacts_delete on public.elder_contacts;
 create policy rls_contacts_delete on public.elder_contacts
     for delete to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin');
 
 -- elder_reminders: lectura familia + device; admin escribe; el device también
 -- actualiza (el mayor confirma la pastilla en su móvil: confirmed_date).
 drop policy if exists rls_reminders_select on public.elder_reminders;
 create policy rls_reminders_select on public.elder_reminders
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_reminders_insert on public.elder_reminders;
 create policy rls_reminders_insert on public.elder_reminders
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_reminders_update on public.elder_reminders;
 create policy rls_reminders_update on public.elder_reminders
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) in ('admin', 'device'))
-    with check (public.abuelo_elder_role(elder_id) in ('admin', 'device'));
+    using (public.lazarillo_elder_role(elder_id) in ('admin', 'device'))
+    with check (public.lazarillo_elder_role(elder_id) in ('admin', 'device'));
 
 drop policy if exists rls_reminders_delete on public.elder_reminders;
 create policy rls_reminders_delete on public.elder_reminders
     for delete to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin');
 
 -- elder_geofences: lectura familia + device; escritura solo admin.
 drop policy if exists rls_geofences_select on public.elder_geofences;
 create policy rls_geofences_select on public.elder_geofences
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_geofences_insert on public.elder_geofences;
 create policy rls_geofences_insert on public.elder_geofences
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_geofences_update on public.elder_geofences;
 create policy rls_geofences_update on public.elder_geofences
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin')
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin')
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_geofences_delete on public.elder_geofences;
 create policy rls_geofences_delete on public.elder_geofences
     for delete to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin');
 
 -- elder_telemetry: lectura familia; escritura solo el device de esa familia
 -- (el móvil del mayor hace upsert de su fila). Sin borrado por API.
 drop policy if exists rls_telemetry_select on public.elder_telemetry;
 create policy rls_telemetry_select on public.elder_telemetry
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_telemetry_insert on public.elder_telemetry;
 create policy rls_telemetry_insert on public.elder_telemetry
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    with check (public.lazarillo_elder_role(elder_id) = 'device');
 
 drop policy if exists rls_telemetry_update on public.elder_telemetry;
 create policy rls_telemetry_update on public.elder_telemetry
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'device')
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    using (public.lazarillo_elder_role(elder_id) = 'device')
+    with check (public.lazarillo_elder_role(elder_id) = 'device');
 
 -- 5. Privilegios: la clave anon deja de tener nada; authenticated pasa por RLS.
 revoke all on public.families from anon;

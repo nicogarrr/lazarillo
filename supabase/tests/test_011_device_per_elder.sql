@@ -45,29 +45,29 @@ values ('carmen', 'message', '{"texto": "Carmen"}');
 set role authenticated;
 
 set request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';  -- D1
-select test_assert(public.abuelo_is_elder_device('carmen'), 'D1 es device de Carmen');
-select test_assert(not public.abuelo_is_elder_device('paco'), 'D1 NO es device de Paco');
-select test_assert(not public.abuelo_is_elder_device('rosa'), 'D1 NO es device de un elder de F2');
+select test_assert(public.lazarillo_is_elder_device('carmen'), 'D1 es device de Carmen');
+select test_assert(not public.lazarillo_is_elder_device('paco'), 'D1 NO es device de Paco');
+select test_assert(not public.lazarillo_is_elder_device('rosa'), 'D1 NO es device de un elder de F2');
 
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';  -- A1 admin
-select test_assert(not public.abuelo_is_elder_device('carmen'), 'el admin NO es device (aunque sea de la familia)');
+select test_assert(not public.lazarillo_is_elder_device('carmen'), 'el admin NO es device (aunque sea de la familia)');
 
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';  -- V1 viewer
-select test_assert(not public.abuelo_is_elder_device('carmen'), 'el viewer NO es device');
+select test_assert(not public.lazarillo_is_elder_device('carmen'), 'el viewer NO es device');
 
 set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';  -- A2 F2
-select test_assert(not public.abuelo_is_elder_device('carmen'), 'un admin de otra familia NO es device');
+select test_assert(not public.lazarillo_is_elder_device('carmen'), 'un admin de otra familia NO es device');
 
 -- anon no puede ni ejecutar el helper.
 reset role;
 set role anon;
 do $$
 begin
-  perform public.abuelo_is_elder_device('carmen');
-  raise exception 'FAIL: anon ejecutó abuelo_is_elder_device';
+  perform public.lazarillo_is_elder_device('carmen');
+  raise exception 'FAIL: anon ejecutó lazarillo_is_elder_device';
 exception when others then
   if sqlerrm like '%permission denied%' then
-    raise notice 'ok: anon no ejecuta abuelo_is_elder_device';
+    raise notice 'ok: anon no ejecuta lazarillo_is_elder_device';
   else
     raise;
   end if;
@@ -216,7 +216,7 @@ insert into public.family_members (family_id, user_id, role, display_name) value
   ('00000000-0000-0000-0000-0000000000b4',
    'b5b5b5b5-b5b5-b5b5-b5b5-b5b5b5b5b5b5', 'device', 'device b4b');
 
-select public.abuelo_backfill_device_user_ids();
+select public.lazarillo_backfill_device_user_ids();
 
 select test_assert((select device_user_id from public.elders where id = 'backfill-uno')
                    = 'b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1',

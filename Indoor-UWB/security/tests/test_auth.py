@@ -50,6 +50,7 @@ class TestTokenStore(unittest.TestCase):
         self.assertIsNone(store.authenticate(""))
         self.assertIsNone(store.authenticate(None))
 
+    @unittest.skipIf(os.name == 'nt', 'Windows no aplica modos POSIX 0600')
     def test_permisos_0600(self):
         self._store_con()
         self.assertEqual(os.stat(self.store_path).st_mode & 0o777, 0o600)

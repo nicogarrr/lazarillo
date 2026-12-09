@@ -44,10 +44,10 @@ EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 
 | Módulo | Evidencia | Qué está conectado | No probado / pendiente |
 |---|---|---|---|
-| App del mayor (Android) | 228 `@Test` presentes (conteo estático 2026-12-09; ejecución completa no re-verificada en esta pasada) | kiosk/Device Owner real si se provisiona; SOS con cancelación; caídas como CANDIDATO sintético; teleasistencia como etiqueta; geocerca con última posición; BUS vía Edge Function EMTUSA (real solo con secrets; simulada sin ellos); fotos de contacto; sync de nube cada 3 min y refresco de 10 s con la pantalla de inicio viva | PIN offline roto; rol SMS no garantizado; BLE/pulsera no instanciada; concurrencia/persistencia del AlertEngine; SOS pendiente al salir de pantalla; kiosk no filtra paquetes instalados y deja ADB; sin móvil real |
+| PIN offline | **CORREGIDO**: el provisionado acepta solo PIN; el panel técnico queda bloqueado sin PIN. Test host añadido; sin móvil real |
 | App Familia (Android) | 46 `@Test` presentes (conteo estático; ejecución no re-verificada aquí) | 5 pestañas (Estado, Contactos, Medicinas, Su móvil, Avisos) + bus + fotos + Keystore | contraseña precargada en `FamilyLinkDialog`; notifica avisos solo con la app viva; sin push/FCM; sin dispositivo real |
-| App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de abuelos | compilación y UI sin verificar; contraseña precargada en `CloudSettingsView`; `pendingElderFields` no se persiste; no notifica avisos |
-| Supabase (multi-familia) | MEDIDO migraciones 001-014 + RLS en Postgres local (11 ficheros SQL de test, Docker en verde) | Auth email/contraseña, RLS por familia, device por abuelo (011), invitaciones (012), fotos (013), bus (014), log de alertas (006) | sin despliegue real; huecos P0/P1 de RLS, device, invitaciones, Storage y GDPR (abajo) |
+| App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de mayores | compilación y UI sin verificar; contraseña precargada en `CloudSettingsView`; `pendingElderFields` no se persiste; no notifica avisos |
+| Supabase (multi-familia) | MEDIDO migraciones 001-016 + RLS en Postgres local (12 ficheros SQL de test, Docker en verde) | Auth email/contraseña, RLS por familia, device por mayor (011), invitaciones (012), fotos (013), bus (014), log de alertas (006) | sin despliegue real; huecos P0/P1 de RLS, device, invitaciones, Storage y GDPR (abajo) |
 | Edge Function `emtusa-bus` | DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no desplegada ni probada contra EMTUSA real; sin secrets responde llegadas simuladas marcadas `simulado:true` |
 | CI | 4 workflows (`ci`, `supabase-tests`, `android-tests`, `ios-build`) | definidos en `.github/workflows/` | Actions con `startup_failure`/BuildFailed desde el 8-dic; no hay checks verdes ni ejecución actual |
 | Avisos | MEDIDO motor local y filas en `elder_alert_messages` (006) | motor local + cola que sube a Supabase; la familia lee | todo texto lleva `[Lazarillo SIMULADO]`; no hay acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas |
@@ -60,7 +60,7 @@ EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 | XCTest iOS | 6 | escritos; NO ejecutados (sin Xcode) |
 | Python | 635 funciones `test_` | conteo estático; subconjuntos ejecutados abajo |
 | Rust | 131 `#[test]`: 22 solver + 109 vitals | conteo estático; `cargo` no re-verificado en esta pasada |
-| SQL | 11 ficheros de test | Supabase 001-014 en Docker local en verde |
+| SQL | 12 ficheros de test | Supabase 001-016 en Docker local en verde |
 | Escáner de secretos | 0 hallazgos | `Indoor-UWB/security/secretos.py` ejecutado en local |
 | Python tools / installer / eldercare / service | 13 / 23 / 29 / 27 | ejecución local en verde |
 | Product | 16/17 | ejecución local; el fallo restante es el permiso 0600 en Windows, no lógica de producto |
@@ -68,7 +68,7 @@ EMTUSA. Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 Un test PASS es evidencia local con alcance declarado, no fidelidad global,
 release completo ni garantía médica.
 
-## Migraciones 001-014
+## Migraciones 001-016
 
 | Migración | Qué añade |
 |---|---|
@@ -79,27 +79,29 @@ release completo ni garantía médica.
 | 005 | Eventos de pulsera y peticiones de TV |
 | 006 | Log de alertas `elder_alert_messages` (append-only) |
 | 007 | Perfiles de simplificación Esencial/Medio/Avanzado |
-| 008 | Enlace familia ⇄ LazarilloOS (`abuelo_family_state`, `abuelo_add_elder`) y descubrimiento |
+| 008 | Enlace familia ⇄ LazarilloOS (`lazarillo_family_state`, `lazarillo_add_elder`) y descubrimiento |
 | 009 | Unión a familia sin distinguir mayúsculas |
 | 010 | Alta del usuario device por código de un solo uso (12 hex, 24 h) y canje |
-| 011 | Device por abuelo: `abuelo_is_elder_device`, backfill conservador y RLS de lectura/escritura del device limitada a su elder |
+| 011 | Device por mayor: `lazarillo_is_elder_device`, backfill conservador y RLS de lectura/escritura del device limitada a su elder |
 | 012 | Endurecimiento de invitaciones: código nuevo de 32 hex/90 días, rotación, cuotas, rate limit, salir/borrar familia, FK condicional y CHECKs NOT VALID + VALIDATE |
 | 013 | Fotos de contactos: bucket privado `contact-photos` (512 KB, jpeg/png/webp) y políticas de Storage |
 | 014 | Paradas de bus EMTUSA del mayor (máx. 4) y políticas; la antigua 012 de bus se renumeró aquí (ya no hay dos 012) |
+| 015 | Seguridad de avisos y GDPR: seed rotado 32 hex/90 días, device único por elder, acuse/resolución, export/delete de datos y tablas de rate limit |
+| 016 | Alta de un elder en una familia concreta (`lazarillo_add_elder_in_family`) para admins multi-familia |
 
 ## Huecos P0 (bloquean piloto real o pueden causar daño)
 
 | Hueco | Estado / evidencia |
 |---|---|
-| PIN offline roto: `CloudConfigReceiver` exige `url/key/elder_id/elder_name` y rechaza un broadcast solo-PIN; `HomeActivity` abre el panel técnico directo si no hay PIN | leído en código; sin móvil real |
-| Rol SMS no garantizado: sin `ROLE_SMS`, el escudo puede no ver todos los SMS; el provisionamiento lo pide como best effort | leído en `SmsNoticeReceiver`/`provision_phone.sh`; sin móvil real |
-| SOS pendiente si el mayor sale de la pantalla de ayuda | declarado en auditoría; no re-verificado en dispositivo |
-| Todo aviso a personas es SIMULADO: sin canal real, sin acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas; la familia solo lee | MEDIDO el motor y la tabla; NO PROBADO cualquier aviso real |
-| `families` y `abuelo_family_state` exponen `invite_code` a viewer/device; el seed `ABUELO01` no caduca | leído en 004/010; el seed sigue en 001 |
+| PIN offline | **CORREGIDO**: el provisionado acepta solo PIN; el panel técnico queda bloqueado sin PIN. Test host añadido; sin móvil real |
+| Rol SMS | **CORREGIDO**: `SmsRoleStatus` comprueba el rol y el provisionado lo solicita; sigue sin probarse en un móvil real |
+| SOS pendiente | **CORREGIDO**: `SosScheduler` + `SosAlarmReceiver` mantienen el aviso al salir de la pantalla; test host; sin móvil real |
+| Avisos a personas | Sigue **SIMULADO** el canal real (sin FCM/APNs); el motor, el acuse y la resolución ya existen y están medidos en tests |
+| `invite_code` y seed | **CORREGIDO**: 015 rota el seed a 32 hex/90 días y oculta el código a viewer/device |
 | `family_members` expone `apns_voip_token`/`apns_push_token` a cualquier miembro de la familia | leído en 001/004: el SELECT de miembros no oculta columnas |
-| Identidad device incompleta: `elders.device_user_id` no es unique/FK; un usuario puede ser device de varios elders; un admin puede escribir `device_user_id` sin claim | leído en 010/011/012 |
-| Canje por un miembro existente: conserva su rol y el device anterior ya fue expulsado; no hay transacción que lo impida | leído en 010/012 |
-| Sin borrado de cuenta ni GDPR: `abuelo_delete_family` borra la familia, pero no el usuario Auth; no hay exportación ni autoservicio | leído en 012; borrar Auth exige `service_role` |
+| Identidad device | **CORREGIDO**: 015 añade device único, FK/unique, limpieza de membresías device y rechazo de roles no device; test 015 |
+| Canje por miembro existente | **CORREGIDO**: el claim borra solo membresías `device` y rechaza admin/viewer; test 015 |
+| GDPR | **CORREGIDO** el export/delete de datos y el borrado de familia; borrar el usuario Auth sigue exigiendo `service_role` |
 | Núcleo indoor: hardware real UWB/CSI de este HEAD, captura con verdad independiente y montaje en vivienda | NO PROBADO; el TFG 2025 midió 5/1 en pista, pero sin z_true, CSI ni vivienda |
 
 ## Huecos P1 (antes de producción, el piloto puede seguir con controles)
@@ -113,10 +115,10 @@ release completo ni garantía médica.
 | Rate limit de 012 solo cuenta intentos completados (un RAISE revierte la fila); carreras posibles en cuotas y en la salvaguarda del último admin | leído en 012 |
 | La FK de 012 a `auth.users` se añade sin NOT VALID y los CHECKs de 012 se validan al final; ambos pueden fallar si producción tiene datos sucios, y las migraciones previas también traen CHECKs sin ese tratamiento | DISEÑO; no ejecutado sobre datos reales |
 | Contraseña precargada en los campos de `FamilyLinkDialog` (Android) y `CloudSettingsView` (iOS) | leído en código; Keystore/Keychain la protegen en reposo, no en pantalla |
-| Concurrencia/persistencia del AlertEngine: el estado se exporta/importa, pero la cola y los ticks en segundo plano tienen reservas de auditoría | MEDIDO tests de persistencia; concurrencia NO PROBADA |
-| Kiosk no filtra paquetes instalados y deja ADB disponible | leído en el kiosk; sin móvil real |
+| Concurrencia AlertEngine | **CORREGIDO**: bloqueo y test de concurrencia; sin dispositivo real |
+| Kiosk | **CORREGIDO**: filtrado de paquetes y desactivación de ADB en provisionado; sin móvil real |
 | Servicio local loopback sin despliegue: broker MQTT con auth/TLS solo DISEÑO; UDP CSI sin autenticación de nodos | MEDIDO el guardarraíl de loopback; despliegue NO PROBADO |
-| Sin acuse ni resolución de alertas en la app Familia: solo lectura del log | leído en la app y la tabla 006 |
+| Acuse/resolución de alertas | **CORREGIDO** en la app Familia (Android/iOS); el push real sigue pendiente |
 
 ## Huecos P2 (calidad, calibración y verificación)
 
@@ -127,7 +129,7 @@ release completo ni garantía médica.
 | BLE/pulsera no instanciada; teleasistencia solo etiqueta y número local | DISEÑO / SIMULADO |
 | Geocerca con la última posición (~10 min), no en tiempo real; falta el flag `alarma` por zona | leído en `FenceCore`/servicio |
 | BUS EMTUSA sin secrets reales: la función responde SIMULADO; no desplegada | DISEÑO / SIMULADO |
-| Sync de 10 s y de nube cada 3 min: consumo, Doze y duplicados no medidos en móvil real | leído en `HomeActivity`/`AbueloCoreService`; NO PROBADO |
+| Sync | **CORREGIDO**: eliminado el sync de 10 s; queda la nube cada 3 min. Doze/consumo no medidos en móvil real |
 | UI #118 bloqueada, HA real sin comisionar y tuning de IMU/CIR/Kalman/GTSAM solo con verdad medida | DISEÑO / NO PROBADO |
 | Análisis de mercado en [MERCADO.md](MERCADO.md); hoja de ruta en [ROADMAP.md](ROADMAP.md); no se duplican aquí | MERCADO.md disponible; ROADMAP.md pendiente de aterrizar |
 

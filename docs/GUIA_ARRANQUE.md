@@ -196,20 +196,20 @@ Android (host, sin emulador):
 
 ```bash
 bash scripts/fetch_android_testlib.sh
-bash apps/abueloos/tests/run.sh          # 228 @Test
+bash apps/lazarilloos/tests/run.sh          # 228 @Test
 bash apps/familia-android/tests/run.sh   # 46 @Test
 ```
 
 Requiere `ANDROID_SDK_ROOT`, `platforms;android-36`, `build-tools;35.0.0`,
 JDK 17 y Pillow. No hay dispositivo real.
 
-Supabase (Postgres local; 001-014):
+Supabase (Postgres local; 001-016):
 
 ```bash
 bash supabase/tests/run_local_tests.sh
 ```
 
-Aplica las 14 migraciones y los 11 tests SQL en un clúster temporal. La 013
+Aplica las 16 migraciones y los 12 tests SQL en un clúster temporal. La 013
 usa un stub SIMULADO de `storage`; no toca un Supabase real [leído:
 `supabase/tests/run_local_tests.sh`]. También se ha ejecutado en Docker
 [reportado 2026-12-09].
@@ -219,7 +219,7 @@ iOS (solo macOS con Xcode y xcodegen):
 ```bash
 cd apps/familia-ios
 xcodegen generate
-xcodebuild -project AbueloOSFamilia.xcodeproj -scheme AbueloOSFamilia \
+xcodebuild -project LazarilloOSFamilia.xcodeproj -scheme LazarilloOSFamilia \
   -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 15' \
   CODE_SIGNING_ALLOWED=NO test
 ```

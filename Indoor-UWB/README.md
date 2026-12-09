@@ -202,11 +202,15 @@ pertenecen al crate vendorizado `vitals`, no a la fusión.
 
 ### MQTT y seguridad
 
-* El tag publica en `uwb/tag/<TAG_ID>/status` contra un broker fijo
-  (`10.42.0.1:1883` por defecto), sin usuario, password ni TLS.
-* El servicio local usa MQTT 3.1.1 QoS0 solo en loopback, también sin
+* El tag publica en `uwb/tag/<TAG_ID>/status` contra `10.42.0.1:1883` por
+  defecto, sin usuario, password ni TLS (comportamiento actual intacto).
+  El sketch admite auth/TLS OPCIONAL en compilaci��n: `MQTT_USER`/`MQTT_PASS`,
+  `MQTT_USE_TLS`, `MQTT_CA_CERT` y `MQTT_PORT` (ver el comentario del sketch).
+  TLS real exige broker TLS y una CA verificada; sin CA el tag no conecta
+  (fail closed, no usa `setInsecure`). No hay certificados inventados.
+* El servicio local usa MQTT 3.1.1 QoS0 solo en loopback, tambiǸn sin
   auth/TLS/ACL. No se debe exponer a una red real.
-* Las configuraciones de Mosquitto, TLS y ACL del repo son ejemplos: no están
+* Las configuraciones de Mosquitto, TLS y ACL del repo son ejemplos: no estǭn
   probadas contra hardware ni contra un broker real.
 
 ### Huecos conocidos (2026-12)
@@ -214,25 +218,30 @@ pertenecen al crate vendorizado `vitals`, no a la fusión.
 Estos puntos limitan lo que se puede afirmar y deben resolverse antes de un
 despliegue o de una defensa como resultado positivo:
 
-* `z_clamped=True` hace que el consumidor rechace el fix completo; debería
-  aceptar `x`/`y` y marcar solo la `z` como no fiable.
+* (Resuelto 2026-12, software) `z_clamped=True` ya NO rechaza el fix: el
+  consumidor acepta `x`/`y`, marca `z_valid=false`/`z_clamped=true` y `Product`
+  no usa esa `z` en baseline/reglas. Sigue faltando validarlo con hardware.
 * La frescura usa la hora de recepción y `at_ns=now` para todos los rangos; no
   hay edad ni incertidumbre por rango.
-* El paquete de vitales CSI se emite a 1 Hz por defecto mientras
-  `product/config.sim.json` usa una ventana de frescura de 500 ms; además,
-  CSI no lleva `boot_id` ni identidad de sesión.
+* (Resuelto 2026-12) La frescura CSI ya es independiente (`csi_max_age_ms`,
+  2000 ms por defecto); `max_age_ms` UWB sigue en 500 ms. CSI sigue sin
+  `boot_id` ni identidad de sesión.
 * El warmup del baseline usa `t > 15` en tiempo absoluto, no relativo al
   inicio de la sesión.
-* Hay dos validadores de zonas con semántica distinta: `mqtt/zones_plan.py`
-  aplica prioridad y franja `z_min`/`z_max`; `tools/scan-room/zones.py` exige
-  frescura de 500 ms y devuelve `UNKNOWN` en solape.
+* (Resuelto 2026-12) Los tres consumidores de zonas (`mqtt/zones_plan.py`,
+  `tools/scan-room/zones.py`, `eldercare/rules.py`) delegan en una sola
+  fuente, `mqtt/zones_core.py`; tests de paridad cubren prioridad,
+  `z_min`/`z_max` y borde.
 * TDMA/SNTP es frágil: sin SNTP sincronizado el slot cae a `millis()` y las
   fases de dos tags no están alineadas; 15 Hz es diseño/emulador, no una
   garantía en placa.
-* La calibración `ANCHOR_BIAS_M` está desconectada del firmware: el array del
-  sketch tiene 12 entradas y se indexa por `anchor_id`, mientras que la
-  herramienta emite un array del tamaño de las anclas identificadas.
-* El solver no tiene timeout en el consumidor.
+* (Resuelto 2026-12, software) `ANCHOR_BIAS_M` tiene `NUM_ANCHORS` entradas
+  indexadas por posición interna 0-based (fila `anchorsPos[ii]`), no por ID
+  físico; `tools/check_firmware_config.py` compara sketch y JSON. La
+  calibración real sigue pendiente de medición.
+* (Resuelto 2026-12) El solver tiene `timeout` configurable
+  (`solver_timeout_s`, 2 s por defecto) y un timeout devuelve UWB-only con
+  error, sin bloquear el pipeline.
 * `Product` muta estado antes de procesar las alertas; un fallo en alertas
   deja estado ya actualizado.
 * El ejemplo de producto necesita `cargo build` del solver en un checkout

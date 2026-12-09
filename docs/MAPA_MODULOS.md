@@ -9,8 +9,8 @@ detalle de licencias está en `docs/PROCEDENCIA_Y_LICENCIAS.md`.
 Conteos del HEAD: 1.125 ficheros rastreados con `git ls-files` (1.191 en
 disco excluyendo `.git`), 274 `@Test` Java (228 app del mayor + 46 Familia
 Android), 6 XCTest iOS sin ejecutar, 635 funciones test Python, 131
-`#[test]` Rust (22 solver + 109 vitals), 14 migraciones Supabase (001-014) y
-11 ficheros de test SQL [medido 2026-12-09]. El árbol completo de RuView se
+`#[test]` Rust (22 solver + 109 vitals), 16 migraciones Supabase (001-016) y
+12 ficheros de test SQL [medido 2026-12-09]. El árbol completo de RuView se
 retiró: no hay `RuView/`, `.gitmodules` ni submódulos; su procedencia queda
 en `Indoor-UWB/modules/csi/provenance`.
 
@@ -42,13 +42,13 @@ en `Indoor-UWB/modules/csi/provenance`.
 | `Indoor-UWB/uwb_data/` (36 CSV) | Capturas históricas de posiciones y rangos UWB | TFG de Nico | Sin licencia explícita | Evidencia de replay/calibración; no es una medida nueva ni prueba de la geometría actual |
 | `contracts/` (17 ficheros) | Esquemas, ejemplos y tests de contrato | Desarrollo de Lazarillo | Sin licencia explícita | Usado por `test_lazarillo.sh full` |
 | `scripts/` (3 ficheros) | Entrada única de pruebas, utilidades de test Android y toolchain | Desarrollo de Lazarillo | Sin licencia explícita | `test_lazarillo.sh quick|full|esp32`; no es hardware |
-| `supabase/` (29 ficheros) | 14 migraciones 001-014, 11 tests SQL, RLS multi-familia, Storage de fotos y Edge Function `emtusa-bus` | Copia MIT de htsecurity/movil-abuelos + mejoras Lazarillo | MIT en apps/backend heredado; revisar `LICENSE.abueloos` | Ensayo local 001-014 verde [reportado 2026-12-09]; sin despliegue real ni credenciales EMTUSA verificadas |
-| `apps/abueloos/` | App Android del mayor: kiosk/DO, SOS con cancelación, caídas candidato, teleasistencia, geofence, BUS, fotos, perfiles, escudo y alertas | Copia MIT de htsecurity/movil-abuelos + mejoras | MIT (`LICENSE.abueloos`) | 228 `@Test` [medido]; sin dispositivo real; avisos simulados sin push |
-| `apps/familia-android/` | App Android de la familia: estado, avisos, contactos, recordatorios, BUS, fotos y perfiles | Copia MIT + mejoras | MIT (`LICENSE.abueloos`) | 46 `@Test` [medido]; sin dispositivo real |
-| `apps/familia-ios/` | App iPhone de la familia, misma nube por diseño | Copia MIT + mejoras | MIT (`LICENSE.abueloos`) | 6 XCTest escritos; no compilada ni ejecutada aquí (sin toolchain Swift) [leído] |
+| `supabase/` (29 ficheros) | 16 migraciones 001-016, 12 tests SQL, RLS multi-familia, Storage de fotos y Edge Function `emtusa-bus` | Copia MIT de repositorio de origen (ver NOTICE) + mejoras Lazarillo | MIT en apps/backend heredado; revisar `LICENSE.apps` | Ensayo local 001-016 verde [reportado 2026-12-09]; sin despliegue real ni credenciales EMTUSA verificadas |
+| `apps/lazarilloos/` | App Android del mayor: kiosk/DO, SOS con cancelación, caídas candidato, teleasistencia, geofence, BUS, fotos, perfiles, escudo y alertas | Copia MIT de repositorio de origen (ver NOTICE) + mejoras | MIT (`LICENSE.apps`) | 228 `@Test` [medido]; sin dispositivo real; avisos simulados sin push |
+| `apps/familia-android/` | App Android de la familia: estado, avisos, contactos, recordatorios, BUS, fotos y perfiles | Copia MIT + mejoras | MIT (`LICENSE.apps`) | 46 `@Test` [medido]; sin dispositivo real |
+| `apps/familia-ios/` | App iPhone de la familia, misma nube por diseño | Copia MIT + mejoras | MIT (`LICENSE.apps`) | 6 XCTest escritos; no compilada ni ejecutada aquí (sin toolchain Swift) [leído] |
 | `.github/workflows/` (4 ficheros) | `ci.yml`, `android-tests.yml`, `ios-build.yml`, `supabase-tests.yml` | Desarrollo de Lazarillo | Sin licencia explícita | No operativos: `startup_failure` desde el 8-dic-2026, 0 jobs/checks; último éxito 31-oct-2026 [medido]. No existe `host-tests.yml` |
 | `docs/` (15 ficheros) | Plan del TFM, límites de integración, arquitectura, seguridad, procedencia y documentación del producto | Desarrollo de Lazarillo | Sin licencia explícita | Borrador vivo; las decisiones son de Nico |
-| `components.json`, `LICENSE`, `NOTICE`, `LICENSE.abueloos` | Manifiesto de componentes y mapa de licencias/atribuciones | Desarrollo de Lazarillo | Mapa, no concesión global; ver cada ruta | Declara `hardware_validation: false` e IMU solo diseño [leído] |
+| `components.json`, `LICENSE`, `NOTICE`, `LICENSE.apps` | Manifiesto de componentes y mapa de licencias/atribuciones | Desarrollo de Lazarillo | Mapa, no concesión global; ver cada ruta | Declara `hardware_validation: false` e IMU solo diseño [leído] |
 
 ## Notas
 

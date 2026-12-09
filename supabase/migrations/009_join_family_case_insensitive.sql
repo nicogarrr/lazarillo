@@ -1,4 +1,4 @@
--- 009 · abuelo_join_family ignora mayúsculas y minúsculas a los dos lados.
+-- 009 · lazarillo_join_family ignora mayúsculas y minúsculas a los dos lados.
 --
 -- La 004 bajaba a minúsculas el código tecleado pero lo comparaba tal cual con
 -- families.invite_code: un código guardado con mayúsculas (o pegado con
@@ -6,7 +6,7 @@
 -- genera la base en hex minúsculas, pero la comparación debe ser insensible a
 -- mayúsculas en los DOS lados (detectado al construir «Familia y LazarilloOS»).
 
-create or replace function public.abuelo_join_family(p_invite_code text)
+create or replace function public.lazarillo_join_family(p_invite_code text)
 returns uuid
 language plpgsql
 security definer
@@ -32,5 +32,5 @@ end;
 $$;
 
 -- create or replace conserva los grants; se repiten por claridad (como en 004).
-revoke all on function public.abuelo_join_family(text) from public;
-grant execute on function public.abuelo_join_family(text) to authenticated;
+revoke all on function public.lazarillo_join_family(text) from public;
+grant execute on function public.lazarillo_join_family(text) to authenticated;

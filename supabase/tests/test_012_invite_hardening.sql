@@ -38,22 +38,22 @@ select test_assert((select invite_code_expires_at from t12_defaults) is null,
 -- ---------------------------------------------------------------------------
 set role authenticated;
 set request.jwt.claim.sub = 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1';
-create temp table t12_fam as select * from public.abuelo_create_family('Familia 012');
+create temp table t12_fam as select * from public.lazarillo_create_family('Familia 012');
 select test_assert((select invite_code from t12_fam) ~ '^[0-9a-f]{32}$',
-                   'abuelo_create_family devuelve 32 hex');
+                   'lazarillo_create_family devuelve 32 hex');
 select test_assert((select invite_code_expires_at from public.families
                     where id = (select family_id from t12_fam))
                    between now() + interval '89 days' and now() + interval '91 days',
-                   'abuelo_create_family fija caducidad a 90 días');
+                   'lazarillo_create_family fija caducidad a 90 días');
 select test_assert((select invite_code_rotated_at from public.families
                     where id = (select family_id from t12_fam)) is not null,
-                   'abuelo_create_family registra la rotación');
+                   'lazarillo_create_family registra la rotación');
 
 -- ---------------------------------------------------------------------------
 -- 3. Rotación: solo admin, código nuevo de 32 hex, el viejo deja de valer.
 -- ---------------------------------------------------------------------------
 create temp table t12_rot as
-select public.abuelo_rotate_invite_code((select family_id from t12_fam)) as code;
+select public.lazarillo_rotate_invite_code((select family_id from t12_fam)) as code;
 select test_assert((select code from t12_rot) ~ '^[0-9a-f]{32}$',
                    'rotación devuelve 32 hex');
 select test_assert((select code from t12_rot) <> (select invite_code from t12_fam),
@@ -62,7 +62,7 @@ select test_assert((select code from t12_rot) <> (select invite_code from t12_fa
 set request.jwt.claim.sub = 'c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3';
 do $$
 begin
-  perform public.abuelo_join_family((select invite_code from t12_fam));
+  perform public.lazarillo_join_family((select invite_code from t12_fam));
   raise exception 'FAIL: el código viejo siguió valiendo';
 exception when others then
   if sqlerrm like '%código de invitación no válido%' then
@@ -73,13 +73,13 @@ exception when others then
 end $$;
 
 set request.jwt.claim.sub = 'c2c2c2c2-c2c2-c2c2-c2c2-c2c2c2c2c2c2';
-select test_assert(public.abuelo_join_family((select code from t12_rot))
+select test_assert(public.lazarillo_join_family((select code from t12_rot))
                    = (select family_id from t12_fam),
                    'el código rotado sí vale y entra como viewer');
 
 do $$
 begin
-  perform public.abuelo_rotate_invite_code((select family_id from t12_fam));
+  perform public.lazarillo_rotate_invite_code((select family_id from t12_fam));
   raise exception 'FAIL: un viewer rotó el código';
 exception when others then
   if sqlerrm like '%solo un admin%' then
@@ -92,7 +92,7 @@ end $$;
 set request.jwt.claim.sub = 'c4c4c4c4-c4c4-c4c4-c4c4-c4c4c4c4c4c4';
 do $$
 begin
-  perform public.abuelo_rotate_invite_code((select family_id from t12_fam));
+  perform public.lazarillo_rotate_invite_code((select family_id from t12_fam));
   raise exception 'FAIL: un no-miembro rotó el código';
 exception when others then
   if sqlerrm like '%solo un admin%' then
@@ -107,7 +107,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1';
 create temp table t12_rot2 as
-select public.abuelo_rotate_invite_code((select family_id from t12_fam)) as code;
+select public.lazarillo_rotate_invite_code((select family_id from t12_fam)) as code;
 reset role;
 update public.families
 set invite_code_expires_at = now() - interval '1 hour'
@@ -116,7 +116,7 @@ set role authenticated;
 set request.jwt.claim.sub = 'c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3';
 do $$
 begin
-  perform public.abuelo_join_family((select code from t12_rot2));
+  perform public.lazarillo_join_family((select code from t12_rot2));
   raise exception 'FAIL: código caducado aceptado';
 exception when others then
   if sqlerrm like '%código de invitación no válido%' then
@@ -129,18 +129,34 @@ end $$;
 -- Restaurar un código vigente para el resto del test.
 set request.jwt.claim.sub = 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1';
 create temp table t12_rot3 as
-select public.abuelo_rotate_invite_code((select family_id from t12_fam)) as code;
+select public.lazarillo_rotate_invite_code((select family_id from t12_fam)) as code;
 select test_assert((select invite_code_expires_at from public.families
                     where id = (select family_id from t12_fam)) > now(),
                    'rotar de nuevo deja caducidad futura');
 
 -- ---------------------------------------------------------------------------
--- 5. Los códigos existentes (010/001) sin caducidad siguen valiendo.
+-- 5. El seed/legacy lo rota 015: 32 hex, vigente 90 días y el viejo no vale.
 -- ---------------------------------------------------------------------------
+reset role;
+create temp table t12_seed as
+select invite_code, invite_code_rotated_at, invite_code_expires_at
+from public.families
+where id = '00000000-0000-0000-0000-000000000001';
+grant select on t12_seed to authenticated, anon;
+select test_assert((select invite_code from t12_seed) ~ '^[0-9a-f]{32}$',
+                   '015 rota el seed LAZARILLO01 a 32 hex');
+select test_assert((select invite_code from t12_seed) <> 'LAZARILLO01',
+                   'el seed LAZARILLO01 ya no existe en claro');
+select test_assert((select invite_code_rotated_at from t12_seed) is not null,
+                   '015 registra invite_code_rotated_at del seed');
+select test_assert((select invite_code_expires_at from t12_seed)
+                   between now() + interval '89 days' and now() + interval '91 days',
+                   '015 deja el seed vigente 90 días');
+set role authenticated;
 set request.jwt.claim.sub = 'cbcbcbcb-cbcb-cbcb-cbcb-cbcbcbcbcbcb';
-select test_assert(public.abuelo_join_family('abuelo01')
+select test_assert(public.lazarillo_join_family(upper((select invite_code from t12_seed)))
                    = '00000000-0000-0000-0000-000000000001',
-                   'un código legacy con expires null sigue entrando (case-insensitive)');
+                   'el código rotado del seed entra (case-insensitive)');
 
 -- ---------------------------------------------------------------------------
 -- 6. Rate limit del join: 20 intentos/hora por usuario.
@@ -165,10 +181,10 @@ begin
   -- 20 joins completados (el primero crea la membresía; los demás son
   -- idempotentes) deben registrar 20 intentos.
   for i in 1..20 loop
-    perform public.abuelo_join_family('abuelo01');
+    perform public.lazarillo_join_family((select invite_code from t12_seed));
   end loop;
   begin
-    perform public.abuelo_join_family('abuelo01');
+    perform public.lazarillo_join_family((select invite_code from t12_seed));
     raise exception 'FAIL: join 21 con 20 intentos en la última hora';
   exception when others then
     if sqlerrm like '%no se pudo unir a la familia%' then
@@ -186,7 +202,7 @@ select test_assert((select count(*) from public.family_join_attempts
 delete from public.family_join_attempts
 where user_id = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 set role authenticated;
-select test_assert(public.abuelo_join_family('abuelo01')
+select test_assert(public.lazarillo_join_family((select invite_code from t12_seed))
                    = '00000000-0000-0000-0000-000000000001',
                    'tras limpiar los intentos, el join vuelve a funcionar');
 
@@ -199,10 +215,10 @@ declare
   i int;
 begin
   for i in 1..5 loop
-    perform public.abuelo_create_family('Cuota Familia ' || i);
+    perform public.lazarillo_create_family('Cuota Familia ' || i);
   end loop;
   begin
-    perform public.abuelo_create_family('Cuota Familia 6');
+    perform public.lazarillo_create_family('Cuota Familia 6');
     raise exception 'FAIL: sexta familia aceptada';
   exception when others then
     if sqlerrm like '%no se pudo crear la familia%' then
@@ -222,14 +238,14 @@ declare
   v_code text;
   i int;
 begin
-  select invite_code into v_code from public.abuelo_create_family('Cuota Miembros');
+  select invite_code into v_code from public.lazarillo_create_family('Cuota Miembros');
   for i in 1..19 loop
     perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
-    perform public.abuelo_join_family(v_code);
+    perform public.lazarillo_join_family(v_code);
   end loop;
   perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
   begin
-    perform public.abuelo_join_family(v_code);
+    perform public.lazarillo_join_family(v_code);
     raise exception 'FAIL: miembro 21 aceptado';
   exception when others then
     if sqlerrm like '%no se pudo unir a la familia%' then
@@ -248,15 +264,15 @@ do $$
 declare
   i int;
 begin
-  perform public.abuelo_create_family('Cuota Elders');
+  perform public.lazarillo_create_family('Cuota Elders');
   for i in 1..20 loop
-    perform public.abuelo_add_elder('Cuota Abuelo ' || i, 80);
+    perform public.lazarillo_add_elder('Cuota Lazarillo ' || i, 80);
   end loop;
   begin
-    perform public.abuelo_add_elder('Cuota Abuelo 21', 80);
+    perform public.lazarillo_add_elder('Cuota Lazarillo 21', 80);
     raise exception 'FAIL: elder 21 aceptado';
   exception when others then
-    if sqlerrm like '%no se pudo dar de alta al abuelo%' then
+    if sqlerrm like '%no se pudo dar de alta al mayor%' then
       raise notice 'ok: máximo 20 elders por familia';
     else
       raise;
@@ -269,9 +285,9 @@ end $$;
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = 'c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1';
 create temp table t12_claim_elder as
-select public.abuelo_add_elder('Claim Elder', 80) as id;
+select public.lazarillo_add_elder('Claim Elder', 80) as id;
 create temp table t12_claim_code as
-select public.abuelo_device_invite((select id from t12_claim_elder)) as code;
+select public.lazarillo_device_invite((select id from t12_claim_elder)) as code;
 
 reset role;
 insert into public.device_claim_attempts (user_id)
@@ -292,7 +308,7 @@ exception when others then
 end $$;
 do $$
 begin
-  perform public.abuelo_claim_device((select id from t12_claim_elder),
+  perform public.lazarillo_claim_device((select id from t12_claim_elder),
                                      (select code from t12_claim_code));
   raise exception 'FAIL: claim 11 con 10 intentos en la última hora';
 exception when others then
@@ -310,7 +326,7 @@ delete from public.device_claim_attempts
 where user_id = 'c8c8c8c8-c8c8-c8c8-c8c8-c8c8c8c8c8c8';
 set role authenticated;
 set request.jwt.claim.sub = 'c8c8c8c8-c8c8-c8c8-c8c8-c8c8c8c8c8c8';
-select public.abuelo_claim_device((select id from t12_claim_elder),
+select public.lazarillo_claim_device((select id from t12_claim_elder),
                                   (select code from t12_claim_code));
 reset role;
 select test_assert((select device_user_id from public.elders
@@ -326,15 +342,15 @@ select test_assert((select count(*) from public.device_claim_attempts
 -- ---------------------------------------------------------------------------
 set role authenticated;
 set request.jwt.claim.sub = 'e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1';
-create temp table t12_del as select * from public.abuelo_create_family('Familia Borrar');
-select public.abuelo_add_elder('Borrar Uno', 80);
+create temp table t12_del as select * from public.lazarillo_create_family('Familia Borrar');
+select public.lazarillo_add_elder('Borrar Uno', 80);
 
 set request.jwt.claim.sub = 'e2e2e2e2-e2e2-e2e2-e2e2-e2e2e2e2e2e2';
-select public.abuelo_join_family((select invite_code from t12_del));
+select public.lazarillo_join_family((select invite_code from t12_del));
 
 -- Un viewer sale sin problema.
-select public.abuelo_leave_family();
-select test_assert(not public.abuelo_has_family_role((select family_id from t12_del),
+select public.lazarillo_leave_family();
+select test_assert(not public.lazarillo_has_family_role((select family_id from t12_del),
                                                      '{admin,viewer,device}'),
                    'el viewer sale de la familia');
 
@@ -342,7 +358,7 @@ select test_assert(not public.abuelo_has_family_role((select family_id from t12_
 set request.jwt.claim.sub = 'e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1';
 do $$
 begin
-  perform public.abuelo_leave_family((select family_id from t12_del));
+  perform public.lazarillo_leave_family((select family_id from t12_del));
   raise exception 'FAIL: el último admin pudo salir';
 exception when others then
   if sqlerrm like '%transfiere el rol de admin o borra la familia%' then
@@ -354,7 +370,7 @@ end $$;
 
 -- Vuelve el viewer, se le asciende a admin y el admin original ya puede salir.
 set request.jwt.claim.sub = 'e2e2e2e2-e2e2-e2e2-e2e2-e2e2e2e2e2e2';
-select public.abuelo_join_family((select invite_code from t12_del));
+select public.lazarillo_join_family((select invite_code from t12_del));
 reset role;
 update public.family_members
 set role = 'admin'
@@ -362,8 +378,8 @@ where family_id = (select family_id from t12_del)
   and user_id = 'e2e2e2e2-e2e2-e2e2-e2e2-e2e2e2e2e2e2';
 set role authenticated;
 set request.jwt.claim.sub = 'e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1';
-select public.abuelo_leave_family((select family_id from t12_del));
-select test_assert(not public.abuelo_has_family_role((select family_id from t12_del),
+select public.lazarillo_leave_family((select family_id from t12_del));
+select test_assert(not public.lazarillo_has_family_role((select family_id from t12_del),
                                                      '{admin,viewer,device}'),
                    'con dos admins, el admin original puede salir');
 
@@ -371,7 +387,7 @@ select test_assert(not public.abuelo_has_family_role((select family_id from t12_
 set request.jwt.claim.sub = 'e2e2e2e2-e2e2-e2e2-e2e2-e2e2e2e2e2e2';
 do $$
 begin
-  perform public.abuelo_leave_family((select family_id from t12_del));
+  perform public.lazarillo_leave_family((select family_id from t12_del));
   raise exception 'FAIL: el nuevo último admin pudo salir';
 exception when others then
   if sqlerrm like '%transfiere el rol de admin o borra la familia%' then
@@ -381,11 +397,11 @@ exception when others then
   end if;
 end $$;
 
-select public.abuelo_delete_family((select family_id from t12_del));
+select public.lazarillo_delete_family((select family_id from t12_del));
 reset role;
 select test_assert(not exists (select 1 from public.families
                                where id = (select family_id from t12_del)),
-                   'abuelo_delete_family borra la familia');
+                   'lazarillo_delete_family borra la familia');
 select test_assert(not exists (select 1 from public.family_members
                                where family_id = (select family_id from t12_del)),
                    'delete cascade: miembros');
@@ -396,12 +412,12 @@ select test_assert(not exists (select 1 from public.elders
 -- Un no-admin no puede borrar; el admin sí.
 set role authenticated;
 set request.jwt.claim.sub = 'e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1';
-create temp table t12_del2 as select * from public.abuelo_create_family('Familia Borrar Dos');
+create temp table t12_del2 as select * from public.lazarillo_create_family('Familia Borrar Dos');
 set request.jwt.claim.sub = 'e2e2e2e2-e2e2-e2e2-e2e2-e2e2e2e2e2e2';
-select public.abuelo_join_family((select invite_code from t12_del2));
+select public.lazarillo_join_family((select invite_code from t12_del2));
 do $$
 begin
-  perform public.abuelo_delete_family((select family_id from t12_del2));
+  perform public.lazarillo_delete_family((select family_id from t12_del2));
   raise exception 'FAIL: un viewer borró la familia';
 exception when others then
   if sqlerrm like '%solo un admin%' then
@@ -411,7 +427,7 @@ exception when others then
   end if;
 end $$;
 set request.jwt.claim.sub = 'e1e1e1e1-e1e1-e1e1-e1e1-e1e1e1e1e1e1';
-select public.abuelo_delete_family((select family_id from t12_del2));
+select public.lazarillo_delete_family((select family_id from t12_del2));
 select test_assert(not exists (select 1 from public.families
                                where id = (select family_id from t12_del2)),
                    'el admin sí borra su familia');
@@ -423,7 +439,7 @@ reset role;
 set role anon;
 do $$
 begin
-  perform public.abuelo_rotate_invite_code('00000000-0000-0000-0000-000000000001');
+  perform public.lazarillo_rotate_invite_code('00000000-0000-0000-0000-000000000001');
   raise exception 'FAIL: anon ejecutó rotate_invite_code';
 exception when others then
   if sqlerrm like '%permission denied%' then
@@ -434,7 +450,7 @@ exception when others then
 end $$;
 do $$
 begin
-  perform public.abuelo_leave_family();
+  perform public.lazarillo_leave_family();
   raise exception 'FAIL: anon ejecutó leave_family';
 exception when others then
   if sqlerrm like '%permission denied%' then
@@ -445,7 +461,7 @@ exception when others then
 end $$;
 do $$
 begin
-  perform public.abuelo_delete_family('00000000-0000-0000-0000-000000000001');
+  perform public.lazarillo_delete_family('00000000-0000-0000-0000-000000000001');
   raise exception 'FAIL: anon ejecutó delete_family';
 exception when others then
   if sqlerrm like '%permission denied%' then
@@ -456,7 +472,7 @@ exception when others then
 end $$;
 do $$
 begin
-  perform public.abuelo_join_family('abuelo01');
+  perform public.lazarillo_join_family((select invite_code from t12_seed));
   raise exception 'FAIL: anon ejecutó join_family';
 exception when others then
   if sqlerrm like '%permission denied%' then

@@ -370,9 +370,9 @@ class TestReglasDuras(unittest.TestCase):
         m = motor()
         r = m.procesar(ev_elder('aviso', 100.0, zone='aseo', still_s=1600), 100.0)
         self.assertIn('persona sin identificar (tag T1)', r[0]['texto'])
-        m2 = motor(personas={'T1': 'Abuela'})
+        m2 = motor(personas={'T1': 'Mayora'})
         r2 = m2.procesar(ev_elder('aviso', 100.0, zone='aseo', still_s=1600), 100.0)
-        self.assertIn('Abuela', r2[0]['texto'])
+        self.assertIn('Mayora', r2[0]['texto'])
 
 
 class TestTextosYCanal(unittest.TestCase):

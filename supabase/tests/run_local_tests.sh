@@ -16,10 +16,10 @@ else
   PG_BIN="${PG_BIN:-$HOME/pgsql/bin}"
 fi
 PSQL_BIN="${PSQL_BIN:-$(command -v psql)}"
-PGDATA="$(mktemp -d /tmp/abueloos-pgdata.XXXXXX)"
-SOCK="$(mktemp -d /tmp/abueloos-pgsock.XXXXXX)"
+PGDATA="$(mktemp -d /tmp/lazarilloos-pgdata.XXXXXX)"
+SOCK="$(mktemp -d /tmp/lazarilloos-pgsock.XXXXXX)"
 PORT=55439
-DB=abueloos_test
+DB=lazarilloos_test
 
 cleanup() {
   "$PG_BIN/pg_ctl" -D "$PGDATA" -m immediate stop >/dev/null 2>&1 || true

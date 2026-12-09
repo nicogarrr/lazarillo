@@ -90,9 +90,9 @@ class TestExportadores(unittest.TestCase):
 
     def test_ejemplos_comprometidos_coinciden_con_generador(self):
         sec = Path(__file__).resolve().parents[1]
-        conf_ej = (sec / "mosquitto" / "mosquitto.conf.example").read_text()
+        conf_ej = (sec / "mosquitto" / "mosquitto.conf.example").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertTrue(conf_ej.endswith(mqtt_acl.mosquitto_conf_text()))
-        acl_ej = (sec / "mosquitto" / "acl_file.example").read_text()
+        acl_ej = (sec / "mosquitto" / "acl_file.example").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertTrue(acl_ej.endswith(mqtt_acl.acl_file_text(mqtt_acl.default_policy(tag_ids=[7]))))
 
 

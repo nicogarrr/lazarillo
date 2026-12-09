@@ -119,7 +119,7 @@ def validate_service_config(cfg):
     _positive(ti.get('no_data_s', 900), 'timers.no_data_s')
     cem = ti.get('csi_expiry_ms')
     if cem is not None and not (isinstance(cem, int) and cem > 0):
-        raise ValueError('timers.csi_expiry_ms entero positivo o null (= max_age_ms)')
+        raise ValueError('timers.csi_expiry_ms entero positivo o null (= csi_max_age_ms)')
     h = dict(cfg.get('history') or {})
     for k in ('max_results', 'max_events'):
         v = h.get(k, 10000)
@@ -138,7 +138,14 @@ class ServiceCore:
     def __init__(self, product, timers, history=None):
         self.p = product
         self.no_data_s = timers.get('no_data_s', 900)
-        self.csi_expiry_ms = timers.get('csi_expiry_ms') or product.cfg['max_age_ms']
+        # CSI (~1 Hz) has its own freshness window; UWB keeps max_age_ms.
+        self.csi_expiry_ms = timers.get('csi_expiry_ms')
+        if not self.csi_expiry_ms:
+            consumer = getattr(product, 'consumer', None)
+            if consumer is not None and hasattr(consumer, 'csi_max_age_ms'):
+                self.csi_expiry_ms = consumer.csi_max_age_ms
+            else:
+                self.csi_expiry_ms = product.cfg.get('csi_max_age_ms', 2000)
         h = history or {}
         # Historial ACOTADO (ring buffer): memoria constante en sesiones
         # largas. Los totales siempre cuentan todo; el buffer guarda los

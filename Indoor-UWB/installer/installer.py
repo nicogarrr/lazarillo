@@ -24,8 +24,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Reutiliza el validador de plan compartido (mqtt/zones_plan.py), el mismo que
-# usa la entrada de producto. No se reimplementa aquí.
+# Reutiliza el validador de plan compartido (mqtt/zones_plan.py -> una sola
+# fuente, mqtt/zones_core.py), el mismo que usa la entrada de producto y
+# scan-room. No se reimplementa aquí.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mqtt'))
 from zones_plan import validate_plan, is_finite  # noqa: E402
 
@@ -35,7 +36,8 @@ EVIDENCE_SIM = 'SIMULATED_CONFIGURATION_NOT_INSTALLATION'
 EVIDENCE_MEASURED = 'MEASURED_GEOMETRY_NOT_INSTALLATION'
 ALLOWED_EVIDENCE = (EVIDENCE_SIM, EVIDENCE_MEASURED)
 ALLOWED_KEYS = {'schema', 'evidence', 'frame_id', 'units', 'plan', 'anchors_m',
-                'zone_nodes', 'udp_sources', 'max_age_ms', 'imu_enabled',
+                'zone_nodes', 'udp_sources', 'max_age_ms', 'csi_max_age_ms',
+                'solver_timeout_s', 'imu_enabled',
                 'network', 'solver', 'provenance', 'alerts', 'service'}
 
 # Umbrales de contrato (heurísticos, SUPUESTO documentado; no miden precisión).
@@ -263,6 +265,15 @@ def validate_config(cfg, base, require_solver_file=True):
     age = cfg.get('max_age_ms')
     if not isinstance(age, int) or isinstance(age, bool) or not MAX_AGE_MS_RANGE[0] <= age <= MAX_AGE_MS_RANGE[1]:
         reasons.append(f'max_age_ms: entero {MAX_AGE_MS_RANGE[0]}..{MAX_AGE_MS_RANGE[1]} requerido')
+    # CSI edge-vitals run at ~1 Hz: optional, independent from UWB freshness.
+    csi_age = cfg.get('csi_max_age_ms', 2000)
+    if not isinstance(csi_age, int) or isinstance(csi_age, bool) or not MAX_AGE_MS_RANGE[0] <= csi_age <= MAX_AGE_MS_RANGE[1]:
+        reasons.append(f'csi_max_age_ms: entero {MAX_AGE_MS_RANGE[0]}..{MAX_AGE_MS_RANGE[1]} requerido (default 2000)')
+    # Optional solver IPC timeout (seconds).
+    solver_timeout = cfg.get('solver_timeout_s', 2.0)
+    if (not isinstance(solver_timeout, (int, float)) or isinstance(solver_timeout, bool)
+            or not math.isfinite(solver_timeout) or not 0 < solver_timeout <= 60):
+        reasons.append('solver_timeout_s: numero finito 0 < t <= 60 requerido (default 2)')
     anchors = cfg.get('anchors_m')
     r, _ = _check_anchors_value(anchors)
     reasons += r

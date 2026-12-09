@@ -27,9 +27,15 @@ Reglas duras heredadas de lo medido en el repo:
   TAG_NO_PUESTO_SOSPECHA. La supresion es opt-in y esta etiquetada como
   experimental en README.md y docs/ELDERCARE_REGLAS.md.
 
-Plano: formato v1 compartido con tools/scan-room/zones.py, importado por
-ruta (el directorio tiene guion y no es importable de forma normal). Si
-ese archivo se mueve, los tests de este modulo fallan en voz alta.
+Plano: UNA sola fuente de semantica, mqtt/zones_core.py (formato v1,
+metros, borde excluido, prioridad y franja z_min/z_max), importado por ruta
+porque este modulo se ejecuta como script sin paquete. tools/scan-room y
+mqtt/zones_plan.py delegan en el mismo nucleo; los tests de paridad lo
+comprueban. Si el nucleo se mueve, este modulo falla en voz alta.
+
+La z NUNCA se usa aqui: las reglas son 2D (las alturas del TFG no eran
+fiables). Por eso un fix con ``z_clamped=true`` puede seguir alimentando
+estancia/inmovilidad con x/y validos; product pasa solo x/y.
 """
 from __future__ import annotations
 import importlib.util
@@ -46,18 +52,18 @@ NO_DATOS, TAG_NO_PUESTO = 'NO_DATOS', 'TAG_NO_PUESTO'
 
 
 def _load_zones():
-    p = Path(__file__).resolve().parent.parent / 'tools' / 'scan-room' / 'zones.py'
+    p = Path(__file__).resolve().parent.parent / 'mqtt' / 'zones_core.py'
     if not p.is_file():
-        raise ImportError('plano v1 no encontrado en %s' % p)
-    spec = importlib.util.spec_from_file_location('scan_room_zones', p)
+        raise ImportError('nucleo de zonas v1 no encontrado en %s' % p)
+    spec = importlib.util.spec_from_file_location('lazarillo_zones_core', p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 _z = _load_zones()
-validate_plan = _z.validate
-_point_in_zone = _z.inside
+validate_plan = _z.validate_plan
+_zone_at = _z.zone_at
 
 
 def _finite(v):
@@ -170,8 +176,10 @@ class ElderMonitor:
         return False
 
     def _raw_zone(self, x, y):
-        hits = [z['id'] for z in self.plan['zones'] if _point_in_zone((x, y), z['polygon'])]
-        return hits[0] if len(hits) == 1 else None  # borde/solape = UNKNOWN
+        # Misma fuente que producto/scan-room: borde/solape sin prioridad =
+        # UNKNOWN; prioridad maxima desempata zonas anidadas. Sin z: las
+        # reglas son 2D y una z clamped no puede cambiar la estancia.
+        return _zone_at(self.plan, x, y)
 
     def _track_zone(self, t, raw):
         if raw is None:

@@ -63,7 +63,7 @@ create index if not exists elder_band_events_elder_time
 
 -- 3. Trigger: cada evento actualiza el estado (sin retroceder con eventos
 --    viejos y sin pisar datos con NULLs).
-create or replace function public.abuelo_band_event_apply()
+create or replace function public.lazarillo_band_event_apply()
 returns trigger
 language plpgsql
 as $$
@@ -98,7 +98,7 @@ $$;
 drop trigger if exists elder_band_events_apply on public.elder_band_events;
 create trigger elder_band_events_apply
     after insert on public.elder_band_events
-    for each row execute function public.abuelo_band_event_apply();
+    for each row execute function public.lazarillo_band_event_apply();
 
 -- 4. Cola de peticiones para el módulo tele ----------------------------------
 create table if not exists public.elder_tv_requests (
@@ -120,7 +120,7 @@ create index if not exists elder_tv_requests_elder_status
 drop trigger if exists elder_tv_requests_touch on public.elder_tv_requests;
 create trigger elder_tv_requests_touch
     before update on public.elder_tv_requests
-    for each row execute function public.abuelo_touch_updated_at();
+    for each row execute function public.lazarillo_touch_updated_at();
 
 -- 5. RLS ----------------------------------------------------------------------
 alter table public.elder_band_state enable row level security;
@@ -131,48 +131,48 @@ alter table public.elder_tv_requests enable row level security;
 drop policy if exists rls_band_state_select on public.elder_band_state;
 create policy rls_band_state_select on public.elder_band_state
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_band_state_insert on public.elder_band_state;
 create policy rls_band_state_insert on public.elder_band_state
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    with check (public.lazarillo_elder_role(elder_id) = 'device');
 
 drop policy if exists rls_band_state_update on public.elder_band_state;
 create policy rls_band_state_update on public.elder_band_state
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'device')
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    using (public.lazarillo_elder_role(elder_id) = 'device')
+    with check (public.lazarillo_elder_role(elder_id) = 'device');
 
 -- elder_band_events: lectura familia; solo el device los inserta; append-only
 -- (sin update ni delete por API).
 drop policy if exists rls_band_events_select on public.elder_band_events;
 create policy rls_band_events_select on public.elder_band_events
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_band_events_insert on public.elder_band_events;
 create policy rls_band_events_insert on public.elder_band_events
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    with check (public.lazarillo_elder_role(elder_id) = 'device');
 
 -- elder_tv_requests: la familia las crea y las ve; el device lee su cola y
 -- cambia el estado (sent/done); admin puede cancelar; sin delete por API.
 drop policy if exists rls_tv_select on public.elder_tv_requests;
 create policy rls_tv_select on public.elder_tv_requests
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_tv_insert on public.elder_tv_requests;
 create policy rls_tv_insert on public.elder_tv_requests
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) in ('admin', 'viewer'));
+    with check (public.lazarillo_elder_role(elder_id) in ('admin', 'viewer'));
 
 drop policy if exists rls_tv_update on public.elder_tv_requests;
 create policy rls_tv_update on public.elder_tv_requests
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) in ('admin', 'device'))
-    with check (public.abuelo_elder_role(elder_id) in ('admin', 'device'));
+    using (public.lazarillo_elder_role(elder_id) in ('admin', 'device'))
+    with check (public.lazarillo_elder_role(elder_id) in ('admin', 'device'));
 
 -- 6. Privilegios ---------------------------------------------------------------
 revoke all on public.elder_band_state from anon;

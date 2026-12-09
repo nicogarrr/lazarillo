@@ -22,7 +22,7 @@ values ('00000000-0000-0000-0000-000000000003', 'Familia Mayúsculas', 'AB12CD34
 -- ---------------------------------------------------------------------------
 set role authenticated;
 set request.jwt.claim.sub = '88888888-8888-8888-8888-888888888888';
-select test_assert(public.abuelo_join_family('ab12cd34') = '00000000-0000-0000-0000-000000000003',
+select test_assert(public.lazarillo_join_family('ab12cd34') = '00000000-0000-0000-0000-000000000003',
                    'join en minúsculas entra en la familia con código en mayúsculas');
 select test_assert((select role from public.family_members
                     where family_id = '00000000-0000-0000-0000-000000000003'
@@ -30,7 +30,7 @@ select test_assert((select role from public.family_members
                    'entra como viewer');
 
 -- 2. Espacios alrededor y mezcla de mayúsculas: sigue entrando y no duplica.
-select test_assert(public.abuelo_join_family('  Ab12Cd34  ') = '00000000-0000-0000-0000-000000000003',
+select test_assert(public.lazarillo_join_family('  Ab12Cd34  ') = '00000000-0000-0000-0000-000000000003',
                    'join con espacios y mezcla de mayúsculas');
 select test_assert((select count(*) from public.family_members
                     where family_id = '00000000-0000-0000-0000-000000000003'
@@ -40,7 +40,7 @@ select test_assert((select count(*) from public.family_members
 -- 3. Código inexistente sigue rechazado.
 do $$
 begin
-  perform public.abuelo_join_family('no-existe');
+  perform public.lazarillo_join_family('no-existe');
   raise exception 'FAIL: join con código inválido no falló';
 exception when others then
   if sqlerrm like '%código de invitación no válido%' then
@@ -55,7 +55,7 @@ reset role;
 set role anon;
 do $$
 begin
-  perform public.abuelo_join_family('ab12cd34');
+  perform public.lazarillo_join_family('ab12cd34');
   raise exception 'FAIL: anon ejecutó join_family';
 exception when others then
   if sqlerrm like '%permission denied%' then
@@ -66,9 +66,16 @@ exception when others then
 end $$;
 reset role;
 
--- 5. El código piloto de 001 ('ABUELO01', en mayúsculas) admite minúsculas.
+-- 5. El seed del piloto lo rotó 015 a 32 hex: el código nuevo admite
+--    mayúsculas (se prueba con el valor real, ya no existe 'LAZARILLO01').
+reset role;
+create temp table seed_009 as
+select invite_code from public.families
+where id = '00000000-0000-0000-0000-000000000001';
+grant select on seed_009 to authenticated;
 set role authenticated;
 set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
-select test_assert(public.abuelo_join_family('abuelo01') = '00000000-0000-0000-0000-000000000001',
-                   'el código piloto ABUELO01 admite minúsculas');
+select test_assert(public.lazarillo_join_family(upper((select invite_code from seed_009)))
+                   = '00000000-0000-0000-0000-000000000001',
+                   'el código piloto rotado por 015 admite mayúsculas');
 reset role;

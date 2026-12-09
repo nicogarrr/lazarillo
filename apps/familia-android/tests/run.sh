@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-side tests for AbueloOS Android app: JUnit + Robolectric (binary resources, native graphics).
+# Host-side tests for LazarilloOS Android app: JUnit + Robolectric (binary resources, native graphics).
 # No emulator, no device. Usage: ./run.sh [fully.qualified.TestClass ...]
 # Without arguments runs every *Test class found in tests/src.
 set -euo pipefail
@@ -49,7 +49,7 @@ mkdir -p "$TCFG"
 cat > "$TCFG/test_config.properties" <<EOF
 android_merged_manifest=$(cd .. && pwd)/AndroidManifest.xml
 android_resource_apk=$(pwd)/$RES_APK
-android_custom_package=org.abueloos.familia
+android_custom_package=org.lazarillo.familia
 EOF
 java -Dfile.encoding=UTF-8 \
   -Drobolectric.dependency.dir="${ROBOLECTRIC_CACHE:-$HOME/.robolectric-cache}" \

@@ -111,7 +111,7 @@ después y no forman parte de este snapshot.
 `Indoor-UWB/tools/scan-room/vendor/LICENSE.three`,
 `Indoor-UWB/modules/csi/LICENSE` + `NOTICE` + `provenance/RuView-LICENSE` (MIT RuView),
 `Indoor-UWB/modules/esphome-uwb/LICENSE` + `NOTICE`,
-`LICENSE` + `NOTICE` (mapa de licencias y atribuciones) y `LICENSE.abueloos`
+`LICENSE` + `NOTICE` (mapa de licencias y atribuciones) y `LICENSE.apps`
 (MIT de las apps).
 Referencia: `docs/PROCEDENCIA_Y_LICENCIAS.md` y `components.json`.
 
@@ -139,7 +139,7 @@ Referencia: `docs/PROCEDENCIA_Y_LICENCIAS.md` y `components.json`.
   [medido en la limpieza].
 - Suites ejecutadas tras el borrado: ver el cuerpo de la PR de la limpieza.
 - Comprobación actual (2026-12-09, fuera del snapshot): escáner 0; Supabase
-  001-014 verde en el ensayo local; tools 13, installer 23, eldercare 29 y
+  001-016 verde en el ensayo local; tools 13, installer 23, eldercare 29 y
   service 27; product 16/17 porque el permiso 0600 no es fiable en Windows.
   Son resultados locales reportados, no CI remota: GitHub Actions está en
   `startup_failure` desde el 8-dic-2026 y no hay checks en `22852e00`.

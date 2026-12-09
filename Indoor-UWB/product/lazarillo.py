@@ -27,7 +27,10 @@ class Product:
         self.frames={};self.elders={};self.last_time={};self.clock=0.0;self.active_boot={};self.retired_boots=set()
         self._warned_wall=False
         solver=str((self.base/config['solver']).resolve())
-        self.consumer=Consumer(config['anchors_m'],solver,config['zone_nodes'],config['max_age_ms'],frame_id=config['frame_id'])
+        self.consumer=Consumer(config['anchors_m'],solver,config['zone_nodes'],config['max_age_ms'],
+                               frame_id=config['frame_id'],
+                               csi_max_age_ms=config.get('csi_max_age_ms',2000),
+                               solver_timeout_s=config.get('solver_timeout_s',2.0))
         self.alerts=MotorAlertas(config.get('alerts', {'recipients': {'cuidador_principal':['demo-primary'], 'contacto_secundario':['demo-secondary']}}))
         self.alerts.canal.mensajes=deque(maxlen=1000);self.alerts.historial=deque(maxlen=1000)
         self.latest={}
@@ -70,15 +73,19 @@ class Product:
             self.elders[key]=ElderMonitor(self.cfg['plan'])
             self.frames[key]=FusionIMUUWB(enable_imu=False)
         d=json.loads(payload) if isinstance(payload,(str,bytes)) else dict(payload)
-        # Only strict consumer-validated positions go to zones/rules.
-        p=result['position_m'];clean=dict(d,position=dict(zip(('x','y','z'),p)))
+        # Only strict consumer-validated positions go to zones/rules. A
+        # z_clamped fix keeps x/y but the stale z is never used downstream:
+        # it becomes None for the baseline/rules (which are 2D/height-safe).
+        p=result['position_m'];z_valid=result.get('z_valid',True)
+        clean=dict(d,position=dict(x=p[0],y=p[1],z=p[2] if z_valid else None),
+                   z_valid=z_valid,z_clamped=result.get('z_clamped',False))
         start=len(self.broker.messages)
         self.broker.connect('replay-input').publish(topic,json.dumps(clean))
         monitor=self.elders[key];ev_start=len(monitor.events)
         # CSI edge-vitals: hint de ESTANCIA VACIA para la zona actual del
         # elder. Solo prioriza; ElderMonitor nunca lo usa para cerrar/suprimir.
         monitor.update_csi_hint(self._zone_csi_hint(monitor.zone,t))
-        elder=monitor.step(t,p[0],p[1],fix_valid=True,age_ms=d['fix_age_ms'],wall_t=wall)
+        elder=monitor.step(t,p[0],p[1],fix_valid=result['fix_valid'],age_ms=d['fix_age_ms'],wall_t=wall)
         # Primera muestra: la zona se acaba de descubrir; deja el hint listo.
         monitor.update_csi_hint(self._zone_csi_hint(monitor.zone,t))
         baseline=self.frames[key].update_uwb(clean,t)
@@ -88,7 +95,11 @@ class Product:
         monitor.events.clear()
         messages+=self.alerts.procesar(dict(source='baseline_uwb',state=baseline['state'],tag=tag,evidence_t=wall),wall)
         messages+=self.alerts.tick(wall)
-        self.latest[tag]={'id':tag,'zone':self.bridge.tag_zone.get(tag),'x':p[0],'y':p[1],'z':p[2],'fix_valid':True,'received_s':t,'wall_s':wall,'fix_age_s':d['fix_age_ms']/1000,'eldercare':elder}
+        self.latest[tag]={'id':tag,'zone':self.bridge.tag_zone.get(tag),'x':p[0],'y':p[1],
+                          'z':p[2] if z_valid else None,'z_valid':z_valid,
+                          'z_clamped':result.get('z_clamped',False),
+                          'fix_valid':result['fix_valid'],
+                          'received_s':t,'wall_s':wall,'fix_age_s':d['fix_age_ms']/1000,'eldercare':elder}
         # The UI buffer cannot be used as an audit log; explicit ring limit.
         emitted=[{'topic':m[1],'payload':m[2],'retain':m[3]} for m in self.broker.messages[start:] if m[0]=='ha-simulation']
         self.broker.messages[:]=self.broker.messages[-1000:]
@@ -111,7 +122,8 @@ class Product:
             at,active=self.consumer.csi.get(str(node),(None,None))
             if at is None:continue
             age=now_ms-at
-            if 0<=age<=self.cfg['max_age_ms']:values.append(active)
+            # CSI is ~1 Hz: its own freshness window, NOT the UWB max_age_ms.
+            if 0<=age<=self.cfg.get('csi_max_age_ms',2000):values.append(active)
         if not values:return None
         return not any(values)
     def ingest_udp(self,packet,source_ip,received_s):

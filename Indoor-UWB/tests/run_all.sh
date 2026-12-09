@@ -92,6 +92,10 @@ python3 host/test_analyze_performance.py
 echo "--- Reglas ancianos: estancia/inmovilidad [SIMULADO] ---"
 python3 host/eldercare/test_eldercare_rules.py
 python3 csi_sim/test_csi_scenarios.py
+echo "--- Firmware MQTT auth/TLS (estatico, sin Arduino) + E3c/E4/E5 SIMULADOS ---"
+python3 host/test_firmware_mqtt_tls.py
+python3 ../tools/test_check_firmware_config.py
+python3 sim/test_e3c_e4e5_sim.py
 # Parametric diagnostics, not the firmware's deployed fall detector.
 python3 sim/sensor_fusion_value.py
 python3 sim/tag_comfort.py

@@ -15,16 +15,16 @@ apartado son los que deben citarse como estado actual.
 | CSI | SIMULADO + datasets públicos reales offline | Es advisory: no asocia persona-CSI y no suprime alarmas. No hay CSI real en la misma sala que el UWB |
 | Cadencia | Diseño/emulador y CSV históricos | 2 tags x 33 ms ≈ 15 Hz/tag de diseño/emulador; los CSV históricos dan 18,5-19,2 Hz. No reproducido en esta revisión |
 | MQTT | NO PROBADO en seguridad | Tag anónimo contra broker fijo; servicio local loopback/QoS0. Sin auth/TLS; Mosquitto/TLS/ACL son ejemplos no probados |
-| Tests | MEDIDO como recuento, no como cobertura | 635 funciones Python; 131 `#[test]` Rust = 22 del solver + 109 del crate vendorizado `vitals`; 11 ficheros SQL de pruebas. Los tests de `tools/test_z_analysis.py` y `tools/test_calibrate_anchor_bias.py` no están en ningún runner |
+| Tests | MEDIDO como recuento, no como cobertura | 635 funciones Python; 131 `#[test]` Rust = 22 del solver + 109 del crate vendorizado `vitals`; 12 ficheros SQL de pruebas. Los tests de `tools/test_z_analysis.py` y `tools/test_calibrate_anchor_bias.py` no están en ningún runner |
 | TFM | Pregunta abierta | No hay resultado positivo de `z` fiable ni de fusión UWB+CSI real; faltan E1/E3c, E2, E4 y E5 |
 
 ### Huecos que impiden afirmar "z fiable + UWB+CSI"
 
 | Hueco | Efecto |
 |---|---|
-| `z_clamped=True` en el consumidor | Rechaza el fix completo; debería aceptar `x`/`y` y marcar solo la `z` |
+| `z_clamped=True` en el consumidor | RESUELTO en software 2026-12: acepta x/y, marca `z_valid=false`/`z_clamped=true` y no usa z en baseline/reglas; falta validarlo en hardware |
 | Frescura por hora de recepción y `at_ns=now` para todos los rangos | No hay edad ni incertidumbre por rango; la fusión no puede ponderar ni detectar rangos viejos |
-| Vitales CSI a 1 Hz por defecto frente a ventana de 500 ms (`product/config.sim.json`) | La observación CSI caduca entre paquetes; además no lleva `boot_id` ni identidad de sesión |
+| Vitales CSI a 1 Hz frente a la ventana UWB | RESUELTO en software 2026-12: `csi_max_age_ms=2000` independiente de `max_age_ms=500`; CSI sigue sin boot_id |
 | Warmup del baseline con `t > 15` en tiempo absoluto | No descarta el arranque si la sesión no empieza en 0; el baseline puede usar datos de warmup |
 | Dos validadores de zonas (`zones_plan.py` y `scan-room/zones.py`) | Uno aplica prioridad y franja `z_min`/`z_max`; el otro exige frescura de 500 ms y devuelve `UNKNOWN` en solape. Una zona puede cambiar según la ruta |
 | TDMA/SNTP frágil | Sin SNTP sincronizado el slot cae a `millis()` y las fases no están alineadas; 15 Hz es diseño/emulador, no garantía en placa |
@@ -49,6 +49,12 @@ Faltan, como mínimo:
 Sin esas campañas no se puede afirmar "z fiable" ni "UWB+CSI" como resultado.
 Los criterios de aceptación de [`PROTOCOLO_Z.md`](PROTOCOLO_Z.md) siguen
 pendientes de datos reales.
+
+Simulaciones software disponibles, etiquetadas **SIMULATED** y sin hardware:
+Indoor-UWB/tests/sim/run_e3c_sim.py (dos alturas vs coplanar) y
+Indoor-UWB/tests/sim/run_e4e5_sim.py (UWB + CSI sintetico en la misma
+sala/timeline, sin suprimir avisos). No sustituyen las campanas reales E1/E3c,
+E4 ni E5.
 
 ## Línea base TFG 2025 (medida)
 

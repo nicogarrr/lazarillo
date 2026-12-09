@@ -120,6 +120,7 @@ struct QuietGeofence: Identifiable, Codable, Equatable {
 
 /// Aviso del AlertEngine del móvil del mayor (elder_alert_messages, migración 006).
 /// El texto ya trae la marca [Lazarillo SIMULADO] mientras el canal real no esté autorizado.
+/// La migración 015 añade id, acuse y resolución; un servidor antiguo los deja vacíos.
 struct AlertMessage: Identifiable, Equatable {
     let elderId: String
     let alertaId: String
@@ -127,8 +128,36 @@ struct AlertMessage: Identifiable, Equatable {
     let action: String
     let text: String
     let occurredAt: String
+    let messageId: Int64
+    let acknowledgedAt: String
+    let acknowledgedBy: String
+    let resolvedAt: String
+    let resolvedBy: String
 
-    var id: String { "\(elderId)|\(alertaId)|\(occurredAt)|\(text)" }
+    init(elderId: String, alertaId: String, level: String, action: String, text: String,
+         occurredAt: String, messageId: Int64 = 0, acknowledgedAt: String = "",
+         acknowledgedBy: String = "", resolvedAt: String = "", resolvedBy: String = "") {
+        self.elderId = elderId
+        self.alertaId = alertaId
+        self.level = level
+        self.action = action
+        self.text = text
+        self.occurredAt = occurredAt
+        self.messageId = messageId
+        self.acknowledgedAt = acknowledgedAt
+        self.acknowledgedBy = acknowledgedBy
+        self.resolvedAt = resolvedAt
+        self.resolvedBy = resolvedBy
+    }
+
+    var id: String {
+        messageId > 0 ? "\(messageId)" : "\(elderId)|\(alertaId)|\(occurredAt)|\(text)"
+    }
+
+    var acknowledged: Bool { !acknowledgedAt.isEmpty }
+    var resolved: Bool { !resolvedAt.isEmpty }
+    /// Se puede pulsar «Me encargo»: hay id de mensaje y nadie lo ha cogido aún.
+    var pendingAck: Bool { messageId > 0 && !acknowledged && !resolved }
 
     /// 0 INFO … 3 CRITICO (mismo orden que AlertsCore en Android).
     var levelRank: Int {
@@ -141,8 +170,28 @@ struct AlertMessage: Identifiable, Equatable {
     }
 
     /// occurred_at en la hora local, p. ej. "9 dic 13:30"; "" si no se entiende.
-    var dateLabel: String {
-        guard let date = Self.parseDate(occurredAt) else { return "" }
+    var dateLabel: String { Self.shortLabel(occurredAt) }
+
+    /// «Atendido por ti», «Atendido por un familiar» o «Resuelto», con fecha local.
+    func statusLabel(currentUserId: String?) -> String {
+        if resolved {
+            return Self.withDate("Resuelto", resolvedAt)
+        }
+        if acknowledged {
+            let mine = currentUserId != nil && currentUserId == acknowledgedBy
+            return Self.withDate(mine ? "Atendido por ti" : "Atendido por un familiar",
+                                 acknowledgedAt)
+        }
+        return ""
+    }
+
+    private static func withDate(_ label: String, _ iso: String) -> String {
+        let date = shortLabel(iso)
+        return date.isEmpty ? label : "\(label) · \(date)"
+    }
+
+    private static func shortLabel(_ iso: String) -> String {
+        guard let date = parseDate(iso) else { return "" }
         let f = DateFormatter()
         f.locale = Fmt.es
         f.dateFormat = "d MMM HH:mm"
@@ -160,7 +209,12 @@ struct AlertMessage: Identifiable, Equatable {
                 level: row["nivel"] as? String ?? "INFO",
                 action: row["accion"] as? String ?? "",
                 text: text,
-                occurredAt: row["occurred_at"] as? String ?? "")
+                occurredAt: row["occurred_at"] as? String ?? "",
+                messageId: (row["id"] as? NSNumber)?.int64Value ?? 0,
+                acknowledgedAt: row["acknowledged_at"] as? String ?? "",
+                acknowledgedBy: row["acknowledged_by"] as? String ?? "",
+                resolvedAt: row["resolved_at"] as? String ?? "",
+                resolvedBy: row["resolved_by"] as? String ?? "")
         }
     }
 
@@ -194,6 +248,36 @@ enum SyncOutcome: Equatable {
     case failed(String)
 }
 
+/// Resultado de «Borrar mis datos»: datos/membresía y, si está desplegada, la cuenta Auth.
+enum DataDeletionOutcome: Equatable {
+    case deleted(accountDeleted: Bool, accountUnavailable: Bool)
+    case partiallyDeleted(authError: String)
+    case failed(String)
+
+    var dataDeleted: Bool {
+        switch self {
+        case .deleted, .partiallyDeleted: return true
+        case .failed: return false
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .deleted(let accountDeleted, let accountUnavailable):
+            if accountDeleted { return "Tus datos y tu cuenta se han borrado." }
+            if accountUnavailable {
+                return "Tus datos se han borrado. La cuenta de acceso (email) sigue existiendo: "
+                    + "para borrarla, escribe a soporte."
+            }
+            return "Tus datos se han borrado, pero la cuenta de acceso no se pudo borrar."
+        case .partiallyDeleted(let why):
+            return "Tus datos se han borrado, pero la cuenta no se pudo borrar: \(why)"
+        case .failed(let why):
+            return "No se borró nada: \(why)"
+        }
+    }
+}
+
 /// A pending delete that has not reached the cloud yet, so refresh() must not bring it back.
 struct PendingDelete: Codable, Equatable, Hashable {
     var table: String
@@ -215,7 +299,7 @@ private struct Snapshot: Codable {
 @MainActor
 final class FamilyStore: ObservableObject {
     static let snapshotVersion = 3
-    /// The phone pulls from the cloud every 3 minutes (AbueloCoreService.SYNC_INTERVAL_MS).
+    /// The phone pulls from the cloud every 3 minutes (LazarilloCoreService.SYNC_INTERVAL_MS).
     static let phoneSyncMinutes = 3
 
     @Published var elders: [ElderProfile] { didSet { scheduleSave() } }
@@ -268,7 +352,7 @@ final class FamilyStore: ObservableObject {
             selectedElderId = "manolo"
             pendingDeletes = []
         }
-        // Una nube sin abuelos deja la lista vacía: la selección no puede apuntar a nadie.
+        // Una nube sin mayores deja la lista vacía: la selección no puede apuntar a nadie.
         if !elders.contains(where: { $0.id == selectedElderId }) {
             selectedElderId = elders.first?.id ?? ""
         }
@@ -298,7 +382,7 @@ final class FamilyStore: ObservableObject {
         elders.firstIndex(where: { $0.id == selectedElderId }) ?? 0
     }
 
-    /// Nunca revienta: sin abuelos devuelve una ficha vacía y la UI enseña su estado vacío.
+    /// Nunca revienta: sin mayores devuelve una ficha vacía y la UI enseña su estado vacío.
     var currentElder: ElderProfile {
         elders.first(where: { $0.id == selectedElderId }) ?? elders.first ?? Self.noElder
     }
@@ -316,7 +400,7 @@ final class FamilyStore: ObservableObject {
             .sorted { ($0.sortOrder, $0.id) < ($1.sortOrder, $1.id) }
     }
 
-    /// AbueloOS shows the first three contacts of the list on its home screen
+    /// LazarilloOS shows the first three contacts of the list on its home screen
     /// (HomeActivity), in sort order. `is_speed_dial` is not used by the phone.
     func speedDial(for elderId: String) -> [ElderContact] {
         Array(contacts(for: elderId).prefix(3))
@@ -761,7 +845,7 @@ final class FamilyStore: ObservableObject {
         } else if !(200..<300).contains(status) {
             cloud = .failed("HTTP \(status).")
         } else {
-            // Una familia sin abuelos también es una respuesta válida (H6): la UI
+            // Una familia sin mayores también es una respuesta válida (H6): la UI
             // muestra su estado vacío en vez de dar la conexión por rota.
             cloud = .ok(Date())
         }
@@ -780,12 +864,12 @@ final class FamilyStore: ObservableObject {
         // debe perderse porque la nube aún no la tenía.
         await uploadLocalWork()
 
-        // 1. H6: la lista de abuelos se descubre primero; es la fuente de la verdad.
+        // 1. H6: la lista de mayores se descubre primero; es la fuente de la verdad.
         let (elderData, elderStatus, elderError) = await rawRequest(
             "GET", "elders?select=*&order=created_at.asc,id.asc", body: nil)
         if let elderError { cloud = .failed(elderError); return }
         guard (200..<300).contains(elderStatus) else {
-            cloud = .failed("HTTP \(elderStatus) al leer los abuelos.")
+            cloud = .failed("HTTP \(elderStatus) al leer los mayores.")
             return
         }
 
@@ -1077,9 +1161,145 @@ final class FamilyStore: ObservableObject {
         }
     }
 
-    /// Código de vinculación del móvil de un abuelo (migración 010, solo admin).
+    /// auth.uid() de la sesión actual (claim sub del JWT), o nil en modo legado.
+    var authUserId: String? {
+        Self.userId(fromJWT: Keychain.read("auth_access", migratingFrom: .standard) ?? "")
+    }
+
+    /// Claim sub de un JWT; nil si el token no tiene la forma esperada.
+    nonisolated static func userId(fromJWT token: String) -> String? {
+        let parts = token.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var payload = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 { payload += "=" }
+        guard let data = Data(base64Encoded: payload),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sub = o["sub"] as? String, !sub.isEmpty else { return nil }
+        return sub
+    }
+
+    /// POST a /functions/v1/<name> con la clave anon y el bearer de la sesión.
+    func edgeFunction(_ name: String, body: [String: Any])
+        async -> (status: Int, body: Any?, error: String?) {
+        guard let url = URL(string: "\(supabaseUrl)/functions/v1/\(name)") else {
+            return (0, nil, "la dirección de la nube no es válida.")
+        }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue(supabaseKey, forHTTPHeaderField: "apikey")
+        let token = await bearerToken()
+        if !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if authEmail.isEmpty && supabaseKey.hasPrefix("eyJ") {
+            req.setValue("Bearer \(supabaseKey)", forHTTPHeaderField: "Authorization")
+        }
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let parsed = try? JSONSerialization.jsonObject(with: data)
+            return (code, parsed, nil)
+        } catch {
+            return (0, nil, "no hay conexión con la nube (\(error.localizedDescription)).")
+        }
+    }
+
+    /// «Me encargo» (resolve=false) o «Resolver» (resolve=true) de un aviso.
+    func acknowledgeAlert(_ alert: AlertMessage, resolve: Bool) async {
+        guard alert.messageId > 0 else {
+            showToast("Ese aviso no se puede marcar: la nube no le dio número.", kind: .info)
+            return
+        }
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para avisar a la familia.", kind: .warning)
+            return
+        }
+        let r = await rpc("lazarillo_ack_alert", [
+            "p_message_id": alert.messageId, "p_resolve": resolve
+        ])
+        if let error = r.error {
+            showToast(error, kind: .warning)
+            return
+        }
+        guard (200..<300).contains(r.status) else {
+            showToast(FamilyLinkText.describeError(status: r.status, body: r.body), kind: .warning)
+            return
+        }
+        showToast(resolve ? "Aviso resuelto." : "Te has encargado del aviso.")
+        await refresh()
+    }
+
+    /// Llama a rpc/lazarillo_export_my_data y devuelve el jsonb legible para compartir/guardar.
+    func exportMyData() async -> (text: String?, error: String?) {
+        guard isCloudConfigured else {
+            return (nil, "conecta la nube para exportar tus datos.")
+        }
+        let r = await rpc("lazarillo_export_my_data", [:])
+        if let error = r.error { return (nil, error) }
+        guard (200..<300).contains(r.status) else {
+            return (nil, FamilyLinkText.describeError(status: r.status, body: r.body))
+        }
+        guard let body = r.body, !(body is NSNull) else {
+            return (nil, "la nube no devolvió tus datos.")
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: body,
+                                                options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        let text = String(data: data, encoding: .utf8) ?? "\(body)"
+        return text.isEmpty ? (nil, "la nube no devolvió tus datos.") : (text, nil)
+    }
+
+    /// Borra datos/membresía con la RPC y, si existe, la cuenta Auth con account-delete.
+    /// La copia local solo se limpia cuando el servidor confirma el borrado de datos.
+    func deleteMyData() async -> DataDeletionOutcome {
+        guard isCloudConfigured else {
+            return .failed("conecta la nube para borrar tus datos.")
+        }
+        let r = await rpc("lazarillo_delete_my_data", [:])
+        if let error = r.error { return .failed(error) }
+        guard (200..<300).contains(r.status) else {
+            return .failed(FamilyLinkText.describeError(status: r.status, body: r.body))
+        }
+        clearLocalUserData()
+        let a = await edgeFunction("account-delete", body: [:])
+        if let error = a.error { return .partiallyDeleted(authError: error) }
+        if (200..<300).contains(a.status) {
+            return .deleted(accountDeleted: true, accountUnavailable: false)
+        }
+        if a.status == 404 || a.status == 405 || a.status == 501 {
+            return .deleted(accountDeleted: false, accountUnavailable: true)
+        }
+        return .partiallyDeleted(
+            authError: FamilyLinkText.describeError(status: a.status, body: a.body))
+    }
+
+    /// Tras confirmar el servidor: fuera datos y fotos locales; queda la familia de ejemplo.
+    /// No toca Keychain, UserDefaults ni la configuración de la nube.
+    private func clearLocalUserData() {
+        for (_, task) in elderPushTasks { task.cancel() }
+        elderPushTasks = [:]
+        pendingElderFields = [:]
+        pendingDeletes = []
+        imageCache = [:]
+        alerts = []
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: Self.dataDirectory.path)) ?? [] {
+            try? FileManager.default.removeItem(at: Self.fileURL(name))
+        }
+        elders = Seed.elders
+        contacts = Seed.contacts
+        reminders = Seed.reminders
+        geofences = Seed.geofences
+        selectedElderId = "manolo"
+        let today = Self.todayString()
+        for i in elders.indices { elders[i].morningCheckinDate = today }
+        saveSnapshotNow()
+    }
+
+    /// Código de vinculación del móvil de un mayor (migración 010, solo admin).
     func deviceInvite(elderId: String) async -> (invite: DeviceInvite?, error: String?) {
-        let r = await rpc("abuelo_device_invite", ["p_elder_id": elderId])
+        let r = await rpc("lazarillo_device_invite", ["p_elder_id": elderId])
         if let error = r.error { return (nil, error) }
         guard (200..<300).contains(r.status) else {
             return (nil, FamilyLinkText.describeError(status: r.status, body: r.body))
@@ -1138,7 +1358,7 @@ final class FamilyStore: ObservableObject {
 
     static var dataDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("AbueloOSFamilia", isDirectory: true)
+        let dir = base.appendingPathComponent("LazarilloOSFamilia", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -1157,13 +1377,17 @@ final class FamilyStore: ObservableObject {
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self else { return }
-            let snap = Snapshot(version: Self.snapshotVersion, selectedElderId: self.selectedElderId,
-                                elders: self.elders, contacts: self.contacts,
-                                reminders: self.reminders, geofences: self.geofences,
-                                pendingDeletes: Array(self.pendingDeletes))
-            if let data = try? JSONEncoder().encode(snap) {
-                try? data.write(to: Self.fileURL("family.json"), options: .atomic)
-            }
+            self.saveSnapshotNow()
+        }
+    }
+
+    private func saveSnapshotNow() {
+        let snap = Snapshot(version: Self.snapshotVersion, selectedElderId: selectedElderId,
+                            elders: elders, contacts: contacts,
+                            reminders: reminders, geofences: geofences,
+                            pendingDeletes: Array(pendingDeletes))
+        if let data = try? JSONEncoder().encode(snap) {
+            try? data.write(to: Self.fileURL("family.json"), options: .atomic)
         }
     }
 

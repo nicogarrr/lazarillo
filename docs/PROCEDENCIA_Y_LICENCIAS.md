@@ -15,7 +15,7 @@ inventar cifras ni fuentes; cada afirmación lleva su referencia.
 | Firmware principal que enlaza DW3000 (`Indoor-UWB/firmware/`) | Nico | GPLv3 en el programa combinado | `Indoor-UWB/firmware/NOTICE-GPLv3.md` |
 | Resto de `Indoor-UWB/` (TFG) | Nico | Sin licencia explícita (todos los derechos reservados) | `LICENSE`, README raíz |
 | Desarrollo nuevo de Lazarillo (tests, scan-room, docs, service, product) | Nico / asistente | Sin licencia explícita; pendiente fijar la del TFM | `docs/TFM-PLAN.md` |
-| Apps Android/iOS (`apps/`) | AbueloOS contributors + mejoras | MIT | `LICENSE.abueloos` |
+| Apps Android/iOS (`apps/`) | Contribuidores originales de las apps + mejoras | MIT | `LICENSE.apps` |
 | three.js vendored en scan-room | Three.js authors | MIT | `Indoor-UWB/tools/scan-room/vendor/LICENSE.three` |
 | Open3D vendored en scan-room | Open3D authors | MIT | `Indoor-UWB/tools/scan-room/open3d/LICENSE.open3d` |
 | `Indoor-UWB/LazarilloKalman/` | Romain JL. FETICK + Lazarillo | MIT | `Indoor-UWB/LazarilloKalman/license.md` |
@@ -84,8 +84,8 @@ inventar cifras ni fuentes; cada afirmación lleva su referencia.
   servicio y producto) sigue la misma regla hasta que se fije una licencia
   para el TFM, decisión pendiente de Nico antes de publicar
   [leído: `docs/TFM-PLAN.md`].
-- Las apps Android/iOS y el backend heredado de AbueloOS son **MIT**
-  (`LICENSE.abueloos`); las mejoras nuevas se distribuyen bajo esa misma
+- Las apps Android/iOS y el backend heredado de las apps originales son **MIT**
+  (`LICENSE.apps`); las mejoras nuevas se distribuyen bajo esa misma
   licencia [leído: `LICENSE`, `NOTICE`].
 
 ## Radio-Vision (sin licencia)

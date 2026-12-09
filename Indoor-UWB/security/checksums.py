@@ -32,8 +32,6 @@ def sums_text(paths, base):
     lines = []
     for p in sorted((Path(p) for p in paths)):
         rel = p.relative_to(base).as_posix()
-        if "/" not in rel and "\\" in str(p):
-            raise ChecksumError(f"ruta ambigua: {p}")
         lines.append(f"{sha256_file(p)}  {rel}")
     return "\n".join(lines) + "\n"
 

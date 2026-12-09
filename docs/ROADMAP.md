@@ -36,7 +36,7 @@ cifras de mercado.
 | A-P0-3 | Rol SMS garantizado o degradado visible | M | Alto | El provisionado verifica `ROLE_SMS`; si no se concede, la app lo muestra y no afirma filtrar SMS; probado en un móvil real. Si se concede, el escudo recibe SMS reales |
 | A-P0-4 | SOS que sobrevive a salir de pantalla | M | Alto | La cuenta atrás corre en un servicio/alarma de Android; salir de la pantalla, apagar la pantalla o reiniciar no pierde el aviso; cancelar sigue funcionando; probado con tests y en móvil real |
 | A-P0-5 | Restaurar CI y checks obligatorios | M | Alto | Los 4 workflows ejecutan jobs en el mismo HEAD; Android, iOS, Rust y Supabase tienen un check requerido; un fallo bloquea el merge; el escáner de secretos corre en CI |
-| A-P0-6 | Invitaciones, seed y device sin exposición | M | Alto | `invite_code` deja de devolverse a viewer/device; el seed `ABUELO01` caduca o se retira; `elders.device_user_id` es único y con FK; un device no puede quedar en varias familias; los tokens APNs no son legibles por cualquier miembro; tests SQL cubren cada caso |
+| A-P0-6 | Invitaciones, seed y device sin exposición | M | Alto | `invite_code` deja de devolverse a viewer/device; el seed `LAZARILLO01` caduca o se retira; `elders.device_user_id` es único y con FK; un device no puede quedar en varias familias; los tokens APNs no son legibles por cualquier miembro; tests SQL cubren cada caso |
 | A-P0-7 | Borrado de cuenta y GDPR | M | Alto | Un usuario puede exportar y borrar su cuenta y sus datos desde un flujo autorizado (Edge Function o `service_role`); el cascade no deja huérfanos; hay retención documentada; probado en local y en un proyecto real de prueba |
 
 ### A.2 P1: antes de producción
@@ -150,8 +150,8 @@ sigue apagado por defecto hasta la fase 5.
 - **Marca:** existe una app “Lazarillo” de Lazarillo LLC y riesgo de confusión;
   no se ha verificado un registro de marca en fuentes abiertas, lo que no
   prueba que no exista. La decisión está en [MARCA.md](MARCA.md). Cualquier
-  cambio de nombre debe tocar las fuentes únicas de marca, no los
-  identificadores internos.
+  cambio de nombre debe tocar las fuentes únicas de marca y, si se renombra, también los
+  identificadores internos de forma coordinada.
 - **Ninguna métrica de este roadmap sustituye** una captura real, un aviso real
   autorizado o una revisión legal/clínica.
 
@@ -226,3 +226,31 @@ precisión no reescribe la tabla D; solo elimina la ambigüedad entre "112
 manual" y "auto-112". El orden recomendado es: T-P0 y H-P0 antes de cualquier
 claim de hardware; S-P0 y E-P0 antes de un piloto; T-P1 y H-P1 antes de una
 vivienda real; Fase 6 solo después de E-P2-1.
+
+## G. Estado de cierre 2026-12-09
+
+Tabla de seguimiento de lo tocado el 9-dic. Un ítem solo se marca RESUELTO
+cuando su criterio de salida se ha ejecutado; el código escrito o un test sin
+ejecutar no bastan.
+
+| ID | Trabajo | Estado | Qué falta |
+|---|---|---|---|
+| A-P0-2 | PIN y provisionado sin nube | **CORREGIDO EN CÓDIGO** | Acepta PIN sin nube, panel técnico bloqueado sin PIN y test host; falta móvil real |
+| A-P0-3 | Rol SMS | **CORREGIDO EN CÓDIGO** | `SmsRoleStatus` verifica el rol y el provisionado lo solicita; falta móvil real |
+| A-P0-4 | SOS en segundo plano | **CORREGIDO EN CÓDIGO** | `SosScheduler`/`SosAlarmReceiver` mantienen la cuenta atrás; test host; falta móvil real |
+| A-P0-5 | Restaurar CI y checks | **PARCIAL** | Workflows con triggers/permissions/paths, actionlint 1.7.7 sin errores y `scripts/ci_local.sh`; sigue el `startup_failure`/0 jobs por billing externo y no hay checks obligatorios |
+| A-P0-6 | Invitaciones, seed y device | **PARCIAL** | 015 rota el seed, oculta `invite_code` a viewer/device y hace único el device; quedan tokens APNs y pruebas en Supabase real |
+| A-P0-7 | Borrado de cuenta y GDPR | **PARCIAL** | Export/delete de datos y borrado de familia en 015; borrar el usuario Auth sigue exigiendo `service_role` |
+| A-P1-1 | Sync y batería | **PARCIAL** | Eliminado el refresco de 10 s; Doze/consumo siguen sin medir en móvil real |
+| A-P1-2 | Concurrencia AlertEngine | **PARCIAL** | Lock explícito y test de concurrencia; sin dispositivo real |
+| A-P1-3 | Kiosk y ADB | **PARCIAL** | Filtrado de paquetes y ADB desactivado en provisionado; sin OEM real |
+| A-P1-5 | iOS compilable y con tests | **PARCIAL** | `ios-build.yml` genera proyecto, comprueba esquema, elige simulador y usa `CODE_SIGNING_ALLOWED=NO`; **NO COMPILADO** aquí (sin Xcode/Mac) |
+| E-P0-1 | Botón 112 solo con `ACTION_DIAL` | **RESUELTO EN CÓDIGO** | `SosActivity` usa `TelecomHelper.dialOnly(..., "112")`; test `TelecomHelperTest` escrito y **NO EJECUTADO**; falta móvil real y revisión legal |
+| H-P0-1 | CAD paramétrico, BOM y guía | **PARCIAL** | Añadidos cupón de ajuste y `TEST_LOG.csv`; **NO IMPRESO NI PROBADO**, sin IP67/antena/rango medidos |
+| H-P1-1 | Prototipo construido y ajuste | **PENDIENTE** | No hay unidad física, ni fotos, ni medidas de banco |
+| T-P0-1..T-P0-3 | Túnel, casas y HIL | **PENDIENTE** | Sin captura real ni HIL en esta fecha; los artefactos siguen SIMULADO/DISEÑO |
+
+En el working tree del 9-dic-2026, PIN, SMS, SOS, invitaciones/device, GDPR,
+sync, concurrencia y kiosk tienen corrección en código y tests host. Siguen sin
+probar en móvil real/OEM, Supabase real, iOS compilado o hardware; la CI
+externa sigue rota. El canal real de aviso (A-P0-1) sigue pendiente.

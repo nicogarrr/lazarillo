@@ -1,7 +1,9 @@
 # Host fusion consumer (local prototype)
 
 Reads actual UWB firmware MQTT status JSON (metres, fix_valid, fix_age_ms,
-z_clamped, seq, boot_id) and normalized CSI edge-vitals. Rejects invalid,
+z_clamped, seq, boot_id) and normalized CSI edge-vitals. A `z_clamped=true`
+fix is ACCEPTED for x/y (firmware `fix_valid` is kept) but marked
+`z_valid=false`; that z is never used for height rules or 3D refinement. Rejects invalid,
 stale or reordered status. The real CSI path is the firmware's 32-byte UDP
 edge-vitals packet (`ingest_udp`); the MQTT topic
 `lazarillo/csi/<node>/activity` is LEGACY/TEST-ONLY because no firmware
@@ -30,9 +32,12 @@ string namespace (never hardcoded 1). There is no device capture timestamp in
 the current status, so the solver `at_ns` is labelled RECEIVE time
 (`range_time_basis=RECEIVE_TIME`), not an invented device clock. The result
 carries `rms_residual_sigma` and `rejected_anchors`. If the solver exits
-non-zero, is missing or returns non-finite output, the consumer does NOT kill
-the pipeline: it returns the validated UWB-only fix with
+non-zero, is missing, times out (`solver_timeout_s`, 2 s default) or returns
+non-finite output, the consumer does NOT kill the pipeline: it returns the
+validated UWB-only fix with
 `mode=UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED`, `refined=false` and an `error`.
+CSI freshness uses `csi_max_age_ms` (2000 ms default), independent from
+the UWB `max_age_ms`; a ~1 Hz CSI stream no longer expires between packets.
 CSI never suppresses alarms on any path.
 
 `bash scripts/test_lazarillo.sh quick` builds the Rust consumer and exercises

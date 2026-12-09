@@ -142,9 +142,9 @@ select test_assert((select count(*) from public.elder_contacts where elder_id = 
                    'D1 no ve los contactos de Paco');
 select test_assert((select count(*) from public.elder_telemetry where elder_id = 'paco') = 0,
                    'D1 no ve la telemetría de Paco');
-select test_assert(public.abuelo_is_elder_device('carmen'),
+select test_assert(public.lazarillo_is_elder_device('carmen'),
                    'helper: D1 es el device de Carmen');
-select test_assert(not public.abuelo_is_elder_device('paco'),
+select test_assert(not public.lazarillo_is_elder_device('paco'),
                    'helper: D1 NO es el device de Paco');
 
 insert into public.elder_telemetry (elder_id, battery_percent) values ('carmen', 87)
@@ -250,20 +250,20 @@ end $$;
 -- 7. Multifamilia self-serve: crear familia y unirse con invite_code.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '55555555-5555-5555-5555-555555555555';
-create temp table nueva as select * from public.abuelo_create_family('Familia Tres');
-select test_assert((select invite_code from nueva) is not null, 'abuelo_create_family devuelve invite_code');
-select test_assert((select public.abuelo_has_family_role((select family_id from nueva), '{admin}')),
+create temp table nueva as select * from public.lazarillo_create_family('Familia Tres');
+select test_assert((select invite_code from nueva) is not null, 'lazarillo_create_family devuelve invite_code');
+select test_assert((select public.lazarillo_has_family_role((select family_id from nueva), '{admin}')),
                    'el creador queda admin de la nueva familia');
 
 set request.jwt.claim.sub = '66666666-6666-6666-6666-666666666666';
-select test_assert(public.abuelo_join_family((select invite_code from nueva)) = (select family_id from nueva),
-                   'abuelo_join_family con código válido entra como viewer');
-select test_assert((select public.abuelo_has_family_role((select family_id from nueva), '{viewer}')),
+select test_assert(public.lazarillo_join_family((select invite_code from nueva)) = (select family_id from nueva),
+                   'lazarillo_join_family con código válido entra como viewer');
+select test_assert((select public.lazarillo_has_family_role((select family_id from nueva), '{viewer}')),
                    'el que se une queda viewer, no admin');
 
 do $$
 begin
-  perform public.abuelo_join_family('no-existe');
+  perform public.lazarillo_join_family('no-existe');
   raise exception 'FAIL: join con código inválido';
 exception when raise_exception then
   raise notice 'ok: join con código inválido falla en voz alta';
