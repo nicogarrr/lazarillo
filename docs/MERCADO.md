@@ -280,7 +280,7 @@ Es una **inferencia**, no una medición. Se apoya en que la teleasistencia priva
 |---|---|---|---|
 | **1. Móvil Android kiosco LazarilloOS** | Perfiles Esencial/Medio/Avanzado, botón AYUDA y app Familia. | Perfiles implementados en el repo (migración 007, docs y tests); kiosco no probado en móvil real; avisos simulados. | Hecho |
 | **2. Pastilla wearable/colgante** | SOS; IMU LSM6DSOX; barómetro BMP390; UWB DW3000; vibración y pitido; carga magnética; detección de caída por impacto + pérdida de altura >60 cm + posición tumbada; pre-alarma de 25 s cancelable. | Diseño de la propuesta; sin hardware nuevo comprado ni probado; detección de caída no validada. | Hecho / Inferencia |
-| **3. Casa** | 3-5 balizas UWB; radar de presencia en baño y dormitorio; sensores de puerta; tablet de 10" fija como hub; altavoz opcional. | Diseño de la propuesta; el TFM tiene UWB/CSI de laboratorio, no una vivienda real. | Hecho / Inferencia |
+| **3. Casa** | 3-5 balizas UWB; sensores de puerta, cama y ambiente; tablet de 10" fija como hub; altavoz opcional; radar 60 GHz opcional solo como fallback, no por defecto. | Diseño de la propuesta; el TFM tiene UWB/CSI de laboratorio, no una vivienda real. | Hecho / Inferencia |
 
 - **App Familia:** cascada de avisos y "Me encargo"; 112 automático apagado hasta la Fase 6. **Hecho (propuesta).**
 - **Local-first:** detección, pre-alarma y cancelación en casa; las trazas UWB no suben a la nube, solo un resumen diario; sin analítica de uso. **Hecho (decisión de la propuesta).**
@@ -383,7 +383,7 @@ La propuesta v2 decide un modelo de privacidad que conviene decir sin ambigüeda
 ## 8. Kit 3D, producto montado y certificación (2026-12)
 
 **Qué es.** La propuesta v2 (móvil kiosco, pastilla wearable y casa con
-anclas, radar, puertas, tablet/hub y altavoz) puede llegar al mercado como kit
+anclas, puertas, tablet/hub y altavoz; radar opcional solo fallback) puede llegar al mercado como kit
 imprimible o como producto montado. Hoy solo existen como código el móvil, las
 apps y la nube; la pastilla y la casa son diseño. No son lo mismo: el kit traslada al
 comprador el montaje y parte del riesgo, pero no elimina las obligaciones de
@@ -423,7 +423,7 @@ el BOM viven en [hardware/](../hardware/).
 |---|---:|---:|---|---|
 | Mínima | 125-220 € | 250-400 € | Móvil kiosco y lo imprescindible para probar; sin casa completa | Estimación |
 | Recomendada | 180-320 € | 350-600 € | Móvil kiosco, pastilla y casa básica | Estimación |
-| Completa | 260-450 € | 550-900 € | Móvil, pastilla, anclas, radar, puertas, tablet/hub y altavoz | Estimación |
+| Completa | 260-450 € | 550-900 € | Móvil, pastilla, anclas, puertas, tablet/hub y altavoz; radar opcional | Estimación |
 
 | Concepto | Coste orientativo | Nota | Etiqueta |
 |---|---:|---|---|
