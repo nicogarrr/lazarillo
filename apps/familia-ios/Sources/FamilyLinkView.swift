@@ -7,15 +7,15 @@ struct DeviceInvite {
     let expiresAt: Date
 }
 
-/// «Familia y LazarilloOS»: enlaza esta cuenta con la familia y da de alta a los abuelos, sin
+/// «Familia y LazarilloOS»: enlaza esta cuenta con la familia y da de alta a los mayores, sin
 /// tocar SQL (migración 008). Espejo de FamilyLinkDialog.java en Android:
 ///
 ///   1. Sin cuenta: crear cuenta (signup de Supabase Auth) o entrar con email y contraseña.
 ///   2. Con cuenta pero sin familia: «Crear mi familia» (quedas admin) o «Unirme con un
 ///      código» (quedas viewer; el código lo ve quien ya está dentro, en Android o iPhone).
-///   3. En familia: código de invitación para compartir, lista de abuelos y, si eres admin,
-///      «Dar de alta un LazarilloOS»: crea la ficha y devuelve el id que va en
-///      ABUELOOS_ELDER_ID del .env al provisionar el móvil por USB.
+///   3. En familia: código de invitación para compartir, lista de mayores y, si eres admin,
+///      «Dar de alta un mayor»: crea la ficha y devuelve el id que va en
+///      LAZARILLO_ELDER_ID del .env al provisionar el móvil por USB.
 ///
 /// La lógica comprobable (validaciones, ids y mensajes) vive en FamilyLinkText, espejo de
 /// FamilyLinkCore (cubierto por tests de host en Android). Nunca registra contraseñas ni claves.
@@ -80,7 +80,7 @@ struct FamilyLinkView: View {
 
     @ViewBuilder private var accountSections: some View {
         Section {
-            Text("Para enlazar con un LazarilloOS necesitas tu cuenta: es la que te deja ver solo a tu familia. Si ya la tienes, entra; si no, créala aquí.")
+            Text("Para enlazar el móvil de un mayor necesitas tu cuenta: es la que te deja ver solo a tu familia. Si ya la tienes, entra; si no, créala aquí.")
         }
         Section("Tu cuenta") {
             TextField("Tu email", text: $email)
@@ -151,7 +151,7 @@ struct FamilyLinkView: View {
                     store.showToast("Escribe un nombre para la familia.", kind: .info)
                     return
                 }
-                run("abuelo_create_family", ["p_name": name]) { _ in
+                run("lazarillo_create_family", ["p_name": name]) { _ in
                     store.showToast("Familia creada. Ya eres admin.")
                     await load()
                 }
@@ -170,11 +170,7 @@ struct FamilyLinkView: View {
                     store.showToast("Ese código no tiene buena pinta: 4-32 letras o números.", kind: .info)
                     return
                 }
-                run("abuelo_join_family", ["p_invite_code": code]) { _ in
-                    store.showToast("Ya estás dentro de la familia.")
-                    await store.refresh()
-                    await load()
-                }
+                Task { await joinFamily(code) }
             }
             .disabled(busy || joinCode.trimmingCharacters(in: .whitespaces).isEmpty)
         } footer: {
@@ -182,7 +178,7 @@ struct FamilyLinkView: View {
         }
     }
 
-    // MARK: 3. En familia: estado + alta de abuelo
+    // MARK: 3. En familia: estado + alta de lazarillo
 
     @ViewBuilder private func familySections(_ st: LinkState) -> some View {
         Section {
@@ -238,14 +234,14 @@ struct FamilyLinkView: View {
             }
         }
         if st.isAdmin {
-            Section("Dar de alta un LazarilloOS") {
+            Section("Dar de alta un mayor") {
                 TextField("Nombre del mayor (p. ej. Carmen)", text: $elderName)
                 TextField("Edad (opcional)", text: $elderAge)
                     .keyboardType(.numberPad)
                 Button("Dar de alta") { addElder() }
                     .disabled(busy || elderName.trimmingCharacters(in: .whitespaces).isEmpty)
             } footer: {
-                Text("Crea la ficha del mayor y devuelve su id: ese id va en ABUELOOS_ELDER_ID del .env al provisionar su LazarilloOS por USB (scripts/provision_phone.sh y scripts/connect_cloud.sh). En cuanto el móvil se conecte, su batería y ubicación aparecen en la app.")
+                Text("Crea la ficha del mayor y devuelve su id: ese id va en LAZARILLO_ELDER_ID del .env al provisionar su LazarilloOS por USB (scripts/provision_phone.sh y scripts/connect_cloud.sh). En cuanto el móvil se conecte, su batería y ubicación aparecen en la app.")
             }
         } else {
             Section {
@@ -254,6 +250,25 @@ struct FamilyLinkView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Unirse con functions/v1/family-join (rate limit en el servidor) manteniendo el bearer.
+    private func joinFamily(_ code: String) async {
+        busy = true
+        let r = await store.edgeFunction("family-join", body: FamilyLinkText.joinBody(code))
+        busy = false
+        if let error = r.error {
+            store.showToast(error, kind: .warning)
+            return
+        }
+        guard (200..<300).contains(r.status) else {
+            store.showToast(FamilyLinkText.describeError(status: r.status, body: r.body),
+                            kind: .warning)
+            return
+        }
+        store.showToast("Ya estás dentro de la familia.")
+        await store.refresh()
+        await load()
     }
 
     private func requestInvite(_ elderId: String) async {
@@ -276,9 +291,10 @@ struct FamilyLinkView: View {
             return
         }
         var args: [String: Any] = ["p_name": name]
+        if let fid = state?.familyId, !fid.isEmpty { args["p_family_id"] = fid }
         let ageText = elderAge.trimmingCharacters(in: .whitespaces)
         if let age = Int(ageText), !ageText.isEmpty { args["p_age"] = age }
-        run("abuelo_add_elder", args) { body in
+        run("lazarillo_add_elder_in_family", args) { body in
             // El id lo genera el servidor (nombre normalizado + sufijo): sin oráculo de ids.
             let id = FamilyLinkText.parseElderId(body)
             store.showToast(id.isEmpty
@@ -296,7 +312,7 @@ struct FamilyLinkView: View {
     private func load() async {
         loaded = false
         loadError = nil
-        let r = await store.rpc("abuelo_family_state", [:])
+        let r = await store.rpc("lazarillo_family_state", [:])
         if let error = r.error {
             loadError = error
         } else if !(200..<300).contains(r.status) {
@@ -329,7 +345,7 @@ struct FamilyLinkView: View {
 
 // MARK: - Estado y lógica pura (espejo de FamilyLinkCore.java)
 
-/// Estado de enlace devuelto por abuelo_family_state().
+/// Estado de enlace devuelto por lazarillo_family_state().
 struct LinkState {
     struct Elder {
         let id: String
@@ -338,6 +354,7 @@ struct LinkState {
         let age: Int
     }
 
+    let familyId: String
     let familyName: String
     let inviteCode: String
     /// admin | viewer | device.
@@ -350,6 +367,7 @@ struct LinkState {
     /// nil cuando el usuario aún no está en ninguna familia (la RPC devuelve null).
     init?(_ body: Any?) {
         guard let o = body as? [String: Any] else { return nil }
+        familyId = o["family_id"] as? String ?? ""
         familyName = o["family_name"] as? String ?? ""
         inviteCode = o["invite_code"] as? String ?? ""
         role = o["role"] as? String ?? ""
@@ -376,7 +394,7 @@ enum FamilyLinkText {
         name.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
     }
 
-    /// El id devuelto por rpc/abuelo_add_elder (escalar JSON, p. ej. "carmen-a1b2c3").
+    /// El id devuelto por rpc/lazarillo_add_elder (escalar JSON, p. ej. "carmen-a1b2c3").
     /// "" si el cuerpo no es un id con esa forma (nombre-sufijo hex).
     static func parseElderId(_ body: Any?) -> String {
         guard let b = body as? String,
@@ -385,7 +403,7 @@ enum FamilyLinkText {
         return b
     }
 
-    /// Código de vinculación devuelto por rpc/abuelo_device_invite: escalar JSON con 12 hex
+    /// Código de vinculación devuelto por rpc/lazarillo_device_invite: escalar JSON con 12 hex
     /// (la migración 010) o un objeto {"code","expires"} si el servidor lo envuelve.
     /// nil si el cuerpo no contiene un código válido.
     static func deviceInvite(from body: Any?) -> DeviceInvite? {
@@ -411,10 +429,20 @@ enum FamilyLinkText {
         return plain.date(from: s)
     }
 
-    /// Motivo en español para un fallo de las RPC de enlace o del alta de cuenta.
+    /// Cuerpo de functions/v1/family-join: {invite_code}.
+    static func joinBody(_ code: String) -> [String: Any] {
+        ["invite_code": code.trimmingCharacters(in: .whitespacesAndNewlines)]
+    }
+
+    /// Motivo en español para un fallo de las RPC de enlace, las Edge Functions o el alta de cuenta.
     static func describeError(status: Int, body: Any?) -> String {
         let o = body as? [String: Any]
-        let msg = (o?["message"] as? String) ?? (o?["msg"] as? String) ?? ""
+        let msg = (o?["message"] as? String) ?? (o?["error"] as? String)
+            ?? (o?["msg"] as? String) ?? ""
+        if status == 429 || msg.lowercased().contains("rate limit")
+            || msg.lowercased().contains("too many") {
+            return "Demasiados intentos seguidos: espera un minuto y vuelve a probar."
+        }
         if msg.contains("duplicate key") {
             return "Ese id ya está en uso en otra ficha; prueba con otro (p. ej. con el apellido)."
         }
@@ -422,7 +450,9 @@ enum FamilyLinkText {
             // Los mensajes de las RPC ya vienen en español («código de invitación no válido», …).
             if msg.contains("código de invitación") || msg.contains("solo un admin")
                 || msg.contains("id no válido") || msg.contains("nombre requerido")
-                || msg.contains("auth requerida") {
+                || msg.contains("auth requerida") || msg.contains("no se pudo")
+                || msg.contains("demasiados") || msg.contains("borrar")
+                || msg.contains("familia") || msg.contains("datos") {
                 return msg.hasSuffix(".") ? msg : msg + "."
             }
             if msg.contains("User already registered") {

@@ -10,7 +10,20 @@ name: ci
 #   - .github/workflows/ios-build.yml      (xcodebuild)
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - 'hardware/**'
+      - '**/*.md'
+      - 'LICENSE*'
+      - '.gitignore'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'hardware/**'
+      - '**/*.md'
+      - 'LICENSE*'
+      - '.gitignore'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,6 +43,9 @@ jobs:
           python-version: '3.12'
       - name: Escaner anti-secretos (heuristico; allowlist con motivo)
         run: python Indoor-UWB/security/secretos.py .
+
+      - name: Guarda de marca (sin el nombre anterior fuera de LICENSE.apps)
+        run: python scripts/check_branding.py .
 
   indoor-uwb:
     needs: secret-scan

@@ -70,7 +70,7 @@ indicados. Este NOTICE no sustituye a esas licencias.
 - Licencia: `Indoor-UWB/modules/csi/vendor/vitals/LICENSE` (opción MIT; el
   upstream declara dual `MIT OR Apache-2.0`).
 
-## Apps AbueloOS (MIT)
+## Apps originales (MIT)
 
-- `apps/abueloos`, `apps/familia-android` y `apps/familia-ios`:
-  © 2026 AbueloOS contributors, licencia MIT en `LICENSE.abueloos`.
+- `apps/lazarilloos`, `apps/familia-android` y `apps/familia-ios`:
+  © 2026 contribuidores originales de las apps; aviso de copyright y licencia MIT en `LICENSE.apps`.

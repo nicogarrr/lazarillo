@@ -105,18 +105,28 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(h['tags_no_data'], [])
 
     def test_csi_advisory_expires_without_messages(self):
+        # CSI (~1 Hz) usa csi_max_age_ms=2000, NO el max_age_ms=500 de UWB.
         c = self.core()
         c.handle_mqtt(csi_env(0.0), 0.0)
-        c.on_tick(0.4)
+        c.on_tick(1.9)
         self.assertEqual(list(c.events), [])
-        c.on_tick(0.6)  # max_age_ms = 500 en config.sim.json
+        c.on_tick(2.1)
         self.assertEqual([e['type'] for e in c.events], ['CSI_ADVISORY_EXPIRED'])
         self.assertEqual(c.events[0]['node_id'], '1')
-        c.handle_mqtt(csi_env(1.0, seq=1), 1.0)  # dato fresco rearma
-        c.on_tick(1.1)
+        c.handle_mqtt(csi_env(2.5, seq=1), 2.5)  # dato fresco rearma
+        c.on_tick(2.6)
         self.assertEqual(len(c.events), 1)
-        c.on_tick(1.6)
+        c.on_tick(4.6)                            # 2.1 s > 2 s
         self.assertEqual(len(c.events), 2)
+        self.assertEqual(c.csi_expiry_ms, 2000)
+
+    def test_csi_expiry_override_does_not_touch_uwb(self):
+        c = self.core(csi_expiry_ms=500)
+        self.assertEqual(c.csi_expiry_ms, 500)
+        self.assertEqual(self.p.consumer.max_age_ms, 500)
+        c.handle_mqtt(csi_env(0.0), 0.0)
+        c.on_tick(0.6)
+        self.assertEqual([e['type'] for e in c.events], ['CSI_ADVISORY_EXPIRED'])
 
     def test_reject_resilience(self):
         c = self.core()

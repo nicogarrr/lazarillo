@@ -16,6 +16,23 @@ class Test(unittest.TestCase):
   e=self.env();e['payload']['fix_age_ms']=600
   with self.assertRaises(ValueError):self.p.step(e)
   self.assertEqual(self.p.elders,{})
+ def test_z_clamped_keeps_xy_but_never_uses_invalid_z(self):
+  # z clamped: x/y siguen valiendo para zona/eldercare; la z retenida no
+  # entra en latest (z=None), ni en el baseline UWB (que no actualiza con
+  # z_clamped), ni en las reglas (que son 2D).
+  e=self.env();e['payload'].update(z_clamped=True,position=dict(x=2,y=2,z=9.0))
+  r=self.p.step(e)
+  self.assertEqual(r['zone'],'salon')
+  self.assertEqual(r['position']['z_valid'],False)
+  self.assertEqual(r['position']['z_clamped'],True)
+  self.assertEqual(r['position']['position_m'][:2],[2,2])
+  self.assertIsNone(self.p.latest[7]['z'])
+  self.assertEqual(r['eldercare']['state'],'OK')
+  self.assertEqual(r['baseline_experiment']['state'],'normal')
+ def test_csi_freshness_window_from_config(self):
+  self.assertEqual(self.p.cfg.get('csi_max_age_ms'),2000)
+  self.assertEqual(self.p.consumer.csi_max_age_ms,2000)
+  self.assertEqual(self.p.consumer.max_age_ms,500)  # UWB sin cambios
  def test_frame_retained_identity(self):
   for k,v in [('frame_id','other'),('retained',True)]:
    e=self.env();e[k]=v

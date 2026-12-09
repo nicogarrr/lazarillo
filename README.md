@@ -17,7 +17,7 @@ en [docs/ROADMAP.md](docs/ROADMAP.md).
 | ¿Está validado? | El TFG 2025 midió 5 anclas/1 tag en hardware real (futsal); el HEAD actual 6 anclas/1 tag + firmware 2 tags + CSI no está validado en placa. Sin móvil real, sin Supabase/EMTUSA reales y sin validación clínica |
 | ¿Avisa a personas? | No. Cola local + registro en Supabase; sin FCM, SMS ni llamada automática, sin acuse ni resolución |
 | ¿La CI está verde? | No. GitHub Actions lleva desde el 8-dic en `startup_failure`/BuildFailed (0 jobs) y no hay checks en PRs |
-| ¿Qué evidencia hay? | TFG 2025 medido en hardware real (5 anclas/1 tag, futsal); verificación local del 9-dic: escáner de secretos, Supabase 001-014 en PostgreSQL 16 Docker, suites Python y conteos de tests |
+| ¿Qué evidencia hay? | TFG 2025 medido en hardware real (5 anclas/1 tag, futsal); verificación local del 9-dic: escáner de secretos, Supabase 001-016 en PostgreSQL 16 Docker, suites Python y conteos de tests |
 
 ## Evidencia real del TFG (2025)
 
@@ -53,8 +53,8 @@ E1/E3c/E4/E5 y límites en [docs/TFM-PLAN.md](docs/TFM-PLAN.md).
 |---|---|---|
 | App del mayor (Android) | Kiosk/Device Owner, SOS con cancelación y recreación, detección de caídas como CANDIDATO, teleasistencia como etiqueta, alarma en llamada, geocerca, ficha BUS + `BusActivity`, fotos de contacto, perfiles Esencial/Medio/Avanzado, escudo anti-estafa, alarmas de medicina | 228 `@Test` definidos; **NO PROBADO** en móvil real; avisos SIMULADOS |
 | App Familia (Android) | Vinculación, estado, contactos, medicinas, avisos, bus, fotos, Keystore | 46 `@Test` definidos; **NO PROBADO** en móvil real; sin push/FCM |
-| App Familia (iOS) | Descubrimiento de abuelos, Avisos, Keychain, mismas pantallas por diseño | **SIN COMPILAR** aquí (sin Xcode); 6 XCTest escritos y no ejecutados |
-| Supabase | 14 migraciones (001-014), Auth + RLS, device por abuelo (011), invitaciones 128-bit/caducidad/cuotas (012), storage privado de fotos (013), bus EMTUSA (014), log de alertas (006) | MEDIDO en PostgreSQL 16 Docker; **NO PROBADO** contra un Supabase real |
+| App Familia (iOS) | Descubrimiento de mayores, Avisos, Keychain, mismas pantallas por diseño | **SIN COMPILAR** aquí (sin Xcode); 6 XCTest escritos y no ejecutados |
+| Supabase | 16 migraciones (001-016), Auth + RLS, device por mayor (011), invitaciones 128-bit/caducidad/cuotas (012), storage privado de fotos (013), bus EMTUSA (014), seguridad/ack/GDPR (015), alta multi-familia (016), log de alertas (006) | MEDIDO en PostgreSQL 16 Docker; **NO PROBADO** contra un Supabase real |
 | Núcleo indoor | Firmware UWB tag/ancla, replay, emulador, CSI ESP32, solver Rust de fusión, entrada de producto offline, servicio local loopback, seguridad local | TFG 2025: 5 anclas/1 tag MEDIDO en hardware real; cadena del HEAD (6 anclas/1 tag + firmware 2 tags + CSI): MEDIDO en host/emulador/simulación, **NO PROBADO** en placas; sin `z_true` ni fusión UWB+CSI real en el HEAD |
 | Seguridad | Escáner de secretos, auth por tokens, ACL MQTT de diseño, SBOM/checksums | Escáner local 0 hallazgos; tests host MEDIDOS; Mosquitto/TLS/ACL reales **NO PROBADOS** |
 
@@ -90,7 +90,7 @@ E1/E3c/E4/E5 y límites en [docs/TFM-PLAN.md](docs/TFM-PLAN.md).
 
 | Cambio | Estado |
 |---|---|
-| 011: device por abuelo, no por familia | Implementado; MEDIDO en SQL local |
+| 011: device por mayor, no por familia | Implementado; MEDIDO en SQL local |
 | 012: invitaciones de 128 bits, rotación, caducidad, cuotas, rate limit | Implementado; límites conocidos (solo cuenta éxitos) |
 | 013: fotos de contacto en bucket privado + sync al kiosk | Implementado; probado con Storage simulado |
 | 014: paradas de bus EMTUSA y Edge Function | Implementado; modo SIMULADO sin secrets |
@@ -103,7 +103,7 @@ E1/E3c/E4/E5 y límites en [docs/TFM-PLAN.md](docs/TFM-PLAN.md).
 
 ## Arquitectura en 10 líneas
 
-1. `apps/abueloos/`: app Android del mayor, kiosk/Device Owner y motor de alertas local.
+1. `apps/lazarilloos/`: app Android del mayor, kiosk/Device Owner y motor de alertas local.
 2. `apps/familia-android/` y `apps/familia-ios/`: apps de la familia sobre la misma nube.
 3. `supabase/`: Auth, RLS multi-familia, telemetría, avisos, fotos, bus y Edge Functions.
 4. El móvil del mayor sincroniza con Supabase y mantiene una cola local de avisos.
@@ -137,15 +137,15 @@ bash scripts/test_lazarillo.sh quick
 
 # 3. Tests host de las apps Android (no requieren emulador)
 export ANDROID_SDK_ROOT=/ruta/al/android-sdk
-bash apps/abueloos/tests/run.sh
+bash apps/lazarilloos/tests/run.sh
 bash apps/familia-android/tests/run.sh
 
-# 4. Migraciones 001-014 + tests RLS en PostgreSQL local
+# 4. Migraciones 001-016 + tests RLS en PostgreSQL local
 bash supabase/tests/run_local_tests.sh
 ```
 
-El provisionado del móvil usa un único `apps/abueloos/.env` (copiar
-`.env.example`), `apps/abueloos/build.sh` y `apps/abueloos/scripts/provision_phone.sh`.
+El provisionado del móvil usa un único `apps/lazarilloos/.env` (copiar
+`.env.example`), `apps/lazarilloos/build.sh` y `apps/lazarilloos/scripts/provision_phone.sh`.
 El detalle está en [INTEGRACION.md](INTEGRACION.md). **No se ha ejecutado en un
 móvil real en esta verificación.**
 
@@ -160,7 +160,7 @@ iOS: `cd apps/familia-ios && xcodegen generate` y el `xcodebuild ... test` de
 | XCTest iOS | 6 | Escritos; NO ejecutados (sin Xcode) |
 | Python | 635 funciones `test_` | Conteo estático; subconjuntos ejecutados abajo |
 | Rust | 131 `#[test]`: 22 solver + 109 crate `vitals` | Conteo estático; no reejecutados aquí |
-| SQL | 11 ficheros de test; migraciones 001-014 | PostgreSQL 16 Docker: ALL GREEN |
+| SQL | 12 ficheros de test; migraciones 001-016 | PostgreSQL 16 Docker: ALL GREEN |
 | Escáner de secretos | 0 hallazgos | Heurístico; no prueba ausencia total |
 | `tools` / `installer` / `eldercare` / `service` | 13/13, 23/23, 29/29, 27/27 | Ejecución local del 9-dic |
 | `product` | 16/17 | Fallo preexistente de permisos POSIX 0600 en Windows, no lógica de producto |
@@ -182,7 +182,7 @@ la tablet, el hub, la voz y el 112 son **DISEÑO**. Se organiza en tres piezas:
 
 | Pieza | Contenido | Estado hoy |
 |---|---|---|
-| 1. Móvil Android kiosco AbueloOS | App del mayor (perfiles, botón AYUDA), apps de familia y nube Supabase | Implementado como código; perfiles implementados; 274 `@Test` definidos; **NO PROBADO** en móvil real; avisos SIMULADOS; sin Supabase real |
+| 1. Móvil Android kiosco LazarilloOS | App del mayor (perfiles, botón AYUDA), apps de familia y nube Supabase | Implementado como código; perfiles implementados; 274 `@Test` definidos; **NO PROBADO** en móvil real; avisos SIMULADOS; sin Supabase real |
 | 2. Pastilla wearable | SOS, LSM6DSOX, BMP390, DW3000, vibración/pitido, carga magnética; caída por impacto + caída de altura >60 cm + posición tumbada; pre-alarma de 25 s | **DISEÑO**; no hay hardware construido |
 | 3. Casa | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10" fija/hub, altavoz opcional | **DISEÑO**; no hay hardware construido |
 
@@ -265,10 +265,10 @@ HEAD, `z_true` y fusión UWB+CSI medida; el TFG 2025 ya midió UWB 5/1 en futsal
 
 | Ruta | Qué es | Estado |
 |---|---|---|
-| `apps/abueloos/` | App Android del mayor (kiosk, SOS, alertas, bus, fotos) | Implementada; tests host; sin móvil real |
+| `apps/lazarilloos/` | App Android del mayor (kiosk, SOS, alertas, bus, fotos) | Implementada; tests host; sin móvil real |
 | `apps/familia-android/` | App Familia Android | Implementada; tests host; sin móvil real |
 | `apps/familia-ios/` | App Familia iOS | Escrita; SIN COMPILAR |
-| `supabase/` | Migraciones 001-014, tests SQL y Edge Function EMTUSA | MEDIDO local; sin Supabase real |
+| `supabase/` | Migraciones 001-016, tests SQL y Edge Function EMTUSA | MEDIDO local; sin Supabase real |
 | `Indoor-UWB/firmware/` | Tag y anclas DW3000 | Host/emulador; placas del HEAD sin validar (TFG 2025: 5/1 medido) |
 | `Indoor-UWB/modules/csi/` | Nodo CSI, vitales y fusión Rust | Host/simulación; sin captura real |
 | `Indoor-UWB/product/` | Entrada offline integrada | MEDIDO host; datos sintéticos |
@@ -304,8 +304,8 @@ fechado y con evidencia de este último.
 
 ## Licencias y marca
 
-- **Apps LazarilloOS**: copia MIT de `htsecurity/movil-abuelos` con mejoras
-  propias; licencia y atribución en `LICENSE.abueloos`.
+- **Apps LazarilloOS**: copia MIT de `repositorio de origen (ver NOTICE)` con mejoras
+  propias; licencia y atribución en `LICENSE.apps`.
 - **DW3000** (`Indoor-UWB/DW3000/`): GPLv3. Cualquier firmware derivado que la
   enlace queda sujeto a GPLv3.
 - **CSI**: selección derivada de RuView (MIT); `LICENSE` y `NOTICE` se
@@ -313,7 +313,7 @@ fechado y con evidencia de este último.
 - **Resto del repo**: sin licencia explícita; tratar como “todos los derechos
   reservados” del autor. La licencia del TFM sigue pendiente de decisión.
 - **Marca**: el producto visible se llama LazarilloOS; los identificadores
-  internos `org.abueloos.*` no se renombran. Riesgo de marca de Lazarillo LLC
+  internos `org.lazarillo.*` no se renombran. Riesgo de marca de Lazarillo LLC
   documentado en [docs/MARCA.md](docs/MARCA.md).
 
 No hay submódulos ni árbol RuView paralelo: la procedencia y los avisos se

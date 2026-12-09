@@ -34,7 +34,7 @@ Evidencia interna: [README](../README.md), [PRODUCTO_ESTADO.md](PRODUCTO_ESTADO.
 
 1. **El mercado de teleasistencia es grande en usuarios y pequeño en valor por usuario.** En España, la teleasistencia concentra el 66% de los usuarios del sector pero solo el 9% del valor facturado (S1). Es un negocio de contrato público, volumen y ticket bajo, no un mercado libre de alto margen.
 2. **El 92% de los usuarios del sector es público y el 8% privado** (S2). El espacio privado es minoritario, pero tiene precios más altos (20-40 €/mes) y margen para propuestas de pago (S7). La mayor parte del mercado no se gana con una app: se gana con licitaciones, central y marca.
-3. **El hueco no es "otra teleasistencia".** Es la capa que falta entre la teleasistencia pública, la familia y el móvil: menos fricción, varios abuelos, perfiles, avisos, privacidad y un Android que ya está en casa. LazarilloOS debe complementar, no sustituir.
+3. **El hueco no es "otra teleasistencia".** Es la capa que falta entre la teleasistencia pública, la familia y el móvil: menos fricción, varios mayores, perfiles, avisos, privacidad y un Android que ya está en casa. LazarilloOS debe complementar, no sustituir.
 4. **El TFM es el foso técnico potencial.** UWB + CSI de Wi-Fi local puede dar presencia, actividad y localización sin nube y sin wearable; eso sería difícil de copiar por una app. Pero hoy es investigación: una sala, un tag, sin validación en vivienda ni clínica. El foso está en construcción, no construido.
 5. **La marca es un riesgo actual.** Lazarillo LLC opera comercialmente una app "Lazarillo" de navegación accesible, con más de 100.000 descargas en Google Play (S25). No se ha verificado un registro de marca en fuentes abiertas; eso no prueba que no exista. Antes de invertir en marca hay que hacer clearance o renombrar.
 6. **Recomendación:** lanzar ahora el posicionamiento A (familia + accesibilidad sin central) y el C (sensing local B2B2C en piloto); B (teleasistencia aumentada con central) solo con un partner que aporte central, certificaciones, soporte y seguro.
@@ -102,7 +102,7 @@ La soledad no deseada afecta al 14,5% de las personas de 65-74 años y al 20,0% 
 |---|---|---|---|
 | Familia con teleasistencia pública | Saber más, coordinar avisos, ajustar el móvil | Alto: capa complementaria, no sustituye la central | Estimación |
 | Familia en lista de espera o sin derecho a teleasistencia | Protección inmediata y tranquilidad | Alto: app y familia, sin central; precio bajo | Estimación |
-| Varios mayores en la misma familia | Una sola app para todos | Alto: multi-abuelo ya diseñado | Hecho interno |
+| Varios mayores en la misma familia | Una sola app para todos | Alto: multi-mayor ya diseñado | Hecho interno |
 | Mayor que rechaza el colgante | Seguridad sin wearable | Medio: el móvil es el dispositivo en la versión actual; la propuesta v2 añade pastilla/colgante, no construida ni validada | Estimación |
 | Familia preocupada por privacidad | Datos en casa, mínimo cloud | Medio: dirección local-first del TFM; la app actual usa Supabase. En v2 la privacidad es minimización y control familiar, no autonomía del mayor (§7.6) | Estimación |
 | Residencia o ayuda a domicilio | Sensing local, personal y caídas | Medio: piloto B2B2C con UWB/CSI; no hay producto | Estimación |
@@ -117,18 +117,18 @@ La tabla mezcla competidores directos (teleasistencia), adyacentes (relojes, alt
 
 | Competidor | Propuesta | Precio público | Fortalezas / debilidades | Solape |
 |---|---|---|---|---|
-| **Lazarillo LLC** | App "Lazarillo" de GPS accesible y mapas indoor/outdoor para personas ciegas y baja visión; mapas para empresas e instituciones. | Gratis para el usuario; B2B n.d. | Fortalezas: 100.000+ descargas Android, comunidad internacional, marca reconocida en accesibilidad, contratos con ciudades y espacios. Debilidades: no es teleasistencia ni una capa familia multi-abuelo; no consta que tenga central 24/7; por enfoque, su público principal no es el mayor general. | **Bajo en producto; alto en nombre y territorio de accesibilidad.** Riesgo de confusión de marca. |
+| **Lazarillo LLC** | App "Lazarillo" de GPS accesible y mapas indoor/outdoor para personas ciegas y baja visión; mapas para empresas e instituciones. | Gratis para el usuario; B2B n.d. | Fortalezas: 100.000+ descargas Android, comunidad internacional, marca reconocida en accesibilidad, contratos con ciudades y espacios. Debilidades: no es teleasistencia ni una capa familia multi-mayor; no consta que tenga central 24/7; por enfoque, su público principal no es el mayor general. | **Bajo en producto; alto en nombre y territorio de accesibilidad.** Riesgo de confusión de marca. |
 | **Cruz Roja** | Teleasistencia pública y privada, domiciliaria y móvil, con central 24/7, voluntariado y acompañamiento. | Público: 0-12 €/mes (copago); privado: 25-30 €/mes; app móvil: 10-15,50 €/mes. | Fortalezas: confianza, cobertura nacional, contratos públicos, red social, marca. Debilidades: dispositivo básico, listas de espera en la vía pública, poca personalización familiar, precio privado medio-alto. | **Alto** en seguridad y teleasistencia; bajo en accesibilidad de interfaz. |
 | **Tunstall Televida** | Teleasistencia 24/7 con terminal, pulsador, sensores y centros de atención; marca española de Tunstall. | 20-50 €/mes estimado en privado; público por contrato. No publica tarifa única. | Fortalezas: 320.000 usuarios, 24% de la teleasistencia española, 1.000 profesionales, 5 comunidades autónomas, sensores y procesos certificados. Debilidades: foco B2B y público, hardware, app familiar menos diferencial, precio. | **Alto** en teleasistencia; medio en capa familia. |
 | **Careium** | Teleasistencia, alarmas domiciliares y móviles, sensores y monitorización 24/7; fuerte en Suecia, Noruega, Países Bajos y Reino Unido. | n.d.; B2B y contratos públicos. Catálogo de servicios 2026. | Fortalezas: más de 400.000 usuarios conectados, cuatro centros 24/7, app i-care, hardware digital, escala europea. Debilidades: no consta marca de consumo en España, foco B2B, hardware y contratos. | **Medio** en Europa; bajo en España hoy. |
 | **Vivago** | Reloj de bienestar y seguridad: actividad, sueño, ritmo circadiano, alarmas automáticas y control de deambulación. | n.d. en España; ejemplo público en Reino Unido: 30 £/mes. | Fortalezas: sensing pasivo, alarmas automáticas, 100.000 usuarios, software con aprobación de producto sanitario, alta adherencia declarada. Debilidades: B2B, reloj, poca marca de consumo, precio y disponibilidad no públicos en España. | **Medio**: wearable y analítica; alto con la visión de sensing del TFM. |
 | **Nobi** | Lámpara de techo con sensores e IA para detectar caídas y prevenir riesgos, sin wearable; voz bidireccional y datos para cuidadores. | n.d. oficial; distribuidor en EE. UU.: 240 $/mes el primer año por 1 lámpara, 65 $/mes después. | Fortalezas: sin wearable, cobertura por habitación, prevención, privacidad con imágenes difuminadas, integración con sistemas de residencias. Debilidades: caro, instalación profesional, cobertura limitada a habitaciones con lámpara, foco B2B; disponibilidad en España no verificada. | **Medio**: detección ambiental; alto con sensing local sin wearable. |
 | **Apple Watch** | Reloj con detección de caídas, detección de accidentes, SOS de emergencia y salud; requiere iPhone. | 259 € (SE 3) a 469 € (Series 11) en España; sin central 24/7. | Fortalezas: marca, sensores, SOS automático, ecosistema, gran base. Debilidades: requiere iPhone, batería diaria, no detecta todas las caídas, no es teleasistencia ni capa familia, precio de entrada alto. | **Medio-alto** para familias con iPhone y mayor tecnológico; bajo para el resto. |
-| **Samsung / Google** | Galaxy Watch y Pixel Watch con detección de caídas y SOS; integración Android. | n.d.; hardware según modelo y promoción; sin central 24/7. | Fortalezas: Android, amplia gama, SOS y detección de caídas, integración con el móvil. Debilidades: no es teleasistencia, no detecta todas las caídas, configuración y batería, sin capa familia multi-abuelo. | **Medio** en seguridad de consumo; bajo en teleasistencia. |
+| **Samsung / Google** | Galaxy Watch y Pixel Watch con detección de caídas y SOS; integración Android. | n.d.; hardware según modelo y promoción; sin central 24/7. | Fortalezas: Android, amplia gama, SOS y detección de caídas, integración con el móvil. Debilidades: no es teleasistencia, no detecta todas las caídas, configuración y batería, sin capa familia multi-mayor. | **Medio** en seguridad de consumo; bajo en teleasistencia. |
 | **Amazon** | Alexa Emergency Assist: respuesta urgente 24/7 por voz, alertas de humo/CO y contactos; Alexa Together ya no está disponible (actualización oficial de 21-05-2025). | 5,99 $/mes o 59 $/año (EE. UU., Prime); solo EE. UU. | Fortalezas: precio bajo, voz, base de Echo, agente 24/7. Debilidades: solo EE. UU., no anuncia detección de caídas, depende de corriente e internet, alcance de voz, privacidad, no es teleasistencia completa. | **Bajo hoy en España; alto si Amazon lo lanzara aquí.** |
 | **Pozyx / Sewio / Ubudu** | RTLS UWB industrial para localizar personas y activos; anclas, tags y software; algunos casos en residencias. | Pozyx: kit de evaluación 5.935 $ y kit de producción 7.995 $; Sewio/Ubudu: a medida, B2B. | Fortalezas: precisión de 10-30 cm, escalabilidad, APIs, integración industrial, casos de cuidado. Debilidades: coste, instalación, tags, foco B2B, no es teleasistencia ni app familiar. | **Medio con el TFM**; bajo con la app actual. |
 | **Durcal** | Reloj GPS con botón SOS, detección de caídas y central 24/7 de Movistar Prosegur; app familiar. | 19,92-24,90 €/mes; contrato de 12 meses; reloj incluido. | Fortalezas: producto integrado, central real, GPS, marca española, app, 20.000+ familias declaradas. Debilidades: suscripción, reloj, no es capa de accesibilidad, dependencia de central y permanencia. | **Alto** en teleasistencia privada; medio en app familia. |
-| **BIG Launcher / BaldPhone** | Launchers Android para mayores y baja visión: botones grandes, SOS, recordatorios, teclado y ayuda remota. | BIG: 3,49 $/mes, 13,99 $/año o 40,99 $ único; suite 5,99 $/mes, 28,99 $/año o 79,99 $ único (precio mostrado para EE. UU.). BaldPhone: gratis. | Fortalezas: baratos, funcionan en móviles viejos, accesibilidad real, SOS, ayuda remota en BIG. Debilidades: no tienen central 24/7 ni nube familiar multi-abuelo; BaldPhone es open source y su última versión en F-Droid es de 2020, puede estar desactualizado. | **Alto** en accesibilidad; bajo en seguridad y teleasistencia. |
+| **BIG Launcher / BaldPhone** | Launchers Android para mayores y baja visión: botones grandes, SOS, recordatorios, teclado y ayuda remota. | BIG: 3,49 $/mes, 13,99 $/año o 40,99 $ único; suite 5,99 $/mes, 28,99 $/año o 79,99 $ único (precio mostrado para EE. UU.). BaldPhone: gratis. | Fortalezas: baratos, funcionan en móviles viejos, accesibilidad real, SOS, ayuda remota en BIG. Debilidades: no tienen central 24/7 ni nube familiar multi-mayor; BaldPhone es open source y su última versión en F-Droid es de 2020, puede estar desactualizado. | **Alto** en accesibilidad; bajo en seguridad y teleasistencia. |
 
 ### 3.3 Mapa competitivo
 
@@ -145,7 +145,7 @@ Mapa cualitativo, no una matriz estadística. Los ejes son "central 24/7" y "acc
 
 - **Los incumbents tienen confianza, central, contratos y marca.** No se les desplaza con una app más barata; se les complementa o se les compite en un nicho que no atienden.
 - **Los launchers son baratos o gratis.** Competir solo por precio de accesibilidad es mal negocio; la diferencia debe ser la capa familia, la coordinación y el sensing.
-- **Los relojes tienen hardware y marca, pero no central ni familia multi-abuelo.** Su punto débil es la configuración, la batería y la dependencia del ecosistema.
+- **Los relojes tienen hardware y marca, pero no central ni familia multi-mayor.** Su punto débil es la configuración, la batería y la dependencia del ecosistema.
 - **El UWB industrial es caro y B2B.** No es competencia directa hoy, pero sí referencia tecnológica y posible socio para C.
 - **Lazarillo LLC no es competidor de producto, pero sí de nombre.** La coincidencia en accesibilidad agrava el riesgo de marca.
 
@@ -180,7 +180,7 @@ Mapa cualitativo, no una matriz estadística. Los ejes son "central 24/7" y "acc
 |---|---|---|
 | **Coste 0 de hardware (versión actual)** | Usa el Android que la familia ya tiene o un móvil barato; no hay que instalar un terminal ni comprar una pulsera. | Hecho: el producto actual es software; la propuesta v2 tiene coste de materiales, no precio de venta (§7.3). |
 | **Android barato** | La base de móviles Android es amplia y hay terminales de gama baja disponibles. | Hecho: apps Android; no requiere gama alta. |
-| **Multi-abuelo** | Una familia puede gestionar varios mayores desde una app, no una cuenta por abuelo. | Hecho interno: diseño multi-familia/multi-abuelo. |
+| **Multi-mayor** | Una familia puede gestionar varios mayores desde una app, no una cuenta por mayor. | Hecho interno: diseño multi-familia/multi-mayor. |
 | **Privacidad local** | El TFM plantea procesamiento local de UWB/CSI, sin nube obligatoria. | Dirección: el TFM es local; la app actual sincroniza con Supabase. No es 100% local hoy. En v2, la privacidad es minimización y control familiar, no autonomía del mayor (§7.6). |
 | **Honestidad** | El producto actual no infiere caídas, marca los avisos como simulados y no promete teleasistencia. | Hecho interno: README y PRODUCTO_ESTADO. La detección de caída de la pastilla v2 es una propuesta de Fase 3, no validada. |
 | **Español y contexto** | Idioma, 112, dependencia, familias y residencias en España. | Hecho: producto y documentación en español. |
@@ -229,7 +229,7 @@ Es una **inferencia**, no una medición. Se apoya en que la teleasistencia priva
 
 **Qué se vende:** "El móvil de tu madre, más fácil; y tú, más tranquilo". La familia configura el perfil, ve avisos y coordina contactos; el mayor usa un móvil simplificado. No hay central; si hay emergencia, el mayor llama a la familia o al 112.
 
-**Pros:** es lo que ya está construido; se puede probar con familias reales; no exige certificación médica; el precio bajo encaja con la disposición a pagar estimada; el multi-abuelo es un diferenciador real.
+**Pros:** es lo que ya está construido; se puede probar con familias reales; no exige certificación médica; el precio bajo encaja con la disposición a pagar estimada; el multi-mayor es un diferenciador real.
 
 **Contras:** no sustituye a la teleasistencia; la familia sigue siendo la que responde; el soporte puede comerse el margen; compite con launchers gratis y con la configuración gratuita de Android; el riesgo de "app que no se usa" es alto.
 
@@ -264,11 +264,11 @@ Es una **inferencia**, no una medición. Se apoya en que la teleasistencia priva
 - **6-12 meses:** si B tiene partner, integración y unit economics, lanzar B; si no, mantener A+C y no prometer teleasistencia.
 - **Condición de parada:** si A no alcanza uso semanal o WTP, no invertir en growth; si C no instala en menos de 2 horas o no es estable, no venderlo como producto; si no hay partner para B, no lanzarlo.
 
-**Propuesta v2.** La propuesta Lazarillo + AbueloOS v2 (8-dic-2026) no sustituye a A/B/C: es una ruta de I+D con hardware propio (móvil kiosco, pastilla y casa) que se detalla en §7. Hasta la Fase 4 no hay nada instalable en casa con un mayor. El discurso comercial no cambia: A sigue siendo lo construido; A y C son lo pilotable; B sigue exigiendo partner; el 112 automático y los avisos reales siguen apagados o simulados.
+**Propuesta v2.** La propuesta Lazarillo + LazarilloOS v2 (8-dic-2026) no sustituye a A/B/C: es una ruta de I+D con hardware propio (móvil kiosco, pastilla y casa) que se detalla en §7. Hasta la Fase 4 no hay nada instalable en casa con un mayor. El discurso comercial no cambia: A sigue siendo lo construido; A y C son lo pilotable; B sigue exigiendo partner; el 112 automático y los avisos reales siguen apagados o simulados.
 
-## 7. Propuesta Lazarillo + AbueloOS v2 (8-dic-2026)
+## 7. Propuesta Lazarillo + LazarilloOS v2 (8-dic-2026)
 
-**Qué es.** Propuesta de producto de tres piezas fechada el 8-dic-2026 para pasar de la capa software actual a un sistema domiciliario con hardware propio. Es un plan de I+D por fases, no un producto disponible: **hasta la Fase 4 no hay nada instalable en casa con un mayor**. El repo a 9-dic-2026 sigue siendo LazarilloOS (software; avisos simulados; sin hardware nuevo). La propuesta usa los nombres "Lazarillo" y "AbueloOS"; el estado actual usa "LazarilloOS". La relación entre ambos nombres está en [MARCA.md](MARCA.md).
+**Qué es.** Propuesta de producto de tres piezas fechada el 8-dic-2026 para pasar de la capa software actual a un sistema domiciliario con hardware propio. Es un plan de I+D por fases, no un producto disponible: **hasta la Fase 4 no hay nada instalable en casa con un mayor**. El repo a 9-dic-2026 sigue siendo LazarilloOS (software; avisos simulados; sin hardware nuevo). La propuesta usa los nombres "Lazarillo" y "LazarilloOS"; el estado actual usa "LazarilloOS". La relación entre ambos nombres está en [MARCA.md](MARCA.md).
 
 **Snapshot y estado actual.** La propuesta de 8-dic-2026 decía 61/61 tests y perfiles "en diseño"; el repo a 9-dic-2026 tiene 274 `@Test` Java (228 app del mayor + 46 Familia Android, conteo estático) y los perfiles implementados. El detalle está en §7.7.
 
@@ -278,7 +278,7 @@ Es una **inferencia**, no una medición. Se apoya en que la teleasistencia priva
 
 | Pieza | Qué incluye | Estado a 9-dic-2026 | Etiqueta |
 |---|---|---|---|
-| **1. Móvil Android kiosco AbueloOS** | Perfiles Esencial/Medio/Avanzado, botón AYUDA y app Familia. | Perfiles implementados en el repo (migración 007, docs y tests); kiosco no probado en móvil real; avisos simulados. | Hecho |
+| **1. Móvil Android kiosco LazarilloOS** | Perfiles Esencial/Medio/Avanzado, botón AYUDA y app Familia. | Perfiles implementados en el repo (migración 007, docs y tests); kiosco no probado en móvil real; avisos simulados. | Hecho |
 | **2. Pastilla wearable/colgante** | SOS; IMU LSM6DSOX; barómetro BMP390; UWB DW3000; vibración y pitido; carga magnética; detección de caída por impacto + pérdida de altura >60 cm + posición tumbada; pre-alarma de 25 s cancelable. | Diseño de la propuesta; sin hardware nuevo comprado ni probado; detección de caída no validada. | Hecho / Inferencia |
 | **3. Casa** | 3-5 balizas UWB; radar de presencia en baño y dormitorio; sensores de puerta; tablet de 10" fija como hub; altavoz opcional. | Diseño de la propuesta; el TFM tiene UWB/CSI de laboratorio, no una vivienda real. | Hecho / Inferencia |
 
@@ -371,7 +371,7 @@ La propuesta v2 decide un modelo de privacidad que conviene decir sin ambigüeda
 | Perfiles | "En diseño" | Implementados (migración 007, docs y tests) | Hecho interno |
 | Hardware | Tres piezas propuestas | Sin hardware nuevo comprado ni probado; coste €0 | Hecho |
 | 112 | Apagado automático hasta la Fase 6 | Apagado y simulado; la app normal solo abre el marcador | Hecho |
-| Marca | Lazarillo + AbueloOS | LazarilloOS | Hecho |
+| Marca | Lazarillo + LazarilloOS | LazarilloOS | Hecho |
 
 **Lectura:**
 
@@ -533,7 +533,7 @@ protocolos, certificaciones y seguro. **Inferencia.**
 | **Privacidad** | Media | Alta | DPIA; cifrado; minimización; contrato con Supabase; opción local-first. |
 | **Dependencia de plataforma** | Media | Media | Portabilidad; no depender solo de Google/Apple/Supabase; plan B. |
 | **Compra pública** | Alta | Media | No liderar con licitaciones; buscar piloto con partner o ayuntamiento pequeño. |
-| **Competencia** | Alta | Media | Nicho, velocidad, honestidad, multi-abuelo y privacidad; no competir de frente con centrales. |
+| **Competencia** | Alta | Media | Nicho, velocidad, honestidad, multi-mayor y privacidad; no competir de frente con centrales. |
 | **Reputación** | Media | Alta | No sobreafirmar; marcar avisos simulados; transparencia sobre límites. |
 | **Hardware v2** | Alta | Media | No comprar ni prometer hardware hasta pasar las fases; los costes son de materiales, no de producto; prototipo con verdad medida. |
 | **Autonomía del mayor** | Media | Alta | Explicar la privacidad decidida en el consentimiento y en el material; revisión legal; no presentarla como privacidad del mayor. |

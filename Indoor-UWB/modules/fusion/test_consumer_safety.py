@@ -6,6 +6,8 @@ una ejecucion del solver real ni evidencia de hardware.
 """
 import math
 import subprocess
+import sys
+import time
 import unittest
 from unittest import mock
 
@@ -51,6 +53,30 @@ class TestSolverFailure(unittest.TestCase):
         self.assertFalse(r['refined'])
         self.assertIn('OSError', r['error'])
 
+    def test_real_hung_solver_times_out_bounded(self):
+        # Solver real que duerme: el timeout configurable corta y devuelve
+        # UWB-only con error, sin bloquear el pipeline de personas.
+        solver = [sys.executable, '-c', 'import time; time.sleep(30)']
+        c = Consumer(ANCHORS, solver, {'n1': 'room'},
+                     frame_id='demo-meters-floor0', solver_timeout_s=0.2)
+        start = time.monotonic()
+        r = c.ingest('uwb/tag/7/status', base_msg(), 100)
+        elapsed = time.monotonic() - start
+        self.assertLess(elapsed, 5.0)
+        self.assertFalse(r['refined'])
+        self.assertEqual(r['mode'], 'UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED')
+        self.assertEqual(r['position_m'], [2, 2, 1])
+        self.assertIn('TimeoutExpired', r['error'])
+
+    def test_real_failing_solver_returns_uwb_only(self):
+        solver = [sys.executable, '-c', 'import sys; sys.exit(7)']
+        c = Consumer(ANCHORS, solver, {'n1': 'room'},
+                     frame_id='demo-meters-floor0', solver_timeout_s=2.0)
+        r = c.ingest('uwb/tag/7/status', base_msg(), 100)
+        self.assertFalse(r['refined'])
+        self.assertEqual(r['mode'], 'UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED')
+        self.assertIn('CalledProcessError', r['error'])
+
 
 class TestSolverContract(unittest.TestCase):
     def run_with(self, msg, stdout):
@@ -84,6 +110,7 @@ class TestSolverContract(unittest.TestCase):
         fields = run.call_args.kwargs['input'].split()
         self.assertEqual(int(fields[3]), 100 * 1000000)  # received_ms
         self.assertEqual(r['range_time_basis'], 'RECEIVE_TIME')
+        self.assertEqual(run.call_args.kwargs['timeout'], 2.0)
 
     def test_nonfinite_solver_output_is_not_accepted(self):
         r, _ = self.run_with(base_msg(), 'nan 2 1 0.1 0\n')

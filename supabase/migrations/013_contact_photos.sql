@@ -37,13 +37,13 @@ drop policy if exists contact_photos_select on storage.objects;
 create policy contact_photos_select on storage.objects
     for select to authenticated
     using (bucket_id = 'contact-photos'
-           and public.abuelo_elder_role((storage.foldername(name))[1]) is not null);
+           and public.lazarillo_elder_role((storage.foldername(name))[1]) is not null);
 
 drop policy if exists contact_photos_insert on storage.objects;
 create policy contact_photos_insert on storage.objects
     for insert to authenticated
     with check (bucket_id = 'contact-photos'
-                and public.abuelo_elder_role((storage.foldername(name))[1]) = 'admin');
+                and public.lazarillo_elder_role((storage.foldername(name))[1]) = 'admin');
 
 -- UPDATE (upsert de la foto): using + with check, para que un admin no pueda
 -- renombrar el objeto hacia la carpeta de otra familia.
@@ -51,12 +51,12 @@ drop policy if exists contact_photos_update on storage.objects;
 create policy contact_photos_update on storage.objects
     for update to authenticated
     using (bucket_id = 'contact-photos'
-           and public.abuelo_elder_role((storage.foldername(name))[1]) = 'admin')
+           and public.lazarillo_elder_role((storage.foldername(name))[1]) = 'admin')
     with check (bucket_id = 'contact-photos'
-                and public.abuelo_elder_role((storage.foldername(name))[1]) = 'admin');
+                and public.lazarillo_elder_role((storage.foldername(name))[1]) = 'admin');
 
 drop policy if exists contact_photos_delete on storage.objects;
 create policy contact_photos_delete on storage.objects
     for delete to authenticated
     using (bucket_id = 'contact-photos'
-           and public.abuelo_elder_role((storage.foldername(name))[1]) = 'admin');
+           and public.lazarillo_elder_role((storage.foldername(name))[1]) = 'admin');

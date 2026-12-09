@@ -5,13 +5,13 @@
 --   * invite_code de 128 bits (32 hex) sin depender de pgcrypto en el search_path.
 --   * Caducidad de códigos nuevos (90 días). Los códigos existentes quedan con
 --     invite_code_expires_at = null (sin caducidad) para no romper el piloto.
---   * Rotación de código solo por un admin (abuelo_rotate_invite_code).
+--   * Rotación de código solo por un admin (lazarillo_rotate_invite_code).
 --   * Cuotas genéricas: 5 familias por usuario, 20 miembros y 20 elders por
 --     familia.
 --   * Rate limit por usuario: 20 intentos/hora en join y 10/hora en claim,
 --     contados en tablas privadas (sin grants ni policies; solo security
 --     definer).
---   * Salir de la familia (abuelo_leave_family) y borrarla (abuelo_delete_family)
+--   * Salir de la familia (lazarillo_leave_family) y borrarla (lazarillo_delete_family)
 --     con las salvaguardas del último admin.
 --   * FK a auth.users(id) on delete cascade SOLO si auth.users existe.
 --   * CHECKs NOT VALID + VALIDATE para batería, coordenadas, edad, HH:MM y
@@ -77,7 +77,7 @@ revoke all on public.device_claim_attempts from anon;
 revoke all on public.device_claim_attempts from authenticated;
 
 -- 3. Rotación de código (solo admin) -----------------------------------------
-create or replace function public.abuelo_rotate_invite_code(p_family_id uuid)
+create or replace function public.lazarillo_rotate_invite_code(p_family_id uuid)
 returns text
 language plpgsql
 security definer
@@ -90,7 +90,7 @@ begin
     if auth.uid() is null then
         raise exception 'auth requerida';
     end if;
-    if not public.abuelo_has_family_role(p_family_id, '{admin}') then
+    if not public.lazarillo_has_family_role(p_family_id, '{admin}') then
         raise exception 'solo un admin de la familia puede rotar el código';
     end if;
     v_code := replace(gen_random_uuid()::text, '-', '');
@@ -106,11 +106,11 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_rotate_invite_code(uuid) is
+comment on function public.lazarillo_rotate_invite_code(uuid) is
     'Rota el código de invitación a 32 hex y 90 días de caducidad. Solo admin de la familia.';
 
 -- 4. Salir de una familia -----------------------------------------------------
-create or replace function public.abuelo_leave_family(p_family_id uuid default null)
+create or replace function public.lazarillo_leave_family(p_family_id uuid default null)
 returns void
 language plpgsql
 security definer
@@ -172,11 +172,11 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_leave_family(uuid) is
-    'Sale de una familia (la única del usuario si se omite el id). El último admin no puede salir: debe transferir o usar abuelo_delete_family.';
+comment on function public.lazarillo_leave_family(uuid) is
+    'Sale de una familia (la única del usuario si se omite el id). El último admin no puede salir: debe transferir o usar lazarillo_delete_family.';
 
 -- 5. Borrar una familia (solo admin, cascade) --------------------------------
-create or replace function public.abuelo_delete_family(p_family_id uuid)
+create or replace function public.lazarillo_delete_family(p_family_id uuid)
 returns void
 language plpgsql
 security definer
@@ -187,18 +187,18 @@ begin
     if auth.uid() is null then
         raise exception 'auth requerida';
     end if;
-    if not public.abuelo_has_family_role(p_family_id, '{admin}') then
+    if not public.lazarillo_has_family_role(p_family_id, '{admin}') then
         raise exception 'solo un admin de la familia puede borrarla';
     end if;
     delete from public.families f where f.id = p_family_id;
 end;
 $$;
 
-comment on function public.abuelo_delete_family(uuid) is
+comment on function public.lazarillo_delete_family(uuid) is
     'Borra la familia y todo lo suyo (cascade: miembros, elders, telemetría, pulsera, avisos, peticiones y códigos). Solo admin. Para borrar el usuario Auth hace falta service_role.';
 
 -- 6. Crear familia: 32 hex, 90 días y cuota de 5 ------------------------------
-create or replace function public.abuelo_create_family(p_name text)
+create or replace function public.lazarillo_create_family(p_name text)
 returns table (family_id uuid, invite_code text)
 language plpgsql
 security definer
@@ -229,11 +229,11 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_create_family(text) is
+comment on function public.lazarillo_create_family(text) is
     'Crea familia (código 32 hex, caduca a 90 días) y deja admin al creador. Máximo 5 familias por usuario.';
 
 -- 7. Unirse: caducidad, cuotas y rate limit (case-insensitive como 009) ------
-create or replace function public.abuelo_join_family(p_invite_code text)
+create or replace function public.lazarillo_join_family(p_invite_code text)
 returns uuid
 language plpgsql
 security definer
@@ -290,11 +290,11 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_join_family(text) is
+comment on function public.lazarillo_join_family(text) is
     'Entra como viewer con un código vigente (case-insensitive). Rechaza caducados, respeta 5 familias/usuario y 20 miembros/familia, y limita a 20 intentos completados/hora.';
 
 -- 8. Alta de elder: cuota de 20 por familia ----------------------------------
-create or replace function public.abuelo_add_elder(p_name text, p_age int default null)
+create or replace function public.lazarillo_add_elder(p_name text, p_age int default null)
 returns text
 language plpgsql
 security definer
@@ -316,11 +316,11 @@ begin
     order by m.id
     limit 1;
     if v_family is null then
-        raise exception 'solo un admin de la familia puede dar de alta a un abuelo';
+        raise exception 'solo un admin de la familia puede dar de alta a un mayor';
     end if;
     if (select count(*) from public.elders e
         where e.family_id = v_family) >= 20 then
-        raise exception 'no se pudo dar de alta al abuelo';
+        raise exception 'no se pudo dar de alta al mayor';
     end if;
     if nullif(trim(p_name), '') is null or length(trim(p_name)) < 2 then
         raise exception 'nombre requerido (al menos 2 letras)';
@@ -345,7 +345,7 @@ begin
     v_base := left(v_base, 24);
     v_base := regexp_replace(v_base, '-+$', '', 'g');
     if length(v_base) < 2 then
-        v_base := 'abuelo';
+        v_base := 'lazarillo';
     end if;
     loop
         -- gen_random_uuid(): nativo desde PG13, sin pgcrypto. En Supabase real
@@ -368,11 +368,11 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_add_elder(text, int) is
-    'Alta de un abuelo en la familia del admin que la llama (máximo 20 elders por familia). El servidor genera el id y lo devuelve para el provisionado USB.';
+comment on function public.lazarillo_add_elder(text, int) is
+    'Alta de un mayor en la familia del admin que la llama (máximo 20 elders por familia). El servidor genera el id y lo devuelve para el provisionado USB.';
 
 -- 9. Claim del device: rate limit y cuotas, misma semántica de 010 -----------
-create or replace function public.abuelo_claim_device(p_elder_id text, p_code text)
+create or replace function public.lazarillo_claim_device(p_elder_id text, p_code text)
 returns void
 language plpgsql
 security definer
@@ -454,37 +454,37 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_claim_device(text, text) is
+comment on function public.lazarillo_claim_device(text, text) is
     'Canje del código de vinculación (12 hex, un solo uso, 24 h): el usuario Auth entra como device, sustituye al anterior y el elder queda enlazado. Máximo 10 intentos completados/hora.';
 
 -- 10. Grants de las funciones -------------------------------------------------
-revoke all on function public.abuelo_rotate_invite_code(uuid) from public;
-revoke all on function public.abuelo_rotate_invite_code(uuid) from anon;
-grant execute on function public.abuelo_rotate_invite_code(uuid) to authenticated;
+revoke all on function public.lazarillo_rotate_invite_code(uuid) from public;
+revoke all on function public.lazarillo_rotate_invite_code(uuid) from anon;
+grant execute on function public.lazarillo_rotate_invite_code(uuid) to authenticated;
 
-revoke all on function public.abuelo_leave_family(uuid) from public;
-revoke all on function public.abuelo_leave_family(uuid) from anon;
-grant execute on function public.abuelo_leave_family(uuid) to authenticated;
+revoke all on function public.lazarillo_leave_family(uuid) from public;
+revoke all on function public.lazarillo_leave_family(uuid) from anon;
+grant execute on function public.lazarillo_leave_family(uuid) to authenticated;
 
-revoke all on function public.abuelo_delete_family(uuid) from public;
-revoke all on function public.abuelo_delete_family(uuid) from anon;
-grant execute on function public.abuelo_delete_family(uuid) to authenticated;
+revoke all on function public.lazarillo_delete_family(uuid) from public;
+revoke all on function public.lazarillo_delete_family(uuid) from anon;
+grant execute on function public.lazarillo_delete_family(uuid) to authenticated;
 
-revoke all on function public.abuelo_create_family(text) from public;
-revoke all on function public.abuelo_create_family(text) from anon;
-grant execute on function public.abuelo_create_family(text) to authenticated;
+revoke all on function public.lazarillo_create_family(text) from public;
+revoke all on function public.lazarillo_create_family(text) from anon;
+grant execute on function public.lazarillo_create_family(text) to authenticated;
 
-revoke all on function public.abuelo_join_family(text) from public;
-revoke all on function public.abuelo_join_family(text) from anon;
-grant execute on function public.abuelo_join_family(text) to authenticated;
+revoke all on function public.lazarillo_join_family(text) from public;
+revoke all on function public.lazarillo_join_family(text) from anon;
+grant execute on function public.lazarillo_join_family(text) to authenticated;
 
-revoke all on function public.abuelo_add_elder(text, int) from public;
-revoke all on function public.abuelo_add_elder(text, int) from anon;
-grant execute on function public.abuelo_add_elder(text, int) to authenticated;
+revoke all on function public.lazarillo_add_elder(text, int) from public;
+revoke all on function public.lazarillo_add_elder(text, int) from anon;
+grant execute on function public.lazarillo_add_elder(text, int) to authenticated;
 
-revoke all on function public.abuelo_claim_device(text, text) from public;
-revoke all on function public.abuelo_claim_device(text, text) from anon;
-grant execute on function public.abuelo_claim_device(text, text) to authenticated;
+revoke all on function public.lazarillo_claim_device(text, text) from public;
+revoke all on function public.lazarillo_claim_device(text, text) from anon;
+grant execute on function public.lazarillo_claim_device(text, text) to authenticated;
 
 -- 11. FK a auth.users solo si la tabla existe --------------------------------
 do $$

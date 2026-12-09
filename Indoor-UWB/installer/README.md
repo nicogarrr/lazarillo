@@ -38,7 +38,7 @@ Formatos de entrada: `anchors.json` = `{"1": [x,y,z], ...}` o lista
 (version 1, metros, polígonos simples); `controls.json` =
 `[{"pair": ["A","B"], "measured_m": M}, ...]`. Tests:
 `python3 -m unittest discover -s Indoor-UWB/installer -p 'test_*.py'`
-(23 tests, datos sintéticos: prueban el contrato, no precisión).
+(24 tests, datos sintéticos: prueban el contrato, no precisión).
 
 ## Contrato de aceptar/rechazar
 
@@ -46,8 +46,9 @@ Rechaza (exit 2, motivo por stderr) si cualquiera falla:
 
 - **Cabecera/versión:** `schema == lazarillo/product/1`, `units == m`,
   `network == DISABLED`, `imu_enabled == false`, `frame_id` no vacío
-  `[A-Za-z0-9_-]`, `max_age_ms` entero 1..60000, `evidence` una etiqueta
-  honesta conocida. Claves desconocidas se rechazan (guardia contra erratas).
+  `[A-Za-z0-9_-]`, `max_age_ms` entero 1..60000, `csi_max_age_ms`
+  opcional 1..60000 (default 2000), `solver_timeout_s` opcional 0<t<=60
+  (default 2), `evidence` una etiqueta honesta conocida. Claves desconocidas se rechazan (guardia contra erratas).
 - **Anclas:** 4..64 (multilateración 3D exige >= 4 no coplanares), ids
   `[A-Za-z0-9_-]`, coordenadas finitas |x|,|y| <= 200 m, 0 <= z <= 10 m
   (altura de centro de antena, mismo rango que scan-room).

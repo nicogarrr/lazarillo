@@ -1,24 +1,24 @@
 -- 008 · Enlazar la familia con un LazarilloOS desde la app (Android y iPhone).
 --
--- Hasta aquí el alta era SQL a mano: alguien creaba la familia, metía al abuelo
+-- Hasta aquí el alta era SQL a mano: alguien creaba la familia, metía al mayor
 -- en public.elders y apuntaba su id en el .env del provisionado USB. La
--- migración 004 ya dejó abuelo_create_family() y abuelo_join_family(); faltaban
+-- migración 004 ya dejó lazarillo_create_family() y lazarillo_join_family(); faltaban
 -- dos piezas para que la app cierre el círculo sin tocar SQL:
 --
---   1. abuelo_family_state(): una sola llamada con el estado de enlace del
---      usuario (su familia, su rol, el código de invitación y los abuelos). La
+--   1. lazarillo_family_state(): una sola llamada con el estado de enlace del
+--      usuario (su familia, su rol, el código de invitación y los mayores). La
 --      app la usa al abrir «Familia y LazarilloOS».
---   2. abuelo_add_elder(p_name, p_age): el admin da de alta al abuelo y el
+--   2. lazarillo_add_elder(p_name, p_age): el admin da de alta al mayor y el
 --      SERVIDOR genera el id (nombre normalizado + sufijo aleatorio), que va en
---      ABUELOOS_ELDER_ID del .env al provisionar su LazarilloOS
+--      LAZARILLO_ELDER_ID del .env al provisionar su LazarilloOS
 --      (scripts/provision_phone.sh + scripts/connect_cloud.sh).
 --
 -- Flujo completo desde la app: crear cuenta (Supabase Auth) → crear la familia
--- o unirse con el código → el admin da de alta al abuelo → provisionar el
--- LazarilloOS por USB con ese elder id → el móvil del abuelo aparece en la app
+-- o unirse con el código → el admin da de alta al mayor → provisionar el
+-- LazarilloOS por USB con ese elder id → el móvil del mayor aparece en la app
 -- de toda la familia.
 
-create or replace function public.abuelo_family_state()
+create or replace function public.lazarillo_family_state()
 returns jsonb
 language plpgsql
 security definer
@@ -59,10 +59,10 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_family_state() is
+comment on function public.lazarillo_family_state() is
     'Estado de enlace del usuario autenticado: familia, rol, código de invitación y elders. null si aún no está en ninguna familia.';
 
-create or replace function public.abuelo_add_elder(p_name text, p_age int default null)
+create or replace function public.lazarillo_add_elder(p_name text, p_age int default null)
 returns text
 language plpgsql
 security definer
@@ -84,7 +84,7 @@ begin
     order by m.id
     limit 1;
     if v_family is null then
-        raise exception 'solo un admin de la familia puede dar de alta a un abuelo';
+        raise exception 'solo un admin de la familia puede dar de alta a un mayor';
     end if;
     if nullif(trim(p_name), '') is null or length(trim(p_name)) < 2 then
         raise exception 'nombre requerido (al menos 2 letras)';
@@ -109,7 +109,7 @@ begin
     v_base := left(v_base, 24);
     v_base := regexp_replace(v_base, '-+$', '', 'g');
     if length(v_base) < 2 then
-        v_base := 'abuelo';
+        v_base := 'lazarillo';
     end if;
     loop
         -- gen_random_uuid(): nativo desde PG13, sin pgcrypto. En Supabase real
@@ -132,21 +132,21 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_add_elder(text, int) is
-    'Alta de un abuelo en la familia del admin que la llama. El servidor genera el id (nombre normalizado + sufijo) y lo devuelve: es el que va en el .env del provisionado USB de su LazarilloOS.';
+comment on function public.lazarillo_add_elder(text, int) is
+    'Alta de un mayor en la familia del admin que la llama. El servidor genera el id (nombre normalizado + sufijo) y lo devuelve: es el que va en el .env del provisionado USB de su LazarilloOS.';
 
-revoke all on function public.abuelo_family_state() from public;
-revoke all on function public.abuelo_add_elder(text, int) from public;
+revoke all on function public.lazarillo_family_state() from public;
+revoke all on function public.lazarillo_add_elder(text, int) from public;
 -- En Supabase real las funciones nuevas de public pueden recibir EXECUTE para anon
 -- por defecto aunque se revoque de public (nota de auditoría; como hace 004 con
--- abuelo_is_pilot_elder). Con auth.uid() null fallarían igualmente, pero el
--- privilegio queda limpio. También para abuelo_join_family (creada en 004 y
+-- lazarillo_is_pilot_elder). Con auth.uid() null fallarían igualmente, pero el
+-- privilegio queda limpio. También para lazarillo_join_family (creada en 004 y
 -- rehecha en 009 sin este revoke).
-revoke all on function public.abuelo_family_state() from anon;
-revoke all on function public.abuelo_add_elder(text, int) from anon;
-revoke all on function public.abuelo_join_family(text) from anon;
-grant execute on function public.abuelo_family_state() to authenticated;
-grant execute on function public.abuelo_add_elder(text, int) to authenticated;
+revoke all on function public.lazarillo_family_state() from anon;
+revoke all on function public.lazarillo_add_elder(text, int) from anon;
+revoke all on function public.lazarillo_join_family(text) from anon;
+grant execute on function public.lazarillo_family_state() to authenticated;
+grant execute on function public.lazarillo_add_elder(text, int) to authenticated;
 
 -- Blindaje de códigos de invitación (nota de auditoría sobre 009): que no puedan
 -- coexistir dos códigos que solo difieran en mayúsculas/minúsculas.

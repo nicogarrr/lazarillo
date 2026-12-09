@@ -260,7 +260,7 @@ struct ProfileSectionView: View {
     }
 }
 
-// MARK: - Phone preview (mirrors Tile.homeTiles in AbueloOS)
+// MARK: - Phone preview (mirrors Tile.homeTiles in LazarilloOS)
 
 struct PhonePreview: View {
     @EnvironmentObject var store: FamilyStore
@@ -271,12 +271,12 @@ struct PhonePreview: View {
         let id: String
         let label: String
         let symbol: String
-        /// Same illustration the phone uses (abueloos nb_tile_*).
+        /// Same illustration the phone uses (lazarilloos nb_tile_*).
         let art: String
         let color: Color
     }
 
-    /// Same order and rules as abueloos Tile.homeTiles() (diseño v2.5):
+    /// Same order and rules as lazarilloos Tile.homeTiles() (diseño v2.5):
     /// profile-driven fixed order and AYUDA always last, whatever the profile.
     private var tiles: [TileModel] {
         var list: [TileModel] = []
@@ -344,7 +344,7 @@ struct PhonePreview: View {
                         VStack(spacing: 3) {
                             if let c {
                                 Avatar(name: c.name, tint: Brand.speedDial[i],
-                                       image: store.contactImage(c) ?? AbueloArt.avatar(for: c.name), size: 26)
+                                       image: store.contactImage(c) ?? LazarilloArt.avatar(for: c.name), size: 26)
                             } else {
                                 Circle().fill(Color.secondary.opacity(0.2)).frame(width: 26, height: 26)
                             }
@@ -368,7 +368,7 @@ struct PhonePreview: View {
                     ForEach(row) { t in
                         VStack(spacing: 4) {
                             Group {
-                                if let art = AbueloArt.image(t.art) {
+                                if let art = LazarilloArt.image(t.art) {
                                     Image(uiImage: art)
                                         .resizable()
                                         .scaledToFit()

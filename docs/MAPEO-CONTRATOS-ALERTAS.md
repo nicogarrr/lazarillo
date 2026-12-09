@@ -3,11 +3,11 @@
 Cómo se corresponden las dos implementaciones del motor de alertas. Si una
 cambia, la otra debe cambiar a la vez. Estado a `22852e00` (2026-12-09)
 [leído de `Indoor-UWB/alerts/policy.py`, `textos.py`, `cola.py`,
-`mqtt/lazarillo_topics.py`, `apps/abueloos/.../AlertEngine.java` y las
-migraciones 001-014; reportado 2026-12-09 con las suites Java 274 `@Test`
-(228 app del mayor + 46 Familia Android) y los 11 tests SQL locales, 001-014].
+`mqtt/lazarillo_topics.py`, `apps/lazarilloos/.../AlertEngine.java` y las
+migraciones 001-016; reportado 2026-12-09 con las suites Java 274 `@Test`
+(228 app del mayor + 46 Familia Android) y los 12 tests SQL locales, 001-016].
 
-## Semántica del motor (policy.py MotorAlertas ↔ apps/abueloos AlertEngine.java)
+## Semántica del motor (policy.py MotorAlertas ↔ apps/lazarilloos AlertEngine.java)
 
 | Regla | policy.py | AlertEngine.java |
 |---|---|---|
@@ -80,7 +80,7 @@ puente solo se prueba contra el broker simulado.
   `[Lazarillo SIMULADO]`; iOS tiene la misma intención, pero no se ha
   compilado aquí.
 
-## Esquema Supabase (migraciones 001-014)
+## Esquema Supabase (migraciones 001-016)
 
 | Migración | Contenido | RLS / notas |
 |---|---|---|
@@ -91,16 +91,16 @@ puente solo se prueba contra el broker simulado.
 | 005 | `elder_band_events`, `elder_band_state`, `elder_tv_requests` | device escribe; familia lee |
 | 006 | `elder_alert_messages` | device inserta; familia lee; append-only; sin update/delete |
 | 007 | Perfiles Esencial/Medio/Avanzado y `profile_overrides` | Backfill y versión de perfil |
-| 008 | Enlace familia-app: `abuelo_family_state`, `abuelo_add_elder` | Solo `authenticated`; el servidor genera el id del elder |
-| 009 | `abuelo_join_family` insensible a mayúsculas | Comparación en ambos lados |
-| 010 | Código de vinculación del device: `abuelo_device_invite`, `abuelo_claim_device` | Tabla privada sin grants; 12 hex, un uso, 24 h |
-| 011 | Device por elder (`device_user_id`, `abuelo_is_elder_device`) | El device solo ve/escribe su abuelo; backfill conservador |
+| 008 | Enlace familia-app: `lazarillo_family_state`, `lazarillo_add_elder` | Solo `authenticated`; el servidor genera el id del elder |
+| 009 | `lazarillo_join_family` insensible a mayúsculas | Comparación en ambos lados |
+| 010 | Código de vinculación del device: `lazarillo_device_invite`, `lazarillo_claim_device` | Tabla privada sin grants; 12 hex, un uso, 24 h |
+| 011 | Device por elder (`device_user_id`, `lazarillo_is_elder_device`) | El device solo ve/escribe su mayor; backfill conservador |
 | 012 | Endurecimiento de invitaciones, cuotas, rate limit, salir/borrar familia | 128 bits, caducidad, 5 familias/usuario y 20 miembros/elders |
 | 013 | Fotos de contactos: bucket privado `contact-photos` | Lectura familia/device; escritura solo admin; 512 KB; jpeg/png/webp |
 | 014 | `elder_bus_stops` (BUS/EMTUSA) | Hasta 4 paradas; lectura familia/device; escritura solo admin |
 
-Ensayos: `supabase/tests/run_local_tests.sh` aplica las 14 migraciones y los
-11 tests SQL en un PostgreSQL local; la 013 usa un stub SIMULADO de
+Ensayos: `supabase/tests/run_local_tests.sh` aplica las 16 migraciones y los
+12 tests SQL en un PostgreSQL local; la 013 usa un stub SIMULADO de
 `storage`. No se toca ningún Supabase real [leído/medido]. El resultado local
-001-014 está verde [reportado 2026-12-09], pero no hay despliegue ni
+001-016 está verde [reportado 2026-12-09], pero no hay despliegue ni
 credenciales reales verificadas.

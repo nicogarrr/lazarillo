@@ -11,7 +11,7 @@ UI = Path(__file__).resolve().parent.parent / "ui"
 
 
 def leer(name):
-    return (UI / name).read_text()
+    return (UI / name).read_text(encoding="utf-8")
 
 
 class Estatico(unittest.TestCase):

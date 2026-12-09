@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build familia.apk (AbueloOS Familia for Android) without Gradle in a couple of seconds.
+# Build familia.apk (LazarilloOS Familia for Android) without Gradle in a couple of seconds.
 # Plain Java + Android framework. minSdkVersion 26 (Android 8) up to targetSdkVersion 36 (Android 16).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -47,7 +47,7 @@ export FAMILIA_KS_PASS
 if [ ! -f "$KS" ]; then
   mkdir -p keystore
   keytool -genkeypair -keystore "$KS" -alias familia -keyalg RSA -keysize 3072 -validity 10000 \
-    -storepass:env FAMILIA_KS_PASS -keypass:env FAMILIA_KS_PASS -dname "CN=AbueloOS Familia" >/dev/null
+    -storepass:env FAMILIA_KS_PASS -keypass:env FAMILIA_KS_PASS -dname "CN=LazarilloOS Familia" >/dev/null
   chmod 600 "$KS"
   echo "New signing key: familia-android/$KS (back it up, never commit it)."
 fi

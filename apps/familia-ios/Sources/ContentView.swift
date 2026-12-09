@@ -38,7 +38,7 @@ struct ContentView: View {
     }
 }
 
-/// Estado sin abuelos (nube conectada pero sin fichas): nunca se muestran los seeds.
+/// Estado sin mayores (nube conectada pero sin fichas): nunca se muestran los seeds.
 struct EmptyFamilyView: View {
     var body: some View {
         ContentUnavailableView {

@@ -15,11 +15,14 @@ Checklist antes de usar `z_analysis.py` sobre una captura real:
 * conservar `z_true` como columna obligatoria; sin verdad externa no hay
   métricas de exactitud.
 
-Los dos tests sintéticos existen, pero no están incluidos en ningún runner:
-hay que lanzarlos a mano. `calibrate_anchor_bias.py` emite un array del tamaño
-de las anclas identificadas, mientras que `ANCHOR_BIAS_M` del firmware tiene
-12 entradas y se indexa por `anchor_id`; revisar el índice antes de copiar
-cualquier valor.
+Los tests sinteticos existen y son ejecutables a mano. `ANCHOR_BIAS_M` del
+firmware tiene ahora exactamente `NUM_ANCHORS` entradas y se indexa por la
+posicion interna 0-based (`ii`, la fila de `anchorsPos[ii]`/`ID_PONG[ii]`), NO
+por el ID fisico del ancla (con IDs 1..6, el ancla 3 usa el indice 2).
+`tools/check_firmware_config.py` compara `anchorsPos`, `ID_PONG`,
+`ANCHOR_BIAS_M` y un JSON de configuracion/instalador; falla si cambian la
+geometria, el orden o las longitudes. La calibracion real sigue pendiente de
+una campana medida.
 
 Objetivo: medir la componente vertical sin auto-engaño y obtener sesgos por
 ancla que se puedan revisar antes de tocar el firmware. Los valores de sesgo y
@@ -47,6 +50,14 @@ Tests sintéticos (stdlib, sin hardware):
 ```
 python3 Indoor-UWB/tools/test_z_analysis.py
 python3 Indoor-UWB/tools/test_calibrate_anchor_bias.py
+```
+
+Verificacion sketch <-> config (sintetica o real, sin flashear):
+
+```
+python3 Indoor-UWB/tools/check_firmware_config.py \
+    --sketch Indoor-UWB/firmware/tag/uwb_tag/uwb_tag.ino \
+    --config /ruta/a/config.json
 ```
 
 ## 1. Geometría de anclas

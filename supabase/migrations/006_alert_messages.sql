@@ -47,9 +47,9 @@ alter table public.elder_alert_messages enable row level security;
 drop policy if exists rls_alert_messages_select on public.elder_alert_messages;
 create policy rls_alert_messages_select on public.elder_alert_messages
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 drop policy if exists rls_alert_messages_insert on public.elder_alert_messages;
 create policy rls_alert_messages_insert on public.elder_alert_messages
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'device');
+    with check (public.lazarillo_elder_role(elder_id) = 'device');

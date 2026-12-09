@@ -1,15 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// Colours shared with LazarilloOS on the phone (abueloos/res/values/colors.xml),
+/// Colours shared with LazarilloOS on the phone (lazarilloos/res/values/colors.xml),
 /// so the preview in this app looks like what the grandparent really sees.
 enum Brand {
     /// Marca del producto: única fuente del nombre visible en iOS (ver docs/MARCA.md).
-    /// Los identificadores internos (bundle, directorios, nombres de tipo) se quedan como están.
+    /// Los identificadores internos (bundle, directorios, nombres de tipo) usan Lazarillo.
     static let name = "LazarilloOS"
     static let familyAppName = "LazarilloOS Familia"
     static let night = Color(hex: 0x0F172A)
-    /// App accent: Abuelo navy in light mode, pale slate in dark mode (navy vanishes on black).
+    /// App accent: Lazarillo navy in light mode, pale slate in dark mode (navy vanishes on black).
     static let accent = Color(light: 0x0F172A, dark: 0xE2E8F0)
     /// Text/icons drawn on top of `accent`.
     static let onAccent = Color(light: 0xFFFFFF, dark: 0x0F172A)
@@ -38,9 +38,9 @@ enum Brand {
     }
 }
 
-/// Illustrations copied from AbueloOS (abueloos/build/res-gen/drawable-nodpi, made by
-/// abueloos/tools/make_assets.py) so the previews show exactly what the grandparent sees.
-enum AbueloArt {
+/// Illustrations copied from LazarilloOS (lazarilloos/build/res-gen/drawable-nodpi, made by
+/// lazarilloos/tools/make_assets.py) so the previews show exactly what the grandparent sees.
+enum LazarilloArt {
     private static var cache: [String: UIImage] = [:]
 
     static func image(_ name: String) -> UIImage? {

@@ -1,0 +1,119 @@
+package org.lazarillo.os;
+
+import android.content.Context;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import android.util.Log;
+
+import java.util.Locale;
+
+/**
+ * Speaks Spanish aloud with the warmest Spanish voice installed on the phone (Android TextToSpeech).
+ */
+public final class VoiceSpeaker {
+    private static final String TAG = "LazarilloVoice";
+    private static TextToSpeech tts;
+    private static boolean ttsReady = false;
+    private static String pendingText = null;
+
+    private VoiceSpeaker() {}
+
+    public static synchronized void speak(Context c, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        Context app = c.getApplicationContext();
+        if (tts == null) {
+            pendingText = humanizePhoneNumbersForSpeech(text);
+            LazarilloCoreService.enforceSafeState(app, "tts_init");
+            tts = new TextToSpeech(app, status -> {
+                synchronized (VoiceSpeaker.class) {
+                    if (status == TextToSpeech.SUCCESS && tts != null) {
+                        Locale es = new Locale("es", "ES");
+                        tts.setLanguage(es);
+                        selectWarmestSpanishVoice(tts);
+                        tts.setSpeechRate(0.91f);
+                        tts.setPitch(0.98f);
+                        ttsReady = true;
+                        if (pendingText != null) {
+                            tts.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null, "lazarillo_utt");
+                            pendingText = null;
+                        }
+                    }
+                }
+            });
+        } else if (ttsReady) {
+            LazarilloCoreService.enforceSafeState(app, "tts_speak");
+            tts.speak(humanizePhoneNumbersForSpeech(text), TextToSpeech.QUEUE_FLUSH, null, "lazarillo_utt");
+        } else {
+            pendingText = humanizePhoneNumbersForSpeech(text);
+        }
+    }
+
+    public static synchronized void stop() {
+        if (tts != null && ttsReady) {
+            tts.stop();
+        }
+    }
+
+    private static void selectWarmestSpanishVoice(TextToSpeech engine) {
+        try {
+            if (engine.getVoices() == null) return;
+            Voice best = null;
+            int bestScore = -1;
+            for (Voice v : engine.getVoices()) {
+                Locale loc = v.getLocale();
+                if (loc != null && "es".equalsIgnoreCase(loc.getLanguage())) {
+                    int score = v.getQuality();
+                    if ("ES".equalsIgnoreCase(loc.getCountry())) score += 200;
+                    if (v.getName().toLowerCase().contains("network")
+                            || v.getName().toLowerCase().contains("wavenet")
+                            || v.getName().toLowerCase().contains("neural")) {
+                        score += 150;
+                    }
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = v;
+                    }
+                }
+            }
+            if (best != null) {
+                engine.setVoice(best);
+            }
+        } catch (RuntimeException ignored) {}
+    }
+
+    private static final String[] SPANISH_DIGITS = {
+            "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"
+    };
+
+    private static final java.util.regex.Pattern PHONE_IN_SPEECH = java.util.regex.Pattern.compile(
+            "(?<![0-9:])(?:\\+34[\\s-]*)?([0-9][0-9\\s-]{5,16}[0-9])(?![0-9:])");
+
+    /**
+     * Converts any 6..13 digit phone number (e.g. "622 331 204") into natural Spanish blocks of three
+     * ("seis dos dos, tres tres uno, dos cero cuatro") so TTS never says "seiscientos millones...".
+     */
+    public static String humanizePhoneNumbersForSpeech(String text) {
+        if (text == null || text.isEmpty()) return "";
+        java.util.regex.Matcher m = PHONE_IN_SPEECH.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            String digits = m.group(1).replaceAll("[^0-9]", "");
+            if (digits.length() == 11 && digits.startsWith("34")) {
+                digits = digits.substring(2);
+            }
+            if (digits.length() >= 6 && digits.length() <= 13) {
+                StringBuilder words = new StringBuilder();
+                for (int i = 0; i < digits.length(); i++) {
+                    int d = digits.charAt(i) - '0';
+                    words.append(SPANISH_DIGITS[d]);
+                    if (i < digits.length() - 1) {
+                        words.append(((i + 1) % 3 == 0) ? ", " : " ");
+                    }
+                }
+                m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(words.toString()));
+            }
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+}

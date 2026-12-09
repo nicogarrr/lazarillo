@@ -24,7 +24,7 @@ set role authenticated;
 set request.jwt.claim.sub = '';
 do $$
 begin
-  perform public.abuelo_claim_device('carmen', '123456789abc');
+  perform public.lazarillo_claim_device('carmen', '123456789abc');
   raise exception 'FAIL: claim sin sub no falló';
 exception when others then
   if sqlerrm like '%auth requerida%' then
@@ -40,7 +40,7 @@ end $$;
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 do $$
 begin
-  perform public.abuelo_device_invite('carmen');
+  perform public.lazarillo_device_invite('carmen');
   raise exception 'FAIL: un viewer pudo generar código';
 exception when others then
   if sqlerrm like '%solo un admin%' then
@@ -53,7 +53,7 @@ end $$;
 set request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
 do $$
 begin
-  perform public.abuelo_device_invite('carmen');
+  perform public.lazarillo_device_invite('carmen');
   raise exception 'FAIL: un admin de otra familia pudo generar código';
 exception when others then
   if sqlerrm like '%solo un admin%' then
@@ -64,14 +64,14 @@ exception when others then
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 2. A1 genera código (12 hex) para un abuelo NUEVO.
+-- 2. A1 genera código (12 hex) para un mayor NUEVO.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 create temp table t010 (elder text, code text);
-insert into t010 select public.abuelo_add_elder('Benito', 81), null;
-update t010 set code = public.abuelo_device_invite((select elder from t010));
+insert into t010 select public.lazarillo_add_elder('Benito', 81), null;
+update t010 set code = public.lazarillo_device_invite((select elder from t010));
 select test_assert(length((select code from t010)) = 12, 'A1: código de 12 caracteres');
-select test_assert((select count(*) from jsonb_array_elements(public.abuelo_family_state() -> 'elders') e
+select test_assert((select count(*) from jsonb_array_elements(public.lazarillo_family_state() -> 'elders') e
                     where e ->> 'id' = (select elder from t010)
                       and e ->> 'device_code' = (select code from t010)
                       and (e ->> 'device_linked')::boolean = false) = 1,
@@ -82,7 +82,7 @@ select test_assert((select count(*) from jsonb_array_elements(public.abuelo_fami
 --     lo ve en family_state Y elder_device_claims no tiene grants para él.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
-select test_assert((select count(*) from jsonb_array_elements(public.abuelo_family_state() -> 'elders') e
+select test_assert((select count(*) from jsonb_array_elements(public.lazarillo_family_state() -> 'elders') e
                     where e ->> 'id' = (select elder from t010)
                       and e ->> 'device_code' is not null) = 0,
                    'V1: no ve códigos en family_state');
@@ -104,7 +104,7 @@ end $$;
 set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';
 do $$
 begin
-  perform public.abuelo_claim_device((select elder from t010), 'zzzzzzzzzzzz');
+  perform public.lazarillo_claim_device((select elder from t010), 'zzzzzzzzzzzz');
   raise exception 'FAIL: código equivocado aceptado';
 exception when others then
   if sqlerrm like '%código no válido o ya usado%' then
@@ -115,7 +115,7 @@ exception when others then
 end $$;
 do $$
 begin
-  perform public.abuelo_claim_device('no-existe', (select code from t010));
+  perform public.lazarillo_claim_device('no-existe', (select code from t010));
   raise exception 'FAIL: id inexistente no falló';
 exception when others then
   if sqlerrm like '%código no válido o ya usado%' then
@@ -128,7 +128,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 4. Canje correcto: N1 entra como device, elder enlazado, código consumido.
 -- ---------------------------------------------------------------------------
-select public.abuelo_claim_device((select elder from t010), (select code from t010));
+select public.lazarillo_claim_device((select elder from t010), (select code from t010));
 select test_assert((select count(*) from public.family_members m
                     join public.elders e on e.family_id = m.family_id
                     where e.id = (select elder from t010)
@@ -141,7 +141,7 @@ select test_assert((select e.device_user_id from public.elders e
 -- Re-canje con el mismo código: falla (un solo uso).
 do $$
 begin
-  perform public.abuelo_claim_device((select elder from t010), (select code from t010));
+  perform public.lazarillo_claim_device((select elder from t010), (select code from t010));
   raise exception 'FAIL: re-canjeado';
 exception when others then
   if sqlerrm like '%código no válido o ya usado%' then
@@ -150,19 +150,19 @@ exception when others then
     raise;
   end if;
 end $$;
--- Con RLS real: N1 ya lee a su abuelo con su sesión (el hueco original del C4).
+-- Con RLS real: N1 ya lee a su mayor con su sesión (el hueco original del C4).
 select test_assert((select count(*) from public.elders e
                     where e.id = (select elder from t010)) = 1,
-                   'N1 (device): RLS le deja leer a su abuelo tras el canje');
+                   'N1 (device): RLS le deja leer a su mayor tras el canje');
 
 -- ---------------------------------------------------------------------------
 -- 5. R2: un móvil NUEVO (N2) canjea otro código: el anterior (N1) sale de
 --    family_members y el elder apunta a N2.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-update t010 set code = public.abuelo_device_invite((select elder from t010));
+update t010 set code = public.lazarillo_device_invite((select elder from t010));
 set request.jwt.claim.sub = '88888888-8888-8888-8888-888888888888';
-select public.abuelo_claim_device((select elder from t010), (select code from t010));
+select public.lazarillo_claim_device((select elder from t010), (select code from t010));
 select test_assert((select count(*) from public.family_members m
                     where m.user_id = '77777777-7777-7777-7777-777777777777'
                       and m.role = 'device') = 0,
@@ -185,7 +185,7 @@ select test_assert((select count(*) from public.elders
 -- 6. Caducidad 24 h: un código viejo no canjea y se limpia.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-update t010 set code = public.abuelo_device_invite((select elder from t010));
+update t010 set code = public.lazarillo_device_invite((select elder from t010));
 reset role;  -- superusuario del ensayo: envejece el código (la tabla no tiene grants para authenticated)
 update public.elder_device_claims set created_at = now() - interval '25 hours'
 where elder_id = (select elder from t010);
@@ -195,7 +195,7 @@ set role authenticated;
 set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
 do $$
 begin
-  perform public.abuelo_claim_device((select elder from t010), (select code from t010));
+  perform public.lazarillo_claim_device((select elder from t010), (select code from t010));
   raise exception 'FAIL: código caducado aceptado';
 exception when others then
   if sqlerrm like '%código no válido o ya usado%' then
@@ -212,16 +212,16 @@ end $$;
 --    N3 canjea bien.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-update t010 set code = public.abuelo_device_invite((select elder from t010));
+update t010 set code = public.lazarillo_device_invite((select elder from t010));
 set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
-select public.abuelo_claim_device((select elder from t010), (select code from t010));
+select public.lazarillo_claim_device((select elder from t010), (select code from t010));
 select test_assert((select e.device_user_id from public.elders e
                     where e.id = (select elder from t010)) = 'abababab-abab-abab-abab-abababababab',
                    'rotación tras caducidad: N3 canjea y queda enlazado');
 
 -- Estado final del admin: enlazado y sin código pendiente.
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
-select test_assert((select count(*) from jsonb_array_elements(public.abuelo_family_state() -> 'elders') e
+select test_assert((select count(*) from jsonb_array_elements(public.lazarillo_family_state() -> 'elders') e
                     where e ->> 'id' = (select elder from t010)
                       and (e ->> 'device_linked')::boolean = true
                       and e ->> 'device_code' is null) = 1,
@@ -233,7 +233,7 @@ select test_assert((select count(*) from jsonb_array_elements(public.abuelo_fami
 set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
 select test_assert((select count(*) from public.elders
                     where id = (select elder from t010)) = 1,
-                   'N3 (device): lee a su abuelo (Benito)');
+                   'N3 (device): lee a su mayor (Benito)');
 select test_assert((select count(*) from public.elders where id = 'carmen') = 0,
                    'N3 (device): NO ve a Carmen (otro elder de F1)');
 do $$

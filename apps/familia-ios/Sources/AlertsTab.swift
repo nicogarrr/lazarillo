@@ -41,6 +41,24 @@ struct AlertsTab: View {
                     Text(alert.text)
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
+                    let status = alert.statusLabel(currentUserId: store.authUserId)
+                    if !status.isEmpty {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if alert.pendingAck {
+                        HStack(spacing: 8) {
+                            Button("Me encargo") {
+                                Task { await store.acknowledgeAlert(alert, resolve: false) }
+                            }
+                            Button("Resolver") {
+                                Task { await store.acknowledgeAlert(alert, resolve: true) }
+                            }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.bordered)
+                    }
                 }
                 .padding(.vertical, 4)
             }

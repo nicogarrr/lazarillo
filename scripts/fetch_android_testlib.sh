@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Descarga las dependencias host de apps/abueloos/tests y
+# Descarga las dependencias host de apps/lazarilloos/tests y
 # apps/familia-android/tests (JUnit, Robolectric, androidx.test) a $TESTLIB.
 # Linux/macOS. Sin secretos, sin hardware, sin Android SDK.
 #

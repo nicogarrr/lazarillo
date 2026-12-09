@@ -1,13 +1,13 @@
 # Perfiles de simplificación (diseño v2.5)
 
-Estado a `22852e00` (2026-12-09): implementado en `apps/abueloos`,
+Estado a `22852e00` (2026-12-09): implementado en `apps/lazarilloos`,
 `apps/familia-android` y `apps/familia-ios`, con la migración 007 y el resto
-del esquema 001-014. Todo aviso sigue SIMULADO; sin hardware; sin validación
+del esquema 001-016. Todo aviso sigue SIMULADO; sin hardware; sin validación
 clínica; iOS no se ha compilado en este entorno. Diseño de partida:
-`AbueloOS-perfiles-diseno-v2.5.pdf` (Nico, 8 dic 2026).
+`LazarilloOS-perfiles-diseno-v2.5.pdf` (Nico, 8 dic 2026).
 
 Conteos: 274 `@Test` Java (228 app del mayor + 46 Familia Android), 6 XCTest
-iOS escritos y no ejecutados, 14 migraciones Supabase (001-014) y 11 tests
+iOS escritos y no ejecutados, 16 migraciones Supabase (001-016) y 11 tests
 SQL [medido 2026-12-09].
 
 ## Qué es
@@ -44,7 +44,7 @@ aunque la familia las añada por error.
   elder), 012 (invitaciones/cuotas), 013 (fotos) y 014 (BUS/EMTUSA) son
   adyacentes y no cambian la semántica de los perfiles.
 - **Móvil del mayor**: `ProfileDefaults.resolve(perfil, overrides)` (Java puro)
-  da la configuración efectiva; `AbueloStore` la guarda y `FamilySyncClient`
+  da la configuración efectiva; `LazarilloStore` la guarda y `FamilySyncClient`
   aplica la copia del servidor solo si su `profile_version` es mayor que la
   última aplicada (gana la versión más alta; un dato antiguo nunca pisa uno
   nuevo). `HomeActivity` dibuja columnas y letra según el perfil y redibuja
@@ -76,11 +76,11 @@ aunque la familia las añada por error.
 
 ## Pruebas
 
-- `apps/abueloos/tests/run.sh`: 228 `@Test`, con `ProfileDefaultsTest` y
+- `apps/lazarilloos/tests/run.sh`: 228 `@Test`, con `ProfileDefaultsTest` y
   `ProfileScreenshotTest` (capturas reales por perfil en `tests/out/`).
 - `apps/familia-android/tests/run.sh`: 46 `@Test`, con `ProfileSuggestTest`
   (asistente, override+espejo legacy, capturas de la sección de perfil).
-- `supabase/tests/run_local_tests.sh`: 001-014 verdes en PostgreSQL local
+- `supabase/tests/run_local_tests.sh`: 001-016 verdes en PostgreSQL local
   (test_007: backfill, versiones, consentimiento, RLS
   admin/viewer/device/otra familia) [reportado 2026-12-09].
 - `apps/familia-ios/Tests/FamilyLinkTextTests.swift`: 6 XCTest escritos; no

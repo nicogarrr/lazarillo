@@ -17,7 +17,7 @@
 -- select=* de la app Familia; tabla aparte es más limpio.)
 --
 -- Modelo (sin tocar SQL a mano, como la 008):
---   1. El admin pide un código para su abuelo: abuelo_device_invite()
+--   1. El admin pide un código para su mayor: lazarillo_device_invite()
 --      → 12 hex, UN SOLO USO, caduca a las 24 h. SIN contador de intentos:
 --      un contador dentro de la función que lanza la excepción se desharía
 --      con el rollback del savepoint de plpgsql (medido); harían falta
@@ -25,7 +25,7 @@
 --      espacio de 48 bits + un solo uso + caducidad.
 --   2. El provisionado USB crea el usuario Auth del móvil (signup con la
 --      clave anon, scripts/connect_cloud.sh) y llama a
---      abuelo_claim_device(): el usuario entra en family_members con rol
+--      lazarillo_claim_device(): el usuario entra en family_members con rol
 --      'device', el elder registra su device_user_id, el código se consume
 --      y el device ANTERIOR (si lo había) sale de family_members (R2).
 --
@@ -49,8 +49,8 @@ revoke all on public.elder_device_claims from public;
 revoke all on public.elder_device_claims from anon;
 revoke all on public.elder_device_claims from authenticated;
 
--- 1. El admin de la familia del abuelo genera (o rota) su código.
-create or replace function public.abuelo_device_invite(p_elder_id text)
+-- 1. El admin de la familia del mayor genera (o rota) su código.
+create or replace function public.lazarillo_device_invite(p_elder_id text)
 returns text
 language plpgsql
 security definer
@@ -63,8 +63,8 @@ begin
     if auth.uid() is null then
         raise exception 'auth requerida';
     end if;
-    if public.abuelo_elder_role(p_elder_id) is distinct from 'admin' then
-        raise exception 'solo un admin de su familia puede vincular el móvil de un abuelo';
+    if public.lazarillo_elder_role(p_elder_id) is distinct from 'admin' then
+        raise exception 'solo un admin de su familia puede vincular el móvil de un mayor';
     end if;
     v_code := substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
     insert into public.elder_device_claims (elder_id, code, created_at)
@@ -75,13 +75,13 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_device_invite(text) is
-    'Genera/rota el código de un solo uso (12 hex, 24 h) para vincular el LazarilloOS de un abuelo. Solo admin de su familia.';
+comment on function public.lazarillo_device_invite(text) is
+    'Genera/rota el código de un solo uso (12 hex, 24 h) para vincular el LazarilloOS de un mayor. Solo admin de su familia.';
 
 -- 2. El usuario Auth recién creado del móvil canjea el código: entra en la
 --    familia con rol 'device', el elder registra su móvil y el device
 --    anterior pierde su membresía (R2).
-create or replace function public.abuelo_claim_device(p_elder_id text, p_code text)
+create or replace function public.lazarillo_claim_device(p_elder_id text, p_code text)
 returns void
 language plpgsql
 security definer
@@ -138,13 +138,13 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_claim_device(text, text) is
+comment on function public.lazarillo_claim_device(text, text) is
     'Canje del código de vinculación (un solo uso, 24 h): el usuario Auth del LazarilloOS entra como device, sustituye al device anterior y el elder queda enlazado. Error genérico anti-oráculo.';
 
--- 3. family_state ahora dice si cada abuelo tiene móvil enlazado y, SOLO al
+-- 3. family_state ahora dice si cada mayor tiene móvil enlazado y, SOLO al
 --    admin, el código de vinculación pendiente (un viewer no lo ve ni por
 --    aquí ni por la tabla: elder_device_claims no tiene grants).
-create or replace function public.abuelo_family_state()
+create or replace function public.lazarillo_family_state()
 returns jsonb
 language plpgsql
 security definer
@@ -192,17 +192,17 @@ begin
 end;
 $$;
 
-comment on function public.abuelo_family_state() is
+comment on function public.lazarillo_family_state() is
     'Estado de enlace del usuario autenticado: familia, rol, código de invitación y elders (con móvil enlazado y, solo para admin, código de vinculación pendiente). null si aún no está en ninguna familia.';
 
-revoke all on function public.abuelo_device_invite(text) from public;
-revoke all on function public.abuelo_claim_device(text, text) from public;
-revoke all on function public.abuelo_family_state() from public;
+revoke all on function public.lazarillo_device_invite(text) from public;
+revoke all on function public.lazarillo_claim_device(text, text) from public;
+revoke all on function public.lazarillo_family_state() from public;
 -- En Supabase real las funciones nuevas de public pueden recibir EXECUTE para
 -- anon por defecto aunque se revoque de public (nota de auditoría de la 008).
-revoke all on function public.abuelo_device_invite(text) from anon;
-revoke all on function public.abuelo_claim_device(text, text) from anon;
-revoke all on function public.abuelo_family_state() from anon;
-grant execute on function public.abuelo_device_invite(text) to authenticated;
-grant execute on function public.abuelo_claim_device(text, text) to authenticated;
-grant execute on function public.abuelo_family_state() to authenticated;
+revoke all on function public.lazarillo_device_invite(text) from anon;
+revoke all on function public.lazarillo_claim_device(text, text) from anon;
+revoke all on function public.lazarillo_family_state() from anon;
+grant execute on function public.lazarillo_device_invite(text) to authenticated;
+grant execute on function public.lazarillo_claim_device(text, text) to authenticated;
+grant execute on function public.lazarillo_family_state() to authenticated;

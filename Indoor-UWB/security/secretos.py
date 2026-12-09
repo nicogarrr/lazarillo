@@ -49,7 +49,8 @@ def load_secret(name, base_dir=None, env_prefix="LAZARILLO_"):
     if not path.is_file():
         raise SecretoError(f"secreto {name!r}: falta fichero regular en {path}")
     mode = stat.S_IMODE(path.stat().st_mode)
-    if mode & 0o077:
+    # En Windows st_mode no refleja ACLs: no se puede exigir 0600 POSIX.
+    if os.name != "nt" and mode & 0o077:
         raise SecretoError(f"secreto {name!r}: permisos {mode:o} demasiado abiertos; se exige 0600")
     value = path.read_text().rstrip("\n")
     if not value:

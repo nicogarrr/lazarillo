@@ -29,9 +29,21 @@ def frame_key(raw):
     raise ValueError('frame_id entero/string no vacio requerido')
 
 class Consumer:
-    def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000, frame_id=None):
+    def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000, frame_id=None,
+                 csi_max_age_ms=2000, solver_timeout_s=2.0):
+        if not (isinstance(max_age_ms,int) and not isinstance(max_age_ms,bool) and max_age_ms>0):
+            raise ValueError('max_age_ms entero positivo requerido')
+        if not (isinstance(csi_max_age_ms,int) and not isinstance(csi_max_age_ms,bool) and csi_max_age_ms>0):
+            raise ValueError('csi_max_age_ms entero positivo requerido')
+        if not (isinstance(solver_timeout_s,(int,float)) and not isinstance(solver_timeout_s,bool)
+                and math.isfinite(solver_timeout_s) and solver_timeout_s>0):
+            raise ValueError('solver_timeout_s positivo y finito requerido')
         self.anchors=anchors; self.solver=solver; self.zone_nodes=zone_nodes
-        self.max_age_ms=max_age_ms; self.frame_id=frame_id
+        # UWB freshness (fix_age_ms) and CSI freshness are INDEPENDENT: CSI
+        # edge-vitals default to 1 Hz, so a 500 ms UWB window would expire
+        # every CSI observation between packets. UWB freshness is unchanged.
+        self.max_age_ms=max_age_ms; self.csi_max_age_ms=csi_max_age_ms
+        self.solver_timeout_s=float(solver_timeout_s); self.frame_id=frame_id
         self.last={}; self.csi={};self.observations={}
     def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None):
         # Actual packed LE edge_vitals_pkt_t,32bytes. No invented device boot ID.
@@ -75,10 +87,23 @@ class Consumer:
         key=('uwb',tag,boot)
         if seq<=self.last.get(key,-1):raise ValueError('reordered UWB')
         age=d.get('fix_age_ms')
-        if d.get('units')!='m' or d.get('fix_valid')is not True or d.get('z_clamped')is not False or type(age)is not int or age<0 or age>self.max_age_ms:raise ValueError('invalid/stale fix')
-        p=[d['position'].get(k) for k in ('x','y','z')]
+        z_clamped=d.get('z_clamped',False)
+        if (d.get('units')!='m' or d.get('fix_valid')is not True
+                or type(z_clamped)is not bool or type(age)is not int
+                or age<0 or age>self.max_age_ms):
+            raise ValueError('invalid/stale fix')
+        pos=d['position'] if isinstance(d.get('position'),dict) else {}
         finite=lambda x:type(x)in(int,float) and math.isfinite(x)
-        if not all(map(finite,p)):raise ValueError('nonfinite position')
+        x,y=pos.get('x'),pos.get('y')
+        if not (finite(x) and finite(y)):raise ValueError('nonfinite position')
+        # z_clamped=true means the firmware floor fix rejected an out-of-band
+        # z this cycle and kept the previous one: z is NOT a measurement. The
+        # x/y fix is still usable. Never feed that z to height rules/solver.
+        z_valid=not z_clamped
+        z=pos.get('z')
+        if z_valid and not finite(z):raise ValueError('nonfinite position')
+        if not z_valid:z=None  # stale retained z: never forwarded as usable
+        p=[x,y,z]
         # Current firmware lacks per-range ages/uncertainties: do NOT fabricate
         # them from packet time. Numerical refinement requires explicit offline
         # experiment metadata, not fields guessed from RSSI or fixed sigmas.
@@ -86,7 +111,9 @@ class Consumer:
         rms=None; rejected=[]; rejected_count=0; solver_error=None
         frame=None; time_basis=None
         ranges=d.get('experiment_ranges')
-        if ranges is not None:
+        if ranges is not None and not z_valid:
+            solver_error='z_clamped: refinamiento 3D omitido (x/y validos)'
+        elif ranges is not None:
             if d.get('evidence')!='SIMULATED':raise ValueError('range experiment must be simulated')
             # Frame comes from the payload or the product config; never a
             # hardcoded 1. Validated as int/u32 or stable string hash.
@@ -101,8 +128,17 @@ class Consumer:
                 vals=[*a,r['range_m'],r['uncertainty_m'],r['quality']]
                 if not all(map(finite,vals)):raise ValueError('invalid range')
                 fields.extend([r['anchor_id'],*vals])
+            # Solver command is a path/binary or an explicit argv sequence
+            # (tests use the current Python interpreter + a sleeper script).
+            cmd=list(self.solver) if isinstance(self.solver,(list,tuple)) else [self.solver]
             try:
-                proc=subprocess.run([self.solver],input=' '.join(map(str,fields)),text=True,capture_output=True,check=True)
+                proc=subprocess.run(cmd,input=' '.join(map(str,fields)),text=True,
+                                    capture_output=True,check=True,
+                                    timeout=self.solver_timeout_s)
+            except subprocess.TimeoutExpired as e:
+                # A hung solver must not hang the person pipeline.
+                solver_error='TimeoutExpired: solver > %.3g s'%self.solver_timeout_s
+                mode='UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED'
             except (subprocess.SubprocessError,OSError) as e:
                 # Solver failure is NOT fatal for the person pipeline: keep the
                 # validated UWB-only position and label the degradation.
@@ -132,11 +168,11 @@ class Consumer:
                         except ValueError:
                             rejected=[];rejected_count=0
         self.last[key]=seq
-        advisory={node:{'zone':self.zone_nodes[node],'active':active,'freshness':'RECEIVE_AGE_ONLY','device_boot':'UNKNOWN'} for node,(at,active) in list(self.csi.items()) if 0<=now-at<=self.max_age_ms}
-        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
+        advisory={node:{'zone':self.zone_nodes[node],'active':active,'freshness':'RECEIVE_AGE_ONLY','max_age_ms':self.csi_max_age_ms,'device_boot':'UNKNOWN'} for node,(at,active) in list(self.csi.items()) if 0<=now-at<=self.csi_max_age_ms}
+        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'fix_valid':d.get('fix_valid'),'z_valid':z_valid,'z_clamped':z_clamped,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_max_age_ms':self.csi_max_age_ms,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--solver',required=True);p.add_argument('--broker');p.add_argument('--udp-port',type=int);p.add_argument('--udp-bind',default='127.0.0.1');p.add_argument('--port',type=int,default=1883);a=p.parse_args()
-    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'))
+    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'),csi_max_age_ms=cfg.get('csi_max_age_ms',2000),solver_timeout_s=cfg.get('solver_timeout_s',2.0))
     def handle(topic,payload):
         try:
             result=c.ingest(topic,payload)

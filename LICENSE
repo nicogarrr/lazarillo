@@ -25,10 +25,10 @@ No se concede aquí ninguna licencia sobre ese código. El titular decidirá má
 adelante si lo publica bajo una licencia libre; mientras tanto, contacta con el
 titular para cualquier uso distinto del previsto en el TFG.
 
-## 2. Apps Android/iOS (`apps/abueloos`, `apps/familia-android`, `apps/familia-ios`)
+## 2. Apps Android/iOS (`apps/lazarilloos`, `apps/familia-android`, `apps/familia-ios`)
 
-Licencia **MIT** (© 2026 AbueloOS contributors), texto completo en
-[`LICENSE.abueloos`](LICENSE.abueloos).
+Licencia **MIT** (contribuidores originales; aviso de copyright en el propio fichero), texto completo en
+[`LICENSE.apps`](LICENSE.apps).
 
 ## 3. Driver DW3000 (`Indoor-UWB/DW3000/`)
 

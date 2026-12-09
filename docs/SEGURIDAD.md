@@ -54,7 +54,7 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 La seguridad física de tags/ánclas, el hardening del SO anfitrión y el
 despliegue real del broker quedan fuera de esta página.
 
-## Nube LazarilloOS: Auth, RLS 001-014 y device por elder
+## Nube LazarilloOS: Auth, RLS 001-016 y device por elder
 
 La nube es Supabase (Postgres + Auth + Storage + Edge Functions). La clave
 `anon` puede viajar en las apps; no da acceso por sí sola desde la 004. La
@@ -70,13 +70,13 @@ autorización vive en RLS y en funciones `security definer`.
 - Queda un riesgo de pantalla: `FamilyLinkDialog` (Android) y
   `CloudSettingsView` (iOS) precargan la contraseña en el campo.
 
-### RLS 004-011: aislamiento por familia y device por abuelo
+### RLS 004-011: aislamiento por familia y device por mayor
 
 | Control | Implementación | Evidencia | Estado |
 |---|---|---|---|
-| Aislamiento por familia | `abuelo_my_family_ids`, `abuelo_has_family_role`, `abuelo_elder_role`; políticas en familias, miembros, elders, contactos, recordatorios, geocercas, telemetría, pulsera, avisos y TV | tests SQL 004-014 en Docker local | MEDIDO en local; NO PROBADO en proyecto real |
-| Roles | `admin` CRUD de su familia; `viewer` lectura; `device` lee su abuelo y escribe telemetría/pulsera/avisos/recordatorios confirmados | 004 + 011 | MEDIDO en local |
-| Device por elder | `abuelo_is_elder_device(elder_id)` exige `elders.device_user_id = auth.uid()` y pertenencia `device` a la familia del elder; todas las lecturas/escrituras del device pasan por ahí | 011 + `test_011_device_per_elder.sql` | MEDIDO en local |
+| Aislamiento por familia | `lazarillo_my_family_ids`, `lazarillo_has_family_role`, `lazarillo_elder_role`; políticas en familias, miembros, elders, contactos, recordatorios, geocercas, telemetría, pulsera, avisos y TV | tests SQL 004-014 en Docker local | MEDIDO en local; NO PROBADO en proyecto real |
+| Roles | `admin` CRUD de su familia; `viewer` lectura; `device` lee su mayor y escribe telemetría/pulsera/avisos/recordatorios confirmados | 004 + 011 | MEDIDO en local |
+| Device por elder | `lazarillo_is_elder_device(elder_id)` exige `elders.device_user_id = auth.uid()` y pertenencia `device` a la familia del elder; todas las lecturas/escrituras del device pasan por ahí | 011 + `test_011_device_per_elder.sql` | MEDIDO en local |
 | Backfill 011 | Solo asigna `device_user_id` en familias con exactamente 1 elder y 1 device; el resto queda null y debe reclamar con 010 | 011 | DISEÑO conservador; NO PROBADO producción |
 | Grants | `anon` sin acceso a tablas; `authenticated` con permisos limitados por políticas; funciones nuevas con `revoke` explícito de `public`/`anon` | 004, 010, 012 | MEDIDO en local |
 
@@ -84,9 +84,9 @@ Huecos de identidad del device (P0):
 
 - `elders.device_user_id` no tiene `unique` ni FK a `auth.users`.
 - Un mismo usuario puede canjear códigos de varios elders y ser device de
-  todos; el aislamiento “un móvil, un abuelo” no está garantizado.
+  todos; el aislamiento “un móvil, un mayor” no está garantizado.
 - Un admin puede escribir `device_user_id` directamente sin pasar por
-  `abuelo_claim_device`; la 011 no lo impide.
+  `lazarillo_claim_device`; la 011 no lo impide.
 - Si un miembro existente canjea el código, conserva su rol anterior y el
   device anterior ya fue expulsado; no hay transacción que lo corrija.
 - `family_members` (SELECT de 004) muestra `apns_voip_token` y
@@ -96,12 +96,12 @@ Huecos de identidad del device (P0):
 
 | Elemento | Estado | Hueco |
 |---|---|---|
-| Código de familia 001 | 8 hex (`encode(gen_random_bytes(4),'hex')`) | El seed `ABUELO01` sigue existiendo y no caduca |
+| Código de familia 001 | 8 hex (`encode(gen_random_bytes(4),'hex')`) | El seed `LAZARILLO01` sigue existiendo y no caduca |
 | Código nuevo 012 | 32 hex, caduca a 90 días; rotación solo admin | Los códigos existentes quedan sin caducidad para no romper el piloto |
-| Unión 009/012 | Case-insensitive; cuotas 5 familias/usuario, 20 miembros/familia, 20 elders/familia | Códigos visibles: `families` y `abuelo_family_state` devuelven `invite_code` a viewer/device; el device no debería verlo |
+| Unión 009/012 | Case-insensitive; cuotas 5 familias/usuario, 20 miembros/familia, 20 elders/familia | Códigos visibles: `families` y `lazarillo_family_state` devuelven `invite_code` a viewer/device; el device no debería verlo |
 | Rate limit 012 | 20 uniones/h y 10 claims/h contados en tablas privadas | Solo cuenta intentos COMPLETADOS: un `RAISE` revierte la fila del intento |
 | Salvaguardas 012 | Salir de familia y borrar familia; el último admin no puede salir | Carreras posibles entre dos admins o dos claims; no hay bloqueo explícito |
-| Borrado 012 | `abuelo_delete_family` borra familia y datos por cascade | No borra el usuario Auth (exige `service_role`); no hay borrado de cuenta ni exportación/GDPR |
+| Borrado 012 | `lazarillo_delete_family` borra familia y datos por cascade | No borra el usuario Auth (exige `service_role`); no hay borrado de cuenta ni exportación/GDPR |
 
 ### Storage 013: fotos de contactos
 
@@ -146,7 +146,7 @@ Huecos de identidad del device (P0):
 
 - No hay borrado de cuenta desde la app ni desde una función: borrar un
   usuario Auth exige `service_role`.
-- `abuelo_delete_family` (012) borra la familia y sus datos por cascade, pero
+- `lazarillo_delete_family` (012) borra la familia y sus datos por cascade, pero
   no el usuario Auth ni sus membresías en otras familias.
 - No hay exportación de datos, retención definida ni borrado de objetos de
   Storage. Es un hueco P0/P1 antes de usuarios reales.
@@ -214,7 +214,7 @@ validar la config contra el Mosquitto real con autorización de Nico.
   evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
-- Nube real: desplegar 001-014, probar Auth/RLS/Storage/Edge, cerrar los
+- Nube real: desplegar 001-016, probar Auth/RLS/Storage/Edge, cerrar los
   huecos de device/invitaciones/storage y definir borrado/GDPR.
 - Aviso real a personas: no existe canal autorizado; todo sigue SIMULADO.
 - Rol SMS del escudo: `provision_phone.sh` lo pide como best effort; sin

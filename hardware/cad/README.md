@@ -4,6 +4,16 @@ Abre los `.scad` con OpenSCAD. Cada archivo incluye `../lib/params.scad` y
 `../lib/rounded_box.scad`; no muevas los archivos de carpeta sin actualizar
 los `include`.
 
+## Cupón de ajuste
+
+`tests/fit_coupon.scad` imprime una placa con las cuatro comprobaciones que
+bloquean el montaje: cavidad de PCB, cavidad de batería (con holgura por
+hinchazón), boss con agujero para inserto M2 y ranura de junta. Ajusta `part`
+(`all`/`pcb`/`battery`/`boss`/`gasket`) y las cotas de `lib/params.scad`.
+
+El cupón **no se ha impreso ni probado**. No declares IP67 ni encaje hasta
+tener una impresión real y una fila en `../docs/TEST_LOG.csv`.
+
 ## Exportar
 
 1. Abre `tag/tag_case.scad` (o el que quieras).

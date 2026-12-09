@@ -37,7 +37,7 @@ struct ContactsTab: View {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, c in
                     Button { editing = c } label: {
                         ContactRow(contact: c, position: index < 3 ? index + 1 : nil,
-                                   image: store.contactImage(c) ?? AbueloArt.avatar(for: c.name))
+                                   image: store.contactImage(c) ?? LazarilloArt.avatar(for: c.name))
                     }
                     .buttonStyle(.plain)
                 }
@@ -111,7 +111,7 @@ struct ContactRow: View {
     }
 }
 
-/// Mirrors the three speed-dial faces on AbueloOS ("1 · Hijos", "2 · Nietos", "3 · Casa").
+/// Mirrors the three speed-dial faces on LazarilloOS ("1 · Hijos", "2 · Nietos", "3 · Casa").
 struct SpeedDialPreview: View {
     @EnvironmentObject var store: FamilyStore
     let elder: ElderProfile
@@ -124,7 +124,7 @@ struct SpeedDialPreview: View {
                 VStack(spacing: 6) {
                     if let c {
                         Avatar(name: c.name, tint: Brand.speedDial[i],
-                               image: store.contactImage(c) ?? AbueloArt.avatar(for: c.name), size: 52)
+                               image: store.contactImage(c) ?? LazarilloArt.avatar(for: c.name), size: 52)
                             .overlay(Circle().stroke(Brand.speedDial[i], lineWidth: 3))
                     } else {
                         Circle()
@@ -171,7 +171,7 @@ struct ContactEditor: View {
                         Spacer()
                         PhotosPicker(selection: $pickedItem, matching: .images) {
                             Avatar(name: contact.name.isEmpty ? "?" : contact.name, tint: Brand.night,
-                                   image: pickedImage ?? store.contactImage(contact) ?? AbueloArt.avatar(for: contact.name), size: 104)
+                                   image: pickedImage ?? store.contactImage(contact) ?? LazarilloArt.avatar(for: contact.name), size: 104)
                                 .overlay(alignment: .bottomTrailing) {
                                     Image(systemName: "camera.circle.fill")
                                         .font(.system(size: 32))
@@ -214,7 +214,7 @@ struct ContactEditor: View {
 
                 if pickedImage != nil || contact.hasPhoto {
                     Section {
-                        Label(AbueloArt.avatarKey(for: contact.name) != nil
+                        Label(LazarilloArt.avatarKey(for: contact.name) != nil
                               ? "La foto se queda en este iPhone. Todavía no se envía a su móvil, que muestra su dibujo."
                               : "La foto se queda en este iPhone. Todavía no se envía a su móvil, que muestra las iniciales.",
                               systemImage: "info.circle")

@@ -55,12 +55,16 @@ normal es abrir el marcador con `ACTION_DIAL` y que la persona pulse llamar.
 | Rol de dialer / OEM / asistente | Integración de sistema con privilegios | Solo con certificación, acuerdo y control del fabricante | Fuera del alcance actual; Fase 6 |
 | Llamada automática desde una app | No existe como vía estándar para terceros | No | Prohibida en el diseño actual |
 
-Corregido en este cambio: el botón `LLAMAR AL 112` de `SosActivity` usa
-`TelecomHelper.dialOnly(..., "112")`
-(`apps/abueloos/src/org/abueloos/os/SosActivity.java:203`). Ese helper abre el
+Corregido en este cambio (2026-12-09): el botón `LLAMAR AL 112` de
+`SosActivity` usa `TelecomHelper.dialOnly(..., "112")`
+(`apps/lazarilloos/src/org/lazarillo/os/SosActivity.java:203`). Ese helper abre el
 marcador con `ACTION_DIAL` y no intenta iniciar la llamada
-(`apps/abueloos/src/org/abueloos/os/TelecomHelper.java:18-31`). Queda probarlo
-en un móvil real; el 112 sigue siendo manual y simulado.
+(`apps/lazarilloos/src/org/lazarillo/os/TelecomHelper.java:23`). El test
+`TelecomHelperTest.dialOnlyFor112UsesActionDialAndNeverActionCall` está
+escrito (`apps/lazarilloos/tests/src/org/lazarillo/os/TelecomHelperTest.java:22`),
+pero **NO SE HA EJECUTADO** aquí: no hay SDK de Android ni emulador en este
+entorno. Queda probarlo en un móvil real; el 112 sigue siendo manual y
+simulado.
 
 Otras restricciones:
 
@@ -96,7 +100,7 @@ detección candidata
 | Alarma local | Avisa a la persona y a quien esté cerca | No sustituye una llamada | Implementada como app; **NO PROBADA** en móvil real |
 | Cascada familiar | Avisa a familia 1/2/3 con acuse y timeout | No garantiza que alguien conteste | **SIMULADO**; sin canal real ni push |
 | Teleasistencia | Último escalón si hay número guardado | No es el 112 ni una central propia | **DISEÑO**; etiqueta simbólica, ~600 s sin calibrar |
-| Botón 112 | Abre el marcador con 112 | No inicia la llamada ni avisa solo | Implementado con `ACTION_DIAL`; **NO PROBADO** en móvil real |
+| Botón 112 | Abre el marcador con 112 | No inicia la llamada ni avisa solo | Implementado con `ACTION_DIAL`; test escrito y **NO EJECUTADO**; **NO PROBADO** en móvil real |
 | Guion | Muestra qué decir al operador | No sustituye la conversación | **DISEÑO** |
 | Registro | Guarda el evento y el resultado declarado | No certifica que el 112 atendió | **SIMULADO** |
 

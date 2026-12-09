@@ -44,7 +44,7 @@ comment on table public.elder_bus_stops is
 -- Familia (renombrar/reordenar una parada existente con 4 guardadas) no falla,
 -- porque el BEFORE INSERT se evalúa antes de resolver el conflicto. También
 -- salta al mover una parada a otro mayor por UPDATE de elder_id.
-create or replace function public.abuelo_bus_stops_limit()
+create or replace function public.lazarillo_bus_stops_limit()
 returns trigger
 language plpgsql
 security definer
@@ -59,13 +59,13 @@ begin
     return new;
 end;
 $$;
-revoke all on function public.abuelo_bus_stops_limit() from public;
-revoke all on function public.abuelo_bus_stops_limit() from anon;
+revoke all on function public.lazarillo_bus_stops_limit() from public;
+revoke all on function public.lazarillo_bus_stops_limit() from anon;
 
 drop trigger if exists elder_bus_stops_limit on public.elder_bus_stops;
 create trigger elder_bus_stops_limit
     before insert or update of elder_id, idparada on public.elder_bus_stops
-    for each row execute function public.abuelo_bus_stops_limit();
+    for each row execute function public.lazarillo_bus_stops_limit();
 
 alter table public.elder_bus_stops enable row level security;
 
@@ -73,24 +73,24 @@ alter table public.elder_bus_stops enable row level security;
 drop policy if exists rls_bus_stops_select on public.elder_bus_stops;
 create policy rls_bus_stops_select on public.elder_bus_stops
     for select to authenticated
-    using (public.abuelo_elder_role(elder_id) is not null);
+    using (public.lazarillo_elder_role(elder_id) is not null);
 
 -- Escritura: solo un admin de la familia del mayor.
 drop policy if exists rls_bus_stops_insert on public.elder_bus_stops;
 create policy rls_bus_stops_insert on public.elder_bus_stops
     for insert to authenticated
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_bus_stops_update on public.elder_bus_stops;
 create policy rls_bus_stops_update on public.elder_bus_stops
     for update to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin')
-    with check (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin')
+    with check (public.lazarillo_elder_role(elder_id) = 'admin');
 
 drop policy if exists rls_bus_stops_delete on public.elder_bus_stops;
 create policy rls_bus_stops_delete on public.elder_bus_stops
     for delete to authenticated
-    using (public.abuelo_elder_role(elder_id) = 'admin');
+    using (public.lazarillo_elder_role(elder_id) = 'admin');
 
 -- Privilegios: nada para public ni anon; todo pasa por las políticas de arriba.
 revoke all on public.elder_bus_stops from public;

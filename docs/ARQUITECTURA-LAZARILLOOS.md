@@ -9,7 +9,7 @@ COMPILAR**.
 
 ## Visión de producto v2 (8-dic-2026)
 
-La propuesta Lazarillo + AbueloOS v2 describe tres piezas que se complementan.
+La propuesta Lazarillo + LazarilloOS v2 describe tres piezas que se complementan.
 **Este repo implementa hoy la pieza 1** (móvil Android, apps de familia y nube
 Supabase); la pastilla y la casa son solo **DISEÑO** y no tienen hardware.
 Contexto de mercado y prioridades: [MERCADO.md](MERCADO.md),
@@ -19,7 +19,7 @@ Contexto de mercado y prioridades: [MERCADO.md](MERCADO.md),
 
 | Pieza | Qué es |
 |---|---|
-| 1. Móvil Android kiosco AbueloOS | Perfiles Esencial/Medio/Avanzado, botón AYUDA/SOS y enlace con la familia. Implementado en código; **NO PROBADO** en móvil real |
+| 1. Móvil Android kiosco LazarilloOS | Perfiles Esencial/Medio/Avanzado, botón AYUDA/SOS y enlace con la familia. Implementado en código; **NO PROBADO** en móvil real |
 | 2. Pastilla wearable/colgante | SOS, LSM6DSOX (IMU), BMP390 (barómetro), DW3000 (UWB), vibración y pitido, carga magnética. Caída por impacto + pérdida de altura > 60 cm + posición tumbada, con pre-alarma de 25 s cancelable. Solo **DISEÑO**; sin hardware |
 | 3. Casa | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional. Solo **DISEÑO**; sin hardware |
 
@@ -41,11 +41,11 @@ real ni push. Lo que hay hoy es lectura de avisos **SIMULADOS**.
        pre-alarma 25 s cancelable
                  │ BLE (hoy: puente compilable, no instanciado)
                  ▼
-   [1] MÓVIL ANDROID kiosco AbueloOS (implementado en código; NO PROBADO)
+   [1] MÓVIL ANDROID kiosco LazarilloOS (implementado en código; NO PROBADO)
        perfiles Esencial/Medio/Avanzado · AYUDA/SOS · motor de alertas local
                  │ sync
                  ▼
-   NUBE Supabase (RLS 001-014) ──► App Familia
+   NUBE Supabase (RLS 001-016) ──► App Familia
                                    hoy: lectura de avisos SIMULADOS
                                    diseño: cascada + «Me encargo» (acuse/resolución)
 ```
@@ -58,7 +58,7 @@ existen como código.
 
 | Pieza | Implementado hoy | Diseño | No probado |
 |---|---|---|---|
-| 1. Móvil Android | Código en `apps/abueloos/`: kiosk/Device Owner, perfiles, AYUDA/SOS con cancelación, motor de alertas, escudo, geocerca, fotos y bus; nube y apps de familia en `supabase/` y `apps/familia-*` | — | Móvil real, Device Owner/OEM, Doze y flujo completo con un mayor; avisos **SIMULADOS** sin push |
+| 1. Móvil Android | Código en `apps/lazarilloos/`: kiosk/Device Owner, perfiles, AYUDA/SOS con cancelación, motor de alertas, escudo, geocerca, fotos y bus; nube y apps de familia en `supabase/` y `apps/familia-*` | — | Móvil real, Device Owner/OEM, Doze y flujo completo con un mayor; avisos **SIMULADOS** sin push |
 | 2. Pastilla | Nada | SOS, LSM6DSOX, BMP390, DW3000, vibración/pitido, carga magnética, caída por impacto + pérdida de altura > 60 cm + posición tumbada y pre-alarma 25 s cancelable | Todo: prototipo, caídas reales, batería, carga y adherencia |
 | 3. Casa | Nada | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional | Todo: instalación, cobertura, convivencia de radios y despliegue en una casa |
 | App Familia | Lectura de avisos en Android; iOS escrito y **SIN COMPILAR** | Cascada de avisos y «Me encargo» con acuse y resolución | Canal real, push, acuse y resolución: hoy solo lectura de avisos **SIMULADOS** |
@@ -105,7 +105,7 @@ Decisiones de producto v2 (**DISEÑO**; no todas implementadas en este HEAD):
 La propuesta del 8-dic-2026 hablaba de 61/61 tests y de perfiles «en diseño».
 El HEAD `22852e00` supera esas cifras en software: **274 `@Test` Java** (228
 app del mayor + 46 Familia Android), **6 XCTest iOS** escritos y no
-ejecutados, **14 migraciones 001-014** con RLS, device por abuelo,
+ejecutados, **16 migraciones 001-016** con RLS, device por mayor,
 invitaciones, fotos y bus EMTUSA, más SOS con cancelación, caídas candidatas,
 teleasistencia como etiqueta, geocerca y Keystore/Keychain. Siguen los
 límites: avisos **SIMULADOS** sin push, iOS **SIN COMPILAR** y CI en
@@ -129,7 +129,7 @@ piezas (móvil kiosco, pastilla y casa) está arriba y no se repite.
 
 | Elemento | Implementado | Diseño | No probado |
 |---|---|---|---|
-| Móvil kiosco, apps y nube | Código y migraciones 001-014 | — | Móvil real, avisos reales, push y Supabase real |
+| Móvil kiosco, apps y nube | Código y migraciones 001-016 | — | Móvil real, avisos reales, push y Supabase real |
 | Pastilla y casa | Nada | SOS, IMU, barómetro, UWB, vibración/pitido y carga; anclas, radar, puertas, tablet/hub y altavoz | Todo: prototipo, caídas, batería, carga, instalación y convivencia de radios |
 | CAD 3D y hardware | Nada | CAD paramétrico, BOM, impresión, montaje, pruebas, antena, IP67 y certificación | Todo: pieza física, medidas, conformidad y certificación |
 | Casas sintéticas y túnel | Datos sintéticos y documento de método | Escenarios de validación | Fidelidad contra viviendas reales y captura en placa |
@@ -149,12 +149,12 @@ en [MERCADO.md](MERCADO.md) §8.
 
 | Pieza | Dónde vive | Qué es |
 |---|---|---|
-| `apps/abueloos/` | copia de `htsecurity/movil-abuelos` (MIT) + mejoras | App Android del móvil del mayor: kiosk/Device Owner si se provisiona, AYUDA/SOS, tele, radio, recordatorios, escudo anti-estafa, motor de alertas local, bus, fotos |
+| `apps/lazarilloos/` | copia de `repositorio de origen (ver NOTICE)` (MIT) + mejoras | App Android del móvil del mayor: kiosk/Device Owner si se provisiona, AYUDA/SOS, tele, radio, recordatorios, escudo anti-estafa, motor de alertas local, bus, fotos |
 | `apps/familia-android/` | ídem | App Android de la familia: 5 pestañas (Estado, Contactos, Medicinas, Su móvil, Avisos), enlace familiar, bus, fotos, Keystore |
-| `apps/familia-ios/` | ídem | App iPhone de la familia: mismas 5 pestañas, login Supabase, avisos, Keychain, descubrimiento de abuelos; sin compilar aquí |
-| `supabase/migrations/` | ídem (`backend/supabase`) | Esquema multi-familia 001-014: Auth+RLS, pulsera, avisos, perfiles, enlace, device claim, device por elder, invitaciones, fotos y bus |
+| `apps/familia-ios/` | ídem | App iPhone de la familia: mismas 5 pestañas, login Supabase, avisos, Keychain, descubrimiento de mayores; sin compilar aquí |
+| `supabase/migrations/` | ídem (`backend/supabase`) | Esquema multi-familia 001-016: Auth+RLS, pulsera, avisos, perfiles, enlace, device claim, device por elder, invitaciones, fotos y bus |
 | `supabase/functions/emtusa-bus/` | ídem | Edge Function que hace de proxy a la API pública de EMTUSA y devuelve datos reales o SIMULADO si faltan secrets |
-| `supabase/tests/` | ídem | 11 ficheros SQL que ensayan 004-014 sobre Postgres local/Docker |
+| `supabase/tests/` | ídem | 12 ficheros SQL que ensayan 004-014 sobre Postgres local/Docker |
 | `Indoor-UWB/` | ya en Lazarillo | Pipeline UWB/CSI, `MotorAlertas` (policy.py), textos.py, cola.py, puente MQTT y servicio local loopback |
 
 ## Flujo de una alerta (hoy, simulado)
@@ -201,8 +201,8 @@ Móvil del mayor (LazarilloOS) ◄┘  vía módulo pulsera (no instanciado) o b
 | BUS EMTUSA | `BusCore`/`BusActivity`: hasta 4 paradas por elder (014); el móvil llama a la Edge Function `emtusa-bus` con su sesión | DISEÑO + SIMULADO si no hay secrets | La tarjeta no avisa: es información; no desplegada contra EMTUSA real |
 | Fotos de contacto | `PhotoUploadCore` (familia) y `PhotoCore`/`FamilySyncClient` (kiosk): bucket privado, ruta por elder, descarga autenticada, validación de imagen y limpieza local | DISEÑO + tests host; Storage 013 con esquema simulado | Objetos huérfanos en el bucket; descarga fallida = iniciales, nunca error visible |
 | Device claim | 010 + 011 + 012: el admin genera un código de 12 hex de un solo uso/24 h; el usuario Auth lo canjea, entra como `device` y sustituye al anterior | MEDIDO en Postgres local; NO PROBADO contra GoTrue real | Huecos P0: `device_user_id` sin unique/FK, un usuario puede ser device de varios elders y un admin puede escribirlo sin claim |
-| Kiosk/Device Owner | `AbueloDeviceAdminReceiver`, `KioskPackages`, `LockTask`: lista de apps resuelta por perfil, Play Store/Ajustes/instaladores denegados, volumen/modo avión/datos bloqueados | MEDIDO tests host; sin móvil real | El kiosk no filtra paquetes instalados y deja ADB disponible |
-| AlertEngine en segundo plano | `AbueloCoreService` hace tick cada 30 s; `AlertCenter` exporta/importa estado (alertas, cooldowns, ventanas, rate-limit) y el sufijo de cola no subido | MEDIDO tests de persistencia y motor | Concurrencia y Doze no medidos; el historial de cerradas y las métricas no se persisten |
+| Kiosk/Device Owner | `LazarilloDeviceAdminReceiver`, `KioskPackages`, `LockTask`: lista de apps resuelta por perfil, Play Store/Ajustes/instaladores denegados, volumen/modo avión/datos bloqueados | MEDIDO tests host; sin móvil real | El kiosk no filtra paquetes instalados y deja ADB disponible |
+| AlertEngine en segundo plano | `LazarilloCoreService` hace tick cada 30 s; `AlertCenter` exporta/importa estado (alertas, cooldowns, ventanas, rate-limit) y el sufijo de cola no subido | MEDIDO tests de persistencia y motor | Concurrencia y Doze no medidos; el historial de cerradas y las métricas no se persisten |
 
 ## Apps de la familia
 
@@ -212,7 +212,7 @@ Móvil del mayor (LazarilloOS) ◄┘  vía módulo pulsera (no instanciado) o b
 - Avisos: lee `elder_alert_messages` (006), pinta nivel, fecha local y el
   texto con `[Lazarillo SIMULADO]`; una nube sin la 006 da 404 y no rompe el
   refresco.
-- Familia y LazarilloOS: crear/unirse a familia, alta del abuelo, código de
+- Familia y LazarilloOS: crear/unirse a familia, alta del mayor, código de
   device; la contraseña se guarda cifrada con AndroidKeyStore.
 - Bus: configura hasta 4 paradas; Fotos: sube al bucket privado y reduce a
   512 KB; Notificaciones: solo con la app viva (sin push/FCM).
@@ -221,7 +221,7 @@ Móvil del mayor (LazarilloOS) ◄┘  vía módulo pulsera (no instanciado) o b
 ### iOS
 
 - 5 pestañas equivalentes; login Supabase con refresh; `Keychain` para
-  contraseña y tokens; lector de avisos; descubrimiento de abuelos (la lista
+  contraseña y tokens; lector de avisos; descubrimiento de mayores (la lista
   del servidor es la fuente de verdad).
 - **SIN COMPILAR** en este entorno: no hay Xcode/toolchain Swift. Los 6
   XCTest están escritos y NO ejecutados.
@@ -232,14 +232,14 @@ Móvil del mayor (LazarilloOS) ◄┘  vía módulo pulsera (no instanciado) o b
 
 | Migración | Arquitectura |
 |---|---|
-| 004 | Auth + RLS multifamilia; roles admin/viewer/device; helpers `abuelo_my_family_ids`, `abuelo_has_family_role`, `abuelo_elder_role` |
+| 004 | Auth + RLS multifamilia; roles admin/viewer/device; helpers `lazarillo_my_family_ids`, `lazarillo_has_family_role`, `lazarillo_elder_role` |
 | 005 | Eventos de pulsera y peticiones de TV |
 | 006 | `elder_alert_messages` append-only; la familia lee, el device escribe |
 | 007 | Perfiles de simplificación |
 | 008 | Enlace familia ⇄ LazarilloOS y alta del elder con id generado por el servidor |
 | 009 | Unión case-insensitive |
-| 010 | `elder_device_claims` + `abuelo_device_invite`/`abuelo_claim_device`; código 12 hex, un uso, 24 h, error genérico |
-| 011 | Device por elder: `abuelo_is_elder_device`; backfill conservador; lecturas/escrituras del device limitadas a su elder |
+| 010 | `elder_device_claims` + `lazarillo_device_invite`/`lazarillo_claim_device`; código 12 hex, un uso, 24 h, error genérico |
+| 011 | Device por elder: `lazarillo_is_elder_device`; backfill conservador; lecturas/escrituras del device limitadas a su elder |
 | 012 | Invitaciones 32 hex/90 días, rotación, cuotas (5 familias/usuario, 20 miembros/familia, 20 elders/familia), rate limit, salir/borrar familia, FK condicional y CHECKs NOT VALID + VALIDATE |
 | 013 | Bucket privado `contact-photos` (512 KB; jpeg/png/webp): lectura familia/device, escritura admin |
 | 014 | `elder_bus_stops` (máx. 4 por elder): lectura familia/device, escritura admin; la antigua 012 de bus se renumeró a 014 |
@@ -251,8 +251,8 @@ en Supabase real.
 
 Huecos de la nube que afectan a la arquitectura:
 
-- `families` y `abuelo_family_state` exponen `invite_code` a viewer/device;
-  el seed `ABUELO01` no caduca.
+- `families` y `lazarillo_family_state` exponen `invite_code` a viewer/device;
+  el seed `LAZARILLO01` no caduca.
 - `family_members` expone tokens APNs a cualquier miembro.
 - `elders.device_user_id` sin unique/FK; un usuario puede ser device de varios
   elders; el admin puede escribirlo sin claim; el canje por un miembro
@@ -266,8 +266,8 @@ Huecos de la nube que afectan a la arquitectura:
 
 El camino soportado es: el admin crea la familia y el elder en la app; el
 servidor genera el id; el admin genera un código de device; el `.env` del
-móvil lleva `ABUELOOS_ELDER_ID`, `ABUELOOS_ELDER_NAME` y
-`ABUELOOS_DEVICE_CLAIM_CODE`; `connect_cloud.sh` crea el usuario Auth del
+móvil lleva `LAZARILLO_ELDER_ID`, `LAZARILLO_ELDER_NAME` y
+`LAZARILLO_DEVICE_CLAIM_CODE`; `connect_cloud.sh` crea el usuario Auth del
 device si hace falta y canjea el código. `provision_phone.sh` instala el APK,
 aplica Device Owner y la configuración.
 
@@ -281,14 +281,14 @@ directo si no hay PIN).
 | Workflow | Qué haría | Estado |
 |---|---|---|
 | `ci.yml` | Escáner de secretos, banco indoor completo, compilación ESP32 y smoke Windows | Definido; NO EJECUTADO por fallo de Actions desde el 8-dic |
-| `supabase-tests.yml` | Migraciones + RLS en Postgres | Definido; el banco local 001-014 sí está en verde |
+| `supabase-tests.yml` | Migraciones + RLS en Postgres | Definido; el banco local 001-016 sí está en verde |
 | `android-tests.yml` | JUnit + Robolectric | Definido; no hay check actual |
 | `ios-build.yml` | XcodeGen + XCTest en macOS | Definido; no hay check actual; aquí no hay Xcode |
 
 Conteos a 2026-12-09: 274 `@Test` Java (228 app del mayor + 46 Familia
 Android), 6 XCTest iOS escritos y no ejecutados, 635 funciones test Python,
-131 `#[test]` Rust (22 solver + 109 vitals), 11 ficheros SQL y migraciones
-001-014. Son conteos/estado; no se afirma que las suites nuevas pasen.
+131 `#[test]` Rust (22 solver + 109 vitals), 12 ficheros SQL y migraciones
+001-016. Son conteos/estado; no se afirma que las suites nuevas pasen.
 
 ## Qué falta para producción
 

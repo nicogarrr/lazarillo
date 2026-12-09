@@ -1,0 +1,179 @@
+# CI: estado, bloqueo externo y bancos locales
+
+Estado: 2026-12-09. Este documento describe los cuatro workflows, el bloqueo
+externo de GitHub Actions y cómo ejecutar los mismos bancos en local sin
+inventar resultados.
+
+## 1. Workflows
+
+| Workflow | Qué ejecuta | Disparadores | Filtro de rutas |
+|---|---|---|---|
+| `ci.yml` | Escáner de secretos, guarda de marca, banco indoor/UWB, smoke de Windows | push, PR, manual | Ignora `docs/**`, `hardware/**`, `**/*.md`, `LICENSE*`, `.gitignore` |
+| `android-tests.yml` | JUnit + Robolectric de las apps Android | push, PR, manual | Solo `apps/lazarilloos/**`, `apps/familia-android/**`, scripts de testlib y el propio workflow |
+| `ios-build.yml` | `xcodegen generate` + `xcodebuild test` en simulador | push, PR, manual | Solo `apps/familia-ios/**` y el propio workflow |
+| `supabase-tests.yml` | Migraciones y tests RLS en PostgreSQL | push, PR, manual | Solo `supabase/**` y el propio workflow |
+
+Los cuatro declaran `permissions: contents: read` y `workflow_dispatch`. El
+filtro de rutas evita ejecutar la CI completa en cambios solo de documentación,
+hardware o markdown.
+
+Consecuencia del filtro: un PR solo de docs no genera checks. Si en el futuro
+se exigen checks obligatorios, hay que revisar este filtro o usar un job
+"required" que siempre corra; hoy no hay checks obligatorios porque la CI
+remota no arranca.
+
+## 2. Bloqueo externo: GitHub Actions no ejecuta jobs
+
+La CI remota lleva desde el 2026-12-08 en `startup_failure`/BuildFailed con
+0 jobs. El último run real con éxito conocido es del 2026-10-31. Esto **no se
+arregla desde el repositorio**: el patrón (workflow válido, 0 jobs, fallo
+inmediato) apunta a un bloqueo de cuenta/organización (billing, límite de
+minutos, pago rechazado o Actions deshabilitado), no a un error de YAML.
+
+Cómo comprobarlo:
+
+1. Abre el repositorio en GitHub y ve a **Settings → Billing and plans →
+   Actions** (o **Organization settings → Billing** si el repo es de una
+   organización).
+2. Revisa el método de pago, el límite de gasto y el consumo de minutos. Un
+   pago rechazado o un límite a 0 impide arrancar workflows en repos privados.
+3. En **Settings → Actions → General**, confirma que Actions está habilitado
+   para el repositorio/organización.
+4. En la pestaña **Actions**, abre el run fallido: si muestra
+   `startup_failure` y no lista ningún job, el fallo es anterior a la
+   ejecución del workflow.
+5. Desde local, `gh run list` y `gh run view <id>` muestran el mismo estado;
+   no sustituyen la revisión de billing.
+
+Mientras no se resuelva esa cuenta, ningún cambio en `.github/workflows/`
+puede demostrar que la CI remota pase. No se debe afirmar "CI verde".
+
+## 3. Bancos locales
+
+`scripts/ci_local.sh` ejecuta, en este orden:
+
+1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`) y guarda de marca (`scripts/check_branding.py`).
+2. `bash scripts/test_lazarillo.sh quick`.
+3. Tests host de Android (si hay SDK) con JUnit + Robolectric.
+4. Migraciones y tests RLS de Supabase (PostgreSQL local o Docker).
+5. iOS: `xcodegen generate` + `xcodebuild test` en simulador (solo macOS).
+
+Uso:
+
+```bash
+# Todo lo que aplique en la máquina; falla claro si falta una dependencia
+bash scripts/ci_local.sh
+
+# Omitir bancos que no aplican (no se marca PASS: se marca SKIP)
+SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
+```
+
+Variables: `SKIP_ANDROID`, `SKIP_SUPABASE`, `SKIP_IOS` con `1`, `true` o `yes`.
+
+### Requisitos
+
+| Banco | Requisitos |
+|---|---|
+| Escáner + guarda + quick | `python3`, `cargo`, `node`; el test de navegador de `product-ui` exige `google-chrome` o `ALLOW_SKIP_BROWSER=1` explícito |
+| Android | `java`, `mvn`, `unzip`, Pillow, `ANDROID_SDK_ROOT` con `build-tools/35.0.0` y `platforms/android-36` |
+| Supabase | `psql` + `initdb` (o `PG_BIN` con `initdb`), o Docker con el demonio accesible |
+| iOS | macOS, Xcode, `xcodegen`, `xcrun` con un simulador de iPhone |
+
+### Comandos individuales
+
+```bash
+python3 Indoor-UWB/security/secretos.py .
+bash scripts/test_lazarillo.sh quick
+
+# Android
+export ANDROID_SDK_ROOT="$HOME/android-sdk"
+export TESTLIB="$HOME/testlib"
+python3 -m pip install pillow
+bash scripts/fetch_android_testlib.sh
+bash apps/lazarilloos/tests/run.sh
+bash apps/familia-android/tests/run.sh
+
+# Supabase con PostgreSQL local
+bash supabase/tests/run_local_tests.sh
+
+# Supabase con Docker (si no hay PostgreSQL local)
+docker run --rm --user postgres \
+  -e PG_BIN=/usr/lib/postgresql/16/bin -e PSQL_BIN=/usr/bin/psql \
+  -v "$PWD:/src:ro" -w /src postgres:16 \
+  bash -c 'cp -a /src/supabase /tmp/supabase && sed -i "s/\r$//" /tmp/supabase/tests/run_local_tests.sh && bash /tmp/supabase/tests/run_local_tests.sh'
+
+# En Git Bash (Windows), evita la conversion de rutas de MSYS:
+HOST_ROOT="$(cygpath -w "$PWD")"
+MSYS_NO_PATHCONV=1 docker run --rm --user postgres \
+  -e PG_BIN=/usr/lib/postgresql/16/bin -e PSQL_BIN=/usr/bin/psql \
+  -v "$HOST_ROOT:/src:ro" -w /src postgres:16 \
+  bash -c 'cp -a /src/supabase /tmp/supabase && sed -i "s/\r$//" /tmp/supabase/tests/run_local_tests.sh && bash /tmp/supabase/tests/run_local_tests.sh'
+
+# iOS (solo macOS)
+cd apps/familia-ios
+xcodegen generate --spec project.yml
+xcodebuild -project LazarilloOSFamilia.xcodeproj -list
+xcodebuild -project LazarilloOSFamilia.xcodeproj -scheme LazarilloOSFamilia \
+  -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 15' \
+  CODE_SIGNING_ALLOWED=NO test
+```
+
+Un banco local en verde no es evidencia de hardware, de móvil real, de
+Supabase desplegado ni de CI remota.
+
+## 4. Validación de los workflows
+
+`actionlint` valida sintaxis, expresiones, matrices y referencias de contexto.
+No valida billing, secretos ni que el runner tenga las herramientas.
+
+```bash
+# Windows (binario descargado de las releases de actionlint)
+actionlint.exe -no-color
+
+# Linux/macOS
+actionlint
+```
+
+Resultado del 2026-12-09 con actionlint 1.7.7 (windows/amd64): **sin errores,
+código de salida 0**. Los cuatro workflows pasan la validación estática. Esto
+no demuestra que GitHub Actions los ejecute: el bloqueo de billing sigue
+abierto.
+
+Comprobación de BOM (PowerShell):
+
+```powershell
+Get-ChildItem .github\workflows\*.yml | ForEach-Object {
+  $b = [System.IO.File]::ReadAllBytes($_.FullName)
+  "$($_.Name): BOM=$($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)"
+}
+```
+
+Los cuatro deben dar `BOM=False`. El BOM de `supabase-tests.yml` se retiró en
+este cambio.
+
+## 5. Qué no se ha podido ejecutar
+
+- **Bancos quick/indoor:** no hay `cargo` en el entorno de desarrollo; el
+  escáner se ejecutó (1 hallazgo, arriba) y `ci_local.sh` falla con un mensaje
+  claro antes de `test_lazarillo.sh quick`.
+- **CI remota:** bloqueada por billing/startup_failure; 0 jobs.
+- **iOS:** no hay Xcode en el entorno de desarrollo. El workflow está
+  endurecido, pero no se ha compilado ni ejecutado ningún test XCTest.
+- **Android:** no hay Android SDK en el entorno de desarrollo. Los 274 `@Test`
+  siguen sin ejecutarse aquí.
+- **Supabase:** no hay PostgreSQL local en el entorno de desarrollo. Se intentó
+  el banco vía Docker (postgres:16); con el árbol de trabajo de esta sesión
+  falló en `supabase/tests/test_009_join_case.sql:79` (`permission denied for
+  table seed_009`). Ese árbol tenía cambios sin commit ajenos a este ámbito
+  (migración 015 y tests modificados), así que el fallo **no se atribuye al
+  HEAD** ni se declara verde: hay que repetirlo sobre un árbol limpio.
+- **Escáner de secretos:** la comprobación de esta sesión devolvió 1 hallazgo
+  heurístico en `apps/lazarilloos/src/org/lazarillo/os/alerts/AlertWebhook.java:97`
+  (asignación desde `LazarilloStore`, probable falso positivo). Ese archivo es
+  nuevo y sin commit, fuera del ámbito de este cambio; no se añadió allowlist.
+  El resultado anterior de 0 hallazgos no se repite en este árbol.
+
+Los resultados que sí se obtuvieron en esta máquina se limitan a los comandos
+registrados en el apartado 4 y a la validación de sintaxis de
+`scripts/ci_local.sh` (`bash -n`). Cualquier otro banco queda **NO EJECUTADO**
+hasta que se corra con sus dependencias.

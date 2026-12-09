@@ -13,8 +13,8 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent.parent
 RES = HERE / "res"
-PHONE = next((p for p in (HERE.parent / "abueloos", HERE.parent / "android") if p.is_dir()),
-             HERE.parent / "abueloos")
+PHONE = next((p for p in (HERE.parent / "lazarilloos", HERE.parent / "android") if p.is_dir()),
+             HERE.parent / "lazarilloos")
 TRIMMED = PHONE / "build" / "res-gen" / "drawable-nodpi"
 RAW = PHONE / "res_nano"
 
