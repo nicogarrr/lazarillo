@@ -101,12 +101,18 @@ class ElderMonitor:
     priorizador) y tag_worn (contrato IMU simulado). Los avisos se evaluan
     por estancia y franja (dia/noche). Si wall_t no se da, se usa t (modo
     legacy de tests); el servicio vivo SIEMPRE pasa wall_t epoch.
+
+    max_age_ms: frescura maxima del fix UWB que cuenta como evidencia
+    (default 500, el criterio legacy de scan-room). Product le pasa el
+    max_age_ms validado del config para que este piso no tenga un 500
+    cableado distinto del que acepta Consumer.
     """
 
     def __init__(self, plan, rules=None, night_windows=((22 * 60, 8 * 60),),
                  utc_offset_min=0, radius_m=0.25, max_gap_s=120,
                  no_data_s=900, unknown_grace_s=60, zone_confirm_s=10,
-                 cooldown_watch_s=0, tag_worn_suppresses=False):
+                 cooldown_watch_s=0, tag_worn_suppresses=False,
+                 max_age_ms=500):
         self.plan = validate_plan(plan)
         self.rules = {k: dict(v) for k, v in DEFAULT_RULES.items()}
         if rules:
@@ -131,6 +137,8 @@ class ElderMonitor:
                 raise ValueError('limites del monitor deben ser positivos y finitos')
         if not _finite(cooldown_watch_s) or cooldown_watch_s < 0:
             raise ValueError('cooldown_watch_s debe ser >= 0')
+        if not _finite(max_age_ms) or max_age_ms <= 0:
+            raise ValueError('max_age_ms debe ser positivo y finito')
         if not isinstance(utc_offset_min, int):
             raise ValueError('utc_offset_min entero (simplificacion: sin DST)')
         self.tag_worn_suppresses = bool(tag_worn_suppresses)
@@ -141,6 +149,7 @@ class ElderMonitor:
         self.unknown_grace = unknown_grace_s
         self.zone_confirm = zone_confirm_s
         self.cooldown_watch = cooldown_watch_s
+        self.max_age_ms = max_age_ms
         self.reset()
 
     def reset(self):
@@ -246,7 +255,7 @@ class ElderMonitor:
         if csi_room_empty is not None:
             self.csi_empty = bool(csi_room_empty)
 
-        valid = (fix_valid is True and _finite(age_ms) and 0 <= age_ms <= 500
+        valid = (fix_valid is True and _finite(age_ms) and 0 <= age_ms <= self.max_age_ms
                  and _finite(x) and _finite(y))
         if valid:
             if self.last_valid_t is not None and t - self.last_valid_t > self.no_data:

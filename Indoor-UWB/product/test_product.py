@@ -33,6 +33,15 @@ class Test(unittest.TestCase):
   self.assertEqual(self.p.cfg.get('csi_max_age_ms'),2000)
   self.assertEqual(self.p.consumer.csi_max_age_ms,2000)
   self.assertEqual(self.p.consumer.max_age_ms,500)  # UWB sin cambios
+ def test_elder_max_age_follows_config(self):
+  # Consumer y ElderMonitor deben usar el MISMO max_age_ms validado: antes
+  # el monitor tenia 500 cableado y pausaba la evidencia con configs mayores.
+  self.c['max_age_ms']=1000
+  p=Product(self.c,self.cfg_path.resolve().parent)
+  e=self.env();e['payload']['fix_age_ms']=800
+  r=p.step(e)
+  self.assertEqual(p.elders[(7,1)].last_valid_t,20)
+  self.assertEqual(r['eldercare']['state'],'OK')
  def test_frame_retained_identity(self):
   for k,v in [('frame_id','other'),('retained',True)]:
    e=self.env();e[k]=v

@@ -141,6 +141,26 @@ int main() {
     }
     CHECK(fabs(global_tagPositionX - TX) < 0.3f, "happy: global x matches truth");
 
+    // ---- cadence: one sweep per TDMA cycle, not one per 12 ms poll ----
+    // With instant scripted anchors the old 12 ms gate started 2-3 sweeps in
+    // the same 33 ms slot. That wastes airtime (and collides with the other
+    // tag); tag_runner.inc already models one sweep per slot.
+    {
+        int polls0 = 0;
+        for (int i = 1; i <= NUM_ANCHORS; i++) polls0 += DW3000.polls[i];
+        uint32_t seq0 = global_seq;
+        pump(1000);
+        int polls = 0;
+        for (int i = 1; i <= NUM_ANCHORS; i++) polls += DW3000.polls[i];
+        int polls_delta = polls - polls0;
+        uint32_t fix_delta = global_seq - seq0;
+        int max_cycles = 1000 / TDMA_CYCLE_MS + 2; // boundary slack
+        CHECK(polls_delta <= NUM_ANCHORS * max_cycles,
+              "cadence: <= 1 sweep per TDMA cycle (no duplicate sweeps in a slot)");
+        CHECK(fix_delta <= (uint32_t)(1000 / TDMA_CYCLE_MS + 3),
+              "cadence: fix rate bounded by the TDMA cycle");
+    }
+
     // ---- /data endpoint: the REAL getDataJson through the registered handler ----
     {
         AsyncWebServerRequest req;

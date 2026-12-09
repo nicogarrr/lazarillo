@@ -24,8 +24,10 @@ rutina por estancias (dónde está y cuánto lleva). No infiere caídas:
    `_unknown` 20/45 min. Se calibran por vivienda y persona; son
    constructor de `ElderMonitor`, no constantes del firmware.
 2. **Quietud = tiempo con evidencia.** Solo suman los fixes válidos
-   (`fix_valid`, `age_ms <= 500`, x/y finitos, mismo criterio que
-   `tools/scan-room/zones.py`) sin desplazamiento > 0,25 m. Un hueco de
+   (`fix_valid`, `age_ms <= max_age_ms`, x/y finitos). El default es 500 ms
+   (mismo criterio legacy que `tools/scan-room/zones.py`); Product pasa el
+   `max_age_ms` validado del config para que Consumer y ElderMonitor acepten
+   exactamente la misma frescura. Sin desplazamiento > 0,25 m. Un hueco de
    datos **pausa** la quietud (no la reinicia): una caída de MQTT de 5 min
    no borra 20 min de inmovilidad en el aseo. Decisión tomada y su coste:
    si la persona se cae DURANTE el hueco, el aviso tarda el hueco de más;
