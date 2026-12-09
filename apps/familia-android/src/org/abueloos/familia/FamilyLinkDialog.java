@@ -324,7 +324,7 @@ final class FamilyLinkDialog {
                     + "su propia cuenta."));
         }
 
-        // Abuelos enlazados
+        // Abuelos enlazados (con su móvil y, para el admin, el código de vinculación)
         body.addView(Ui.sectionHeader(a, "Abuelos enlazados"));
         LinearLayout eldersCard = Ui.card(a);
         if (st.elders.isEmpty()) {
@@ -334,10 +334,57 @@ final class FamilyLinkDialog {
                 FamilyLinkCore.ElderInfo e = st.elders.get(i);
                 String line = e.name + (e.age >= 0 ? ", " + e.age + " años" : "") + " · id «" + e.id + "»";
                 eldersCard.addView(Ui.body(a, line));
-                if (i + 1 < st.elders.size()) eldersCard.addView(Ui.divider(a, 0));
+                eldersCard.addView(Ui.body(a, e.deviceLinked
+                        ? "Móvil LazarilloOS enlazado."
+                        : "Sin móvil enlazado todavía."));
+                if (st.isAdmin()) {
+                    // C4b (migración 010): el admin ve aquí el código pendiente y genera o rota
+                    // uno con el botón; va en ABUELOOS_DEVICE_CLAIM_CODE del .env al provisionar.
+                    if (!e.deviceCode.isEmpty() && !e.deviceLinked) {
+                        TextView codeView = Ui.text(a, e.deviceCode, 24, Ui.TEXT, true);
+                        codeView.setTextIsSelectable(true);
+                        codeView.setContentDescription("Código de vinculación de " + e.name);
+                        eldersCard.addView(codeView);
+                        eldersCard.addView(Ui.body(a, "Código de vinculación pendiente: caduca "
+                                + "24 h después de generarse y vale un solo uso."));
+                    }
+                    final String elderId = e.id;
+                    final String elderName = e.name;
+                    LinearLayout btnBox = Ui.vertical(a);
+                    btnBox.setPadding(0, Ui.dp(a, 8), 0, 0);
+                    TextView linkBtn = Ui.primaryButton(a,
+                            e.deviceLinked ? "Cambiar de móvil" : "Vincular su móvil",
+                            Ui.ACCENT, null);
+                    btnBox.addView(linkBtn, Ui.matchWrap());
+                    eldersCard.addView(btnBox);
+                    linkBtn.setOnClickListener(v -> {
+                        JSONObject args = new JSONObject();
+                        try {
+                            args.put("p_elder_id", elderId);
+                        } catch (Exception ignored) {
+                            return;
+                        }
+                        runRpc(a, busy, "abuelo_device_invite", args.toString(), respBody -> {
+                            String code = FamilyLinkCore.parseDeviceCode(respBody);
+                            store.showToast(code.isEmpty()
+                                            ? "Código generado: aparece en la ficha de " + elderName + "."
+                                            : "Código de " + elderName + ": " + code
+                                            + " (24 h, un solo uso). Apúntalo para el .env.",
+                                    FamilyStore.TOAST_SUCCESS);
+                            finishAction(a, s, busy, null, false);
+                        });
+                    });
+                }
+                if (i + 1 < st.elders.size()) eldersCard.addView(Ui.divider(a, 16));
             }
         }
         body.addView(eldersCard);
+        if (st.isAdmin() && !st.elders.isEmpty()) {
+            body.addView(Ui.footer(a, "«Vincular su móvil» genera un código de un solo uso (24 h): "
+                    + "ponlo como ABUELOOS_DEVICE_CLAIM_CODE en el .env al provisionar el "
+                    + "LazarilloOS por USB (scripts/connect_cloud.sh). Generar otro sustituye "
+                    + "al anterior; «Cambiar de móvil» vale para un móvil nuevo."));
+        }
 
         // Alta (solo admin)
         if (st.isAdmin()) {

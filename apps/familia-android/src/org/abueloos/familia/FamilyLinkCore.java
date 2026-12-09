@@ -23,11 +23,17 @@ final class FamilyLinkCore {
         final String name;
         /** Edad en años; -1 cuando la ficha no la tiene. */
         final int age;
+        /** true si ya tiene su LazarilloOS enlazado (migración 010). */
+        final boolean deviceLinked;
+        /** Código de vinculación pendiente; "" si no hay o si no llega (un viewer no lo ve). */
+        final String deviceCode;
 
-        ElderInfo(String id, String name, int age) {
+        ElderInfo(String id, String name, int age, boolean deviceLinked, String deviceCode) {
             this.id = id;
             this.name = name;
             this.age = age;
+            this.deviceLinked = deviceLinked;
+            this.deviceCode = deviceCode == null ? "" : deviceCode;
         }
     }
 
@@ -88,6 +94,23 @@ final class FamilyLinkCore {
     }
 
     /**
+     * El código devuelto por rpc/abuelo_device_invite: PostgREST sirve el text como escalar
+     * JSON ("a1b2c3d4e5f6"). "" si el cuerpo no es un código con esa forma (12 hex).
+     */
+    static String parseDeviceCode(String body) {
+        if (body == null) return "";
+        String b = body.trim();
+        try {
+            if (b.startsWith("\"")) {
+                b = new JSONObject("{\"v\":" + b + "}").optString("v", "");
+            }
+        } catch (Exception e) {
+            return "";
+        }
+        return b.matches("[0-9a-fA-F]{12}") ? b.toLowerCase(Locale.ROOT) : "";
+    }
+
+    /**
      * Parsea la respuesta de rpc/abuelo_family_state: el jsonb del estado, o "null" (y cualquier
      * cuerpo no válido) cuando el usuario aún no está en ninguna familia.
      */
@@ -103,8 +126,12 @@ final class FamilyLinkCore {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject e = arr.optJSONObject(i);
                     if (e == null) continue;
+                    // device_linked/device_code llegan con la migración 010; un servidor sin
+                    // ella no los manda y optBoolean/optString dan los valores por defecto.
                     elders.add(new ElderInfo(e.optString("id", ""), e.optString("name", ""),
-                            e.has("age") && !e.isNull("age") ? e.optInt("age", -1) : -1));
+                            e.has("age") && !e.isNull("age") ? e.optInt("age", -1) : -1,
+                            e.optBoolean("device_linked", false),
+                            e.isNull("device_code") ? "" : e.optString("device_code", "")));
                 }
             }
             return new State(o.optString("family_id", ""), o.optString("family_name", ""),

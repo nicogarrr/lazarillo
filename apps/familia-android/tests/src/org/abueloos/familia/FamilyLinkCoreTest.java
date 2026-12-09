@@ -93,6 +93,45 @@ public class FamilyLinkCoreTest {
     }
 
     @Test
+    public void parseState_camposDeMovil() {
+        // Migración 010: device_linked para todos; device_code solo al admin (null si no hay).
+        String body = "{\"family_id\":\"f1\",\"family_name\":\"F\",\"invite_code\":\"x\","
+                + "\"role\":\"admin\",\"members\":2,"
+                + "\"elders\":[{\"id\":\"carmen\",\"name\":\"Carmen\",\"age\":null,"
+                + "\"device_linked\":true,\"device_code\":null},"
+                + "{\"id\":\"paco\",\"name\":\"Paco\",\"device_linked\":false,"
+                + "\"device_code\":\"a1b2c3d4e5f6\"}]}";
+        FamilyLinkCore.State st = FamilyLinkCore.parseState(body);
+        assertTrue(st.elders.get(0).deviceLinked);
+        assertEquals("", st.elders.get(0).deviceCode);      // null en JSON → ""
+        assertFalse(st.elders.get(1).deviceLinked);
+        assertEquals("a1b2c3d4e5f6", st.elders.get(1).deviceCode);
+    }
+
+    @Test
+    public void parseState_sinCamposDeMovil_servidorAntiguo() {
+        // Un servidor sin la migración 010 no manda estos campos: la app no se rompe.
+        FamilyLinkCore.State st = FamilyLinkCore.parseState(
+                "{\"family_id\":\"f\",\"family_name\":\"F\",\"invite_code\":\"x\","
+                        + "\"role\":\"viewer\",\"members\":1,"
+                        + "\"elders\":[{\"id\":\"a\",\"name\":\"A\",\"age\":80}]}");
+        assertFalse(st.elders.get(0).deviceLinked);
+        assertEquals("", st.elders.get(0).deviceCode);
+    }
+
+    @Test
+    public void parseDeviceCode_escalarJsonDeLaRpc() {
+        assertEquals("a1b2c3d4e5f6", FamilyLinkCore.parseDeviceCode("\"a1b2c3d4e5f6\""));
+        assertEquals("a1b2c3d4e5f6", FamilyLinkCore.parseDeviceCode("a1b2c3d4e5f6"));
+        assertEquals("a1b2c3d4e5f6", FamilyLinkCore.parseDeviceCode("\"A1B2C3D4E5F6\""));
+        assertEquals("", FamilyLinkCore.parseDeviceCode(null));
+        assertEquals("", FamilyLinkCore.parseDeviceCode(""));
+        assertEquals("", FamilyLinkCore.parseDeviceCode("null"));
+        assertEquals("", FamilyLinkCore.parseDeviceCode("\"corto\""));
+        assertEquals("", FamilyLinkCore.parseDeviceCode("{\"message\":\"error\"}"));
+    }
+
+    @Test
     public void parseState_viewerSinElders() {
         FamilyLinkCore.State st = FamilyLinkCore.parseState(
                 "{\"family_id\":\"f2\",\"family_name\":\"F\",\"invite_code\":\"x1x2x3x4\","
@@ -110,6 +149,9 @@ public class FamilyLinkCoreTest {
         assertEquals("solo un admin de la familia puede dar de alta a un abuelo.",
                 FamilyLinkCore.describeError(400,
                         "{\"message\":\"solo un admin de la familia puede dar de alta a un abuelo\"}"));
+        assertEquals("solo un admin de su familia puede vincular el móvil de un abuelo.",
+                FamilyLinkCore.describeError(400,
+                        "{\"message\":\"solo un admin de su familia puede vincular el móvil de un abuelo\"}"));
         assertTrue(FamilyLinkCore.describeError(409,
                 "{\"message\":\"duplicate key value violates unique constraint\"}").contains("ya está en uso"));
     }
