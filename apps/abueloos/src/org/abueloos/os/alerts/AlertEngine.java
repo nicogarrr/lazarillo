@@ -193,6 +193,9 @@ public final class AlertEngine {
 
     /** Evento de entrada ya mapeado por la fuente (banda, botón AYUDA). */
     public static final class Event {
+        /** M5: el mayor ya pulsó NECESITO AYUDA a propósito en su pantalla:
+         *  el paso de confirmación en pantalla (30 s) se salta. */
+        public boolean confirmadoPorMayor;
         public String source;      // 'sos' | 'band'
         public String type;        // ver mapeo en map()
         public String tag;         // identidad; NUNCA nulo en eventos que abren
@@ -522,8 +525,9 @@ public final class AlertEngine {
 
     // ---------------------------------------------------------------- entrada
 
-    /** Traga un evento de origen; devuelve los mensajes encolados. */
     /**
+     * Traga un evento de origen; devuelve los mensajes encolados.
+     *
      * @deprecated solo tests: equivale a mono=t (comportamiento C3b). El
      * móvil debe llamar a {@link #procesar(Event, long, long, long)}.
      */
@@ -640,6 +644,16 @@ public final class AlertEngine {
             if (CRITICO.equals(nivel)) { a.criticoT = t; a.criticoMotor = motor; }
             abiertas.put(key, a);
             programarEscalado(a, t);
+            // M5: si el mayor ya pulsó NECESITO AYUDA a propósito, el primer
+            // paso (confirmación en su pantalla a los 30 s) no tiene sentido:
+            // se salta y la familia llega en su tiempo normal (+930 s).
+            if ("sos".equals(regla) && ev.confirmadoPorMayor) {
+                List<Step> pasos = cfg.escalation.get(a.nivel);
+                if (pasos != null && pasos.size() > 1) {
+                    a.escPaso = 1;
+                    a.proxEscT = motor + pasos.get(1).trasS;
+                }
+            }
             Long frio = cooldownHasta.get(key);
             if (!sinFreno(nivel) && frio != null && motor < frio) {
                 // cooldown: el aviso EXISTE y se ve en abiertas(), pero el mensaje

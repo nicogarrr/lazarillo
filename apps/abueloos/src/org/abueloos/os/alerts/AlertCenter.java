@@ -224,7 +224,12 @@ public final class AlertCenter {
                 // C3d (auditor): un escape roto (%ZZ) da texto null; con él
                 // el POST de subida falla (columna not null) y bloquearía la
                 // cola entera hasta el reinicio. Se descarta ese mensaje.
-                if (m.texto == null) continue;
+                if (m.texto == null) {
+                    android.util.Log.w("AlertCenter",
+                            "mensaje de la cola descartado: texto con escape roto ("
+                                    + m.alertaId + ")");
+                    continue;
+                }
                 outbox.enqueue(m);
             } catch (RuntimeException ignored) {
                 // Una línea corrupta no puede impedir el arranque.

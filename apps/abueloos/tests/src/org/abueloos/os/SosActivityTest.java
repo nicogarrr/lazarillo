@@ -67,15 +67,23 @@ public class SosActivityTest {
         assertEquals(1, AlertCenter.outbox(a).messages.size());
         assertEquals(AlertEngine.AVISO, AlertCenter.outbox(a).messages.get(0).nivel);
 
-        // 30 s después sin acuse: paso de confirmación; a los 930 s: familia 1+2.
+        // M5: el mayor ya pulsó a propósito, así que el paso de confirmación
+        // en pantalla (30 s) se salta y la familia llega en su tiempo normal
+        // (t0+930). C3c: los plazos corren en el reloj monótono; el test lo
+        // avanza en la misma base con la que la activity abrió el aviso.
         long t0 = AlertCenter.outbox(a).messages.get(0).t;
-        // tras_s corre desde la escalada anterior: confirmación a t0+30, familia 1+2 a t0+30+930.
-        // C3c: los plazos corren en el reloj monótono; el test lo avanza en
-        // la misma base con la que la activity abrió el aviso.
         long mono0 = android.os.SystemClock.elapsedRealtime() / 1000L;
-        assertEquals(1, eng.tick(t0 + 30, mono0 + 30).size());
-        assertEquals(1, eng.tick(t0 + 960, mono0 + 960).size());
+        assertTrue(eng.tick(t0 + 30, mono0 + 30).isEmpty());
+        assertEquals(1, eng.tick(t0 + 930, mono0 + 930).size());
         Screenshot.capture(a.getWindow().getDecorView(), "mejora5-sos-avisando");
+    }
+
+    @Test
+    public void necesitoAyudaEsElBotonGrandeYEstoyBienElSecundario() {
+        // M5: "ESTOY BIEN" ya no es el verde grande; lo prominente es pedir
+        // ayuda y cancelar es una acción secundaria y neutra.
+        SosActivity a = Robolectric.buildActivity(SosActivity.class).setup().get();
+        assertTrue(a.helpButtonIsProminentForTests());
     }
 
     @Test

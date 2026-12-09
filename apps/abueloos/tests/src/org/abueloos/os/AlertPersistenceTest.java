@@ -371,4 +371,24 @@ public class AlertPersistenceTest {
         assertEquals(1, paso1.size());
         assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
     }
+
+    @Test
+    public void bootGuardadoYLuegoDesconocidoNoCongelaElMotor() {
+        // Reserva del auditor: con un boot guardado, un caller SIN
+        // BOOT_COUNT (-1) no debe interpretarse como reinicio: el motor
+        // sigue avanzando por el monótono.
+        AlertEngine e1 = new AlertEngine(cfg(), new SimulatedQueue());
+        long pared = 1_000_000L;
+        e1.procesar(sos("carmen-a1b2c3", pared), pared, 300, 7);
+        String estado = e1.exportState();
+
+        AlertEngine e2 = new AlertEngine(cfg(), new SimulatedQueue());
+        e2.importState(estado);
+        // Mismo arranque (el mono continúa) pero el caller no sabe el boot:
+        // NO se reancla; el escalado llega a su hora exacta.
+        assertTrue(e2.tick(pared + 10, 329, -1).isEmpty());
+        List<Message> paso1 = e2.tick(pared + 10, 330, -1);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
 }

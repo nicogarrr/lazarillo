@@ -3,9 +3,12 @@ package org.abueloos.os;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -16,9 +19,14 @@ import org.abueloos.os.alerts.AlertCenter;
 import org.abueloos.os.alerts.AlertEngine;
 
 /**
- * Pantalla AYUDA (mejora 5, textos C1 9-dic-2026): al pulsar la ficha AYUDA
- * el mayor tiene 30 s para decir "ESTOY BIEN" (no pasa nada, se cierra) o
- * "NECESITO AYUDA". El AlertEngine registra el evento y escala (familia
+ * Pantalla AYUDA (mejora 5, textos C1 9-dic-2026, UX M5): al pulsar la
+ * ficha AYUDA el mayor tiene 30 s para decir "ESTOY BIEN" (no pasa nada, se
+ * cierra) o "NECESITO AYUDA". M5: el botón GRANDE es NECESITO AYUDA (ESTOY
+ * BIEN ya no es el verde grande: cancelar es secundario y neutro), tras
+ * NECESITO AYUDA hay confirmación física (vibración) y estado en pantalla,
+ * y como el mayor ya pulsó a propósito el motor se salta la confirmación
+ * en pantalla de los 30 s (la familia llega en su tiempo normal). El
+ * AlertEngine registra el evento y escala (familia
  * 1/2/3; 112 automático solo si alguien lo configura, nunca por defecto),
  * pero MIENTRAS NO HAYA CANAL REAL NADIE RECIBE NADA: la pantalla lo dice
  * en letra grande y en voz, nunca promete un aviso que no llega (C1: falsa
@@ -55,7 +63,7 @@ public final class SosActivity extends Activity {
             if (decided) return;
             long left = deadline - SystemClock.elapsedRealtime();
             if (left <= 0) {
-                needHelp();
+                needHelp(false);
                 return;
             }
             countdown.setText(String.valueOf((left + 999) / 1000));
@@ -113,27 +121,33 @@ public final class SosActivity extends Activity {
         stLp.setMargins(0, 0, 0, dp(32));
         root.addView(status, stLp);
 
-        Button fine = new Button(this);
-        fine.setText("ESTOY BIEN");
-        fine.setTextSize(28);
-        fine.setBackgroundColor(Color.rgb(0x2E, 0x7D, 0x32));
-        fine.setTextColor(Color.WHITE);
-        fine.setContentDescription("Estoy bien, no necesito ayuda");
-        fineButton = fine;
-        LinearLayout.LayoutParams fineLp = new LinearLayout.LayoutParams(-1, dp(96));
-        fineLp.setMargins(0, 0, 0, dp(20));
-        root.addView(fine, fineLp);
-        fine.setOnClickListener(v -> imFine());
-
+        // M5: lo prominente es PEDIR AYUDA (grande, primero). "ESTOY BIEN"
+        // ya no es el verde grande: cancelar es una acción secundaria y
+        // neutra (antes un toque despistado sobre el botón más llamativo
+        // cerraba la pantalla de ayuda).
         Button help = new Button(this);
         help.setText("NECESITO AYUDA");
-        help.setTextSize(28);
+        help.setTextSize(30);
         help.setBackgroundColor(Color.rgb(0xC6, 0x28, 0x28));
         help.setTextColor(Color.WHITE);
         help.setContentDescription("Necesito ayuda, queda anotado y luego puedes llamar");
         helpButton = help;
-        root.addView(help, new LinearLayout.LayoutParams(-1, dp(96)));
-        help.setOnClickListener(v -> needHelp());
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(-1, dp(112));
+        helpLp.setMargins(0, 0, 0, dp(16));
+        root.addView(help, helpLp);
+        help.setOnClickListener(v -> needHelp(true));
+
+        Button fine = new Button(this);
+        fine.setText("ESTOY BIEN");
+        fine.setTextSize(22);
+        fine.setBackgroundColor(Color.rgb(0x61, 0x61, 0x61));
+        fine.setTextColor(Color.WHITE);
+        fine.setContentDescription("Estoy bien, no necesito ayuda");
+        fineButton = fine;
+        LinearLayout.LayoutParams fineLp = new LinearLayout.LayoutParams(-1, dp(64));
+        fineLp.setMargins(0, 0, 0, dp(20));
+        root.addView(fine, fineLp);
+        fine.setOnClickListener(v -> imFine());
 
         // C1: salida REAL siempre visible. Son llamadas que hace el mayor
         // (no el aviso automático): la salida honesta mientras el canal de
@@ -193,7 +207,7 @@ public final class SosActivity extends Activity {
         handler.postDelayed(this::finish, 1500);
     }
 
-    private void needHelp() {
+    private void needHelp(boolean deliberada) {
         if (decided) return;
         decided = true;
         handler.removeCallbacks(ticker);
@@ -204,16 +218,37 @@ public final class SosActivity extends Activity {
         e.type = "pulsado";
         e.tag = AlertCenter.sosTag(this);
         e.evidenceT = t;
+        // M5: si lo pulsó él a propósito, el motor se salta la confirmación
+        // en pantalla de los 30 s (la familia llega en su tiempo normal).
+        e.confirmadoPorMayor = deliberada;
         AlertCenter.engine(this).procesar(e, t, monoS(), AlertCenter.bootCount(this));
         AlertCenter.tick(this, t, monoS());
+        // M5: confirmación física de que el toque ha registrado.
+        vibrar(400);
         // C1: NUNCA prometer un aviso que no llega. El evento queda en el
         // log de la nube (la familia puede verlo en su pestaña Avisos), pero
         // nadie recibe nada en tiempo real: la salida real es llamar.
         status.setText("Anotado. Esto es una PRUEBA: NO hemos avisado a nadie. "
                 + "Llama tú ahora con los botones.");
-        countdown.setText("!");
+        countdown.setText("✓");
+        countdown.setTextColor(Color.rgb(0x61, 0x61, 0x61));
         VoiceSpeaker.speak(this,
                 "Esto es una prueba y no se ha avisado a nadie. Llama a tu familia o al 112.");
+    }
+
+    /** Vibración corta de confirmación (M5). Nunca lanza. */
+    private void vibrar(long ms) {
+        try {
+            Vibrator vib = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vib == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vib.vibrate(ms);
+            }
+        } catch (RuntimeException ignored) {
+            // Sin vibración la pantalla sigue cumpliendo.
+        }
     }
 
     /** LLAMAR A MI FAMILIA: primer contacto de familia con teléfono. */
@@ -237,6 +272,12 @@ public final class SosActivity extends Activity {
     /** Solo tests: el estado visible tras decidir. */
     String statusTextForTests() {
         return status == null ? "" : status.getText().toString();
+    }
+
+    /** Solo tests (M5): NECESITO AYUDA es el botón grande; ESTOY BIEN, secundario. */
+    boolean helpButtonIsProminentForTests() {
+        return helpButton != null && fineButton != null
+                && helpButton.getLayoutParams().height > fineButton.getLayoutParams().height;
     }
 
     /** Solo tests: los botones de llamada real (C1) nunca se ocultan. */

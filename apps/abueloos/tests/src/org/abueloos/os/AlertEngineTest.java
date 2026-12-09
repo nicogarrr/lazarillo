@@ -733,4 +733,37 @@ public class AlertEngineTest {
         // A la hora REAL vuelve a salir.
         assertEquals(1, eng.procesar(ev("band", "offline", "t21", 12000), 12000, 500 + 3600).size());
     }
+
+    // ---------------- M5 (auditoría 9 dic): SOS pulsado a propósito ----------------
+
+    @Test
+    public void sosPulsadoAPropositoSaltaLaConfirmacionDePantalla() {
+        // M5: si el mayor ya pulsó NECESITO AYUDA a propósito, el paso de
+        // confirmación en su pantalla (30 s) no tiene sentido: se salta y
+        // la familia llega en su tiempo normal (+930 s).
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event e = ev("sos", "pulsado", "7", 1000);
+        e.confirmadoPorMayor = true;
+        eng.procesar(e, 1000, 500);
+        // A los 30 s NO sale el paso de pantalla: ya confirmó él.
+        assertTrue(eng.tick(1030, 530).isEmpty());
+        // La familia a los 930 s reales.
+        assertTrue(eng.tick(1929, 500 + 929).isEmpty());
+        List<Message> fam = eng.tick(1930, 500 + 930);
+        assertEquals(1, fam.size());
+        assertEquals(Arrays.asList("hija-ana", "hijo-luis"), fam.get(0).destinatarios);
+    }
+
+    @Test
+    public void sosSinConfirmarMantieneElPasoDePantalla() {
+        // Sin el flag (se abrió solo por la cuenta atrás) el paso de
+        // confirmación en pantalla sigue existiendo a los 30 s.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("sos", "pulsado", "7", 1000), 1000, 500);
+        List<Message> paso1 = eng.tick(1030, 530);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
 }
