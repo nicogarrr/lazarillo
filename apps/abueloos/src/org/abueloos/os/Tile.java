@@ -65,6 +65,12 @@ final class Tile {
             list.add(new Tile("teleasistencia", R.string.tile_teleasistencia, 0,
                     R.color.call_green, R.color.call_green_dark, null, "\u260E", 0));
         }
+        // Bus EMTUSA (F): acceso si la familia guardó paradas en la app Familia
+        // (migración 012). Misma regla: delante de AYUDA sin desplazarla.
+        if (!AbueloStore.busStops(c).isEmpty()) {
+            list.add(new Tile("bus", R.string.tile_bus, R.drawable.nb_tile_bus,
+                    R.color.bus_amber, R.color.bus_amber_dark, BusActivity.class, "BUS", 0));
+        }
         // AYUDA is never conditional on the profile or the number of tiles: the elder must
         // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
         // siempre visible pero sin dominar la pantalla. Ningún perfil puede quitarla.

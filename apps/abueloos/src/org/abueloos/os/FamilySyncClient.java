@@ -254,9 +254,29 @@ public final class FamilySyncClient {
                 AbueloStore.saveGeofences(c, zones);
                 zoneCount = zones.size();
             }
+
+            // 7. Pull paradas de bus EMTUSA (mejora F, migración 012). La nube manda:
+            //    las elige la familia en la app Familia; el móvil nunca las crea.
+            int busCount = -1;
+            String busRaw = httpJson(
+                    base + "/rest/v1/elder_bus_stops?elder_id=eq." + eid + "&order=position.asc",
+                    "GET", key, null, null);
+            if (busRaw != null) {
+                JSONArray arr = new JSONArray(busRaw);
+                List<AbueloStore.BusStop> stops = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    stops.add(new AbueloStore.BusStop(
+                            o.optInt("idparada", 0),
+                            o.optString("descripcion", "Parada")));
+                }
+                AbueloStore.saveBusStops(c, stops);
+                busCount = stops.size();
+            }
             c.sendBroadcast(new Intent(ACTION_SYNCED).setPackage(c.getPackageName()));
             return "sync ok: elder=" + elderId + " telemetry=" + (teleOk ? "sent" : "FAILED")
                     + " contacts=" + contactCount + " reminders=" + reminderCount + " places=" + zoneCount
+                    + " bus=" + busCount
                     + " alerts=" + alertsSent
                     + " pendingUploads=" + (AbueloStore.pendingUploads(c, "elder_contacts").size()
                     + AbueloStore.pendingUploads(c, "elder_reminders").size());
@@ -326,6 +346,37 @@ public final class FamilySyncClient {
             }
         }
         return sent;
+    }
+
+    /**
+     * Bus EMTUSA (mejora F): próximos buses de las paradas del mayor vía la Edge
+     * Function emtusa-bus (el móvil no habla con EMTUSA ni guarda credenciales).
+     * Devuelve el JSON de la función o null si la red falló (la UI enseña entonces
+     * el último dato bueno con su hora). Llamar SIEMPRE desde un hilo de fondo.
+     */
+    public static String fetchBusArrivals(Context c) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        String elderId = AbueloStore.elderId(c);
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) return null;
+        try {
+            sessionBearer = SupabaseAuth.bearerToken(c);
+        } catch (SupabaseAuth.AuthException e) {
+            return null;
+        }
+        if (sessionBearer == null) return null; // post-004 la función exige sesión
+        try {
+            JSONObject body = new JSONObject();
+            body.put("action", "arrivals");
+            body.put("elder_id", elderId);
+            String url = base + "/functions/v1/emtusa-bus";
+            return httpHook != null
+                    ? httpHook.json(url, "POST", key, body.toString(), null)
+                    : httpJson(url, "POST", key, body.toString(), null);
+        } catch (Exception e) {
+            Log.w(TAG, "bus arrivals failed: " + e.getMessage());
+            return null;
+        }
     }
 
     public static void reportReminderConfirmed(Context c, String reminderId) {

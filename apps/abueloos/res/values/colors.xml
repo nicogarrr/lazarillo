@@ -37,6 +37,8 @@
     <color name="messages_teal_dark">#115E59</color>
     <color name="maps_leaf">#4D7C0F</color>
     <color name="maps_leaf_dark">#3F6212</color>
+    <color name="bus_amber">#B45309</color>
+    <color name="bus_amber_dark">#78350F</color>
     <color name="more_apps_gray">#64748B</color>
     <color name="more_apps_gray_dark">#475569</color>
 

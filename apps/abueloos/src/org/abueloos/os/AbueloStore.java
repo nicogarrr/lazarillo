@@ -104,6 +104,17 @@ public final class AbueloStore {
         }
     }
 
+    /** Parada de bus EMTUSA elegida por la familia (mejora F, migración 012). */
+    public static final class BusStop {
+        public final int idparada;
+        public final String descripcion;
+
+        public BusStop(int idparada, String descripcion) {
+            this.idparada = idparada;
+            this.descripcion = descripcion;
+        }
+    }
+
     private AbueloStore() {}
 
     private static SharedPreferences prefs(Context c) {
@@ -716,5 +727,37 @@ public final class AbueloStore {
             } catch (JSONException ignored) {}
         }
         prefs(c).edit().putString("geofences_json", arr.toString()).apply();
+    }
+
+    /** Paradas de bus del mayor (mejora F). La nube manda: la familia las elige
+     *  en la app Familia y el sync las guarda aquí; el móvil nunca las crea. */
+    public static List<BusStop> busStops(Context c) {
+        String raw = prefs(c).getString("bus_stops_json", "");
+        List<BusStop> list = new ArrayList<>();
+        if (!raw.isEmpty()) {
+            try {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    list.add(new BusStop(
+                            o.optInt("idparada", 0),
+                            o.optString("descripcion", "Parada")));
+                }
+            } catch (JSONException ignored) {}
+        }
+        return list;
+    }
+
+    public static void saveBusStops(Context c, List<BusStop> stops) {
+        JSONArray arr = new JSONArray();
+        for (BusStop s : stops) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("idparada", s.idparada);
+                o.put("descripcion", s.descripcion);
+                arr.put(o);
+            } catch (JSONException ignored) {}
+        }
+        prefs(c).edit().putString("bus_stops_json", arr.toString()).apply();
     }
 }

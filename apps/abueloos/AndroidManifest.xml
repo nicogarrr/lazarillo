@@ -178,6 +178,14 @@
             android:excludeFromRecents="true"
             android:screenOrientation="portrait" />
 
+        <!-- 7b. Bus EMTUSA (mejora F): próximos buses de las paradas del mayor -->
+        <activity
+            android:name=".BusActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait" />
+
         <!-- 8. Hidden Family Admin & Diagnostics Panel -->
         <activity
             android:name=".FamilyActivity"

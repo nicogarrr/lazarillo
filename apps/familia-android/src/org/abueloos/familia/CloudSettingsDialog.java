@@ -175,6 +175,23 @@ final class CloudSettingsDialog {
             FamilyLinkDialog.show(a);
         });
 
+        // ---- Paradas de bus (mejora F) -----------------------------------------------------
+        body.addView(Ui.sectionHeader(a, "Paradas de bus"));
+        LinearLayout busCard = Ui.card(a, 0);
+        LinearLayout busBox = Ui.vertical(a);
+        busBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 14));
+        TextView openBus = Ui.primaryButton(a, "Elegir las paradas de bus de la persona mayor",
+                Ui.ACCENT, null);
+        busBox.addView(openBus, Ui.matchWrap());
+        busCard.addView(busBox);
+        body.addView(busCard);
+        body.addView(Ui.footer(a, "Hasta 4 paradas de EMTUSA (Gijón). Su LazarilloOS mostrará los "
+                + "próximos buses en una ficha «BUS». Solo informa: no avisa de nada."));
+        openBus.setOnClickListener(v -> {
+            s.dismiss();
+            BusStopsDialog.show(a);
+        });
+
         // ---- Live updates while shown ------------------------------------------------------
         Runnable refreshState = () -> {
             fillStatus(a, statusCard, store, busy[0]);

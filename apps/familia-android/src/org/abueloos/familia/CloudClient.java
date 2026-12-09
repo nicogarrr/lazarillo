@@ -68,7 +68,7 @@ final class CloudClient {
     }
 
     /**
-     * One request to {baseUrl}/rest/v1/{path}.
+     * One request to {baseUrl}/rest/v1/{path} (or {baseUrl}/functions/v1/... when path starts with "functions/").
      *
      * @param baseUrl  e.g. https://xxxx.supabase.co (no trailing slash)
      * @param key      anon or publishable key; sent as apikey, and also as Authorization Bearer when it
@@ -83,7 +83,9 @@ final class CloudClient {
         try {
             URL url;
             try {
-                url = new URL(baseUrl + "/rest/v1/" + path);
+                // Las Edge Functions (p. ej. emtusa-bus, mejora F) cuelgan de /functions/v1/.
+                String prefix = path.startsWith("functions/") ? "/" : "/rest/v1/";
+                url = new URL(baseUrl + prefix + path);
                 if (!"https".equals(url.getProtocol()) && !"http".equals(url.getProtocol())) {
                     return new Response(0, "", "la dirección de la nube no es válida.");
                 }
