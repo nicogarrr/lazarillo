@@ -81,6 +81,23 @@ public class CloudConfigReceiverTest {
     }
 
     @Test
+    public void guardaElPinDelPanelSiViaja() {
+        Intent i = setIntent("carmen-a1b2c3", "Carmen");
+        i.putExtra("family_pin", "1234");
+        deliver(i);
+        assertEquals("1234", AbueloStore.familyPin(ctx));
+    }
+
+    @Test
+    public void rechazaPinInvalidoSinGuardarNada() {
+        Intent i = setIntent("carmen-a1b2c3", "Carmen");
+        i.putExtra("family_pin", "12a4");
+        deliver(i);
+        assertEquals("", AbueloStore.elderId(ctx));
+        assertEquals("", AbueloStore.familyPin(ctx));
+    }
+
+    @Test
     public void rechazaSinNombre() {
         deliver(setIntent("carmen-a1b2c3", null));
         assertEquals("", AbueloStore.elderId(ctx));   // no se guarda nada a medias

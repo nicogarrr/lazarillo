@@ -7,6 +7,7 @@
 #   ABUELOOS_ELDER_ID=carmen-a1b2c3             (id of her row in public.elders, from the family app)
 #   ABUELOOS_ELDER_NAME=Carmen                  (her name; saved on the phone so it
 #                                                never shows the "Abuelo" placeholder)
+#   ABUELOOS_FAMILY_PIN=1234                    (optional: technical panel PIN, 4-8 digits)
 #   ABUELOOS_DEVICE_EMAIL=...                   (optional: the phone's own Supabase Auth user)
 #   ABUELOOS_DEVICE_PASSWORD=...                (optional: its password)
 #   ABUELOOS_DEVICE_CLAIM_CODE=abcdef12         (one-time link code; the family admin gets it
@@ -55,6 +56,7 @@ URL="$(env_value ABUELOOS_SUPABASE_URL)"
 KEY="$(env_value ABUELOOS_SUPABASE_ANON_KEY)"
 ELDER="$(env_value ABUELOOS_ELDER_ID)"
 NAME="$(env_value ABUELOOS_ELDER_NAME)"
+FPIN="$(env_value ABUELOOS_FAMILY_PIN)"
 DEMAIL="$(env_value ABUELOOS_DEVICE_EMAIL)"
 DPASS="$(env_value ABUELOOS_DEVICE_PASSWORD)"
 CLAIM="$(env_value ABUELOOS_DEVICE_CLAIM_CODE)"
@@ -77,6 +79,10 @@ fi
 # The name reaches the phone through the device shell: no quote characters,
 # and it goes wrapped in single quotes so spaces and accents survive.
 [[ ${#NAME} -ge 2 && ${#NAME} -le 60 && ! "$NAME" =~ [\'\"] ]] || { echo "ABUELOOS_ELDER_NAME must be 2-60 chars without quotes (e.g. María José)"; exit 1; }
+# Optional: the technical panel PIN (A1). Digits only, so it is shell-safe.
+if [ -n "$FPIN" ]; then
+  [[ "$FPIN" =~ ^[0-9]{4,8}$ ]] || { echo "ABUELOOS_FAMILY_PIN must be 4-8 digits"; exit 1; }
+fi
 
 # Extracts a top-level "field":"value" from a small JSON without jq.
 json_field() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -1; }
@@ -165,6 +171,9 @@ adb logcat -c >/dev/null 2>&1 || true
 BC=(am broadcast -f 0x20 -n "$RECEIVER" -a "$PKG.SET_CLOUD"
   --es url "$URL" --es key "$KEY" --es elder_id "$ELDER" --es elder_name "'$NAME'"
   --es email "$DEMAIL" --es password "$DPASS")
+if [ -n "$FPIN" ]; then
+  BC+=(--es family_pin "$FPIN")
+fi
 adb shell "${BC[@]}" | tail -1
 
 echo "==> First sync (up to 40 s)..."

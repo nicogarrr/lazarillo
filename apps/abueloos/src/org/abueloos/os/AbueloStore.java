@@ -371,6 +371,15 @@ public final class AbueloStore {
                 java.util.Collections.emptySet()));
     }
 
+    /** PIN del panel técnico (A1). "" = aún no puesto: el panel abre sin pedirlo. */
+    public static String familyPin(Context c) {
+        return prefs(c).getString("family_pin", "");
+    }
+
+    public static void setFamilyPin(Context c, String pin) {
+        prefs(c).edit().putString("family_pin", pin == null ? "" : pin.trim()).apply();
+    }
+
     /** Cola de alertas local: sufijo aún no aceptado por la nube, serializado (A4-integridad). */
     public static String alertOutboxState(Context c) {
         return prefs(c).getString("alert_outbox_state", "");

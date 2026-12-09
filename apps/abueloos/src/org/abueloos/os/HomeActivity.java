@@ -205,7 +205,7 @@ public class HomeActivity extends Activity {
         Ui.styleColoredCard(b, R.color.call_green, R.color.call_green_dark, 0f, () -> {
             AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(this, false);
             syncKioskLockState();
-            showMessage("🔒 Móvil blindado para " + AbueloStore.elderName(this));
+            showMessage("🔒 Modo mayor activo para " + AbueloStore.elderName(this));
         });
         return b;
     }
@@ -538,7 +538,35 @@ public class HomeActivity extends Activity {
 
     private void openFamily() {
         root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        startActivity(new Intent(this, FamilyActivity.class));
+        String pin = AbueloStore.familyPin(this);
+        if (pin.isEmpty()) {
+            // A1: sin PIN provisionado el panel abre directo (compatibilidad);
+            // la familia lo pone con ABUELOOS_FAMILY_PIN o dentro del panel.
+            startActivity(new Intent(this, FamilyActivity.class));
+            return;
+        }
+        // A1 (9 dic): el panel técnico pide el PIN de la familia. Antes
+        // bastaba una pulsación larga: cualquiera que cogiera el móvil podía
+        // liberar el kiosk o tocar la configuración.
+        final android.widget.EditText campo = new android.widget.EditText(this);
+        campo.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        campo.setContentDescription("PIN del panel técnico");
+        int pad = Ui.dp(this, 20);
+        campo.setPadding(pad, pad, pad, pad);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Panel técnico")
+                .setMessage("Escribe el PIN de la familia.")
+                .setView(campo)
+                .setPositiveButton("Entrar", (d, w) -> {
+                    if (FamilyPinCore.matches(pin, campo.getText().toString())) {
+                        startActivity(new Intent(this, FamilyActivity.class));
+                    } else {
+                        showMessage("PIN incorrecto.");
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void showMessage(String text) {

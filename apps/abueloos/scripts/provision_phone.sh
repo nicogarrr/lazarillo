@@ -115,8 +115,10 @@ adb shell appops set "$PKG" SCHEDULE_EXACT_ALARM allow >/dev/null 2>&1 || true
 adb shell cmd notification allow_dnd "$PKG" >/dev/null 2>&1 || true
 adb shell dumpsys deviceidle whitelist "+$PKG" >/dev/null 2>&1 || true
 
-echo "==> 7. Ajustes de fluidez, pantalla sin bloqueo intermedio (Efecto Móvil de Tapa) y sincronización horaria..."
-adb shell locksettings set-disabled true || true
+echo "==> 7. Ajustes de fluidez y sincronización horaria..."
+# A1 (9 dic): el bloqueo de pantalla YA NO se desactiva. Quitarlo dejaba el
+# móvil (y sus cuentas) abiertos a cualquiera que lo cogiera; el mayor entra
+# igual porque LazarilloOS es el launcher y el kiosk se reanuda solo.
 adb shell settings put system screen_off_timeout 120000
 adb shell settings put system screen_brightness_mode 0
 adb shell settings put system screen_brightness 185

@@ -27,8 +27,9 @@ import java.util.Locale;
 
 /**
  * Hidden technician panel ONLY for grandchildren/children (hold right side of Header for 4 seconds).
- * Lets the family assign which grandparent owns this phone (Carmen, Paco, Manolo, Pilar),
- * claim Default Dialer role, test post-call reminders, temporarily unlock app installs, or release Device Owner.
+ * Lets the family see whose phone this is (identity arrives ONLY over USB
+ * provisioning), claim Default Dialer role, test post-call reminders,
+ * temporarily unlock app installs, set the panel PIN (A1) or release Device Owner.
  */
 public class FamilyActivity extends Activity {
     private static final String TAG = "AbueloFamilyAdmin";
@@ -41,7 +42,7 @@ public class FamilyActivity extends Activity {
 
     private void lockAndExitForElder() {
         AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(this, false);
-        toast("🔒 Móvil blindado para " + AbueloStore.elderName(this));
+        toast("🔒 Modo mayor activo para " + AbueloStore.elderName(this));
         Intent home = new Intent(this, HomeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(home);
@@ -61,14 +62,14 @@ public class FamilyActivity extends Activity {
         boolean isOwner = AbueloDeviceAdminReceiver.isDeviceOwner(this);
         boolean maint = AbueloStore.isMaintenanceModeActive(this);
         String ownerBadge = isOwner
-                ? ((maint ? "🔧 Modo Técnico abierto 15 min" : "🔒 Quiosco Blindado ACTIVO")
+                ? ((maint ? "🔧 Modo Técnico abierto 15 min" : "🔒 Quiosco activo")
                     + " · Perfil: " + AbueloStore.elderName(this))
                 : "⚠️ Modo estándar (sin Device Owner) · Perfil: " + AbueloStore.elderName(this);
         TextView badge = Ui.text(this, ownerBadge, 17, R.color.accent, Ui.WEIGHT_BOLD);
         badge.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         col.addView(badge);
 
-        TextView lockNowBtn = Ui.text(this, "🔒  VOLVER AL INICIO BLINDADO",
+        TextView lockNowBtn = Ui.text(this, "🔒  VOLVER AL INICIO",
                 18, R.color.on_green, Ui.WEIGHT_HEAVY);
         int lpad = Ui.dp(this, 16);
         lockNowBtn.setPadding(lpad, lpad, lpad, lpad);
@@ -151,6 +152,33 @@ public class FamilyActivity extends Activity {
                 }
             });
         }
+
+        // A1: el PIN que pide la entrada al panel desde el inicio.
+        String pinActual = AbueloStore.familyPin(this);
+        addBtn(col, pinActual.isEmpty()
+                ? "🔑 Poner PIN al panel técnico (ahora entra cualquiera)"
+                : "🔑 Cambiar el PIN del panel técnico", () -> {
+            final android.widget.EditText campo = new android.widget.EditText(this);
+            campo.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                    | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            campo.setContentDescription("Nuevo PIN del panel técnico");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("PIN del panel técnico")
+                    .setMessage("4-8 dígitos. Lo pedirá la entrada al panel desde el inicio.")
+                    .setView(campo)
+                    .setPositiveButton("Guardar", (d, w) -> {
+                        String nuevo = campo.getText().toString().trim();
+                        if (!FamilyPinCore.validPin(nuevo)) {
+                            toast("El PIN debe tener 4-8 dígitos.");
+                            return;
+                        }
+                        AbueloStore.setFamilyPin(this, nuevo);
+                        toast("PIN guardado.");
+                        render();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        });
 
         col.addView(sectionHeader("2. Todas las aplicaciones del sistema:"));
         for (ResolveInfo app : launchableApps()) {

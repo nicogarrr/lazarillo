@@ -43,6 +43,7 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         String key = intent.getStringExtra("key");
         String elderId = intent.getStringExtra("elder_id");
         String elderName = intent.getStringExtra("elder_name");
+        String familyPin = intent.getStringExtra("family_pin");
         String email = intent.getStringExtra("email");
         String password = intent.getStringExtra("password");
         boolean hasEmail = email != null && !email.trim().isEmpty();
@@ -55,6 +56,9 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         // decía "Abuelo" hasta la primera sincronización.
         else if (elderName == null || elderName.trim().length() < 2 || elderName.trim().length() > 60)
             problem = "elder_name missing or invalid (2-60 chars)";
+        // A1: opcional; si viaja debe ser un PIN válido (4-8 dígitos).
+        else if (familyPin != null && !FamilyPinCore.validPin(familyPin.trim()))
+            problem = "family_pin invalid (4-8 digits)";
         else if (hasEmail != hasPassword) problem = "email and password must come together";
         else if (hasEmail && !email.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) problem = "device email invalid";
         else if (hasPassword && password.length() < 6) problem = "device password too short";
@@ -71,6 +75,9 @@ public final class CloudConfigReceiver extends BroadcastReceiver {
         // conserva: el provisionado no la conoce, la pone la familia.
         AbueloStore.setElderProfile(context, elderId, elderName.trim(),
                 AbueloStore.secretFamilyWord(context));
+        if (familyPin != null) {
+            AbueloStore.setFamilyPin(context, familyPin.trim());
+        }
         if (hasEmail) {
             AbueloStore.setDeviceCredentials(context, email, password);
             Log.i(TAG, "device auth user saved over ADB (password never logged)");
