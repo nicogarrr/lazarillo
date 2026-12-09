@@ -17,7 +17,9 @@ Documentos hermanos: [TFM-PLAN.md](TFM-PLAN.md) (pregunta y experimentos
 E1-E6), [PROTOCOLO_Z.md](../Indoor-UWB/docs/PROTOCOLO_Z.md) (campaña de altura),
 [PROTOCOLO_CAPTURAS.md](../Indoor-UWB/docs/PROTOCOLO_CAPTURAS.md) (metadatos),
 [FIDELIDAD_TUNEL.md](../Indoor-UWB/docs/FIDELIDAD_TUNEL.md) (qué fidelidad hay
-y qué no), [RESUMEN_VALIDACION.md](../Indoor-UWB/docs/RESUMEN_VALIDACION.md)
+y qué no), [AUDITORIA_TUNEL_2026-12.md](AUDITORIA_TUNEL_2026-12.md) (huecos,
+re-adquisición, anclas bajas y matriz de la siguiente ronda),
+[RESUMEN_VALIDACION.md](../Indoor-UWB/docs/RESUMEN_VALIDACION.md)
 (estado del núcleo), [SALUD.md](SALUD.md),
 [EMERGENCIAS-112.md](EMERGENCIAS-112.md) y [ROADMAP.md](ROADMAP.md).
 
@@ -64,7 +66,10 @@ El detalle de fidelidad y sus brechas está en
 [FIDELIDAD_TUNEL.md](../Indoor-UWB/docs/FIDELIDAD_TUNEL.md); no se repite aquí.
 La conclusión vigente es que no hay un porcentaje global de fidelidad y que el
 núcleo del ruido real medido en CSV es aproximadamente 1,4-2,5 cm con outliers
-raros y ceros, no un gaussiano limpio de 5 cm.
+raros y ceros, no un gaussiano limpio de 5 cm. La
+[AUDITORIA_TUNEL_2026-12.md](AUDITORIA_TUNEL_2026-12.md) añade la medición SIL
+de re-adquisición, pérdida de anclas bajas y DOP vertical, y prioriza la
+matriz de la siguiente ronda; no cambia este diseño ni valida hardware.
 
 Hay dos caminos SIL y no son intercambiables:
 

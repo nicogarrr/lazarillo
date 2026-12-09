@@ -21,6 +21,7 @@ python3 host/test_extract_core.py
 bash host/test_bench_guards.sh
 python3 sim/test_calibrate_from_csv.py
 python3 sim/test_anchor_autocal.py
+python3 sim/test_wind_tunnel_audit.py
 python3 sim/test_court_frame.py
 
 echo "== 2/5 build host"
