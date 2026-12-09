@@ -23,11 +23,6 @@ FCM/APNs y el registro de tokens en Android/iOS.
   "title": "Aviso de Lazarillo",
   "text": "Carmen necesita ayuda",
   "occurred_at": "2026-12-09T12:00:00Z",
-  "targets": [
-    { "provider": "fcm", "token": "<token del dispositivo>" },
-    { "provider": "apns", "token": "<token del dispositivo>" },
-    { "provider": "webhook" }
-  ],
   "dry_run": false
 }
 ```
@@ -35,8 +30,10 @@ FCM/APNs y el registro de tokens en Android/iOS.
 - `idempotency_key` es opcional; si falta se deriva de
   `elder_id|alert_id|action|occurred_at`. Tambien se acepta la cabecera
   `Idempotency-Key`.
-- `targets` puede omitirse si `PUSH_WEBHOOK_URL` esta configurado (se usa el
-  webhook). `fcm` y `apns` exigen `token`.
+- `targets` **solo se honra con `service_role`** (triggers de servidor). Con
+  JWT de usuario se ignora: los destinos se leen de la base de datos (ver
+  Autorizacion). Sin destinos en BD ni `PUSH_WEBHOOK_URL`, la respuesta es
+  `400`.
 - `dry_run` (o `PUSH_DRY_RUN=1`) no hace ninguna llamada de red y devuelve los
   envios planificados.
 
@@ -54,8 +51,11 @@ Respuesta (siempre 200 si la peticion es valida):
 }
 ```
 
-Errores de peticion: `400` (falta un campo, target invalido, sin targets),
-`401` (sin sesion, sesion anonima), `503` (faltan `SUPABASE_*`).
+Errores de peticion: `400` (falta un campo, target invalido, sin destinos),
+`401` (sin sesion, sesion anonima), `403` (el usuario no pertenece a la
+familia del mayor, o el mayor no existe: mismo mensaje, sin oraculo de ids),
+`404` (mayor no encontrado, solo con `service_role`), `503` (faltan
+`SUPABASE_*` o la autorizacion no esta disponible).
 
 ## Autenticacion
 
@@ -64,6 +64,23 @@ Errores de peticion: `400` (falta un campo, target invalido, sin targets),
 - O `service_role` en `Authorization: Bearer <SUPABASE_SERVICE_ROLE_KEY>` para
   llamadas desde triggers/procesos de servidor. La service role nunca sale al
   cliente.
+
+## Autorizacion
+
+El `elder_id` y los destinos **nunca se toman tal cual del payload**:
+
+1. Con `service_role`, la funcion resuelve `elder_id -> family_id` contra
+   `elders` (PostgREST). Si no existe: `403` para usuarios (mismo mensaje que
+   un mayor ajeno, sin oraculo) o `404` para `service_role`.
+2. Un JWT de usuario exige ademas una fila en `family_members` con ese
+   `family_id` y su `user_id`; sin ella, `403` y no se envia nada.
+3. Los tokens de destino se leen de `family_members.apns_push_token` de la
+   familia del mayor (sin duplicados). El campo `targets` del payload solo se
+   honra cuando la llamada es `service_role` (triggers de servidor, mientras
+   las apps no registran tokens).
+
+Asi, un usuario autenticado no puede enviar mensajes a tokens elegidos por el
+ni sobre mayores ajenos: solo a los dispositivos registrados de su familia.
 
 ## Variables de entorno
 
@@ -124,8 +141,10 @@ reintentar tras un fallo definitivo, usar una clave nueva.
 - Sin credenciales reales de FCM/APNs no se puede probar entrega real. Los tests
   usan fetch simulado y claves generadas en memoria.
 - Las apps de familia no registran tokens de push todavia (Android usa polling
-  local; iOS no notifica). Sin ese registro, `push-dispatch` no tiene destinos
-  reales.
+  local; iOS no notifica). Sin ese registro, los unicos destinos BD posibles
+  son los `apns_push_token` ya guardados; para FCM hara falta una columna
+  (p. ej. `family_members.fcm_push_token`) y su migracion. Mientras tanto, los
+  triggers de servidor (`service_role`) pueden pasar `targets` explicitos.
 - La cache de idempotencia no persiste entre instancias/despliegues.
 - APNs requiere HTTP/2 y un topic valido; FCM requiere una cuenta de servicio
   con permiso de envio. Nada de esto esta validado aqui.
@@ -136,7 +155,8 @@ reintentar tras un fallo definitivo, usar una clave nueva.
 node supabase/functions/push-dispatch/test.mjs
 ```
 
-14 ensayos sin red: dry-run, webhook, FCM (access token y service account),
+19 ensayos sin red: dry-run, webhook, FCM (access token y service account),
 APNs (.p8 generada en memoria), idempotencia, auth usuario/anon/service_role,
-timeout, errores claros y no fuga de tokens. Resultado medido en Node 24:
-**14/14 OK**.
+autorizacion (miembro OK, ajeno 403, mayor inexistente 403/404, tokens desde
+BD y targets del payload ignorados para usuarios), timeout, errores claros y
+no fuga de tokens. Resultado medido en Node 22: **19/19 OK**.

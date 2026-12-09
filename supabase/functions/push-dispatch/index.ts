@@ -15,11 +15,8 @@
 //     "title": "Aviso de Lazarillo",
 //     "text": "Texto para la familia",
 //     "occurred_at": "2026-12-09T12:00:00Z",
-//     "targets": [
-//       {"provider":"fcm","token":"<token del dispositivo>"},
-//       {"provider":"apns","token":"<token del dispositivo>"},
-//       {"provider":"webhook"}
-//     ],
+//     "targets": "opcional y SOLO para service_role; con JWT de usuario se
+//       IGNORA y los destinos se leen de la BD (ver Seguridad)",
 //     "dry_run": false
 //   }
 //
@@ -38,7 +35,12 @@
 // movil, usar la misma idempotency_key; para un envio nuevo, usar otra.
 //
 // Seguridad: exige JWT de usuario real o la service_role (para triggers de
-// servidor). No registra tokens, claves ni el cuerpo de la peticion.
+// servidor). Autorizacion: el elder_id se resuelve contra la BD con
+// service_role; un usuario normal debe pertenecer a la familia del mayor
+// (family_members) o recibe 403, y los tokens de destino se leen de
+// family_members.apns_push_token de esa familia, nunca del payload. El
+// campo targets solo se honra para la service_role (triggers de servidor).
+// No registra tokens, claves ni el cuerpo de la peticion.
 
 import {
   bearer,
@@ -499,6 +501,73 @@ function stableKey(body: PushBody): string {
   ].join("|");
 }
 
+function serviceHeaders(serviceKey: string): HeadersInit {
+  return {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+}
+
+/** elder_id -> family_id con service_role (null si el mayor no existe). */
+async function familyOfElder(
+  baseUrl: string,
+  serviceKey: string,
+  elderId: string,
+): Promise<string | null> {
+  const url = `${baseUrl}/rest/v1/elders?select=family_id&id=eq.${
+    encodeURIComponent(elderId)
+  }&limit=1`;
+  const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
+  if (!res.ok) throw new Error(`elders HTTP ${res.status}`);
+  const rows = await res.json().catch(() => null) as
+    | { family_id?: string }[]
+    | null;
+  const fam = rows?.[0]?.family_id;
+  return typeof fam === "string" && fam ? fam : null;
+}
+
+/** Pertenencia del usuario a la familia del mayor (family_members). */
+async function isFamilyMember(
+  baseUrl: string,
+  serviceKey: string,
+  familyId: string,
+  userId: string,
+): Promise<boolean> {
+  const url = `${baseUrl}/rest/v1/family_members?select=id&family_id=eq.${
+    encodeURIComponent(familyId)
+  }&user_id=eq.${encodeURIComponent(userId)}&limit=1`;
+  const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
+  if (!res.ok) throw new Error(`family_members HTTP ${res.status}`);
+  const rows = await res.json().catch(() => null);
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+/** Tokens APNs guardados de los dispositivos de la familia (sin duplicados). */
+async function familyPushTargets(
+  baseUrl: string,
+  serviceKey: string,
+  familyId: string,
+): Promise<PushTarget[]> {
+  const url = `${baseUrl}/rest/v1/family_members?select=apns_push_token&family_id=eq.${
+    encodeURIComponent(familyId)
+  }&apns_push_token=not.is.null`;
+  const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
+  if (!res.ok) throw new Error(`tokens HTTP ${res.status}`);
+  const rows = await res.json().catch(() => null) as
+    | { apns_push_token?: string | null }[]
+    | null;
+  const out: PushTarget[] = [];
+  const seen = new Set<string>();
+  for (const row of rows ?? []) {
+    const token = (row?.apns_push_token ?? "").trim();
+    if (token && !seen.has(token)) {
+      seen.add(token);
+      out.push({ provider: "apns", token });
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: CORS });
@@ -510,14 +579,19 @@ Deno.serve(async (req: Request) => {
   if (!jwt) return errRes("falta la sesion (Authorization Bearer)", 401);
   const isService = Boolean(serviceKey) && sameSecret(jwt, serviceKey);
   let callerScope = "service";
+  let userId = "";
   if (!isService) {
-    if (!baseUrl || !anonKey) {
-      return errRes("push-dispatch sin SUPABASE_URL/SUPABASE_ANON_KEY", 503);
+    if (!baseUrl || !anonKey || !serviceKey) {
+      return errRes(
+        "push-dispatch sin SUPABASE_URL/SUPABASE_ANON_KEY/SUPABASE_SERVICE_ROLE_KEY",
+        503,
+      );
     }
     const user = await verifyUser(jwt, baseUrl, anonKey);
     if (!user || user.isAnonymous) {
       return errRes("se necesita una sesion de usuario o service_role", 401);
     }
+    userId = user.id;
     callerScope = `user:${user.id}`;
   }
 
@@ -550,17 +624,66 @@ Deno.serve(async (req: Request) => {
     return jsonRes({ ...cached.body, deduplicated: true });
   }
 
+  // Autorizacion y destinos, siempre con service_role contra la BD:
+  //   1. elder_id -> familia (404 para service_role; 403 para usuarios, sin
+  //      oraculo de ids).
+  //   2. Un usuario normal debe ser miembro de esa familia (403 si no).
+  //   3. Los tokens se leen de family_members.apns_push_token; el campo
+  //      targets del payload solo se honra para la service_role.
+  let familyId: string | null;
+  try {
+    familyId = await familyOfElder(baseUrl, serviceKey, elderId);
+  } catch (e) {
+    console.error("elders lookup fallo", (e as Error)?.name ?? "Error");
+    return errRes("autorizacion no disponible", 503);
+  }
+  if (!familyId) {
+    return isService
+      ? errRes("mayor no encontrado", 404)
+      : errRes("sin acceso a este mayor", 403);
+  }
+  if (!isService) {
+    let member = false;
+    try {
+      member = await isFamilyMember(baseUrl, serviceKey, familyId, userId);
+    } catch (e) {
+      console.error(
+        "family_members lookup fallo",
+        (e as Error)?.name ?? "Error",
+      );
+      return errRes("autorizacion no disponible", 503);
+    }
+    if (!member) return errRes("sin acceso a este mayor", 403);
+  }
+
   let targets: PushTarget[];
   try {
-    targets = validateTargets(body.targets);
+    targets = await familyPushTargets(baseUrl, serviceKey, familyId);
   } catch (e) {
-    return errRes((e as Error).message, 400);
+    console.error("tokens lookup fallo", (e as Error)?.name ?? "Error");
+    return errRes("autorizacion no disponible", 503);
+  }
+  if (isService) {
+    let payloadTargets: PushTarget[];
+    try {
+      payloadTargets = validateTargets(body.targets);
+    } catch (e) {
+      return errRes((e as Error).message, 400);
+    }
+    const seen = new Set(targets.map((t) => `${t.provider}|${t.token ?? ""}`));
+    for (const t of payloadTargets) {
+      const key = `${t.provider}|${t.token ?? ""}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        targets.push(t);
+      }
+    }
   }
   if (!targets.length) {
     if (env("PUSH_WEBHOOK_URL")) targets = [{ provider: "webhook" }];
     else {
       return errRes(
-        "sin targets: pasa targets[] o configura PUSH_WEBHOOK_URL",
+        "sin destinos: la familia no tiene tokens registrados y falta PUSH_WEBHOOK_URL",
         400,
       );
     }

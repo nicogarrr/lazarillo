@@ -52,7 +52,37 @@ globalThis.fetch = async (url, opts = {}) => {
     }
     return new Response("{}", { status: 401 });
   }
-  if (modo.hang) {
+  if (u.includes("/rest/v1/elders")) {
+    return new Response(
+      JSON.stringify(modo.sinElder ? [] : [{ family_id: "fam-1" }]),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }
+  if (u.includes("/rest/v1/family_members")) {
+    if (u.includes("select=id")) {
+      return new Response(
+        JSON.stringify(modo.sinMembresia ? [] : [{ id: 7 }]),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(
+      JSON.stringify(
+        modo.conTokenApns
+          ? [
+            { apns_push_token: "apns-de-bd" },
+            { apns_push_token: "apns-de-bd" },
+            { apns_push_token: null },
+          ]
+          : [],
+      ),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }
+  if (
+    modo.hang &&
+    (u.startsWith("https://hooks.test/") || u.startsWith("https://fcm.test/") ||
+      u.startsWith("https://apns.test/"))
+  ) {
     return await new Promise((_, reject) => {
       const signal = opts.signal;
       if (!signal) {
@@ -116,7 +146,9 @@ function reset() {
 }
 
 const providerCalls = () =>
-  calls.filter((c) => !c.url.endsWith("/auth/v1/user"));
+  calls.filter((c) =>
+    !c.url.endsWith("/auth/v1/user") && !c.url.includes("/rest/v1/")
+  );
 
 const ok = (msg) => console.log(`ok: ${msg}`);
 let n = 0;
@@ -133,10 +165,10 @@ let j = await r.json();
 assert.equal(r.status, 200);
 assert.equal(j.dry_run, true);
 assert.equal(j.ok, true);
-assert.deepEqual(j.deliveries.map((d) => d.provider), ["webhook", "fcm"]);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["webhook"]);
 assert.ok(j.deliveries.every((d) => d.planned === true));
 assert.equal(providerCalls().length, 0);
-n++; ok("1. dry-run no hace ninguna llamada de red");
+n++; ok("1. dry-run no llama a FCM/APNs/webhook (targets de usuario ignorados)");
 env.delete("PUSH_DRY_RUN");
 
 // 2. Webhook real (fetch simulado) con token.
@@ -211,7 +243,7 @@ r = await handler(req({
   ...BASE,
   idempotency_key: "fcm-1",
   targets: [{ provider: "fcm", token: "dev-token" }],
-}));
+}, "service-test"));
 j = await r.json();
 assert.equal(r.status, 200);
 assert.equal(j.ok, true);
@@ -232,7 +264,7 @@ r = await handler(req({
   ...BASE,
   idempotency_key: "apns-1",
   targets: [{ provider: "apns", token: "dev-apns-token" }],
-}));
+}, "service-test"));
 j = await r.json();
 assert.equal(r.status, 200);
 assert.equal(j.ok, true);
@@ -259,7 +291,7 @@ r = await handler(req({
   ...BASE,
   idempotency_key: "fcm-sa-1",
   targets: [{ provider: "fcm", token: "dev-token-sa" }],
-}));
+}, "service-test"));
 j = await r.json();
 assert.equal(r.status, 200);
 assert.equal(j.ok, true);
@@ -299,7 +331,7 @@ r = await handler(req({
   ...BASE,
   idempotency_key: "noconf-1",
   targets: [{ provider: "webhook" }],
-}));
+}, "service-test"));
 j = await r.json();
 assert.equal(j.ok, false);
 assert.ok(j.deliveries[0].error.includes("PUSH_WEBHOOK_URL"));
@@ -320,7 +352,7 @@ r = await handler(req({
   ...BASE,
   idempotency_key: "badtarget-1",
   targets: [{ provider: "sms", token: "x" }],
-}));
+}, "service-test"));
 assert.equal(r.status, 400);
 n++; ok("13. target desconocido: 400");
 
@@ -334,12 +366,93 @@ r = await handler(req({
     { provider: "fcm", token: "token-que-no-debe-salir" },
     { provider: "apns", token: "apns-que-no-debe-salir" },
   ],
-}));
+}, "service-test"));
 const raw = await r.text();
 assert.ok(!raw.includes("webhook-token-test"));
 assert.ok(!raw.includes("token-que-no-debe-salir"));
 assert.ok(!raw.includes("apns-que-no-debe-salir"));
 assert.ok(!raw.includes("fcm-access-test"));
 n++; ok("14. la respuesta no filtra tokens ni claves");
+
+// 15. Usuario de la familia: destinos desde la BD, nunca del payload.
+reset();
+modo.conTokenApns = true;
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "bd-1",
+  targets: [
+    { provider: "apns", token: "apns-ajeno" },
+    { provider: "fcm", token: "fcm-ajeno" },
+  ],
+}));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.equal(j.ok, true);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["apns"]);
+assert.equal(providerCalls().length, 1);
+assert.equal(providerCalls()[0].url, "https://apns.test/3/device/apns-de-bd");
+assert.ok(
+  !calls.some((c) =>
+    c.url.includes("ajeno") || String(c.opts.body ?? "").includes("ajeno")
+  ),
+  "ningun token del payload sale por la red",
+);
+n++; ok("15. usuario de la familia: tokens desde la BD, payload ignorado");
+
+// 16. Usuario autenticado pero ajeno a la familia -> 403 sin enviar.
+reset();
+modo.sinMembresia = true;
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "ajeno-1",
+  targets: [{ provider: "webhook" }],
+}));
+j = await r.json();
+assert.equal(r.status, 403);
+assert.equal(j.error, "sin acceso a este mayor");
+assert.equal(providerCalls().length, 0);
+n++; ok("16. usuario ajeno a la familia: 403 sin envios");
+
+// 17. Mayor inexistente con JWT de usuario -> 403 (mismo mensaje, sin oraculo).
+reset();
+modo.sinElder = true;
+r = await handler(req({ ...BASE, idempotency_key: "noelder-1" }));
+j = await r.json();
+assert.equal(r.status, 403);
+assert.equal(j.error, "sin acceso a este mayor");
+assert.equal(providerCalls().length, 0);
+n++; ok("17. mayor inexistente (usuario): 403 sin oraculo de ids");
+
+// 18. Mayor inexistente con service_role -> 404.
+reset();
+modo.sinElder = true;
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "noelder-2",
+  targets: [{ provider: "webhook" }],
+}, "service-test"));
+assert.equal(r.status, 404);
+assert.equal(providerCalls().length, 0);
+n++; ok("18. mayor inexistente (service_role): 404");
+
+// 19. Targets del payload ignorados para usuarios: solo el webhook del servidor.
+reset();
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "ignora-1",
+  targets: [{ provider: "fcm", token: "fcm-ajeno" }],
+}));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["webhook"]);
+assert.equal(providerCalls().length, 1);
+assert.equal(providerCalls()[0].url, "https://hooks.test/push");
+assert.ok(
+  !providerCalls().some((c) =>
+    c.url.includes("fcm.test") || String(c.opts.body ?? "").includes("fcm-ajeno")
+  ),
+  "el token FCM del payload nunca se usa",
+);
+n++; ok("19. targets del payload ignorados para usuarios (solo webhook servidor)");
 
 console.log(`TODOS LOS ENSAYOS DE push-dispatch OK (${n})`);
