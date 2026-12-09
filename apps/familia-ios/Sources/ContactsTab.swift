@@ -7,6 +7,9 @@ struct ContactsTab: View {
     @State private var editMode: EditMode = .inactive
 
     var body: some View {
+        if store.elders.isEmpty {
+            EmptyFamilyView()
+        } else {
         let elder = store.currentElder
         let list = store.contacts(for: elder.id)
 
@@ -63,6 +66,7 @@ struct ContactsTab: View {
         }
         .sheet(item: $editing) { c in
             ContactEditor(contact: c, isNew: !store.contacts.contains(where: { $0.id == c.id }))
+        }
         }
     }
 

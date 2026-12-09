@@ -7,6 +7,9 @@ struct RemindersTab: View {
     @State private var editing: ElderReminder?
 
     var body: some View {
+        if store.elders.isEmpty {
+            EmptyFamilyView()
+        } else {
         let elder = store.currentElder
         let live = store.isLive(elder)
         let list = store.reminders(for: elder.id)
@@ -77,6 +80,7 @@ struct RemindersTab: View {
         }
         .sheet(item: $editing) { r in
             ReminderEditor(reminder: r, isNew: !store.reminders.contains(where: { $0.id == r.id }))
+        }
         }
     }
 }
