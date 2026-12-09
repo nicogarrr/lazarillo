@@ -19,13 +19,33 @@ struct ContentView: View {
             FamilyScreen(title: "Su móvil", showCloud: $showCloud) { PhoneTab() }
                 .tabItem { Label("Su móvil", systemImage: "iphone.gen3") }
                 .tag(3)
+            FamilyScreen(title: "Avisos", showCloud: $showCloud) { AlertsTab() }
+                .tabItem { Label("Avisos", systemImage: "bell.fill") }
+                .tag(4)
         }
         .tint(Brand.accent)
         .toggleStyle(SwitchToggleStyle(tint: Brand.callGreen))
         .overlay(alignment: .top) { ToastView().padding(.top, 4) }
         .sheet(isPresented: $showCloud) { CloudSettingsView() }
-        .task { await store.refresh() }
+        .task {
+            // Auto-refresh cada 60 s sin solapar: el bucle espera a que termine el anterior.
+            while !Task.isCancelled {
+                await store.refresh()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
         .environment(\.locale, Fmt.es)
+    }
+}
+
+/// Estado sin abuelos (nube conectada pero sin fichas): nunca se muestran los seeds.
+struct EmptyFamilyView: View {
+    var body: some View {
+        ContentUnavailableView {
+            Label("Sin abuelos", systemImage: "person.2.slash")
+        } description: {
+            Text("La nube no tiene todavía ninguna ficha. Un admin puede dar de alta a tu abuelo en «Familia y LazarilloOS»; en cuanto exista, aparecerá aquí.")
+        }
     }
 }
 

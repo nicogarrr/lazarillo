@@ -7,6 +7,9 @@ struct StatusTab: View {
     @State private var addingPlace = false
 
     var body: some View {
+        if store.elders.isEmpty {
+            EmptyFamilyView()
+        } else {
         let elder = store.currentElder
         ScrollView {
             VStack(spacing: 16) {
@@ -26,6 +29,7 @@ struct StatusTab: View {
         .background(Color(.systemGroupedBackground))
         .refreshable { await store.refresh() }
         .sheet(isPresented: $addingPlace) { AddPlaceSheet(elder: elder) }
+        }
     }
 }
 

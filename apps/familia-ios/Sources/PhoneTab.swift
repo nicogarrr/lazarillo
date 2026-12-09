@@ -4,6 +4,9 @@ struct PhoneTab: View {
     @EnvironmentObject var store: FamilyStore
 
     var body: some View {
+        if store.elders.isEmpty {
+            EmptyFamilyView()
+        } else {
         let elder = store.currentElder
         Form {
             Section {
@@ -79,6 +82,7 @@ struct PhoneTab: View {
             }
         }
         .toggleStyle(SwitchToggleStyle(tint: Brand.callGreen))
+        }
     }
 }
 

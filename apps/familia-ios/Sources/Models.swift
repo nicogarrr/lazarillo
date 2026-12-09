@@ -118,6 +118,62 @@ struct QuietGeofence: Identifiable, Codable, Equatable {
     var kindLabel: String { kind == "clinic" ? "Médico" : "Iglesia" }
 }
 
+/// Aviso del AlertEngine del móvil del mayor (elder_alert_messages, migración 006).
+/// El texto ya trae la marca [Lazarillo SIMULADO] mientras el canal real no esté autorizado.
+struct AlertMessage: Identifiable, Equatable {
+    let elderId: String
+    let alertaId: String
+    let level: String
+    let action: String
+    let text: String
+    let occurredAt: String
+
+    var id: String { "\(elderId)|\(alertaId)|\(occurredAt)|\(text)" }
+
+    /// 0 INFO … 3 CRITICO (mismo orden que AlertsCore en Android).
+    var levelRank: Int {
+        switch level {
+        case "CRITICO": return 3
+        case "AVISO": return 2
+        case "VIGILANCIA": return 1
+        default: return 0
+        }
+    }
+
+    /// occurred_at en la hora local, p. ej. "9 dic 13:30"; "" si no se entiende.
+    var dateLabel: String {
+        guard let date = Self.parseDate(occurredAt) else { return "" }
+        let f = DateFormatter()
+        f.locale = Fmt.es
+        f.dateFormat = "d MMM HH:mm"
+        return f.string(from: date).replacingOccurrences(of: ".", with: "")
+    }
+
+    /// Filas de PostgREST (ya ordenadas por occurred_at desc). Las que no traen texto se saltan.
+    static func parse(_ rows: [[String: Any]]) -> [AlertMessage] {
+        rows.compactMap { row in
+            let text = row["texto"] as? String ?? ""
+            guard !text.isEmpty else { return nil }
+            return AlertMessage(
+                elderId: row["elder_id"] as? String ?? "",
+                alertaId: row["alerta_id"] as? String ?? "",
+                level: row["nivel"] as? String ?? "INFO",
+                action: row["accion"] as? String ?? "",
+                text: text,
+                occurredAt: row["occurred_at"] as? String ?? "")
+        }
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = fractional.date(from: s) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: s)
+    }
+}
+
 struct Toast: Identifiable, Equatable {
     enum Kind { case success, info, warning }
     let id = UUID()
@@ -166,6 +222,7 @@ final class FamilyStore: ObservableObject {
     @Published var contacts: [ElderContact] { didSet { scheduleSave() } }
     @Published var reminders: [ElderReminder] { didSet { scheduleSave() } }
     @Published var geofences: [QuietGeofence] { didSet { scheduleSave() } }
+    @Published var alerts: [AlertMessage] = []
     @Published var selectedElderId: String { didSet { scheduleSave() } }
     private var pendingDeletes: Set<PendingDelete> { didSet { scheduleSave() } }
 
@@ -193,7 +250,7 @@ final class FamilyStore: ObservableObject {
         supabaseUrl = url
         supabaseKey = key
         authEmail = UserDefaults.standard.string(forKey: "auth_email") ?? ""
-        authPassword = UserDefaults.standard.string(forKey: "auth_password") ?? ""
+        authPassword = Keychain.read("auth_password", migratingFrom: .standard) ?? ""
         cloud = (url.isEmpty || key.isEmpty) ? .notConfigured : .untested
 
         if let snap = Self.loadSnapshot() {
@@ -210,6 +267,10 @@ final class FamilyStore: ObservableObject {
             geofences = Seed.geofences
             selectedElderId = "manolo"
             pendingDeletes = []
+        }
+        // Una nube sin abuelos deja la lista vacía: la selección no puede apuntar a nadie.
+        if !elders.contains(where: { $0.id == selectedElderId }) {
+            selectedElderId = elders.first?.id ?? ""
         }
         // Sample telemetry should look like "today", not like the day it was seeded.
         let today = Self.todayString()
@@ -237,7 +298,18 @@ final class FamilyStore: ObservableObject {
         elders.firstIndex(where: { $0.id == selectedElderId }) ?? 0
     }
 
-    var currentElder: ElderProfile { elders[currentElderIndex] }
+    /// Nunca revienta: sin abuelos devuelve una ficha vacía y la UI enseña su estado vacío.
+    var currentElder: ElderProfile {
+        elders.first(where: { $0.id == selectedElderId }) ?? elders.first ?? Self.noElder
+    }
+
+    private static let noElder = ElderProfile(
+        id: "", name: "", age: 0, phone: "", deviceName: "", secretFamilyWord: "",
+        showRadioTile: false, showBankTile: false, showWhatsappTile: false,
+        autoSpeakerphone: false, blockUnknownCallers: false, doctorWindowUntil: nil,
+        batteryPercent: 0, isCharging: false, inQuietMode: false, morningCheckinDate: "",
+        locationName: "", latitude: 0, longitude: 0, telemetryUpdatedAt: nil,
+        telemetryIsSample: true)
 
     func contacts(for elderId: String) -> [ElderContact] {
         contacts.filter { $0.elderId == elderId }
@@ -624,12 +696,12 @@ final class FamilyStore: ObservableObject {
         UserDefaults.standard.set(supabaseUrl, forKey: "supabase_url")
         UserDefaults.standard.set(supabaseKey, forKey: "supabase_key")
         UserDefaults.standard.set(authEmail, forKey: "auth_email")
-        UserDefaults.standard.set(authPassword, forKey: "auth_password")
+        Keychain.write(authPassword, account: "auth_password", clearingDefaults: .standard)
         // Cambiar el login invalida la sesión guardada: la próxima llamada entra de nuevo.
         if loginChanged { signOutAuthSession() }
         guard isCloudConfigured else { cloud = .notConfigured; return }
         if case .ok = await testConnection() {
-            await uploadLocalWork()
+            await uploadLocalWork(announce: true)
             await refresh()
         }
     }
@@ -642,14 +714,16 @@ final class FamilyStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "supabase_url")
         UserDefaults.standard.removeObject(forKey: "supabase_key")
         UserDefaults.standard.removeObject(forKey: "auth_email")
-        UserDefaults.standard.removeObject(forKey: "auth_password")
+        Keychain.delete("auth_password")
         signOutAuthSession()
         cloud = .notConfigured
     }
 
     /// On first connection: the example rows never existed in the cloud, so they go away;
     /// whatever the family added while testing is uploaded so the phone gets it.
-    private func uploadLocalWork() async {
+    /// Also runs at the start of every refresh to retry writes that did not land; in that
+    /// routine case it stays quiet (`announce` false) to avoid a toast every minute.
+    private func uploadLocalWork(announce: Bool = false) async {
         contacts.removeAll(where: \.isSample)
         reminders.removeAll(where: \.isSample)
         geofences.removeAll(where: \.isSample)
@@ -665,17 +739,19 @@ final class FamilyStore: ObservableObject {
         for z in geofences { if case .failed = await upsert("elder_geofences", Self.payload(z)) { failures += 1 } }
         await retryPendingDeletes()
 
-        if failures > 0 {
-            showToast("Conectado, pero \(failures) cosas no se pudieron subir. Revisa las reglas de acceso de Supabase.", kind: .warning)
-        } else {
-            showToast("Conectado. Se quitaron los datos de ejemplo y se subió lo que añadiste.", kind: .success)
+        if announce {
+            if failures > 0 {
+                showToast("Conectado, pero \(failures) cosas no se pudieron subir. Revisa las reglas de acceso de Supabase.", kind: .warning)
+            } else {
+                showToast("Conectado. Se quitaron los datos de ejemplo y se subió lo que añadiste.", kind: .success)
+            }
         }
     }
 
     @discardableResult
     func testConnection() async -> CloudState {
         guard isCloudConfigured else { cloud = .notConfigured; return cloud }
-        let (data, status, error) = await rawRequest("GET", "elders?select=id&limit=1", body: nil)
+        let (_, status, error) = await rawRequest("GET", "elders?select=id&limit=1", body: nil)
         if let error {
             cloud = .failed(error)
         } else if status == 401 || status == 403 {
@@ -684,9 +760,9 @@ final class FamilyStore: ObservableObject {
             cloud = .failed("no existe la tabla «elders»: falta aplicar la migración.")
         } else if !(200..<300).contains(status) {
             cloud = .failed("HTTP \(status).")
-        } else if Self.rows(data).isEmpty {
-            cloud = .failed("conecta, pero no ve a ningún abuelo. Faltan las reglas de acceso (RLS) en Supabase.")
         } else {
+            // Una familia sin abuelos también es una respuesta válida (H6): la UI
+            // muestra su estado vacío en vez de dar la conexión por rota.
             cloud = .ok(Date())
         }
         return cloud
@@ -696,18 +772,62 @@ final class FamilyStore: ObservableObject {
     /// local data on an empty answer, and leaves alone what is still waiting to be sent.
     func refresh() async {
         guard isCloudConfigured else { cloud = .notConfigured; return }
+        if isRefreshing { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        await retryPendingDeletes()
+
+        // Reintenta lo que quedó a medias antes de leer: ninguna escritura de este iPhone
+        // debe perderse porque la nube aún no la tenía.
+        await uploadLocalWork()
+
+        // 1. H6: la lista de abuelos se descubre primero; es la fuente de la verdad.
+        let (elderData, elderStatus, elderError) = await rawRequest(
+            "GET", "elders?select=*&order=created_at.asc,id.asc", body: nil)
+        if let elderError { cloud = .failed(elderError); return }
+        guard (200..<300).contains(elderStatus) else {
+            cloud = .failed("HTTP \(elderStatus) al leer los abuelos.")
+            return
+        }
+
+        let previous = Dictionary(elders.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var discovered: [ElderProfile] = []
+        for row in Self.rows(elderData) {
+            guard let id = row["id"] as? String, !id.isEmpty else { continue }
+            var elder = previous[id] ?? ElderProfile(
+                id: id, name: row["name"] as? String ?? id, age: 0, phone: "", deviceName: "",
+                secretFamilyWord: "", showRadioTile: true, showBankTile: false,
+                showWhatsappTile: true, autoSpeakerphone: true, blockUnknownCallers: true,
+                doctorWindowUntil: nil, batteryPercent: 0, isCharging: false, inQuietMode: false,
+                morningCheckinDate: "", locationName: "", latitude: 0, longitude: 0,
+                telemetryUpdatedAt: nil, telemetryIsSample: true)
+            Self.mergeElder(row: row, into: &elder, pending: pendingElderFields[id] ?? [:])
+            discovered.append(elder)
+        }
+        // Con filas se reemplaza/mezcla por id y fuera los seeds; sin filas, lista vacía.
+        elders = discovered
+        if !elders.contains(where: { $0.id == selectedElderId }) {
+            selectedElderId = elders.first?.id ?? ""
+        }
+        let realIds = Set(elders.map(\.id))
+        contacts.removeAll { $0.isSample || !realIds.contains($0.elderId) }
+        reminders.removeAll { $0.isSample || !realIds.contains($0.elderId) }
+        geofences.removeAll { $0.isSample || !realIds.contains($0.elderId) }
+
+        guard !elders.isEmpty else {
+            alerts = []
+            cloud = .ok(Date())
+            return
+        }
+
         let ids = elders.map(\.id).joined(separator: ",")
 
-        let (teleData, status, error) = await rawRequest("GET", "elder_telemetry?elder_id=in.(\(ids))", body: nil)
-        if let error { cloud = .failed(error); return }
-        guard (200..<300).contains(status) else { cloud = .failed("HTTP \(status) al leer el estado."); return }
-        // Live cloud answered: drop local demo/sample rows so they never mix with real family data.
-        contacts.removeAll(where: \.isSample)
-        reminders.removeAll(where: \.isSample)
-        geofences.removeAll(where: \.isSample)
+        let (teleData, teleStatus, teleError) = await rawRequest(
+            "GET", "elder_telemetry?elder_id=in.(\(ids))", body: nil)
+        if let teleError { cloud = .failed(teleError); return }
+        guard (200..<300).contains(teleStatus) else {
+            cloud = .failed("HTTP \(teleStatus) al leer el estado.")
+            return
+        }
         for row in Self.rows(teleData) {
             guard let eid = row["elder_id"] as? String,
                   let i = elders.firstIndex(where: { $0.id == eid }) else { continue }
@@ -728,41 +848,8 @@ final class FamilyStore: ObservableObject {
             elders[i].telemetryIsSample = false
         }
 
-        let (elderData, _, _) = await rawRequest("GET", "elders?id=in.(\(ids))", body: nil)
-        for row in Self.rows(elderData) {
-            guard let eid = row["id"] as? String,
-                  let i = elders.firstIndex(where: { $0.id == eid }) else { continue }
-            let pending = pendingElderFields[eid] ?? [:]
-            func take<T>(_ column: String, _ kp: WritableKeyPath<ElderProfile, T>) {
-                guard pending[column] == nil, let v = row[column] as? T else { return }
-                elders[i][keyPath: kp] = v
-            }
-            take("name", \.name)
-            take("secret_family_word", \.secretFamilyWord)
-            take("show_radio_tile", \.showRadioTile)
-            take("show_bank_tile", \.showBankTile)
-            take("show_whatsapp_tile", \.showWhatsappTile)
-            take("auto_speakerphone", \.autoSpeakerphone)
-            take("block_unknown_callers", \.blockUnknownCallers)
-            if pending["doctor_window_until"] == nil {
-                elders[i].doctorWindowUntil = (row["doctor_window_until"] as? String).flatMap(Self.parseDate)
-            }
-            // Perfil de simplificación (migración 007)
-            if pending["profile"] == nil, let v = row["profile"] as? String { elders[i].profile = v }
-            if pending["profile_version"] == nil, let v = row["profile_version"] as? Int {
-                elders[i].profileVersion = v
-            }
-            if pending["profile_overrides"] == nil,
-               let overrides = row["profile_overrides"] as? [String: Any],
-               let tiles = overrides["tiles"] as? [String: Bool] {
-                elders[i].profileTileOverrides = tiles
-            }
-            if pending["profile_chosen_at"] == nil {
-                elders[i].profileChosenAt = (row["profile_chosen_at"] as? String).flatMap(Self.parseDate)
-            }
-        }
-
-        let (remData, _, _) = await rawRequest("GET", "elder_reminders?elder_id=in.(\(ids))&active=eq.true", body: nil)
+        let (remData, _, _) = await rawRequest(
+            "GET", "elder_reminders?elder_id=in.(\(ids))&active=eq.true", body: nil)
         for row in Self.rows(remData) {
             guard let rid = row["id"] as? String, !isPendingDelete("elder_reminders", rid) else { continue }
             if let i = reminders.firstIndex(where: { $0.id == rid }) {
@@ -778,10 +865,11 @@ final class FamilyStore: ObservableObject {
             }
         }
 
-        let (conData, _, _) = await rawRequest("GET", "elder_contacts?elder_id=in.(\(ids))&order=sort_order.asc", body: nil)
+        let (conData, _, _) = await rawRequest(
+            "GET", "elder_contacts?elder_id=in.(\(ids))&order=sort_order.asc", body: nil)
         for row in Self.rows(conData) {
             guard let cid = row["id"] as? String, !isPendingDelete("elder_contacts", cid),
-                  let eid = row["elder_id"] as? String else { continue }
+                  let eid = row["elder_id"] as? String, realIds.contains(eid) else { continue }
             if let i = contacts.firstIndex(where: { $0.id == cid }) {
                 contacts[i].name = row["name"] as? String ?? contacts[i].name
                 contacts[i].relation = row["relation"] as? String ?? contacts[i].relation
@@ -802,18 +890,61 @@ final class FamilyStore: ObservableObject {
             }
         }
 
-        let (geoData, _, _) = await rawRequest("GET", "elder_geofences?elder_id=in.(\(ids))", body: nil)
+        let (geoData, _, _) = await rawRequest(
+            "GET", "elder_geofences?elder_id=in.(\(ids))", body: nil)
         for row in Self.rows(geoData) {
             guard let gid = row["id"] as? String, !isPendingDelete("elder_geofences", gid),
                   !geofences.contains(where: { $0.id == gid }),
-                  let eid = row["elder_id"] as? String,
+                  let eid = row["elder_id"] as? String, realIds.contains(eid),
                   let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double else { continue }
             geofences.append(QuietGeofence(
                 id: gid, elderId: eid, name: row["name"] as? String ?? "Lugar",
                 kind: row["kind"] as? String ?? "church", latitude: lat, longitude: lon,
                 radiusMeters: row["radius_m"] as? Double ?? 90))
         }
+
+        // Avisos del AlertEngine (migración 006). Una nube sin la migración responde 404 y
+        // no rompe el refresco: se conservan los avisos que ya hubiera.
+        let (alertData, alertStatus, alertError) = await rawRequest(
+            "GET", "elder_alert_messages?select=*&order=occurred_at.desc&limit=50", body: nil)
+        if alertError == nil && (200..<300).contains(alertStatus) {
+            alerts = AlertMessage.parse(Self.rows(alertData))
+        }
+
         cloud = .ok(Date())
+    }
+
+    /// Aplica una fila de elders respetando lo que aún no se ha enviado desde este iPhone.
+    private static func mergeElder(row: [String: Any], into elder: inout ElderProfile,
+                                   pending: [String: Any]) {
+        func take<T>(_ column: String, _ kp: WritableKeyPath<ElderProfile, T>) {
+            guard pending[column] == nil, let v = row[column] as? T else { return }
+            elder[keyPath: kp] = v
+        }
+        take("name", \.name)
+        take("age", \.age)
+        take("secret_family_word", \.secretFamilyWord)
+        take("show_radio_tile", \.showRadioTile)
+        take("show_bank_tile", \.showBankTile)
+        take("show_whatsapp_tile", \.showWhatsappTile)
+        take("auto_speakerphone", \.autoSpeakerphone)
+        take("block_unknown_callers", \.blockUnknownCallers)
+        if pending["doctor_window_until"] == nil {
+            elder.doctorWindowUntil = (row["doctor_window_until"] as? String).flatMap(Self.parseDate)
+        }
+        // Perfil de simplificación (migración 007)
+        if pending["profile"] == nil, let v = row["profile"] as? String { elder.profile = v }
+        if pending["profile_version"] == nil, let v = row["profile_version"] as? Int {
+            elder.profileVersion = v
+        }
+        if pending["profile_overrides"] == nil,
+           let overrides = row["profile_overrides"] as? [String: Any],
+           let tiles = overrides["tiles"] as? [String: Bool] {
+            elder.profileTileOverrides = tiles
+        }
+        if pending["profile_chosen_at"] == nil {
+            elder.profileChosenAt = (row["profile_chosen_at"] as? String).flatMap(Self.parseDate)
+        }
     }
 
     // MARK: HTTP
@@ -872,11 +1003,11 @@ final class FamilyStore: ObservableObject {
     /// guardado mientras le queden > 60 s, lo refresca al caducar y, si el refresh murió, entra
     /// de nuevo con email y contraseña. "" = sin login configurado (modo legado).
     func bearerToken() async -> String {
-        let d = UserDefaults.standard
         let now = Date().timeIntervalSince1970
-        let access = d.string(forKey: "auth_access") ?? ""
-        if !access.isEmpty && d.double(forKey: "auth_expires") - 60 > now { return access }
-        let refresh = d.string(forKey: "auth_refresh") ?? ""
+        let access = Keychain.read("auth_access", migratingFrom: .standard) ?? ""
+        let expires = Keychain.readDouble("auth_expires", migratingFrom: .standard) ?? 0
+        if !access.isEmpty && expires - 60 > now { return access }
+        let refresh = Keychain.read("auth_refresh", migratingFrom: .standard) ?? ""
         if !refresh.isEmpty, let t = await authToken(grant: "refresh_token", refreshToken: refresh) {
             return t
         }
@@ -906,19 +1037,20 @@ final class FamilyStore: ObservableObject {
             if refreshToken != nil { signOutAuthSession() }
             return nil
         }
-        let d = UserDefaults.standard
-        d.set(access, forKey: "auth_access")
-        if let r = o["refresh_token"] as? String, !r.isEmpty { d.set(r, forKey: "auth_refresh") }
+        Keychain.write(access, account: "auth_access", clearingDefaults: .standard)
+        if let r = o["refresh_token"] as? String, !r.isEmpty {
+            Keychain.write(r, account: "auth_refresh", clearingDefaults: .standard)
+        }
         let expiresIn = (o["expires_in"] as? Double) ?? 3600
-        d.set(Date().timeIntervalSince1970 + expiresIn, forKey: "auth_expires")
+        Keychain.write(String(Date().timeIntervalSince1970 + expiresIn),
+                       account: "auth_expires", clearingDefaults: .standard)
         return access
     }
 
     private func signOutAuthSession() {
-        let d = UserDefaults.standard
-        d.removeObject(forKey: "auth_access")
-        d.removeObject(forKey: "auth_refresh")
-        d.removeObject(forKey: "auth_expires")
+        Keychain.delete("auth_access")
+        Keychain.delete("auth_refresh")
+        Keychain.delete("auth_expires")
     }
 
     // MARK: RPC y signup (enlace familia ⇄ LazarilloOS, migración 008)
@@ -943,6 +1075,19 @@ final class FamilyStore: ObservableObject {
         } catch {
             return (0, nil, "no hay conexión con la nube (\(error.localizedDescription)).")
         }
+    }
+
+    /// Código de vinculación del móvil de un abuelo (migración 010, solo admin).
+    func deviceInvite(elderId: String) async -> (invite: DeviceInvite?, error: String?) {
+        let r = await rpc("abuelo_device_invite", ["p_elder_id": elderId])
+        if let error = r.error { return (nil, error) }
+        guard (200..<300).contains(r.status) else {
+            return (nil, FamilyLinkText.describeError(status: r.status, body: r.body))
+        }
+        guard let invite = FamilyLinkText.deviceInvite(from: r.body) else {
+            return (nil, "La nube no devolvió un código válido.")
+        }
+        return (invite, nil)
     }
 
     /// Alta de cuenta (Supabase Auth signup) desde «Familia y LazarilloOS».
@@ -1003,7 +1148,7 @@ final class FamilyStore: ObservableObject {
     private static func loadSnapshot() -> Snapshot? {
         guard let data = try? Data(contentsOf: fileURL("family.json")),
               let snap = try? JSONDecoder().decode(Snapshot.self, from: data),
-              snap.version == snapshotVersion, !snap.elders.isEmpty else { return nil }
+              snap.version == snapshotVersion else { return nil }
         return snap
     }
 

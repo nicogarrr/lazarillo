@@ -22,7 +22,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: AbueloOS Familia
+        CFBundleDisplayName: LazarilloOS Familia
         CFBundleDevelopmentRegion: es
         UILaunchScreen: {}
         NSMicrophoneUsageDescription: "Graba tu voz para que el aviso de la medicina suene como tú."
@@ -30,3 +30,30 @@ targets:
         NSCameraUsageDescription: "Haz una foto a la caja de la medicina para que la reconozcan al instante."
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+  # Tests puros de la lógica de enlace y de los avisos. No hay Xcode aquí: no se han
+  # compilado; el proyecto sigue abriéndose sin este target si se elimina.
+  FamiliaTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: AbueloOSFamilia
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_NAME: FamiliaTests
+        PRODUCT_BUNDLE_IDENTIFIER: org.abueloos.familia.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AbueloOSFamilia.app/AbueloOSFamilia"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  AbueloOSFamilia:
+    build:
+      targets:
+        AbueloOSFamilia: all
+        FamiliaTests: [test]
+    test:
+      config: Debug
+      targets:
+        - FamiliaTests

@@ -1,4 +1,11 @@
 import SwiftUI
+import UIKit
+
+/// Código de vinculación del móvil del mayor (migración 010) con su caducidad.
+struct DeviceInvite {
+    let code: String
+    let expiresAt: Date
+}
 
 /// «Familia y LazarilloOS»: enlaza esta cuenta con la familia y da de alta a los abuelos, sin
 /// tocar SQL (migración 008). Espejo de FamilyLinkDialog.java en Android:
@@ -28,6 +35,7 @@ struct FamilyLinkView: View {
     @State private var joinCode = ""
     @State private var elderName = ""
     @State private var elderAge = ""
+    @State private var invites: [String: DeviceInvite] = [:]
 
     var body: some View {
         NavigationStack {
@@ -200,6 +208,35 @@ struct FamilyLinkView: View {
                 }
             }
         }
+        if st.isAdmin && !st.elders.isEmpty {
+            Section("Vincular el móvil de un abuelo") {
+                ForEach(st.elders, id: \.id) { e in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(e.name).font(.headline)
+                        if let invite = invites[e.id] {
+                            Text(invite.code)
+                                .font(.title3.monospaced().bold())
+                                .textSelection(.enabled)
+                            Text("Caduca el \(Fmt.phoneDate(invite.expiresAt)) a las \(Fmt.hourMinute(invite.expiresAt)) (24 horas). Solo sirve una vez.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Button("Copiar código") {
+                                UIPasteboard.general.string = invite.code
+                                store.showToast("Código copiado.")
+                            }
+                        } else {
+                            Button("Vincular móvil") {
+                                Task { await requestInvite(e.id) }
+                            }
+                            .disabled(busy)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            } footer: {
+                Text("En el móvil del abuelo, durante el provisionado por USB, escribe este código. Si se pierde, genera otro: el anterior deja de valer.")
+            }
+        }
         if st.isAdmin {
             Section("Dar de alta un LazarilloOS") {
                 TextField("Nombre del abuelo (p. ej. Carmen)", text: $elderName)
@@ -216,6 +253,19 @@ struct FamilyLinkView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func requestInvite(_ elderId: String) async {
+        busy = true
+        let r = await store.deviceInvite(elderId: elderId)
+        busy = false
+        if let error = r.error {
+            store.showToast(error, kind: .warning)
+            return
+        }
+        if let invite = r.invite {
+            invites[elderId] = invite
         }
     }
 
@@ -333,6 +383,32 @@ enum FamilyLinkText {
               b.range(of: "^[a-z0-9][a-z0-9-]{1,30}[0-9a-f]{6}$", options: .regularExpression) != nil
         else { return "" }
         return b
+    }
+
+    /// Código de vinculación devuelto por rpc/abuelo_device_invite: escalar JSON con 12 hex
+    /// (la migración 010) o un objeto {"code","expires"} si el servidor lo envuelve.
+    /// nil si el cuerpo no contiene un código válido.
+    static func deviceInvite(from body: Any?) -> DeviceInvite? {
+        var raw = ""
+        var expires: Date?
+        if let s = body as? String {
+            raw = s
+        } else if let o = body as? [String: Any] {
+            raw = o["code"] as? String ?? ""
+            if let exp = o["expires"] as? String { expires = parseISO(exp) }
+        }
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard code.range(of: "^[0-9a-f]{12}$", options: .regularExpression) != nil else { return nil }
+        return DeviceInvite(code: code, expiresAt: expires ?? Date().addingTimeInterval(24 * 3600))
+    }
+
+    private static func parseISO(_ s: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = fractional.date(from: s) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: s)
     }
 
     /// Motivo en español para un fallo de las RPC de enlace o del alta de cuenta.
