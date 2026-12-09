@@ -86,6 +86,27 @@ delete from storage.objects where name='carmen/c2.jpg';
 reset role;
 select test_assert((select count(*) from storage.objects where name='carmen/c2.jpg') = 0, 'admin borra el suyo');
 
+-- Mover a la carpeta de un mayor donde el admin es solo viewer: solo frena el with check.
+-- (Se da a A1 rol viewer en 'rosa' para el ensayo.)
+reset role;
+insert into public.family_members (family_id, user_id, role, display_name)
+select e.family_id, '11111111-1111-1111-1111-111111111111', 'viewer', 'A1 viewer en F2'
+from public.elders e where e.id = 'rosa' on conflict do nothing;
+set role authenticated; set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
+do $$ begin
+  update storage.objects set name='rosa/movido.jpg' where name='carmen/c1.jpg';
+  raise exception 'FAIL admin movio a mayor donde es viewer';
+exception when others then
+  if sqlerrm like '%row-level security%' then raise notice 'ok: with check frena mover a carpeta de viewer'; else raise; end if; end $$;
+reset role;
+select test_assert((select count(*) from storage.objects where name='carmen/c1.jpg') = 1, 'objeto sigue en su sitio');
+
+-- Bucket precreado público: el re-run de la migración lo deja privado.
+update storage.buckets set public = true, file_size_limit = 1, allowed_mime_types = null where id='contact-photos';
+\i ../migrations/013_contact_photos.sql
+select test_assert((select public from storage.buckets where id='contact-photos') = false, 'rerun corrige bucket publico');
+select test_assert((select file_size_limit from storage.buckets where id='contact-photos') = 524288, 'rerun restaura limite');
+
 -- viewer no borra ni actualiza (estado).
 set role authenticated; set request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222';
 delete from storage.objects where name='carmen/c1.jpg';

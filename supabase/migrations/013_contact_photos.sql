@@ -15,6 +15,11 @@
 --   * anon: nada (bucket no público; las políticas son solo 'to authenticated').
 --   * Límite 512 KB y solo jpeg/png/webp: la app reduce la foto antes de subir.
 --
+-- Integridad (sabido): nada en la base de datos liga elder_contacts.photo_url con
+-- el objeto real del bucket. Si el cliente guarda una ruta sin subir la foto, o
+-- borra el objeto sin limpiar photo_url, la BD no lo detecta: el kiosk debe tratar
+-- una descarga fallida como "sin foto" (iniciales), nunca como error.
+--
 -- La 011 es de Nico (flag por zona del fence); no se toca.
 -- Idempotente. Ensayado en Postgres local con un esquema storage SIMULADO,
 -- no contra un Supabase real [sin verificar en el proyecto real].
