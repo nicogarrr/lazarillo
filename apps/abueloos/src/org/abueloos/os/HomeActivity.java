@@ -452,6 +452,13 @@ public class HomeActivity extends Activity {
             return;
         }
 
+        // Teleasistencia (E): la ficha llama al número que la familia guardó.
+        if ("teleasistencia".equals(tile.key)) {
+            String numero = AbueloStore.teleasistenciaNumero(this);
+            if (!numero.isEmpty()) TelecomHelper.placeDirectCall(this, numero);
+            return;
+        }
+
         // Anti-estafa en llamada (antes Anti-Vishing solo para el banco, 9-dic-2026):
         // con una llamada activa NO se abre ninguna app externa. La pauta típica de
         // la estafa guiada es "abra su banco / su app mientras hablamos". Las

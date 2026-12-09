@@ -8,6 +8,7 @@
 
     <!-- 1-Word Ultra-Direct Action Labels for maximum legibility at 26dp -->
     <string name="tile_phone">LLAMAR</string>
+    <string name="tile_teleasistencia">TELEASISTENCIA</string>
     <string name="tile_photos">FOTOS</string>
     <string name="tile_camera">CÁMARA</string>
     <string name="tile_radio">RADIO</string>

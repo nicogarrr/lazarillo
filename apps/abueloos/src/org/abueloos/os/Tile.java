@@ -59,6 +59,12 @@ final class Tile {
             Tile t = byKey(key);
             if (t != null) list.add(t);
         }
+        // Teleasistencia (E): acceso directo si la familia guardó el número
+        // en el panel. Nunca desplaza a AYUDA, que sigue yendo la última.
+        if (!AbueloStore.teleasistenciaNumero(c).isEmpty()) {
+            list.add(new Tile("teleasistencia", R.string.tile_teleasistencia, 0,
+                    R.color.call_green, R.color.call_green_dark, null, "\u260E", 0));
+        }
         // AYUDA is never conditional on the profile or the number of tiles: the elder must
         // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
         // siempre visible pero sin dominar la pantalla. Ningún perfil puede quitarla.
@@ -131,3 +137,4 @@ final class Tile {
         return null;
     }
 }
+

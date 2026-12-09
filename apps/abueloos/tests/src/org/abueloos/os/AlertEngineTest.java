@@ -805,6 +805,35 @@ public class AlertEngineTest {
         assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
     }
 
+    // ---------------- E (9 dic): teleasistencia como último escalón ----------------
+
+    @Test
+    public void teleasistenciaEsElUltimoEscalonSinCambiarLosTiemposDeFamilia() {
+        // E: con número guardado, la cadena CRITICO añade un último paso con
+        // teleasistencia; la familia recibe en los MISMOS instantes [medido].
+        Config c = cfg();
+        c.escalation.put(AlertEngine.CRITICO, TeleasistenciaCore.pasosCritico(true));
+        c.recipients.put(AlertEngine.ROL_TELEASISTENCIA, Collections.singletonList("teleasistencia"));
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        eng.procesar(ev("band", "fall_confirmed", "7", 1000), 1000, 500);
+        List<Message> m1 = eng.tick(1120, 620);   // +120 s: familia 1
+        assertEquals(1, m1.size());
+        assertEquals(Collections.singletonList("hija-ana"), m1.get(0).destinatarios);
+        List<Message> m2 = eng.tick(1420, 920);   // +300 s: familia 1+2+3
+        assertEquals(1, m2.size());
+        assertEquals(3, m2.get(0).destinatarios.size());
+        assertFalse(m2.get(0).destinatarios.contains("teleasistencia"));
+        List<Message> m3 = eng.tick(2020, 1520);  // +600 s: entra teleasistencia
+        assertEquals(1, m3.size());
+        assertEquals(4, m3.get(0).destinatarios.size());
+        assertTrue(m3.get(0).destinatarios.contains("teleasistencia"));
+        assertTrue(m3.get(0).destinatarios.contains("hija-ana"));
+        List<Message> m4 = eng.tick(2620, 2120);  // repite cada 600 s con ella
+        assertEquals(1, m4.size());
+        assertTrue(m4.get(0).destinatarios.contains("teleasistencia"));
+    }
+
     // ---------------- D (9 dic): caída declarada por el acelerómetro del móvil ----------------
 
     @Test

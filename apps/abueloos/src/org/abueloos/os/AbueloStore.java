@@ -197,6 +197,24 @@ public final class AbueloStore {
         prefs(c).edit().putBoolean("llamada_alarma_sono", sono).apply();
     }
 
+    /** Teleasistencia (E): número guardado por la familia en el panel (con
+     *  PIN). Local a este móvil: sin migración ni nube. "" = sin configurar. */
+    public static String teleasistenciaNumero(Context c) {
+        String n = prefs(c).getString("teleasistencia_numero", "");
+        return n == null ? "" : n;
+    }
+
+    /** Guarda el número normalizado; null/vacío limpia. Lanza si no es válido. */
+    public static void setTeleasistenciaNumero(Context c, String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            prefs(c).edit().putString("teleasistencia_numero", "").apply();
+            return;
+        }
+        String limpio = TeleasistenciaCore.normalizaNumero(raw);
+        if (limpio == null) throw new IllegalArgumentException("número de teleasistencia no válido");
+        prefs(c).edit().putString("teleasistencia_numero", limpio).apply();
+    }
+
     /** Marca viva hasta hastaMs (0 = limpia); al marcar, "sonó" se reinicia. */
     public static void setLlamadaAlarma(Context c, long hastaMs) {
         prefs(c).edit()

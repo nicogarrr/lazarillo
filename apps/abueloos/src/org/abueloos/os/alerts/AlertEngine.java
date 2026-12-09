@@ -103,6 +103,10 @@ public final class AlertEngine {
     public static final String ROL_FAMILIA_2 = "contacto_secundario";
     public static final String ROL_FAMILIA_3 = "contacto_terciario";
     public static final String ROL_112 = "emergencias_112";
+    /** Centro de teleasistencia (E, 9 dic): NINGÚN escalado por defecto lo
+     *  usa; AlertCenter lo cablea como último paso de CRITICO solo si la
+     *  familia guardó el número en el panel. */
+    public static final String ROL_TELEASISTENCIA = "teleasistencia";
 
     /** Un paso de escalado: tras_s segundos sin acuse, avisar a estos roles;
      *  repite_cada_s opcional repite el último paso. */

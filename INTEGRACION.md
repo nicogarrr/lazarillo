@@ -448,13 +448,42 @@ declara es el detector.
 - Sensado a ~20 Hz (SENSOR_DELAY_GAME), suficiente para ver la caída
   libre sin cebar la batería [sin verificar] consumo en móvil real. Sin
   acelerómetro (o si el registro falla), el servicio sigue sin detector
-  (try/catch con Log.w, nunca tumba las guardias).
+  (try/catch con Log.w, nunca tumba las guardias), y el servicio suelta
+  el listener en onDestroy (reserva de auditoría).
 - 112 sigue OFF y SIMULADO siempre; el escalado lo decide el motor con
   sus tiempos de siempre.
 
 Tests: 157/157 [medido por el autor] (9 nuevos: 6 puros de
 `FallDetectorCoreTest` y 3 del motor con source movil en
 `AlertEngineTest`).
+
+## Teleasistencia (E, 9 dic 2026)
+
+La familia puede guardar el número del centro de teleasistencia en el
+panel técnico (con PIN). Vive en las prefs locales del móvil: SIN
+migración ni nube. Dos efectos:
+
+- Acceso directo: una ficha TELEASISTENCIA en el inicio (solo visible si
+  hay número) llama al número con el dialer de siempre (TelecomHelper).
+  Va antes de AYUDA, que sigue siendo la última ficha siempre; ningún
+  perfil la toca.
+- Último escalón del AlertEngine: con número guardado, la cadena CRITICO
+  añade un paso final (tras 600 s más sin acuse, repite cada 600 s) que
+  incluye el rol teleasistencia junto a familia 1+2+3. Medido: la familia
+  recibe en los MISMOS instantes con o sin el paso; teleasistencia entra
+  ~10 min después del aviso a familia 1+2+3. El motor sigue sin inferir
+  nada y los destinatarios son etiquetas simbólicas ("teleasistencia"),
+  NUNCA el número; la cola es SIMULADO. Si la familia quita el número, la
+  cadena vuelve a la de siempre en caliente (aplicarTeleasistencia).
+- Timings SUPUESTO a calibrar, como el resto del escalado. 112 sigue OFF:
+  ningún escalado por defecto usa ROL_112.
+- [sin verificar] en móvil real: la ficha y la llamada saliente con el
+  número guardado.
+
+Tests: 166/166 [medido por el autor] (9 nuevos: 4 puros de
+`TeleasistenciaCoreTest`, 1 del motor con teleasistencia en
+`AlertEngineTest` y 4 Robolectric de número + motor vivo en
+`TeleasistenciaTest`).
 
 ## Estado honesto
 
@@ -483,9 +512,10 @@ Tests: 157/157 [medido por el autor] (9 nuevos: 6 puros de
   hardening de M5 (+2: flag en otra fuente, escalado de un paso); 148
   tests OK tras la llamada-alarma (C; +9 de `LlamadaAlarmaTest`); 157
   tests OK tras las caídas por acelerómetro (D; +9: 6 de
-  `FallDetectorCoreTest` y 3 del motor con source movil) [medido por el
-  autor, 9 dic 2026; el auditor ejecutó AlertEngineTest y
-  AlertPersistenceTest].
+  `FallDetectorCoreTest` y 3 del motor con source movil); 166 tests OK
+  tras la teleasistencia (E; +9: 4 de `TeleasistenciaCoreTest`, 1 del
+  motor y 4 Robolectric) [medido por el autor, 9 dic 2026; el auditor
+  ejecutó AlertEngineTest y AlertPersistenceTest].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
   `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de

@@ -310,6 +310,12 @@ public final class AbueloCoreService extends Service {
         try {
             unregisterReceiver(instantGuards);
         } catch (RuntimeException ignored) {}
+        // D (reserva de auditoría): soltar el acelerómetro al morir el
+        // servicio; sin esto el listener quedaba registrado (fuga real).
+        try {
+            SensorManager sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            if (sm != null) sm.unregisterListener(fallListener);
+        } catch (RuntimeException ignored) {}
         try {
             getContentResolver().unregisterContentObserver(settingsVolumeGuard);
         } catch (RuntimeException ignored) {}

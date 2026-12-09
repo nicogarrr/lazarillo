@@ -20,6 +20,13 @@ public class FallDetectorCoreTest {
         }
     }
 
+    /** Reserva de auditoría 9 dic: NADA en TODAS las muestras del tramo. */
+    private static void assertTodoNada(FallDetectorCore d, long desdeMs, long hastaMs, long pasoMs) {
+        for (long t = desdeMs; t <= hastaMs; t += pasoMs) {
+            assertEquals("muestra en t=" + t, Resultado.NADA, d.muestra(t, 0f, 0f, G));
+        }
+    }
+
     @Test
     public void vidaNormalNoDeclaraNada() {
         FallDetectorCore d = new FallDetectorCore();
@@ -61,27 +68,27 @@ public class FallDetectorCoreTest {
     public void golpeSinCaidaLibreNoDeclara() {
         // El móvil se deja sobre la mesa de golpe: impacto sin caída libre.
         FallDetectorCore d = new FallDetectorCore();
-        reposo(d, 0, 1000, 50);
+        // Auditoría 9 dic: NADA en TODAS las muestras, no solo en la última.
+        assertTodoNada(d, 0, 1000, 50);
         assertEquals(Resultado.NADA, d.muestra(1050, 0f, 0f, 4f * G));
-        reposo(d, 1100, 10_000, 50);
-        assertEquals(Resultado.NADA, d.muestra(10_050, 0f, 0f, G));
+        assertTodoNada(d, 1100, 10_050, 50);
     }
 
     @Test
     public void caidaConLevantarseEnseguidaNoDeclara() {
         FallDetectorCore d = new FallDetectorCore();
         long t = 0;
-        for (int i = 0; i < 6; i++) { d.muestra(t, 0f, 0f, 0f); t += 50; }
-        d.muestra(t, 0f, 0f, 3.5f * G); t += 50;
+        // Auditoría 9 dic: NADA en cada muestra, fijando los umbrales.
+        for (int i = 0; i < 6; i++) { assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 0f)); t += 50; }
+        assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 3.5f * G)); t += 50;
         // 2 s quieto y luego se levanta: no hay inmovilidad sostenida.
-        reposo(d, t, t + 2000, 50); t += 2050;
+        assertTodoNada(d, t, t + 2000, 50); t += 2050;
         for (int i = 0; i < 30; i++) {
             assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 1.8f * G));
             t += 50;
         }
         // Y tras eso no hay candidato pendiente ni reanudado fantasma.
-        reposo(d, t, t + 10_000, 50);
-        assertEquals(Resultado.NADA, d.muestra(t + 10_050, 0f, 0f, G));
+        assertTodoNada(d, t, t + 10_050, 50);
     }
 
     @Test
@@ -90,8 +97,8 @@ public class FallDetectorCoreTest {
         FallDetectorCore d = new FallDetectorCore();
         assertEquals(Resultado.NADA, d.muestra(0, 0f, 0f, 0f));
         assertEquals(Resultado.NADA, d.muestra(50, 0f, 0f, 3.5f * G));
-        reposo(d, 100, 10_000, 50);
-        assertEquals(Resultado.NADA, d.muestra(10_050, 0f, 0f, G));
+        // Auditoría 9 dic: NADA en TODAS las muestras de reposo posteriores.
+        assertTodoNada(d, 100, 10_050, 50);
     }
 
     @Test

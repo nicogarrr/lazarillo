@@ -180,6 +180,34 @@ public class FamilyActivity extends Activity {
                     .show();
         });
 
+        // E: el número de teleasistencia (acceso directo en el inicio y
+        // último escalón del motor). Local a este móvil: sin nube.
+        String teleActual = AbueloStore.teleasistenciaNumero(this);
+        addBtn(col, teleActual.isEmpty()
+                ? "📞 Poner el teléfono de teleasistencia"
+                : "📞 Teléfono de teleasistencia: " + teleActual, () -> {
+            final android.widget.EditText campo = new android.widget.EditText(this);
+            campo.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+            campo.setText(AbueloStore.teleasistenciaNumero(this));
+            campo.setContentDescription("Teléfono de teleasistencia");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Teléfono de teleasistencia")
+                    .setMessage("El botón TELEASISTENCIA del inicio llamará a este número y el motor de alertas lo avisará como último escalón. Vacío = sin teleasistencia.")
+                    .setView(campo)
+                    .setPositiveButton("Guardar", (d, w) -> {
+                        try {
+                            AbueloStore.setTeleasistenciaNumero(this, campo.getText().toString());
+                            org.abueloos.os.alerts.AlertCenter.aplicarTeleasistencia(this);
+                            toast("Teleasistencia guardada.");
+                            render();
+                        } catch (IllegalArgumentException e) {
+                            toast("Número no válido: no se ha guardado.");
+                        }
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        });
+
         col.addView(sectionHeader("2. Todas las aplicaciones del sistema:"));
         for (ResolveInfo app : launchableApps()) {
             addAppRow(col, app);

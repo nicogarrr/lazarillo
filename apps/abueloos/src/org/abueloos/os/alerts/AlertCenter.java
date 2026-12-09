@@ -34,6 +34,15 @@ public final class AlertCenter {
             rec.put(AlertEngine.ROL_FAMILIA_1, java.util.Collections.singletonList("familia-1"));
             rec.put(AlertEngine.ROL_FAMILIA_2, java.util.Collections.singletonList("familia-2"));
             rec.put(AlertEngine.ROL_FAMILIA_3, java.util.Collections.singletonList("familia-3"));
+            // E: teleasistencia como último escalón de CRITICO si la familia
+            // guardó el número (etiqueta simbólica, NUNCA el número; SIMULADO).
+            boolean tele = !AbueloStore.teleasistenciaNumero(c).isEmpty();
+            cfg.escalation.put(AlertEngine.CRITICO,
+                    org.abueloos.os.TeleasistenciaCore.pasosCritico(tele));
+            if (tele) {
+                rec.put(AlertEngine.ROL_TELEASISTENCIA,
+                        java.util.Collections.singletonList("teleasistencia"));
+            }
             cfg.recipients = rec;
             cfgRef = cfg;
             outbox = new AlertEngine.SimulatedQueue();
@@ -81,6 +90,25 @@ public final class AlertCenter {
         if (cfgRef != null) {
             String nombre = AbueloStore.elderName(c);
             if (nombre != null && !nombre.isEmpty()) cfgRef.personas.put(tag, nombre);
+        }
+    }
+
+    /**
+     * E: la familia guardó o quitó el número de teleasistencia; re-aplica la
+     * cadena CRITICO y los destinatarios sobre el motor vivo (mismo patrón
+     * que aplicarIdentidad). Si el motor aún no existe, al crearse ya lee
+     * el número de las prefs.
+     */
+    public static synchronized void aplicarTeleasistencia(Context c) {
+        if (cfgRef == null) return;
+        boolean tele = !AbueloStore.teleasistenciaNumero(c).isEmpty();
+        cfgRef.escalation.put(AlertEngine.CRITICO,
+                org.abueloos.os.TeleasistenciaCore.pasosCritico(tele));
+        if (tele) {
+            cfgRef.recipients.put(AlertEngine.ROL_TELEASISTENCIA,
+                    java.util.Collections.singletonList("teleasistencia"));
+        } else {
+            cfgRef.recipients.remove(AlertEngine.ROL_TELEASISTENCIA);
         }
     }
 
