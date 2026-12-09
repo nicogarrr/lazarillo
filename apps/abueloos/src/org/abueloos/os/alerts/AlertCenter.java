@@ -102,14 +102,19 @@ public final class AlertCenter {
     public static synchronized void aplicarTeleasistencia(Context c) {
         if (cfgRef == null) return;
         boolean tele = !AbueloStore.teleasistenciaNumero(c).isEmpty();
-        cfgRef.escalation.put(AlertEngine.CRITICO,
-                org.abueloos.os.TeleasistenciaCore.pasosCritico(tele));
+        // Recipients ANTES que escalado (reserva de auditoría 9 dic): hay
+        // llamadas al motor sin lock (SosActivity, listeners, ScamShield);
+        // si el escalado nuevo apareciera antes que sus destinatarios, un
+        // tick concurrente resolvería el rol teleasistencia sin recipients
+        // y destinatarios() lanzaría.
         if (tele) {
             cfgRef.recipients.put(AlertEngine.ROL_TELEASISTENCIA,
                     java.util.Collections.singletonList("teleasistencia"));
         } else {
             cfgRef.recipients.remove(AlertEngine.ROL_TELEASISTENCIA);
         }
+        cfgRef.escalation.put(AlertEngine.CRITICO,
+                org.abueloos.os.TeleasistenciaCore.pasosCritico(tele));
     }
 
     public static synchronized AlertEngine.SimulatedQueue outbox(Context c) {

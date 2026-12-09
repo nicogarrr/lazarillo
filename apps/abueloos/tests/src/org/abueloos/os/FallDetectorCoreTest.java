@@ -102,6 +102,48 @@ public class FallDetectorCoreTest {
     }
 
     @Test
+    public void caidaLibrePorEncimaDelUmbralNoDeclara() {
+        // Borde (reserva de auditoría 9 dic): 0,7 g no es caída libre
+        // (umbral 0,6 g): el impacto posterior no vale y nada declara.
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        for (int i = 0; i < 6; i++) {
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 0.7f * G));
+            t += 50;
+        }
+        assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 3.5f * G));
+        assertTodoNada(d, t + 50, t + 10_000, 50);
+    }
+
+    @Test
+    public void impactoPorDebajoDelUmbralNoDeclara() {
+        // Borde (reserva de auditoría 9 dic): un impacto de 2,5 g tras caída
+        // libre válida NO llega al umbral de 3,0 g: nada declara.
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        for (int i = 0; i < 6; i++) {
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 0f));
+            t += 50;
+        }
+        assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 2.5f * G));
+        assertTodoNada(d, t + 50, t + 10_000, 50);
+    }
+
+    @Test
+    public void impactoFueraDeLaVentanaNoDeclara() {
+        // Borde (reserva de auditoría 9 dic): caída libre sostenida más allá
+        // de la ventana de impacto (1,5 s) y luego impacto: no era caída.
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        for (int i = 0; i < 32; i++) {           // 1,6 s de caída libre
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 0f));
+            t += 50;
+        }
+        assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 3.5f * G));
+        assertTodoNada(d, t + 50, t + 10_000, 50);
+    }
+
+    @Test
     public void trasReanudarElDetectorVuelveAVigilar() {
         FallDetectorCore d = new FallDetectorCore();
         long t = 0;

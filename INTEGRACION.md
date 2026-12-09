@@ -477,6 +477,9 @@ migración ni nube. Dos efectos:
   cadena vuelve a la de siempre en caliente (aplicarTeleasistencia).
 - Timings SUPUESTO a calibrar, como el resto del escalado. 112 sigue OFF:
   ningún escalado por defecto usa ROL_112.
+- El campo NUNCA acepta números de emergencias (112, 061, 091, 092,
+  062, 080 y 085, con o sin prefijo 34): 112 OFF y SIMULADO siempre,
+  también aquí (reserva de auditoría).
 - [sin verificar] en móvil real: la ficha y la llamada saliente con el
   número guardado.
 
@@ -484,6 +487,29 @@ Tests: 166/166 [medido por el autor] (9 nuevos: 4 puros de
 `TeleasistenciaCoreTest`, 1 del motor con teleasistencia en
 `AlertEngineTest` y 4 Robolectric de número + motor vivo en
 `TeleasistenciaTest`).
+
+## Fence del móvil (B, 9 dic 2026)
+
+El móvil vigila TODAS las geocercas que la familia creó y avisa cuando el
+mayor sale de una: `FenceCore` decide dentro/fuera con histéresis (fuera
+= radio + 40 m, como la zona quieta) y DECLARA al motor (source "movil",
+`fence_exit`/`fence_enter`); el motor abre AVISO a familia 1+2 con la
+zona en el texto y lo resuelve al volver a una zona conocida. La regla
+dura sigue intacta: el motor no infiere nada; quien declara es el fence.
+
+- Interino: TODA zona avisa al salir. El flag 'alarma' por zona llega con
+  la migración 011 de Nico; aquí no se toca. Hasta entonces, la familia
+  controla el aviso creando o quitando zonas.
+- Cadencia: la del tick de posición (~10 min, FIX_INTERVAL) — NO es un
+  fence en tiempo real [medido]; la salida se avisa como tarde en el
+  siguiente fix. Sin posición usable no se declara nada: jamás una salida
+  falsa por GPS apagado.
+- Vía del aviso: la cola SIMULADO de siempre (estructura 006), AVISO sin
+  rate-limit, destinatarios como etiquetas simbólicas. 112 OFF siempre.
+
+Tests: 178/178 [medido por el autor] (12 nuevos desde E: 5 puros de
+`FenceCoreTest`, 2 del motor con fence, 3 de bordes del detector de
+caídas y 2 de teleasistencia — bloqueo de emergencias y rol 112).
 
 ## Estado honesto
 
@@ -514,8 +540,10 @@ Tests: 166/166 [medido por el autor] (9 nuevos: 4 puros de
   tests OK tras las caídas por acelerómetro (D; +9: 6 de
   `FallDetectorCoreTest` y 3 del motor con source movil); 166 tests OK
   tras la teleasistencia (E; +9: 4 de `TeleasistenciaCoreTest`, 1 del
-  motor y 4 Robolectric) [medido por el autor, 9 dic 2026; el auditor
-  ejecutó AlertEngineTest y AlertPersistenceTest].
+  motor y 4 Robolectric); 178 tests OK tras el fence del móvil (B; +12:
+  5 de `FenceCoreTest`, 2 del motor, 3 de bordes del detector y 2 de
+  teleasistencia) [medido por el autor, 9 dic 2026; el auditor ejecutó
+  AlertEngineTest y AlertPersistenceTest].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
   `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de

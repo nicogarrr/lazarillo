@@ -805,6 +805,40 @@ public class AlertEngineTest {
         assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
     }
 
+    // ---------------- B (9 dic): fence del móvil ----------------
+
+    @Test
+    public void fenceExitAbreAvisoALaFamiliaConLaZona() {
+        // B: FenceCore DECLARA la salida; el motor abre AVISO (familia 1+2)
+        // con la zona en el texto. Interino sin flag por zona (la 011).
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event ev = ev("movil", "fence_exit", "7", 1000);
+        ev.zone = "casa";
+        List<Message> first = eng.procesar(ev, 1000, 500);
+        assertEquals(1, first.size());
+        assertEquals(AlertEngine.AVISO, first.get(0).nivel);
+        assertTrue(first.get(0).texto.contains("Carmen"));
+        assertTrue(first.get(0).texto.contains("ha salido de la zona casa"));
+        assertEquals(1, eng.abiertas().size());
+        assertEquals("fence", eng.abiertas().get(0).regla);
+    }
+
+    @Test
+    public void fenceEnterResuelveElAvisoDeSalida() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event salida = ev("movil", "fence_exit", "7", 1000);
+        salida.zone = "casa";
+        eng.procesar(salida, 1000, 500);
+        Event entrada = ev("movil", "fence_enter", "7", 2000);
+        entrada.zone = "casa";
+        List<Message> cierre = eng.procesar(entrada, 2000, 1500);
+        assertEquals(1, cierre.size());
+        assertTrue(cierre.get(0).texto.contains("de nuevo en una zona conocida"));
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
     // ---------------- E (9 dic): teleasistencia como último escalón ----------------
 
     @Test

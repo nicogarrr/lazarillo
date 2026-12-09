@@ -23,11 +23,26 @@ import java.util.List;
 public final class TeleasistenciaCore {
     private TeleasistenciaCore() {}
 
-    /** Normaliza el número (dígitos con un '+' inicial opcional); null si no vale. */
+    /** Emergencias de España: NUNCA son teleasistencia. La regla de Nico es
+     *  112 OFF y SIMULADO siempre, así que el campo no los acepta ni con
+     *  prefijo (reserva de auditoría 9 dic: antes "112" literal pasaba). */
+    private static final java.util.Set<String> EMERGENCIAS = new java.util.HashSet<>(
+            Arrays.asList("112", "061", "091", "092", "062", "080", "085"));
+
+    /** Normaliza el número (dígitos con un '+' inicial opcional); null si no
+     *  vale o si es un número de emergencias. */
     public static String normalizaNumero(String raw) {
         if (raw == null) return null;
         String limpio = raw.trim().replaceAll("[\\s\\-().]", "");
         if (!limpio.matches("\\+?[0-9]{3,15}")) return null;
+        String sinMas = limpio.startsWith("+") ? limpio.substring(1) : limpio;
+        String nacional = sinMas;
+        if (nacional.startsWith("0034") && nacional.length() == 7) {
+            nacional = nacional.substring(4);
+        } else if (nacional.startsWith("34") && nacional.length() == 5) {
+            nacional = nacional.substring(2);
+        }
+        if (EMERGENCIAS.contains(nacional)) return null;
         return limpio;
     }
 

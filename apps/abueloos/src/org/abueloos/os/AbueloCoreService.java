@@ -206,6 +206,8 @@ public final class AbueloCoreService extends Service {
 
     /** D: cada muestra va al FallDetectorCore; lo que declare va al motor. */
     private volatile FallDetectorCore fallDetector;
+    /** B: dentro/fuera de cada geocerca con histéresis; declara al motor. */
+    private final FenceCore fenceCore = new FenceCore();
     private final SensorEventListener fallListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent e) {
@@ -467,6 +469,36 @@ public final class AbueloCoreService extends Service {
                 }
             }
             AbueloStore.setInChurchGeofence(this, insideQuietZone, zoneName);
+
+            // B: fence del móvil — TODAS las geocercas (la 011 de Nico
+            // añadirá el flag 'alarma' por zona; interino, toda salida
+            // avisa). FenceCore declara con histéresis; el motor avisa por
+            // la vía de siempre. Cadencia: la de este tick de fix
+            // (~10 min): NO es un fence en tiempo real [medido].
+            java.util.List<FenceCore.Zona> muestra = new java.util.ArrayList<>();
+            for (AbueloStore.GeofenceZone z : zones) {
+                float[] d = new float[1];
+                Location.distanceBetween(last.getLatitude(), last.getLongitude(), z.lat, z.lon, d);
+                muestra.add(new FenceCore.Zona(z.name, d[0], z.radiusMeters));
+            }
+            for (FenceCore.Transicion tr : fenceCore.muestra(muestra)) {
+                try {
+                    long t = System.currentTimeMillis() / 1000L;
+                    org.abueloos.os.alerts.AlertEngine.Event ev =
+                            new org.abueloos.os.alerts.AlertEngine.Event();
+                    ev.source = "movil";
+                    ev.type = tr.evento == FenceCore.Evento.SALIDA ? "fence_exit" : "fence_enter";
+                    ev.tag = org.abueloos.os.alerts.AlertCenter.sosTag(this);
+                    ev.zone = tr.zona;
+                    ev.evidenceT = t;
+                    long mono = SystemClock.elapsedRealtime() / 1000L;
+                    org.abueloos.os.alerts.AlertCenter.engine(this).procesar(ev, t, mono,
+                            org.abueloos.os.alerts.AlertCenter.bootCount(this));
+                    org.abueloos.os.alerts.AlertCenter.tick(this, t, mono);
+                } catch (RuntimeException ex) {
+                    Log.w(TAG, "evento de fence no procesado", ex);
+                }
+            }
         } else {
             // No usable position (location off, no permission, or hours without a fix):
             // never leave the phone stuck on vibrate because of an old church/clinic fix.

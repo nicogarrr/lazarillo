@@ -1,6 +1,7 @@
 package org.abueloos.os;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -20,7 +21,39 @@ public class TeleasistenciaCoreTest {
         assertEquals("900505000", TeleasistenciaCore.normalizaNumero("900 505 000"));
         assertEquals("+34900505000", TeleasistenciaCore.normalizaNumero("+34 900-505-000"));
         assertEquals("900505000", TeleasistenciaCore.normalizaNumero("(900) 505.000"));
-        assertEquals("112", TeleasistenciaCore.normalizaNumero("112"));
+    }
+
+    @Test
+    public void rechazaNumerosDeEmergencia() {
+        // Reserva de auditoría 9 dic: 112 OFF y SIMULADO siempre — el campo
+        // de teleasistencia NUNCA acepta un número de emergencias, ni con
+        // prefijo internacional.
+        assertNull(TeleasistenciaCore.normalizaNumero("112"));
+        assertNull(TeleasistenciaCore.normalizaNumero("061"));
+        assertNull(TeleasistenciaCore.normalizaNumero("091"));
+        assertNull(TeleasistenciaCore.normalizaNumero("092"));
+        assertNull(TeleasistenciaCore.normalizaNumero("062"));
+        assertNull(TeleasistenciaCore.normalizaNumero("080"));
+        assertNull(TeleasistenciaCore.normalizaNumero("085"));
+        assertNull(TeleasistenciaCore.normalizaNumero("+34112"));
+        assertNull(TeleasistenciaCore.normalizaNumero("34112"));
+        assertNull(TeleasistenciaCore.normalizaNumero("0034061"));
+        assertNull(TeleasistenciaCore.normalizaNumero(" +34 091 "));
+    }
+
+    @Test
+    public void teleasistenciaNuncaEs112YNingunEscaladoUsa112PorDefecto() {
+        // Reserva de auditoría 9 dic: ata el rol contra renombrados y el
+        // escalado por defecto contra un 112 colado (mutante superviviente).
+        assertFalse(AlertEngine.ROL_TELEASISTENCIA.equals(AlertEngine.ROL_112));
+        for (List<AlertEngine.Step> pasos : AlertEngine.Config.defaultEscalation().values()) {
+            for (AlertEngine.Step s : pasos) {
+                assertFalse(s.roles.contains(AlertEngine.ROL_112));
+            }
+        }
+        for (AlertEngine.Step s : TeleasistenciaCore.pasosCritico(true)) {
+            assertFalse(s.roles.contains(AlertEngine.ROL_112));
+        }
     }
 
     @Test

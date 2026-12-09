@@ -519,6 +519,12 @@ public final class AlertEngine {
             // (si la pulsera ya abrió la caída, el móvil no duplica el aviso).
             if ("fall_candidate".equals(ev.type)) return new String[]{"abrir", "caida", VIGILANCIA, "CANDIDATO"};
             if ("fall_normal".equals(ev.type)) return new String[]{"cerrar_baseline", "caida", null, null};
+            // B: fence del móvil (FenceCore DECLARA entradas/salidas; el motor
+            // no infiere nada). Interino sin flag 'alarma' por zona (eso es la
+            // 011 de Nico): toda salida de zona avisa a la familia por la vía
+            // de siempre (AVISO, sin rate-limit, etiquetas simbólicas).
+            if ("fence_exit".equals(ev.type)) return new String[]{"abrir", "fence", AVISO, "OBSERVADO"};
+            if ("fence_enter".equals(ev.type)) return new String[]{"resolver", "fence", null, null};
             throw new IllegalArgumentException("tipo movil desconocido: " + ev.type);
         } else if ("escudo".equals(ev.source)) {
             // Escudo anti-estafa del propio móvil (ScamShieldCore): certeza
@@ -938,6 +944,9 @@ public final class AlertEngine {
                     return nivel + ": " + quien + " ha pulsado el botón de la pulsera" + donde + ".";
                 if ("sos".equals(regla))
                     return nivel + ": " + quien + " ha pulsado AYUDA en su móvil" + donde + ".";
+                if ("fence".equals(regla))
+                    return nivel + ": " + quien + " ha salido de la zona "
+                            + (zona == null ? "conocida" : zona) + ".";
                 if ("bano_sin_uso".equals(regla))
                     return nivel + ": " + quien + " lleva muchas horas sin usar el baño"
                             + " (aviso de bienestar, no urgente). Conviene llamarle o pasar a verle.";
@@ -977,6 +986,9 @@ public final class AlertEngine {
             case "silenciada":
                 return nivel + ": aviso de " + regla + " de " + quien + donde + " (diferido por tormenta).";
             case "resolver":
+                if ("fence".equals(regla))
+                    return INFO + ": " + quien + " está de nuevo en una zona conocida"
+                            + "; se cierra el aviso de salida.";
                 if ("bano_sin_uso".equals(regla))
                     return INFO + ": " + quien + " ha usado el baño; se cierra el aviso de bienestar.";
                 if ("bano_permanencia".equals(regla))
