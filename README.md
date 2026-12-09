@@ -44,6 +44,7 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 | [Resumen de validación](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Qué está medido, dónde y con qué límites |
 | [Arquitectura de fusión](Indoor-UWB/docs/ARQUITECTURA_FUSION.md) | Capas tag/habitación/confirmación y valor por sensor |
 | [Banco de pruebas](Indoor-UWB/tests/README.md) | Cómo se prueba el firmware sin hardware |
+| [Limpieza e inventario](docs/LIMPIEZA-INVENTARIO.md) | Clasificación de los 838 ficheros (conservar/mover/borrar/licencias) y lista de borrados |
 
 ## Estado de validación (2026-10-31)
 
