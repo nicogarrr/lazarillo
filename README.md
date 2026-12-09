@@ -28,6 +28,26 @@ ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.jso
 mejoras propias; licencia conservada en `LICENSE.abueloos`). Detalle:
 [INTEGRACION.md](INTEGRACION.md) y [arquitectura](docs/ARQUITECTURA-LAZARILLOOS.md).
 
+### Conectar la nube (familia ⇄ LazarilloOS)
+
+Todo usa UN solo `.env`: `apps/abueloos/.env` (se crea copiando
+`apps/abueloos/.env.example`; nunca se sube al repo).
+
+1. En la app de familia: crear la familia y dar de alta al abuelo
+   (migración 008; el servidor genera el `elder_id`).
+2. El admin genera el código de vinculación del móvil con su sesión
+   (migración 010): `select abuelo_device_invite('<elder_id>');`
+   y lo pone en `.env` como `ABUELOOS_DEVICE_CLAIM_CODE`.
+3. Rellenar en `.env`: `ABUELOOS_SUPABASE_URL`, `ABUELOOS_SUPABASE_ANON_KEY`
+   y `ABUELOOS_ELDER_ID`. Las credenciales del usuario `device` del móvil las
+   CREA solo `scripts/connect_cloud.sh` (signup) y las guarda en el mismo
+   `.env`.
+4. Provisionar el móvil limpio por USB: `apps/abueloos/scripts/provision_phone.sh`
+   (compila con `apps/abueloos/build.sh` → `apps/abueloos/abueloos.apk` si falta
+   el APK) o, ya provisionado, `apps/abueloos/scripts/connect_cloud.sh`.
+
+Detalle completo y estado honesto: [INTEGRACION.md](INTEGRACION.md).
+
 Estado honesto: **todo aviso a personas es SIMULADO** (cola local + log en
 nube; canal real solo cuando se autorice), **sin hardware probado** (tests
 host: Robolectric y Postgres local), **perfil 112 simultáneo APAGADO por

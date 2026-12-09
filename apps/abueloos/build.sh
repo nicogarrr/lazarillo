@@ -13,7 +13,8 @@ fi
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$BREW/share/android-commandlinetools}}"
 BT="$SDK/build-tools/35.0.0"
 JAR="$SDK/platforms/android-36/android.jar"
-ENV_FILE="../.env"
+ENV_FILE=".env"
+LEGACY_ENV_FILE="../.env"  # ruta antigua (apps/.env): solo lectura y migración (C5, 9 dic)
 KS="keystore/abueloos.jks"
 PHOTO="../assets/foto_familia.jpg"
 
@@ -28,12 +29,27 @@ img.save("../assets/foto_familia.jpg", "JPEG", quality=90)
 '
 fi
 
-# Signing key: your own, created on the first build. Its password lives in ../.env
-# (ABUELOOS_KS_PASS, git-ignored). Keep both: updates must be signed with the same key.
+# Signing key: your own, created on the first build. Its password lives in .env
+# (ABUELOOS_KS_PASS, git-ignored), the SAME .env as connect_cloud.sh (C5: before,
+# this script used ../.env and the cloud scripts .env — two divergent files).
 ABUELOOS_KS_PASS="${ABUELOOS_KS_PASS:-$(grep '^ABUELOOS_KS_PASS=.' "$ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)}"
+if [ -z "$ABUELOOS_KS_PASS" ] && [ -f "$LEGACY_ENV_FILE" ]; then
+  # Migración desde la ruta antigua: la línea se copia al .env canónico y se
+  # conserva en el viejo (borrarlo a mano si se quiere). Nunca se pierde.
+  LEGACY_PASS="$(grep '^ABUELOOS_KS_PASS=.' "$LEGACY_ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
+  if [ -n "$LEGACY_PASS" ]; then
+    ABUELOOS_KS_PASS="$LEGACY_PASS"
+    # Misma guarda que el bloque de pass nueva: si el .env no acaba en
+    # salto de línea, sin ella la pass se pegaría a la última línea y
+    # corrompería ese valor (auditoría 9 dic, reproducido).
+    if [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE")" ]; then echo >> "$ENV_FILE"; fi
+    printf 'ABUELOOS_KS_PASS=%s\n' "$ABUELOOS_KS_PASS" >> "$ENV_FILE"
+    echo "ABUELOOS_KS_PASS migrado de $LEGACY_ENV_FILE a $ENV_FILE (ruta antigua retirada, C5)."
+  fi
+fi
 if [ -z "$ABUELOOS_KS_PASS" ]; then
   if [ -f "$KS" ]; then
-    echo "android/$KS exists but .env has no ABUELOOS_KS_PASS. Put its password back in .env." >&2
+    echo "$KS exists but .env has no ABUELOOS_KS_PASS. Put its password back in .env." >&2
     exit 1
   fi
   ABUELOOS_KS_PASS="$(openssl rand -hex 16)"
@@ -50,7 +66,7 @@ if [ ! -f "$KS" ]; then
   mkdir -p keystore
   keytool -genkeypair -keystore "$KS" -alias abueloos -keyalg RSA -keysize 3072 -validity 10000 \
     -storepass:env ABUELOOS_KS_PASS -keypass:env ABUELOOS_KS_PASS -dname "CN=AbueloOS" >/dev/null
-  echo "New signing key: android/$KS (back it up, never commit it)."
+  echo "New signing key: $KS (back it up, never commit it)."
 fi
 
 rm -rf build && mkdir -p build/gen build/classes build/dex build/res-gen

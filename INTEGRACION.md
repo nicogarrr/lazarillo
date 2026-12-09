@@ -248,6 +248,19 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
   el canje van ensayados en Postgres local + revisión de la API de GoTrue,
   no contra un proyecto vivo.
 
+## Provisionamiento: un solo .env y rutas reales (C5, 9 dic 2026)
+
+Las rutas de los scripts ya cuadran con el árbol: el APK es
+`apps/abueloos/abueloos.apk` (lo genera `apps/abueloos/build.sh`, no un
+`android/build.sh` que no existe) y el `.env` canónico es
+`apps/abueloos/.env` para TODO (firma del APK y nube). Antes build.sh
+leía y escribía `apps/.env` y connect_cloud.sh `apps/abueloos/.env`:
+dos archivos divergentes; si la contraseña de firma estaba en la ruta
+antigua, build.sh la migra al `.env` canónico avisando por pantalla. La
+sección "Conectar la nube" que los scripts citan ahora existe de verdad
+en README.md, y `.env` entra en .gitignore (la contraseña del usuario
+device se escribe ahí en claro; auditoría 9 dic, R4).
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
