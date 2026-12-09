@@ -368,6 +368,12 @@ final class FamilyStore {
             case "show_whatsapp_tile": e.showWhatsappTile = Boolean.TRUE.equals(value); break;
             case "auto_speakerphone": e.autoSpeakerphone = Boolean.TRUE.equals(value); break;
             case "block_unknown_callers": e.blockUnknownCallers = Boolean.TRUE.equals(value); break;
+            case "profile":
+                e.profile = String.valueOf(value == null ? "esencial" : value);
+                break;
+            case "profile_overrides":
+                if (value instanceof JSONObject) e.profileOverrides = (JSONObject) value;
+                break;
             default:
                 try {
                     e.extras.put(column, v);
@@ -378,6 +384,87 @@ final class FamilyStore {
         changed();
         if (LOCAL_COLUMNS.contains(column)) return;
         queueElderField(e.id, column, v);
+    }
+
+    // ==========================================================================================
+    // Perfil de simplificación (diseño v2.5, migración 007)
+
+    /** Versión del texto de consentimiento que ve la familia en el alta. */
+    static final String CONSENT_TEXT_VERSION = "v2.5-2026-12-08";
+
+    /**
+     * Elección del perfil en el alta (una sola vez; withConsent=true registra el
+     * consentimiento del titular) y cambio posterior desde la app de Familia
+     * (withConsent=false). El mayor no puede cambiarlo desde su móvil.
+     * profile_version la sube el trigger de la migración 007; el móvil aplica
+     * el cambio en su próxima sincronización y nunca pisa una versión más nueva.
+     */
+    void chooseProfile(String elderId, String profile, boolean withConsent) {
+        if (!"esencial".equals(profile) && !"medio".equals(profile) && !"avanzado".equals(profile)) {
+            return;
+        }
+        String uid = currentAuthUserId();
+        String nowIso = isoNowUtc();
+        setElderField(elderId, "profile", profile);
+        queueElderField(elderId, "profile_chosen_at", nowIso);
+        queueElderField(elderId, "profile_chosen_by", uid == null ? JSONObject.NULL : uid);
+        Models.Elder e = elder(elderId);
+        if (e != null) e.profileChosenAt = System.currentTimeMillis();
+        if (withConsent) {
+            queueElderField(elderId, "consent_at", nowIso);
+            queueElderField(elderId, "consent_by", uid == null ? JSONObject.NULL : uid);
+            queueElderField(elderId, "consent_text_version", CONSENT_TEXT_VERSION);
+        }
+        changed();
+    }
+
+    /**
+     * Personalizar una ficha sobre el perfil (diseño v2.5 §5): escribe el override
+     * (profile_overrides.tiles.<key>) y, para radio/banco/whatsapp, refleja la
+     * columna show_*_tile de siempre, para que un móvil aún sin perfiles vea lo mismo.
+     */
+    void setProfileTileOverride(String elderId, String key, boolean on) {
+        Models.Elder e = elder(elderId);
+        if (e == null) return;
+        try {
+            JSONObject tiles = e.profileOverrides.optJSONObject("tiles");
+            if (tiles == null) tiles = new JSONObject();
+            tiles.put(key, on);
+            e.profileOverrides.put("tiles", tiles);
+        } catch (JSONException ignored) {
+            // inalcanzable con claves y booleanos
+        }
+        setElderField(elderId, "profile_overrides", e.profileOverrides);
+        switch (key) {
+            case "radio": setElderField(elderId, "show_radio_tile", on); break;
+            case "bank": setElderField(elderId, "show_bank_tile", on); break;
+            case "whatsapp": setElderField(elderId, "show_whatsapp_tile", on); break;
+            default: break;
+        }
+    }
+
+    /** auth.uid() de la sesión de Familia (claim sub del JWT), o null en modo legado. */
+    private static String currentAuthUserId() {
+        try {
+            CloudClient.BearerProvider p = CloudClient.bearerProvider;
+            if (p == null) return null;
+            String token = p.bearerToken();
+            if (token == null) return null;
+            String[] parts = token.split("\\.");
+            if (parts.length < 2) return null;
+            byte[] payload = android.util.Base64.decode(parts[1], android.util.Base64.URL_SAFE);
+            String sub = new JSONObject(new String(payload, "UTF-8")).optString("sub", "");
+            return sub.isEmpty() ? null : sub;
+        } catch (Exception e) {
+            return null; // sin sesión o token opaco: chosen_by/consent_by quedan vacíos
+        }
+    }
+
+    private static String isoNowUtc() {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date());
     }
 
     private void queueElderField(String elderId, String column, Object value) {
@@ -1273,6 +1360,20 @@ final class FamilyStore {
         if (!blocked.contains("doctor_window_until")) {
             e.doctorWindowUntil = row.isNull("doctor_window_until") ? 0
                     : Models.parseTimestamp(row.optString("doctor_window_until", ""));
+        }
+        // Perfil de simplificación (migración 007).
+        if (has(row, "profile", blocked)) e.profile = str(row, "profile", e.profile);
+        if (row.has("profile_overrides") && !row.isNull("profile_overrides")
+                && !blocked.contains("profile_overrides")) {
+            JSONObject po = row.optJSONObject("profile_overrides");
+            if (po != null) e.profileOverrides = po;
+        }
+        if (has(row, "profile_version", blocked)) {
+            e.profileVersion = row.optInt("profile_version", e.profileVersion);
+        }
+        if (!blocked.contains("profile_chosen_at")) {
+            e.profileChosenAt = row.isNull("profile_chosen_at") ? 0
+                    : Models.parseTimestamp(row.optString("profile_chosen_at", ""));
         }
     }
 

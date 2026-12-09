@@ -35,29 +35,35 @@ public final class R {
     public static final int ink=0x7f010014;
     public static final int ink_muted=0x7f010015;
     public static final int lock_clock_scrim=0x7f010016;
-    public static final int message_bg=0x7f010017;
-    public static final int on_band=0x7f010018;
-    public static final int on_danger=0x7f010019;
-    public static final int on_green=0x7f01001a;
-    public static final int on_message=0x7f01001b;
-    public static final int on_photo=0x7f01001c;
-    public static final int page=0x7f01001d;
-    public static final int photo_text_shadow=0x7f01001e;
-    public static final int photos_blue=0x7f01001f;
-    public static final int photos_blue_dark=0x7f010020;
-    public static final int pressed=0x7f010021;
-    public static final int progress_track=0x7f010022;
-    public static final int radio_warm=0x7f010023;
-    public static final int radio_warm_dark=0x7f010024;
-    public static final int scrim_bottom=0x7f010025;
-    public static final int scrim_mid=0x7f010026;
-    public static final int scrim_top=0x7f010027;
-    public static final int splash_scrim_bottom=0x7f010028;
-    public static final int warn_bg=0x7f010029;
-    public static final int warn_border=0x7f01002a;
-    public static final int warn_ink=0x7f01002b;
-    public static final int whatsapp_green=0x7f01002c;
-    public static final int whatsapp_green_dark=0x7f01002d;
+    public static final int maps_leaf=0x7f010017;
+    public static final int maps_leaf_dark=0x7f010018;
+    public static final int message_bg=0x7f010019;
+    public static final int messages_teal=0x7f01001a;
+    public static final int messages_teal_dark=0x7f01001b;
+    public static final int more_apps_gray=0x7f01001c;
+    public static final int more_apps_gray_dark=0x7f01001d;
+    public static final int on_band=0x7f01001e;
+    public static final int on_danger=0x7f01001f;
+    public static final int on_green=0x7f010020;
+    public static final int on_message=0x7f010021;
+    public static final int on_photo=0x7f010022;
+    public static final int page=0x7f010023;
+    public static final int photo_text_shadow=0x7f010024;
+    public static final int photos_blue=0x7f010025;
+    public static final int photos_blue_dark=0x7f010026;
+    public static final int pressed=0x7f010027;
+    public static final int progress_track=0x7f010028;
+    public static final int radio_warm=0x7f010029;
+    public static final int radio_warm_dark=0x7f01002a;
+    public static final int scrim_bottom=0x7f01002b;
+    public static final int scrim_mid=0x7f01002c;
+    public static final int scrim_top=0x7f01002d;
+    public static final int splash_scrim_bottom=0x7f01002e;
+    public static final int warn_bg=0x7f01002f;
+    public static final int warn_border=0x7f010030;
+    public static final int warn_ink=0x7f010031;
+    public static final int whatsapp_green=0x7f010032;
+    public static final int whatsapp_green_dark=0x7f010033;
   }
   public static final class drawable {
     public static final int header=0x7f020000;
@@ -70,12 +76,15 @@ public final class R {
     public static final int nb_avatar_nietos=0x7f020007;
     public static final int nb_tile_bank=0x7f020008;
     public static final int nb_tile_camera=0x7f020009;
-    public static final int nb_tile_phone=0x7f02000a;
-    public static final int nb_tile_photos=0x7f02000b;
-    public static final int nb_tile_radio=0x7f02000c;
-    public static final int nb_tile_sos=0x7f02000d;
-    public static final int nb_tile_whatsapp_fallback=0x7f02000e;
-    public static final int splash=0x7f02000f;
+    public static final int nb_tile_maps=0x7f02000a;
+    public static final int nb_tile_messages=0x7f02000b;
+    public static final int nb_tile_more_apps=0x7f02000c;
+    public static final int nb_tile_phone=0x7f02000d;
+    public static final int nb_tile_photos=0x7f02000e;
+    public static final int nb_tile_radio=0x7f02000f;
+    public static final int nb_tile_sos=0x7f020010;
+    public static final int nb_tile_whatsapp_fallback=0x7f020011;
+    public static final int splash=0x7f020012;
   }
   public static final class mipmap {
     public static final int ic_launcher=0x7f030000;
@@ -105,14 +114,17 @@ public final class R {
     public static final int splash_starting=0x7f040015;
     public static final int tile_bank=0x7f040016;
     public static final int tile_camera=0x7f040017;
+    public static final int tile_maps=0x7f040018;
+    public static final int tile_messages=0x7f040019;
+    public static final int tile_more_apps=0x7f04001a;
     /**
      * 1-Word Ultra-Direct Action Labels for maximum legibility at 26dp
      */
-    public static final int tile_phone=0x7f040018;
-    public static final int tile_photos=0x7f040019;
-    public static final int tile_radio=0x7f04001a;
-    public static final int tile_whatsapp=0x7f04001b;
-    public static final int vishing_block=0x7f04001c;
+    public static final int tile_phone=0x7f04001b;
+    public static final int tile_photos=0x7f04001c;
+    public static final int tile_radio=0x7f04001d;
+    public static final int tile_whatsapp=0x7f04001e;
+    public static final int vishing_block=0x7f04001f;
   }
   public static final class style {
     public static final int Theme_Abuelo=0x7f050000;

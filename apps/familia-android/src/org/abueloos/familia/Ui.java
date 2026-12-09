@@ -55,6 +55,9 @@ final class Ui {
     static final int RADIO_WARM = 0xFF9A3412;
     static final int BANK_NAVY = 0xFF1D4ED8;
     static final int WHATSAPP_GREEN = 0xFF128C7E;
+    static final int MESSAGES_TEAL = 0xFF0F766E;
+    static final int MAPS_LEAF = 0xFF4D7C0F;
+    static final int MORE_APPS_GRAY = 0xFF64748B;
     static final int DANGER = 0xFFDC2626;
     static final int QUIET = 0xFF7C3AED;
     /** iOS system orange, slightly darker so white/coloured text stays readable. */

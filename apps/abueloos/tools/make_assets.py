@@ -25,6 +25,9 @@ ASSET_NAMES = [
     "tile_radio",
     "tile_bank",
     "tile_sos",
+    "tile_messages",
+    "tile_maps",
+    "tile_more_apps",
     "avatar_hijos",
     "avatar_nietos",
     "avatar_casa",
@@ -93,6 +96,69 @@ def render_fallback_3d(name: str, px: int) -> Image.Image:
         cx, cy = px // 2, int(px * 0.46)
         d.rounded_rectangle((cx - cw // 2, cy - cl // 2, cx + cw // 2, cy + cl // 2), radius=10, fill=(255, 255, 255, 255))
         d.rounded_rectangle((cx - cl // 2, cy - cw // 2, cx + cl // 2, cy + cw // 2), radius=10, fill=(255, 255, 255, 255))
+    elif name == "tile_messages":
+        # Sobre 3D verde azulado (messages_teal): MENSAJES sin depender del icono de la
+        # app de SMS instalada. Dibujado en código, sin assets con copyright.
+        lip = int(px * 0.025)
+        x0, y0, x1, y1 = int(px * 0.16), int(px * 0.30), int(px * 0.84), int(px * 0.74)
+        rad = int(px * 0.07)
+        d.rounded_rectangle((x0, y0 + lip, x1, y1 + lip), radius=rad, fill=(17, 94, 89, 255))
+        d.rounded_rectangle((x0, y0, x1, y1), radius=rad, fill=(15, 118, 110, 255))
+        # Solapa cerrada en V, verde claro con filo blanco.
+        d.polygon([(x0 + int(px * 0.01), y0 + int(px * 0.02)), (px // 2, int(px * 0.58)),
+                   (x1 - int(px * 0.01), y0 + int(px * 0.02))], fill=(45, 212, 191, 255))
+        d.line([(x0 + int(px * 0.02), y0 + int(px * 0.03)), (px // 2, int(px * 0.58)),
+                (x1 - int(px * 0.02), y0 + int(px * 0.03))], fill=(255, 255, 255, 255),
+               width=max(2, int(px * 0.012)), joint="curve")
+    elif name == "tile_maps":
+        # Mapa plegado con chincheta roja: MAPAS sin depender del icono de la app instalada.
+        # Tres paneles en zig-zag, tonos verde hoja (maps_leaf).
+        lip = int(px * 0.02)
+        panels = [
+            ([(int(px * 0.16), int(px * 0.34)), (int(px * 0.39), int(px * 0.28)),
+              (int(px * 0.39), int(px * 0.70)), (int(px * 0.16), int(px * 0.76))], (187, 247, 208, 255)),
+            ([(int(px * 0.39), int(px * 0.28)), (int(px * 0.61), int(px * 0.34)),
+              (int(px * 0.61), int(px * 0.76)), (int(px * 0.39), int(px * 0.70))], (134, 239, 172, 255)),
+            ([(int(px * 0.61), int(px * 0.34)), (int(px * 0.84), int(px * 0.28)),
+              (int(px * 0.84), int(px * 0.70)), (int(px * 0.61), int(px * 0.76))], (187, 247, 208, 255)),
+        ]
+        for pts, col in panels:
+            d.polygon([(x, y + lip) for x, y in pts], fill=(77, 124, 15, 255))
+        for pts, col in panels:
+            d.polygon(pts, fill=col)
+        # Carreteras: una clara longitudinal y una ámbar cruzada.
+        d.line([(int(px * 0.20), int(px * 0.60)), (int(px * 0.80), int(px * 0.48))],
+               fill=(255, 255, 255, 255), width=max(2, int(px * 0.018)))
+        d.line([(int(px * 0.30), int(px * 0.33)), (int(px * 0.55), int(px * 0.72))],
+               fill=(245, 158, 11, 255), width=max(2, int(px * 0.016)))
+        # Chincheta: gota roja con centro blanco y brillo.
+        cx, cy, r = int(px * 0.55), int(px * 0.40), int(px * 0.10)
+        d.polygon([(cx - int(r * 0.72), cy + int(r * 0.35)), (cx + int(r * 0.72), cy + int(r * 0.35)),
+                   (cx, cy + int(r * 1.9))], fill=(185, 28, 28, 255))
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(220, 38, 38, 255))
+        d.ellipse((cx - int(r * 0.38), cy - int(r * 0.38), cx + int(r * 0.38), cy + int(r * 0.38)),
+                  fill=(255, 255, 255, 255))
+    elif name == "tile_more_apps":
+        # Rejilla 2x2 de apps con la última gris y un "+": MÁS APPS (lista blanca, nunca tienda).
+        lip = int(px * 0.018)
+        cell, gap = int(px * 0.29), int(px * 0.05)
+        ox, oy = int(px * 0.185), int(px * 0.22)
+        rad = int(px * 0.055)
+        colors = [(59, 130, 246, 255), (34, 197, 94, 255), (245, 158, 11, 255), (100, 116, 139, 255)]
+        darks = [(29, 78, 216, 255), (21, 128, 61, 255), (180, 83, 9, 255), (71, 85, 105, 255)]
+        for i, (col, dark) in enumerate(zip(colors, darks)):
+            x0 = ox + (i % 2) * (cell + gap)
+            y0 = oy + (i // 2) * (cell + gap)
+            d.rounded_rectangle((x0, y0 + lip, x0 + cell, y0 + cell + lip), radius=rad, fill=dark)
+            d.rounded_rectangle((x0, y0, x0 + cell, y0 + cell), radius=rad, fill=col)
+        gx0 = ox + cell + gap
+        gy0 = oy + cell + gap
+        cxp, cyp = gx0 + cell // 2, gy0 + cell // 2
+        pw, pl = int(px * 0.028), int(cell * 0.52)
+        d.rounded_rectangle((cxp - pw // 2, cyp - pl // 2, cxp + pw // 2, cyp + pl // 2),
+                            radius=pw // 2, fill=(255, 255, 255, 255))
+        d.rounded_rectangle((cxp - pl // 2, cyp - pw // 2, cxp + pl // 2, cyp + pw // 2),
+                            radius=pw // 2, fill=(255, 255, 255, 255))
     elif name == "avatar_casa":
         # Warm amber circle with Spanish terracotta roof cottage
         d.ellipse((int(px * 0.08), int(px * 0.08), int(px * 0.92), int(px * 0.92)), fill=(254, 243, 199, 255))

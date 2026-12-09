@@ -44,8 +44,6 @@ import java.util.Locale;
 public class HomeActivity extends Activity {
     static final String EXTRA_SPLASH = "abuelo_splash";
     private static final String TAG = "AbueloOS";
-    private static final int COLUMNS = 2;
-    private static final long LAUNCH_DEBOUNCE_MS = 900L;
     private static final long FAMILY_HOLD_MS = 4000L;
     private static final long MESSAGE_MS = 4500L;
     private static final long LIVE_SYNC_MS = 10_000L;
@@ -262,6 +260,9 @@ public class HomeActivity extends Activity {
         for (AbueloStore.ReminderItem r : AbueloStore.reminders(this)) {
             k.append(r.id).append(r.timeHm).append(r.fastingAlert).append(r.confirmedDate).append(';');
         }
+        // Perfil de simplificación + overrides: un cambio de la familia redibuja la pantalla.
+        k.append(AbueloStore.profile(this)).append('|')
+                .append(AbueloStore.profileOverrides(this).toString());
         k.append(NoticeCenter.summaryKey(this));
         return k.toString();
     }
@@ -290,13 +291,16 @@ public class HomeActivity extends Activity {
         dynamicArea.addView(facesRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // 2. Fixed 2-column Main Tiles Grid (Zero Scroll, fills screen evenly)
+        // 2. Fixed Main Tiles Grid (Zero Scroll, fills screen evenly). Las columnas y el
+        // tamaño de letra dependen del perfil de simplificación (diseño v2.5): Esencial 1,
+        // Medio 2, Avanzado 3.
+        int columns = AbueloStore.profileConfig(this).columns;
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         List<Tile> tiles = Tile.homeTiles(this);
         LinearLayout row = null;
         for (int i = 0; i < tiles.size(); i++) {
-            if (i % COLUMNS == 0) {
+            if (i % columns == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 grid.addView(row, new LinearLayout.LayoutParams(
@@ -309,14 +313,22 @@ public class HomeActivity extends Activity {
             lp.setMargins(gap, gap, gap, gap);
             row.addView(tv, lp);
         }
-        if (row != null && tiles.size() % COLUMNS != 0) {
-            // Hueco en la última fila: un hueco invisible mantiene AYUDA al mismo
-            // tamaño que el resto de fichas (mejora 1b: siempre visible, no dominante).
-            View spacer = new View(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-            lp.setMargins(gap, gap, gap, gap);
-            row.addView(spacer, lp);
+        if (row != null && tiles.size() % columns != 0) {
+            // Fila incompleta: medios huecos a los lados centran la ficha (AYUDA) sin
+            // cambiar su tamaño (mejora 1b: siempre visible, no dominante). Un hueco
+            // solo a la derecha dejaba un rincón vacío feo en la rejilla.
+            int missing = columns - (tiles.size() % columns);
+            float half = missing / 2f;
+            View lead = new View(this);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, half);
+            llp.setMargins(gap, gap, gap, gap);
+            row.addView(lead, 0, llp);
+            View trail = new View(this);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, missing - half);
+            tlp.setMargins(gap, gap, gap, gap);
+            row.addView(trail, tlp);
         }
         dynamicArea.addView(grid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -425,7 +437,7 @@ public class HomeActivity extends Activity {
 
     private void launchTile(Tile tile) {
         long now = SystemClock.elapsedRealtime();
-        if (now - lastLaunchAt < LAUNCH_DEBOUNCE_MS) return;
+        if (now - lastLaunchAt < AbueloStore.profileConfig(this).launchDebounceMs) return;
 
         // AYUDA tile (mejora 5): 30 s de confirmación en pantalla y, si el
         // mayor no cancela, el AlertEngine escala por niveles (familia 1/2/3;

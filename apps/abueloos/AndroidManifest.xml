@@ -187,6 +187,14 @@
             android:screenOrientation="portrait"
             android:label="@string/family_title" />
 
+        <!-- 8b. Lista blanca de apps de la familia (perfil Avanzado; nunca una tienda) -->
+        <activity
+            android:name=".MoreAppsActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait" />
+
         <!-- 10. Zero-Scroll Missed Call & Spoken SMS Full-Screen Card -->
         <activity
             android:name=".NoticeActivity"

@@ -116,9 +116,36 @@ public final class FamilySyncClient {
             AbueloStore.setElderProfile(c, elderId,
                     e.optString("name", AbueloStore.elderName(c)),
                     e.optString("secret_family_word", ""));
-            AbueloStore.setTileEnabled(c, "radio", e.optBoolean("show_radio_tile", true));
-            AbueloStore.setTileEnabled(c, "bank", e.optBoolean("show_bank_tile", false));
-            AbueloStore.setTileEnabled(c, "whatsapp", e.optBoolean("show_whatsapp_tile", true));
+            // Perfil de simplificación (migración 007, diseño v2.5): gana la versión
+            // más alta. La copia del servidor solo se aplica si su profile_version es
+            // mayor que la última aplicada; un dato antiguo nunca pisa uno nuevo.
+            // Compatibilidad pre-007: si el servidor aún no tiene las columnas de
+            // perfil (versión 0 por defecto al no existir), se siguen aplicando los
+            // show_*_tile de siempre como overrides locales.
+            int serverVersion = e.optInt("profile_version", 0);
+            if (serverVersion > AbueloStore.appliedProfileVersion(c)) {
+                JSONObject overrides = e.optJSONObject("profile_overrides");
+                if (overrides == null) overrides = new JSONObject();
+                try {
+                    JSONObject tiles = overrides.optJSONObject("tiles");
+                    if (tiles == null) tiles = new JSONObject();
+                    // Apps Familia antiguas solo escriben show_*_tile: rellenan los huecos.
+                    if (!tiles.has("radio")) tiles.put("radio", e.optBoolean("show_radio_tile", true));
+                    if (!tiles.has("bank")) tiles.put("bank", e.optBoolean("show_bank_tile", false));
+                    if (!tiles.has("whatsapp")) tiles.put("whatsapp", e.optBoolean("show_whatsapp_tile", true));
+                    overrides.put("tiles", tiles);
+                } catch (org.json.JSONException ignored) {
+                    // inalcanzable con claves y booleanos
+                }
+                AbueloStore.setProfile(c, e.optString("profile", "esencial"));
+                AbueloStore.setProfileOverrides(c, overrides);
+                AbueloStore.setAppliedProfileVersion(c, serverVersion);
+            } else if (serverVersion == 0) {
+                // Nube sin migración 007: comportamiento heredado, fichas por show_*_tile.
+                AbueloStore.setTileEnabled(c, "radio", e.optBoolean("show_radio_tile", true));
+                AbueloStore.setTileEnabled(c, "bank", e.optBoolean("show_bank_tile", false));
+                AbueloStore.setTileEnabled(c, "whatsapp", e.optBoolean("show_whatsapp_tile", true));
+            }
             AbueloStore.setAutoSpeakerOnCall(c, e.optBoolean("auto_speakerphone", true));
             AbueloStore.setCallFirewall(c,
                     e.optBoolean("block_unknown_callers", false),

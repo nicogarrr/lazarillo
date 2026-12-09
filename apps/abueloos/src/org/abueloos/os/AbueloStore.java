@@ -186,13 +186,74 @@ public final class AbueloStore {
                 .apply();
     }
 
-    /** Modular home screen: whether optional tiles (bank, radio, whatsapp) are shown for this elder. */
-    public static boolean isTileEnabled(Context c, String key, boolean defaultVal) {
-        return prefs(c).getBoolean("tile_" + key, defaultVal);
+    // ---- Perfil de simplificación (Esencial/Medio/Avanzado, diseño v2.5, migración 007) ----
+
+    /** Perfil elegido por la familia (una sola vez, en el alta). Desconocido/vacío = esencial. */
+    public static String profile(Context c) {
+        return ProfileDefaults.normalize(prefs(c).getString("profile", ProfileDefaults.ESENCIAL));
     }
 
+    public static void setProfile(Context c, String profile) {
+        prefs(c).edit().putString("profile", ProfileDefaults.normalize(profile)).apply();
+    }
+
+    /** Overrides de la familia sobre el perfil (jsonb elders.profile_overrides). */
+    public static org.json.JSONObject profileOverrides(Context c) {
+        try {
+            return new org.json.JSONObject(prefs(c).getString("profile_overrides", "{}"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    public static void setProfileOverrides(Context c, org.json.JSONObject overrides) {
+        prefs(c).edit().putString("profile_overrides",
+                overrides == null ? "{}" : overrides.toString()).apply();
+    }
+
+    /**
+     * Última profile_version del servidor ya aplicada. La copia del servidor solo se aplica
+     * cuando su versión es MAYOR: gana la versión más alta y un dato antiguo nunca pisa uno nuevo.
+     */
+    public static int appliedProfileVersion(Context c) {
+        return prefs(c).getInt("profile_version_applied", 0);
+    }
+
+    public static void setAppliedProfileVersion(Context c, int version) {
+        prefs(c).edit().putInt("profile_version_applied", Math.max(0, version)).apply();
+    }
+
+    /** Configuración efectiva del perfil (fichas, columnas, letra, antirrebote). */
+    public static ProfileDefaults.Config profileConfig(Context c) {
+        return ProfileDefaults.resolve(profile(c), profileOverrides(c));
+    }
+
+    /**
+     * Modular home screen: whether optional tiles are shown for this elder.
+     * Orden de precedencia: override explícito de la familia (profile_overrides.tiles) >
+     * preferencia local heredada (tile_<key>, pre-perfiles) > valor del perfil > defaultVal.
+     */
+    public static boolean isTileEnabled(Context c, String key, boolean defaultVal) {
+        org.json.JSONObject tiles = profileOverrides(c).optJSONObject("tiles");
+        if (tiles != null && tiles.has(key)) return tiles.optBoolean(key, defaultVal);
+        android.content.SharedPreferences p = prefs(c);
+        if (p.contains("tile_" + key)) return p.getBoolean("tile_" + key, defaultVal);
+        Boolean fromProfile = ProfileDefaults.defaultTile(profile(c), key);
+        return fromProfile != null ? fromProfile : defaultVal;
+    }
+
+    /** Cambio local (menú de familia en el propio móvil): queda como override explícito. */
     public static void setTileEnabled(Context c, String key, boolean enabled) {
-        prefs(c).edit().putBoolean("tile_" + key, enabled).apply();
+        org.json.JSONObject overrides = profileOverrides(c);
+        org.json.JSONObject tiles = overrides.optJSONObject("tiles");
+        if (tiles == null) tiles = new org.json.JSONObject();
+        try {
+            tiles.put(key, enabled);
+            overrides.put("tiles", tiles);
+        } catch (org.json.JSONException ignored) {
+            // inalcanzable con claves y booleanos
+        }
+        setProfileOverrides(c, overrides);
     }
 
     public static String supabaseUrl(Context c) {

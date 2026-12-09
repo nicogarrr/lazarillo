@@ -2,6 +2,7 @@ package org.abueloos.os;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -18,9 +19,10 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
 /**
- * Mejora 1 + 1b: el botón AYUDA/SOS debe estar SIEMPRE en la pantalla del mayor
- * (sin dominarla: una ficha más del mismo tamaño) y WHATSAPP es una ficha normal
- * siempre presente por defecto, con fallback si la app no está instalada.
+ * Mejora 1 + 1b (y perfiles v2.5): el botón AYUDA/SOS debe estar SIEMPRE en la
+ * pantalla del mayor (sin dominarla: una ficha más del mismo tamaño), en los
+ * TRES perfiles de simplificación. WHATSAPP es una ficha normal: por defecto
+ * desde Medio; en Esencial solo si la familia la activa como override.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -29,6 +31,12 @@ public class SosAlwaysVisibleTest {
 
     private static Context ctx() {
         return InstrumentationRegistry.getInstrumentation().getTargetContext();
+    }
+
+    private static void resetProfile() {
+        Context c = ctx();
+        AbueloStore.setProfile(c, ProfileDefaults.ESENCIAL);
+        AbueloStore.setProfileOverrides(c, null);
     }
 
     private static Tile lastTile() {
@@ -41,50 +49,78 @@ public class SosAlwaysVisibleTest {
         return false;
     }
 
+    private static Tile tile(List<Tile> tiles, String key) {
+        for (Tile t : tiles) if (t.key.equals(key)) return t;
+        return null;
+    }
+
     @Test
     public void sosIsPresentWithDefaultTiles() {
         Context c = ctx();
-        AbueloStore.setTileEnabled(c, "radio", true);
-        AbueloStore.setTileEnabled(c, "bank", false);
-        // whatsapp sin preferencia guardada: debe aparecer por defecto aunque
-        // el paquete no esté instalado (en este sandbox no lo está).
+        resetProfile();
+        // Esencial (diseño v2.5): Teléfono, Fotos, Radio + AYUDA. Sin WhatsApp.
         List<Tile> tiles = Tile.homeTiles(c);
-        assertEquals(6, tiles.size()); // phone, photos, camera, radio, whatsapp, sos
+        assertEquals(4, tiles.size());
         assertEquals("sos", tiles.get(tiles.size() - 1).key);
-        assertTrue(hasTile(tiles, "whatsapp"));
+        assertTrue(hasTile(tiles, "phone"));
+        assertTrue(hasTile(tiles, "photos"));
+        assertTrue(hasTile(tiles, "radio"));
+    }
+
+    @Test
+    public void sosIsPresentInEveryProfile() {
+        Context c = ctx();
+        for (String profile : new String[]{
+                ProfileDefaults.ESENCIAL, ProfileDefaults.MEDIO, ProfileDefaults.AVANZADO}) {
+            AbueloStore.setProfile(c, profile);
+            AbueloStore.setProfileOverrides(c, null);
+            List<Tile> tiles = Tile.homeTiles(c);
+            assertEquals("AYUDA siempre la última en " + profile,
+                    "sos", tiles.get(tiles.size() - 1).key);
+        }
+        resetProfile();
     }
 
     @Test
     public void sosIsPresentWithEvenAndOddCounts() {
         Context c = ctx();
-        // Todo activado: 6 + sos = 7 (impar: la rejilla añade hueco invisible)
-        AbueloStore.setTileEnabled(c, "radio", true);
-        AbueloStore.setTileEnabled(c, "bank", true);
-        AbueloStore.setTileEnabled(c, "whatsapp", true);
+        AbueloStore.setProfile(c, ProfileDefaults.MEDIO);
+        // Todo activado por encima del perfil: 9 + sos = 10 (par en 2 columnas)
+        for (String key : ProfileDefaults.TOGGLEABLE) AbueloStore.setTileEnabled(c, key, true);
         List<Tile> tiles = Tile.homeTiles(c);
-        assertEquals(7, tiles.size());
+        assertEquals(10, tiles.size());
         assertEquals("sos", tiles.get(tiles.size() - 1).key);
-        // Todo apagado salvo los fijos: 3 + sos = 4
-        AbueloStore.setTileEnabled(c, "radio", false);
-        AbueloStore.setTileEnabled(c, "bank", false);
-        AbueloStore.setTileEnabled(c, "whatsapp", false);
+        // Todo lo opcional apagado: phone + photos + sos = 3
+        for (String key : ProfileDefaults.TOGGLEABLE) AbueloStore.setTileEnabled(c, key, false);
         tiles = Tile.homeTiles(c);
-        assertEquals(4, tiles.size());
-        assertEquals("sos", tiles.get(3).key);
+        assertEquals(3, tiles.size());
+        assertEquals("sos", tiles.get(2).key);
         assertEquals("sos", lastTile().key);
+        resetProfile();
     }
 
     @Test
     public void whatsappIsNormalTileWithFallbackWhenNotInstalled() {
         Context c = ctx();
+        AbueloStore.setProfile(c, ProfileDefaults.MEDIO);
+        AbueloStore.setProfileOverrides(c, null);
         List<Tile> tiles = Tile.homeTiles(c);
-        Tile whatsapp = null;
-        for (Tile t : tiles) if (t.key.equals("whatsapp")) whatsapp = t;
-        assertNotNull("whatsapp debe ser ficha por defecto", whatsapp);
-        // Sin app instalada: intent null y fallback de icono (nunca el de LLAMAR).
+        Tile whatsapp = tile(tiles, "whatsapp");
+        assertNotNull("whatsapp debe ser ficha por defecto desde Medio", whatsapp);
+        // Sin app instalada: intent null y reserva de marca propia (nunca el icono de LLAMAR).
         assertEquals(null, whatsapp.launchIntent(c));
-        // El fallback es el bocadillo vectorial (un icono de app instalada sería bitmap/adaptativo).
-        assertTrue(TileView.appIcon(c, whatsapp) instanceof android.graphics.drawable.VectorDrawable);
+        assertNull(TileView.appIcon(c, whatsapp));
+        assertEquals(R.drawable.nb_tile_whatsapp_fallback, whatsapp.fallbackRes);
+        resetProfile();
+    }
+
+    @Test
+    public void whatsappCanBeEnabledInEsencialAsOverride() {
+        Context c = ctx();
+        resetProfile();
+        AbueloStore.setTileEnabled(c, "whatsapp", true);
+        assertTrue(hasTile(Tile.homeTiles(c), "whatsapp"));
+        resetProfile();
     }
 
     @Test
@@ -98,23 +134,23 @@ public class SosAlwaysVisibleTest {
     @Test
     public void homeRendersWithAyudaAndWhatsappTiles() throws Exception {
         Context c = ctx();
-        AbueloStore.setTileEnabled(c, "radio", true);
-        AbueloStore.setTileEnabled(c, "bank", false);
-        AbueloStore.setTileEnabled(c, "whatsapp", true);
+        AbueloStore.setProfile(c, ProfileDefaults.MEDIO);
+        AbueloStore.setProfileOverrides(c, null);
         HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
         Screenshot.capture(activity.getWindow().getDecorView(), "mejora1b-home-ayuda-whatsapp");
+        resetProfile();
         assertTrue(true);
     }
 
     @Test
     public void homeRendersWithOddCountAyudaNormalSize() throws Exception {
         Context c = ctx();
-        // 6 fichas + AYUDA = 7 (impar): AYUDA ocupa media fila con hueco invisible.
-        AbueloStore.setTileEnabled(c, "radio", true);
-        AbueloStore.setTileEnabled(c, "bank", true);
-        AbueloStore.setTileEnabled(c, "whatsapp", true);
+        // 9 fichas + AYUDA = 10: en 3 columnas (Avanzado) AYUDA ocupa un hueco normal.
+        AbueloStore.setProfile(c, ProfileDefaults.AVANZADO);
+        AbueloStore.setProfileOverrides(c, null);
         HomeActivity activity = Robolectric.buildActivity(HomeActivity.class).setup().get();
         Screenshot.capture(activity.getWindow().getDecorView(), "mejora1b-home-ayuda-impar");
+        resetProfile();
         assertTrue(true);
     }
 }

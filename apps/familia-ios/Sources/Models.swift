@@ -18,6 +18,39 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var blockUnknownCallers: Bool
     var doctorWindowUntil: Date?
 
+    // Perfil de simplificación (diseño v2.5, migración 007). Opcionales para que
+    // los datos guardados antes de los perfiles sigan decodificando.
+    var profile: String?
+    var profileTileOverrides: [String: Bool]?
+    var profileVersion: Int?
+    var profileChosenAt: Date?
+
+    /// Perfil efectivo: cualquier valor desconocido cae en Esencial.
+    var effectiveProfile: String {
+        let p = profile ?? "esencial"
+        return ["esencial", "medio", "avanzado"].contains(p) ? p : "esencial"
+    }
+
+    /// Visibilidad efectiva de una ficha: override de la familia > columna legacy > perfil.
+    func tileVisible(_ key: String) -> Bool {
+        if let overrides = profileTileOverrides, let v = overrides[key] { return v }
+        switch key {
+        case "radio": return showRadioTile
+        case "bank": return showBankTile
+        case "whatsapp": return showWhatsappTile
+        default: break
+        }
+        switch effectiveProfile {
+        case "medio":
+            return ["phone", "photos", "camera", "radio", "whatsapp", "messages"].contains(key)
+        case "avanzado":
+            return ["phone", "photos", "camera", "radio", "whatsapp", "messages",
+                    "bank", "maps", "more_apps"].contains(key)
+        default: // esencial
+            return ["phone", "photos", "radio"].contains(key)
+        }
+    }
+
     // Live telemetry written by the phone (elder_telemetry)
     var batteryPercent: Int
     var isCharging: Bool
@@ -254,6 +287,60 @@ final class FamilyStore: ObservableObject {
             }
             self.lastElderSync = outcome
         }
+    }
+
+    // MARK: Perfil de simplificación (diseño v2.5, migración 007)
+
+    /// Elección del perfil en el alta (una sola vez; firstChoice=true registra el
+    /// consentimiento del titular) y cambio posterior desde esta app. El mayor no
+    /// puede cambiarlo desde su móvil. profile_version la sube el trigger de la
+    /// migración 007; el móvil aplica el cambio en su próxima sincronización.
+    func chooseProfile(_ profile: String, firstChoice: Bool) {
+        guard ["esencial", "medio", "avanzado"].contains(profile) else { return }
+        let i = currentElderIndex
+        let id = elders[i].id
+        elders[i].profile = profile
+        elders[i].profileChosenAt = Date()
+        let nowIso = Self.iso.string(from: Date())
+        queueElderField(id, column: "profile", value: profile)
+        queueElderField(id, column: "profile_chosen_at", value: nowIso)
+        if firstChoice {
+            queueElderField(id, column: "consent_at", value: nowIso)
+            queueElderField(id, column: "consent_text_version", value: "v2.5-2026-12-08")
+        }
+    }
+
+    /// Personalizar una ficha sobre el perfil: override + reflejo en la columna
+    /// legacy show_*_tile, para que un móvil aún sin perfiles vea lo mismo.
+    func setProfileTileOverride(_ key: String, _ on: Bool) {
+        let i = currentElderIndex
+        let id = elders[i].id
+        var tiles = elders[i].profileTileOverrides ?? [:]
+        tiles[key] = on
+        elders[i].profileTileOverrides = tiles
+        queueElderField(id, column: "profile_overrides", value: ["tiles": tiles])
+        switch key {
+        case "radio":
+            elders[i].showRadioTile = on
+            queueElderField(id, column: "show_radio_tile", value: on)
+        case "bank":
+            elders[i].showBankTile = on
+            queueElderField(id, column: "show_bank_tile", value: on)
+        case "whatsapp":
+            elders[i].showWhatsappTile = on
+            queueElderField(id, column: "show_whatsapp_tile", value: on)
+        default:
+            break
+        }
+    }
+
+    /// Asistente del alta (diseño v2.5 §3): sugiere un perfil; la edad solo orienta.
+    static func suggestProfile(vision: Int, tech: Int, lists: Int, age: Int) -> String {
+        if tech == 2 && lists == 2 { return "esencial" }
+        let score = (2 - vision) + (2 - tech) + (2 - lists)
+        let out = score >= 5 ? "avanzado" : (score >= 3 ? "medio" : "esencial")
+        if age >= 85 && out == "avanzado" { return "medio" }
+        return out
     }
 
     func openDoctorWindow(hours: Int = 3) {
@@ -635,6 +722,19 @@ final class FamilyStore: ObservableObject {
             take("block_unknown_callers", \.blockUnknownCallers)
             if pending["doctor_window_until"] == nil {
                 elders[i].doctorWindowUntil = (row["doctor_window_until"] as? String).flatMap(Self.parseDate)
+            }
+            // Perfil de simplificación (migración 007)
+            if pending["profile"] == nil, let v = row["profile"] as? String { elders[i].profile = v }
+            if pending["profile_version"] == nil, let v = row["profile_version"] as? Int {
+                elders[i].profileVersion = v
+            }
+            if pending["profile_overrides"] == nil,
+               let overrides = row["profile_overrides"] as? [String: Any],
+               let tiles = overrides["tiles"] as? [String: Bool] {
+                elders[i].profileTileOverrides = tiles
+            }
+            if pending["profile_chosen_at"] == nil {
+                elders[i].profileChosenAt = (row["profile_chosen_at"] as? String).flatMap(Self.parseDate)
             }
         }
 

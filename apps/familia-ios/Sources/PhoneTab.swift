@@ -17,20 +17,30 @@ struct PhoneTab: View {
                     .multilineTextAlignment(.center)
             }
 
+            // Perfil de simplificación (diseño v2.5): se elige una vez en el alta;
+            // después solo la familia lo cambia desde aquí.
+            ProfileSectionView(elder: elder)
+
             Section {
-                Toggle(isOn: store.binding(\.showRadioTile, column: "show_radio_tile")) {
+                Toggle(isOn: Binding(
+                    get: { elder.tileVisible("radio") },
+                    set: { store.setProfileTileOverride("radio", $0) })) {
                     Label("Radio", systemImage: "radio.fill")
                 }
-                Toggle(isOn: store.binding(\.showBankTile, column: "show_bank_tile")) {
+                Toggle(isOn: Binding(
+                    get: { elder.tileVisible("bank") },
+                    set: { store.setProfileTileOverride("bank", $0) })) {
                     Label("Mi banco", systemImage: "building.columns.fill")
                 }
-                Toggle(isOn: store.binding(\.showWhatsappTile, column: "show_whatsapp_tile")) {
+                Toggle(isOn: Binding(
+                    get: { elder.tileVisible("whatsapp") },
+                    set: { store.setProfileTileOverride("whatsapp", $0) })) {
                     Label("WhatsApp", systemImage: "message.fill")
                 }
             } header: {
                 Text("Botones de su pantalla")
             } footer: {
-                Text("Llamar, Fotos y Cámara están siempre. WhatsApp viene puesto en su móvil y sale encendido. Si quedan botones impares, aparece AYUDA, que llama al primer contacto.")
+                Text("Llamar y Fotos están siempre, y AYUDA sale siempre la última. El perfil decide el resto; estos interruptores lo personalizan sin cambiar de perfil.")
             }
 
             Section {
@@ -128,6 +138,124 @@ struct SyncStatusLine: View {
     }
 }
 
+// MARK: - Perfil del móvil (diseño v2.5, §3 y §5)
+
+struct ProfileSectionView: View {
+    @EnvironmentObject var store: FamilyStore
+    let elder: ElderProfile
+
+    @State private var vision = -1
+    @State private var tech = -1
+    @State private var lists = -1
+    @State private var ageText = ""
+    @State private var pendingProfile = ""
+    @State private var showFirstConfirm = false
+    @State private var showOtherPicker = false
+    @State private var showChangePicker = false
+
+    private static let names: [String: String] = [
+        "esencial": "Esencial", "medio": "Medio", "avanzado": "Avanzado"]
+    private static let keys = ["esencial", "medio", "avanzado"]
+
+    private func description(_ p: String) -> String {
+        switch p {
+        case "medio":
+            return "Teléfono, Fotos, Cámara, Radio, WhatsApp y Mensajes. Dos columnas, letra grande."
+        case "avanzado":
+            return "Todo lo de Medio más Banco, Mapas y «Más apps» (solo las que permita la familia). Tres columnas."
+        default:
+            return "Teléfono, Fotos y Radio. Una columna, letra máxima, un solo toque."
+        }
+    }
+
+    var body: some View {
+        if elder.profileChosenAt == nil {
+            // Alta: asistente de 4 preguntas + sugerencia + confirmación con consentimiento.
+            Section {
+                Picker("¿Ve bien la pantalla sin gafas?", selection: $vision) {
+                    Text("Sin responder").tag(-1)
+                    Text("Sí").tag(0)
+                    Text("Con esfuerzo").tag(1)
+                    Text("No").tag(2)
+                }
+                Picker("¿Ha usado WhatsApp o la cámara?", selection: $tech) {
+                    Text("Sin responder").tag(-1)
+                    Text("Sí").tag(0)
+                    Text("Algo").tag(1)
+                    Text("Nunca").tag(2)
+                }
+                Picker("¿Se maneja con listas y deslizar?", selection: $lists) {
+                    Text("Sin responder").tag(-1)
+                    Text("Sí").tag(0)
+                    Text("A veces").tag(1)
+                    Text("No").tag(2)
+                }
+                LabeledContent("Su edad (solo orienta)") {
+                    TextField("Edad", text: $ageText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                }
+                if vision >= 0, tech >= 0, lists >= 0, let age = Int(ageText), age > 0 {
+                    let sug = FamilyStore.suggestProfile(vision: vision, tech: tech, lists: lists, age: age)
+                    Text("Sugerimos: \(Self.names[sug] ?? sug)")
+                        .font(.headline)
+                    Text(description(sug))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("Usar \(Self.names[sug] ?? sug)") {
+                        pendingProfile = sug
+                        showFirstConfirm = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("Elegir otro perfil") { showOtherPicker = true }
+                }
+            } header: {
+                Text("Perfil de su móvil (se elige una vez)")
+            } footer: {
+                Text("El perfil solo cambia lo que \(elder.name) ve y toca: el botón AYUDA, los avisos a la familia y la marca de simulado funcionan igual en los tres.")
+            }
+            .confirmationDialog("Elegir perfil", isPresented: $showOtherPicker, titleVisibility: .visible) {
+                ForEach(Self.keys, id: \.self) { key in
+                    Button(Self.names[key] ?? key) {
+                        pendingProfile = key
+                        showFirstConfirm = true
+                    }
+                }
+            }
+            .alert("Perfil \(Self.names[pendingProfile] ?? pendingProfile)", isPresented: $showFirstConfirm) {
+                Button("Confirmar") { store.chooseProfile(pendingProfile, firstChoice: true) }
+                Button("Atrás", role: .cancel) {}
+            } message: {
+                Text("\(description(pendingProfile))\n\nConfirmas que \(elder.name) (el titular) está de acuerdo: la familia verá su bienestar, su batería y su último contacto, y que eliges este perfil por él. No se volverá a preguntar; después solo lo cambia la familia desde esta app.")
+            }
+        } else {
+            // Ya elegido: estado + cambio con confirmación.
+            Section {
+                LabeledContent("Perfil actual") {
+                    Text(Self.names[elder.effectiveProfile] ?? "Esencial")
+                }
+                Text(description(elder.effectiveProfile))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Cambiar de perfil") { showChangePicker = true }
+            } header: {
+                Text("Perfil de su móvil")
+            } footer: {
+                Text("Solo la familia puede cambiarlo. El cambio llega a su móvil en la próxima sincronización, sin que los botones salten bajo su dedo.")
+            }
+            .confirmationDialog("Cambiar de perfil", isPresented: $showChangePicker, titleVisibility: .visible) {
+                ForEach(Self.keys, id: \.self) { key in
+                    if key != elder.effectiveProfile {
+                        Button(Self.names[key] ?? key) {
+                            store.chooseProfile(key, firstChoice: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Phone preview (mirrors Tile.homeTiles in AbueloOS)
 
 struct PhonePreview: View {
@@ -144,26 +272,40 @@ struct PhonePreview: View {
         let color: Color
     }
 
-    /// Same order and rules as abueloos Tile.homeTiles().
+    /// Same order and rules as abueloos Tile.homeTiles() (diseño v2.5):
+    /// profile-driven fixed order and AYUDA always last, whatever the profile.
     private var tiles: [TileModel] {
-        var list = [
-            TileModel(id: "phone", label: "LLAMAR", symbol: "phone.fill", art: "nb_tile_phone", color: Brand.callGreen),
-            TileModel(id: "photos", label: "FOTOS", symbol: "photo.fill", art: "nb_tile_photos", color: Brand.photosBlue),
-            TileModel(id: "camera", label: "CÁMARA", symbol: "camera.fill", art: "nb_tile_camera", color: Brand.cameraSlate)
-        ]
-        if elder.showRadioTile {
+        var list: [TileModel] = []
+        if elder.tileVisible("phone") {
+            list.append(TileModel(id: "phone", label: "LLAMAR", symbol: "phone.fill", art: "nb_tile_phone", color: Brand.callGreen))
+        }
+        if elder.tileVisible("photos") {
+            list.append(TileModel(id: "photos", label: "FOTOS", symbol: "photo.fill", art: "nb_tile_photos", color: Brand.photosBlue))
+        }
+        if elder.tileVisible("camera") {
+            list.append(TileModel(id: "camera", label: "CÁMARA", symbol: "camera.fill", art: "nb_tile_camera", color: Brand.cameraSlate))
+        }
+        if elder.tileVisible("radio") {
             list.append(TileModel(id: "radio", label: "RADIO", symbol: "radio.fill", art: "nb_tile_radio", color: Brand.radioWarm))
         }
-        if elder.showBankTile {
-            list.append(TileModel(id: "bank", label: "MI BANCO", symbol: "building.columns.fill", art: "nb_tile_bank", color: Brand.bankNavy))
-        }
-        if elder.showWhatsappTile {
+        if elder.tileVisible("whatsapp") {
             // The phone shows WhatsApp's own installed icon; here a bubble in WhatsApp green.
             list.append(TileModel(id: "whatsapp", label: "WHATSAPP", symbol: "message.fill", art: "", color: Brand.whatsappGreen))
         }
-        if list.count % 2 != 0 {
-            list.append(TileModel(id: "sos", label: "AYUDA", symbol: "cross.case.fill", art: "nb_tile_sos", color: Brand.danger))
+        if elder.tileVisible("messages") {
+            list.append(TileModel(id: "messages", label: "MENSAJES", symbol: "message.fill", art: "", color: Color(hex: 0x0F766E)))
         }
+        if elder.tileVisible("bank") {
+            list.append(TileModel(id: "bank", label: "MI BANCO", symbol: "building.columns.fill", art: "nb_tile_bank", color: Brand.bankNavy))
+        }
+        if elder.tileVisible("maps") {
+            list.append(TileModel(id: "maps", label: "MAPAS", symbol: "map.fill", art: "", color: Color(hex: 0x4D7C0F)))
+        }
+        if elder.tileVisible("more_apps") {
+            list.append(TileModel(id: "more_apps", label: "MÁS APPS", symbol: "square.grid.2x2.fill", art: "", color: Color(hex: 0x64748B)))
+        }
+        // AYUDA es siempre la última ficha, en los tres perfiles (regla fija del diseño).
+        list.append(TileModel(id: "sos", label: "AYUDA", symbol: "cross.case.fill", art: "nb_tile_sos", color: Brand.danger))
         return list
     }
 

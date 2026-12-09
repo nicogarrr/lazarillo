@@ -13,11 +13,15 @@ import android.widget.TextView;
  * Tactile 3D Illustrated Physical Key:
  * - Pure white studio surface with realistic 3D colored lip & elevation shadow
  * - Large Nano Banana photorealistic 3D illustration in the upper 72%
- * - Solid color-coded high-contrast bottom action pill with crisp 24dp white uppercase word.
+ * - Solid color-coded high-contrast bottom action pill with crisp white uppercase word.
+ *
+ * El tamaño de la palabra sigue al perfil de simplificación (Esencial ~28sp,
+ * Medio ~22sp, Avanzado ~18sp; diseño v2.5), con auto-ajuste si no cabe.
  */
 final class TileView extends LinearLayout {
     private static final float RADIUS_DP = 24f;
 
+    /** Icono de la app instalada, o null si ninguna de las packages existe en este móvil. */
     static android.graphics.drawable.Drawable appIcon(Context c, Tile tile) {
         for (String pkg : tile.externalPackages) {
             try {
@@ -28,8 +32,7 @@ final class TileView extends LinearLayout {
                 // try the next package
             }
         }
-        // App not installed (e.g. WhatsApp missing): friendly fallback, never the phone icon.
-        return c.getDrawable(R.drawable.nb_tile_whatsapp_fallback);
+        return null;
     }
 
     TileView(Context c, Tile tile, Runnable onTap) {
@@ -41,24 +44,54 @@ final class TileView extends LinearLayout {
         String label = c.getString(tile.labelRes);
         setContentDescription(label);
 
-        ImageView illustration = new ImageView(c);
-        boolean appIcon = tile.iconRes == 0;
-        if (appIcon) {
-            // Optional apps (WhatsApp) show their own installed icon: the shape they already know.
-            illustration.setImageDrawable(appIcon(c, tile));
-        } else {
-            illustration.setImageResource(tile.iconRes);
-        }
-        illustration.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        illustration.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int imgPad = Ui.dp(c, appIcon ? 14 : 4);
-        illustration.setPadding(imgPad, imgPad, imgPad, imgPad);
-        addView(illustration, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+        float textSp = AbueloStore.profileConfig(c).tileTextSp;
 
-        TextView pill = Ui.text(c, label, 24, R.color.on_band, Ui.WEIGHT_HEAVY);
+        android.graphics.drawable.Drawable icon = null;
+        if (tile.iconRes != 0) {
+            icon = c.getDrawable(tile.iconRes);
+        } else {
+            // Optional apps (WhatsApp, Mensajes, Mapas) show their own installed icon:
+            // the shape they already know.
+            icon = appIcon(c, tile);
+            if (icon == null && tile.fallbackRes != 0) {
+                // App not installed: friendly branded fallback, never the phone icon.
+                icon = c.getDrawable(tile.fallbackRes);
+            }
+        }
+
+        if (icon != null) {
+            ImageView illustration = new ImageView(c);
+            illustration.setImageDrawable(icon);
+            illustration.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            illustration.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            int imgPad = Ui.dp(c, tile.iconRes == 0 ? 14 : 4);
+            illustration.setPadding(imgPad, imgPad, imgPad, imgPad);
+            addView(illustration, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+        } else {
+            // Sin icono posible: distintivo de letras grandes sobre círculo del color de la ficha.
+            TextView badge = Ui.text(c, tile.fallbackText == null ? "?" : tile.fallbackText,
+                    textSp * 2f, R.color.on_band, Ui.WEIGHT_HEAVY);
+            badge.setGravity(Gravity.CENTER);
+            badge.setMaxLines(1);
+            badge.setAutoSizeTextTypeUniformWithConfiguration(10, (int) Math.ceil(textSp * 2f), 1,
+                    TypedValue.COMPLEX_UNIT_DIP);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(c.getColor(tile.pillColorRes));
+            badge.setBackground(circle);
+            int badgeSize = Ui.dp(c, 96);
+            LayoutParams blp = new LayoutParams(badgeSize, badgeSize);
+            addView(badge, blp);
+            View stretch = new View(c);
+            addView(stretch, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        TextView pill = Ui.text(c, label, textSp, R.color.on_band, Ui.WEIGHT_HEAVY);
         pill.setGravity(Gravity.CENTER);
         pill.setMaxLines(1);
-        pill.setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, TypedValue.COMPLEX_UNIT_DIP);
+        pill.setAutoSizeTextTypeUniformWithConfiguration(12, (int) Math.ceil(textSp), 1,
+                TypedValue.COMPLEX_UNIT_DIP);
         pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         GradientDrawable pillBg = new GradientDrawable();
