@@ -21,6 +21,19 @@ identidad, boot, marco y antigüedad verificados. Pruebas sintéticas, no driver
 ni fusión en placa. IMU es sólo diseño opcional. Procedencia: `components.json`.
 `RuView/` completo se ha retirado tras extraer y probar la selección; procedencia, licencias e inventario conservados en `Indoor-UWB/modules/csi/provenance`. No hay submódulos.
 
+## AbueloOS: apps del mayor y de la familia
+
+`apps/` y `supabase/` integran AbueloOS (copia MIT de
+[htsecurity/movil-abuelos](https://github.com/htsecurity/movil-abuelos) con
+mejoras propias; licencia conservada en `LICENSE.abueloos`). Detalle:
+[INTEGRACION.md](INTEGRACION.md) y [arquitectura](docs/ARQUITECTURA-ABUELOOS.md).
+
+Estado honesto: **todo aviso a personas es SIMULADO** (cola local + log en
+nube; canal real solo cuando se autorice), **sin hardware probado** (tests
+host: Robolectric y Postgres local), **perfil 112 simultáneo APAGADO por
+defecto** y siempre simulado (verificación legal pendiente), **sin validación
+clínica**. Nada aquí infiere caídas: solo registra lo declarado por la fuente.
+
 ## Estructura
 
 | Directorio | Proyecto | Origen | Commit importado | Licencia |

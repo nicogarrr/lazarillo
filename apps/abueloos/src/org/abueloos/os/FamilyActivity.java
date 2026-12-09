@@ -1,0 +1,280 @@
+package org.abueloos.os;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Insets;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.WindowInsets;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.Collator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Hidden technician panel ONLY for grandchildren/children (hold right side of Header for 4 seconds).
+ * Lets the family assign which grandparent owns this phone (Carmen, Paco, Manolo, Pilar),
+ * claim Default Dialer role, test post-call reminders, temporarily unlock app installs, or release Device Owner.
+ */
+public class FamilyActivity extends Activity {
+    private static final String TAG = "AbueloFamilyAdmin";
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        render();
+    }
+
+    private void lockAndExitForElder() {
+        AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(this, false);
+        toast("🔒 Móvil blindado para " + AbueloStore.elderName(this));
+        Intent home = new Intent(this, HomeActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(home);
+        finish();
+    }
+
+    private void render() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(getColor(R.color.page));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 18);
+        col.setPadding(pad, Ui.dp(this, 36), pad, Ui.dp(this, 28));
+        scroll.addView(col);
+
+        col.addView(Ui.text(this, "Panel técnico AbueloOS", 26, R.color.ink, Ui.WEIGHT_HEAVY));
+        boolean isOwner = AbueloDeviceAdminReceiver.isDeviceOwner(this);
+        boolean maint = AbueloStore.isMaintenanceModeActive(this);
+        String ownerBadge = isOwner
+                ? ((maint ? "🔧 Modo Técnico abierto 15 min" : "🔒 Quiosco Blindado ACTIVO")
+                    + " · Perfil: " + AbueloStore.elderName(this))
+                : "⚠️ Modo estándar (sin Device Owner) · Perfil: " + AbueloStore.elderName(this);
+        TextView badge = Ui.text(this, ownerBadge, 17, R.color.accent, Ui.WEIGHT_BOLD);
+        badge.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
+        col.addView(badge);
+
+        TextView lockNowBtn = Ui.text(this, "🔒  VOLVER AL INICIO BLINDADO",
+                18, R.color.on_green, Ui.WEIGHT_HEAVY);
+        int lpad = Ui.dp(this, 16);
+        lockNowBtn.setPadding(lpad, lpad, lpad, lpad);
+        lockNowBtn.setGravity(Gravity.CENTER);
+        Ui.styleColoredCard(lockNowBtn, R.color.call_green, R.color.call_green_dark, 18f, this::lockAndExitForElder);
+        LinearLayout.LayoutParams lockLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lockLp.bottomMargin = Ui.dp(this, 16);
+        col.addView(lockNowBtn, lockLp);
+
+        // Quick 1-Tap Profile Presets for the 4 Grandparents!
+        col.addView(Ui.text(this, "1. Asignar este móvil a un abuelo:", 19, R.color.ink, Ui.WEIGHT_HEAVY));
+        addBtn(col, "👵 Abuela Carmen", () -> {
+            AbueloStore.setElderProfile(this, "carmen", "Carmen", "");
+            toast("Perfil configurado para Abuela Carmen");
+            render();
+        });
+        addBtn(col, "👴 Abuelo Paco", () -> {
+            AbueloStore.setElderProfile(this, "paco", "Paco", "");
+            toast("Perfil configurado para Abuelo Paco");
+            render();
+        });
+        addBtn(col, "👴 Abuelo Manolo", () -> {
+            AbueloStore.setElderProfile(this, "manolo", "Manolo", "");
+            toast("Perfil configurado para Abuelo Manolo");
+            render();
+        });
+        addBtn(col, "👵 Abuela Pilar", () -> {
+            AbueloStore.setElderProfile(this, "pilar", "Pilar", "");
+            toast("Perfil configurado para Abuela Pilar");
+            render();
+        });
+
+        // Modular screen toggles & Default Dialer role
+        col.addView(sectionHeader("2. Funciones y Permisos Clave:"));
+        addBtn(col, "📞 Activar Abuelo como Teléfono Principal (Pantalla XXL)", () -> {
+            Intent req = TelecomHelper.buildDefaultDialerRequestIntent(this);
+            if (req != null) {
+                startActivityForResult(req, 101);
+            } else {
+                toast("Abuelo ya es la aplicación de Teléfono predeterminada ✓");
+            }
+        });
+
+        boolean bankOn = AbueloStore.isTileEnabled(this, "bank", false);
+        addBtn(col, (bankOn ? "✅ " : "⬜ ") + "Mostrar botón MI BANCO en inicio", () -> {
+            AbueloStore.setTileEnabled(this, "bank", !bankOn);
+            render();
+        });
+
+        boolean radioOn = AbueloStore.isTileEnabled(this, "radio", true);
+        addBtn(col, (radioOn ? "✅ " : "⬜ ") + "Mostrar botón RADIO en inicio", () -> {
+            AbueloStore.setTileEnabled(this, "radio", !radioOn);
+            render();
+        });
+
+        boolean quietOn = AbueloStore.isTemporaryQuietActive(this);
+        addBtn(col, quietOn ? "🔊 Quitar Modo Misa/Médico (Volver sonido 100%)" : "🤫 Probar Silencio 1 hora (Misa / Médico)", () -> {
+            AbueloStore.setTemporaryQuietMinutes(this, quietOn ? 0 : 60);
+            AbueloCoreService.enforceSafeState(this, "family_toggle");
+            render();
+        });
+
+        addBtn(col, "💊 Probar Recordatorio Contextual de Medicina", () -> {
+            // Shows the screen with a sample medicine; it is not saved, armed or sent to the family.
+            startActivity(new Intent(this, ReminderActivity.class)
+                    .putExtra(SystemEventReceiver.EXTRA_REMINDER_ID, "demo"));
+        });
+
+        addBtn(col, "📞 Probar Tarjeta de Llamada Perdida", () -> {
+            List<AbueloStore.ContactItem> contacts = AbueloStore.contacts(this);
+            String phone = (!contacts.isEmpty() && !contacts.get(0).phone.isEmpty())
+                    ? contacts.get(0).phone : "600123456";
+            NoticeCenter.recordMissedCall(this, phone, System.currentTimeMillis());
+            lockAndExitForElder();
+        });
+
+        addBtn(col, "✉️ Probar Tarjeta de SMS (Cita Centro de Salud)", () -> {
+            NoticeCenter.onIncomingSms(this, "Centro Salud",
+                    "Recordatorio de cita médica mañana jueves a las 10:30 en consulta 4.",
+                    System.currentTimeMillis());
+            lockAndExitForElder();
+        });
+
+        addBtn(col, "⚙️ Abrir Ajustes de Android (Wi-Fi / Cuentas)", () -> open(new Intent(Settings.ACTION_SETTINGS)));
+        addBtn(col, "🏠 Cambiar Launcher predeterminado", () -> open(new Intent(Settings.ACTION_HOME_SETTINGS)));
+
+        if (isOwner) {
+            addBtn(col, "🔓 Liberar Device Owner (Desbloqueo total familiar)", () -> {
+                if (AbueloDeviceAdminReceiver.releaseDeviceOwner(this)) {
+                    toast("Device Owner liberado limpiamente.");
+                    render();
+                }
+            });
+        }
+
+        col.addView(sectionHeader("3. Todas las aplicaciones del sistema:"));
+        for (ResolveInfo app : launchableApps()) {
+            addAppRow(col, app);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets b = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                col.setPadding(pad + b.left, pad + b.top, pad + b.right, pad + b.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(scroll);
+        Ui.darkSystemBarIcons(this);
+    }
+
+    private TextView sectionHeader(String title) {
+        TextView t = Ui.text(this, title, 19, R.color.ink, Ui.WEIGHT_HEAVY);
+        t.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 6));
+        return t;
+    }
+
+    private void addBtn(LinearLayout col, String label, Runnable action) {
+        TextView b = Ui.text(this, label, 18, R.color.ink, Ui.WEIGHT_BOLD);
+        int pad = Ui.dp(this, 14);
+        b.setPadding(pad, pad, pad, pad);
+        b.setMinHeight(Ui.dp(this, 56));
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        Ui.styleCard(v -> action.run(), b, 14f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 8);
+        col.addView(b, lp);
+    }
+
+    private List<ResolveInfo> launchableApps() {
+        PackageManager pm = getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = new ArrayList<>(pm.queryIntentActivities(main, 0));
+        Collator byName = Collator.getInstance(new Locale("es", "ES"));
+        apps.sort((a, b) -> byName.compare(a.loadLabel(pm).toString(), b.loadLabel(pm).toString()));
+        return apps;
+    }
+
+    private void addAppRow(LinearLayout col, ResolveInfo app) {
+        PackageManager pm = getPackageManager();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = Ui.dp(this, 10);
+        row.setPadding(pad, pad, pad, pad);
+        String label = app.loadLabel(pm).toString();
+
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(app.loadIcon(pm));
+        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        TextView name = Ui.text(this, label, 18, R.color.ink, Ui.WEIGHT_SEMIBOLD);
+        name.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        row.addView(name);
+
+        Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(app.activityInfo.packageName, app.activityInfo.name);
+        Ui.styleCard(v -> open(launch), row, 12f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 6);
+        col.addView(row, lp);
+    }
+
+    private void open(Intent i) {
+        AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(this, true);
+        try {
+            ActivityManager am = getSystemService(ActivityManager.class);
+            if (am != null && am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE) {
+                stopLockTask();
+            }
+        } catch (RuntimeException ignored) {}
+
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (km != null && km.isKeyguardLocked()) {
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    launchExternalNow(i);
+                }
+                @Override
+                public void onDismissCancelled() {
+                    AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(FamilyActivity.this, false);
+                    render();
+                }
+                @Override
+                public void onDismissError() {
+                    AbueloDeviceAdminReceiver.setFamilyMaintenanceMode(FamilyActivity.this, false);
+                    render();
+                }
+            });
+            return;
+        }
+        launchExternalNow(i);
+    }
+
+    private void launchExternalNow(Intent i) {
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.w(TAG, "cannot open " + i, e);
+        }
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+}

@@ -1,0 +1,480 @@
+package org.abueloos.os;
+
+import android.content.Context;
+import android.content.Intent;
+import android.location.Location;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Lightweight zero-dependency HTTPS client connecting the elder's phone with the Multi-Tenant
+ * Supabase backend (shared with the AbueloOS Familia iPhone app).
+ */
+public final class FamilySyncClient {
+    private static final String TAG = "AbueloSync";
+    /** Sent only to this app after each sync, so an open home screen shows the family's changes. */
+    static final String ACTION_SYNCED = "org.abueloos.os.SYNCED";
+
+    private FamilySyncClient() {}
+
+    private static final int[] CONTACT_COLORS = {0xFF1D4ED8, 0xFF047857, 0xFFB45309, 0xFFBE123C, 0xFF6D28D9};
+    private static final Object SYNC_LOCK = new Object();
+    /** Supabase Auth bearer for the current operation (mejora 2b); null = legacy anon mode. */
+    private static volatile String sessionBearer;
+
+    /**
+     * Periodic background sync: pushes GPS/battery/check-in and anything created on the phone,
+     * then pulls the elder profile, call firewall, contacts, reminders and quiet places.
+     * Returns a one-line outcome (also logged under the AbueloSync tag) for provisioning checks.
+     */
+    public static String syncAll(Context c, Location loc) {
+        synchronized (SYNC_LOCK) {
+            String outcome = syncAllLocked(c, loc);
+            Log.i(TAG, outcome);
+            return outcome;
+        }
+    }
+
+    private static String syncAllLocked(Context c, Location loc) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        String elderId = AbueloStore.elderId(c);
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) {
+            return "sync skipped: cloud not configured (url/key/elder_id)";
+        }
+        try {
+            sessionBearer = SupabaseAuth.bearerToken(c);
+        } catch (SupabaseAuth.AuthException e) {
+            return "sync failed: device auth (" + e.getMessage() + ")";
+        }
+        if (sessionBearer == null) {
+            Log.w(TAG, "no device user configured: with post-004 RLS the cloud returns nothing");
+        }
+        String eid = enc(elderId);
+
+        try {
+            // 1. Push live telemetry (Battery, Charging, GPS, Morning Check-in). updated_at is
+            //    sent too (the 002 trigger also sets it) so "last seen" moves on every sync.
+            JSONObject tele = new JSONObject();
+            tele.put("elder_id", elderId);
+            tele.put("battery_percent", AbueloCoreService.currentBatteryPercent(c));
+            tele.put("is_charging", AbueloCoreService.isCharging(c));
+            tele.put("in_quiet_mode", AbueloStore.isTemporaryQuietActive(c));
+            tele.put("morning_checkin_date", AbueloStore.lastMorningCheckin(c));
+            tele.put("updated_at", nowIsoUtc());
+            if (loc != null) {
+                tele.put("latitude", loc.getLatitude());
+                tele.put("longitude", loc.getLongitude());
+                tele.put("accuracy_m", loc.getAccuracy());
+            } else {
+                // No recent position: clear it, so the family map never shows an old one as current.
+                tele.put("latitude", JSONObject.NULL);
+                tele.put("longitude", JSONObject.NULL);
+                tele.put("accuracy_m", JSONObject.NULL);
+            }
+            boolean teleOk = httpJson(base + "/rest/v1/elder_telemetry?on_conflict=elder_id", "POST", key,
+                    tele.toString(), "resolution=merge-duplicates,return=minimal") != null;
+
+            // 2. Upload what was created on the phone and the cloud has not accepted yet.
+            uploadPendingContacts(c);
+            uploadPendingReminders(c);
+            int alertsSent = uploadAlertMessages(c);
+
+            // 3. Pull elder profile, modular screen flags and call firewall
+            String elderRaw = httpJson(base + "/rest/v1/elders?id=eq." + eid + "&select=*",
+                    "GET", key, null, null);
+            if (elderRaw == null) return "sync failed: could not read elders (see HTTP log above)";
+            JSONArray elders = new JSONArray(elderRaw);
+            if (elders.length() == 0) {
+                return "sync failed: elder_id '" + elderId + "' not visible (wrong id or RLS policies missing)";
+            }
+            JSONObject e = elders.getJSONObject(0);
+            AbueloStore.setElderProfile(c, elderId,
+                    e.optString("name", AbueloStore.elderName(c)),
+                    e.optString("secret_family_word", ""));
+            AbueloStore.setTileEnabled(c, "radio", e.optBoolean("show_radio_tile", true));
+            AbueloStore.setTileEnabled(c, "bank", e.optBoolean("show_bank_tile", false));
+            AbueloStore.setTileEnabled(c, "whatsapp", e.optBoolean("show_whatsapp_tile", true));
+            AbueloStore.setAutoSpeakerOnCall(c, e.optBoolean("auto_speakerphone", true));
+            AbueloStore.setCallFirewall(c,
+                    e.optBoolean("block_unknown_callers", false),
+                    parseTimestampMs(e.isNull("doctor_window_until") ? "" : e.optString("doctor_window_until", "")));
+
+            // 4. Pull remote contacts. An empty answer keeps the phone's list while the cloud has
+            //    never had any (a brand-new cloud must not wipe her phonebook); once it has, an
+            //    empty answer means the family removed them all. Contacts waiting to upload stay.
+            int contactCount = -1;
+            String contactsRaw = httpJson(
+                    base + "/rest/v1/elder_contacts?elder_id=eq." + eid + "&order=sort_order.asc,created_at.asc",
+                    "GET", key, null, null);
+            if (contactsRaw != null) {
+                JSONArray arr = new JSONArray(contactsRaw);
+                String elderKey = AbueloStore.elderId(c);
+                if (arr.length() > 0) AbueloStore.setCloudContactsSeen(c, elderKey);
+                if (arr.length() > 0 || AbueloStore.cloudContactsSeen(c, elderKey)) {
+                    List<AbueloStore.ContactItem> list = new ArrayList<>();
+                    Set<String> seen = new HashSet<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        seen.add(o.optString("id"));
+                        list.add(new AbueloStore.ContactItem(
+                                o.optString("id"),
+                                o.optString("name"),
+                                o.optString("relation", "Familia"),
+                                o.optString("phone"),
+                                "",
+                                CONTACT_COLORS[i % CONTACT_COLORS.length],
+                                o.optBoolean("is_speed_dial", i < 3),
+                                o.optBoolean("auto_answer", false)
+                        ));
+                    }
+                    Set<String> pending = AbueloStore.pendingUploads(c, "elder_contacts");
+                    for (AbueloStore.ContactItem local : AbueloStore.contacts(c)) {
+                        if (pending.contains(local.id) && !seen.contains(local.id)) list.add(local);
+                    }
+                    AbueloStore.saveContacts(c, list);
+                    contactCount = list.size();
+                }
+            }
+
+            // 5. Pull active reminders. The cloud list is the truth, empty included: a reminder
+            //    deleted in AbueloOS Familia (active=false) disappears here and its alarm is cancelled.
+            //    Reminders still waiting to upload are kept.
+            int reminderCount = -1;
+            String remRaw = httpJson(
+                    base + "/rest/v1/elder_reminders?elder_id=eq." + eid + "&active=eq.true&order=time_hm.asc",
+                    "GET", key, null, null);
+            if (remRaw != null) {
+                JSONArray arr = new JSONArray(remRaw);
+                Map<String, AbueloStore.ReminderItem> local = new HashMap<>();
+                for (AbueloStore.ReminderItem r : AbueloStore.reminders(c)) local.put(r.id, r);
+                List<AbueloStore.ReminderItem> list = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String id = o.optString("id");
+                    seen.add(id);
+                    String timeHm = o.optString("time_hm", "15:00");
+                    boolean fasting = o.optBoolean("is_fasting_alert", false);
+                    String confirmed = o.optString("confirmed_date", "");
+                    AbueloStore.ReminderItem mine = local.get(id);
+                    // A confirmation whose upload failed must not be undone by an older cloud value.
+                    if (mine != null && mine.confirmedDate.compareTo(confirmed) > 0) confirmed = mine.confirmedDate;
+                    list.add(new AbueloStore.ReminderItem(
+                            id, timeHm,
+                            o.optString("title", "Medicina"),
+                            mine != null ? mine.boxPhotoPath : "",
+                            mine != null ? mine.voicePath : "",
+                            fasting, confirmed,
+                            fasting ? fastingDay(o, timeHm) : ""
+                    ));
+                }
+                Set<String> pending = AbueloStore.pendingUploads(c, "elder_reminders");
+                for (AbueloStore.ReminderItem r : local.values()) {
+                    if (pending.contains(r.id) && !seen.contains(r.id)) list.add(r);
+                }
+                AbueloStore.saveReminders(c, list);
+                // Always re-arm: cancels alarms of removed reminders, keeps snoozes.
+                ReminderScheduler.rescheduleAll(c);
+                reminderCount = list.size();
+            }
+
+            // 6. Pull church/clinic quiet geofences
+            int zoneCount = -1;
+            String geoRaw = httpJson(
+                    base + "/rest/v1/elder_geofences?elder_id=eq." + eid,
+                    "GET", key, null, null);
+            if (geoRaw != null) {
+                JSONArray arr = new JSONArray(geoRaw);
+                List<AbueloStore.GeofenceZone> zones = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    zones.add(new AbueloStore.GeofenceZone(
+                            o.optString("name", "Iglesia"),
+                            o.optString("kind", "church"),
+                            o.optDouble("latitude", 0),
+                            o.optDouble("longitude", 0),
+                            (float) o.optDouble("radius_m", 90.0)
+                    ));
+                }
+                AbueloStore.saveGeofences(c, zones);
+                zoneCount = zones.size();
+            }
+            c.sendBroadcast(new Intent(ACTION_SYNCED).setPackage(c.getPackageName()));
+            return "sync ok: elder=" + elderId + " telemetry=" + (teleOk ? "sent" : "FAILED")
+                    + " contacts=" + contactCount + " reminders=" + reminderCount + " places=" + zoneCount
+                    + " alerts=" + alertsSent
+                    + " pendingUploads=" + (AbueloStore.pendingUploads(c, "elder_contacts").size()
+                    + AbueloStore.pendingUploads(c, "elder_reminders").size());
+        } catch (Exception e) {
+            return "sync failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+    }
+
+    /** HTTP real o falso inyectado por tests; null = httpJson de verdad. */
+    interface Http {
+        String json(String url, String method, String apiKey, String jsonBody, String prefer) throws Exception;
+    }
+    private static volatile Http httpHook;
+    static void setHttpHookForTests(Http h) { httpHook = h; }
+
+    /**
+     * Sube el log del motor de alertas (mejora 5) a public.elder_alert_messages (migración 006).
+     * Drena la cola local simulada desde el último mensaje aceptado por la nube
+     * (offset en AbueloStore); ante un fallo HTTP se para y reintenta en el próximo
+     * sync. La restricción unique (elder_id, alerta_id, accion, occurred_at) hace el
+     * reintento idempotente. Nunca avisa a nadie: solo registra lo que el motor ya
+     * encoló en la cola local SIMULADA, con su marca y sus etiquetas simbólicas.
+     * Devuelve cuántos mensajes nuevos aceptó la nube en esta pasada.
+     */
+    public static int uploadAlertMessages(Context c) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        String elderId = AbueloStore.elderId(c);
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) return 0;
+        java.util.List<org.abueloos.os.alerts.AlertEngine.Message> outbox =
+                new java.util.ArrayList<>(org.abueloos.os.alerts.AlertCenter.outbox(c).messages);
+        int offset = AbueloStore.alertUploadOffset(c);
+        // Tras un reinicio del proceso la cola en memoria empieza de cero: un offset
+        // mayor que la cola pertenece a mensajes que ya no existen; se reinicia.
+        if (offset > outbox.size()) {
+            offset = 0;
+            AbueloStore.setAlertUploadOffset(c, 0);
+        }
+        int sent = 0;
+        for (int i = offset; i < outbox.size(); i++) {
+            org.abueloos.os.alerts.AlertEngine.Message m = outbox.get(i);
+            try {
+                JSONObject body = new JSONObject();
+                body.put("elder_id", elderId);
+                body.put("alerta_id", m.alertaId);
+                body.put("nivel", m.nivel);
+                body.put("accion", m.accion);
+                JSONArray dest = new JSONArray();
+                for (String d : m.destinatarios) dest.put(d);
+                body.put("destinatarios", dest);
+                body.put("texto", m.texto);
+                body.put("certeza", m.certeza);
+                body.put("prioridad_csi", m.prioridadCsi);
+                body.put("fall", m.fall);
+                if (m.evidenciaOrigen != null) body.put("evidencia_origen", m.evidenciaOrigen);
+                body.put("occurred_at", Instant.ofEpochSecond(m.t).toString());
+                String url = base + "/rest/v1/elder_alert_messages?on_conflict=elder_id,alerta_id,accion,occurred_at";
+                String resp = httpHook != null
+                        ? httpHook.json(url, "POST", key, body.toString(), "resolution=merge-duplicates,return=minimal")
+                        : httpJson(url, "POST", key, body.toString(), "resolution=merge-duplicates,return=minimal");
+                if (resp == null) break;  // HTTP no-2xx: reintento en el próximo sync
+                AbueloStore.setAlertUploadOffset(c, i + 1);
+                sent++;
+            } catch (Exception e) {
+                Log.w(TAG, "alert message upload failed, will retry: " + e.getMessage());
+                break;
+            }
+        }
+        return sent;
+    }
+
+    public static void reportReminderConfirmed(Context c, String reminderId) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        if (base.isEmpty() || key.isEmpty() || reminderId == null || "demo".equals(reminderId)) return;
+        try {
+            sessionBearer = SupabaseAuth.bearerToken(c);
+            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date());
+            JSONObject body = new JSONObject();
+            body.put("confirmed_date", today);
+            httpJson(base + "/rest/v1/elder_reminders?id=eq." + enc(reminderId), "PATCH", key,
+                    body.toString(), "return=minimal");
+        } catch (Exception ignored) {}
+    }
+
+    private static void uploadPendingContacts(Context c) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        String elderId = AbueloStore.elderId(c);
+        Set<String> pending = AbueloStore.pendingUploads(c, "elder_contacts");
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty() || pending.isEmpty()) return;
+        List<AbueloStore.ContactItem> all = AbueloStore.contacts(c);
+        for (AbueloStore.ContactItem it : all) {
+            if (!pending.contains(it.id)) continue;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("id", it.id);
+                body.put("elder_id", elderId);
+                body.put("name", it.name);
+                body.put("phone", it.phone);
+                body.put("relation", it.relation);
+                body.put("is_speed_dial", it.speedDial);
+                body.put("auto_answer", it.autoAnswer);
+                body.put("sort_order", nextContactSortOrder(base, key, elderId, all.indexOf(it)));
+                if (httpJson(base + "/rest/v1/elder_contacts?on_conflict=id", "POST", key, body.toString(),
+                        "resolution=merge-duplicates,return=minimal") != null) {
+                    AbueloStore.setPendingUpload(c, "elder_contacts", it.id, false);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "contact upload failed, will retry: " + e.getMessage());
+            }
+        }
+        // A pending id whose contact no longer exists locally has nothing left to send.
+        Set<String> ids = new HashSet<>();
+        for (AbueloStore.ContactItem it : all) ids.add(it.id);
+        for (String id : pending) if (!ids.contains(id)) AbueloStore.setPendingUpload(c, "elder_contacts", id, false);
+    }
+
+    private static void uploadPendingReminders(Context c) {
+        String base = AbueloStore.supabaseUrl(c);
+        String key = AbueloStore.supabaseAnonKey(c);
+        String elderId = AbueloStore.elderId(c);
+        Set<String> pending = AbueloStore.pendingUploads(c, "elder_reminders");
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty() || pending.isEmpty()) return;
+        Set<String> ids = new HashSet<>();
+        for (AbueloStore.ReminderItem r : AbueloStore.reminders(c)) {
+            ids.add(r.id);
+            if (!pending.contains(r.id)) continue;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("id", r.id);
+                body.put("elder_id", elderId);
+                body.put("time_hm", r.timeHm);
+                body.put("title", r.title);
+                body.put("is_fasting_alert", r.fastingAlert);
+                body.put("confirmed_date", r.confirmedDate);
+                body.put("active", true);
+                if (r.isOneDayOnly()) body.put("fasting_date", r.dateIso);
+                if (httpJson(base + "/rest/v1/elder_reminders?on_conflict=id", "POST", key, body.toString(),
+                        "resolution=merge-duplicates,return=minimal") != null) {
+                    AbueloStore.setPendingUpload(c, "elder_reminders", r.id, false);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "reminder upload failed, will retry: " + e.getMessage());
+            }
+        }
+        for (String id : pending) if (!ids.contains(id)) AbueloStore.setPendingUpload(c, "elder_reminders", id, false);
+    }
+
+    /** Puts a contact added on the phone after the family's own list instead of at sort_order 0. */
+    private static int nextContactSortOrder(String base, String key, String elderId, int localIndex) {
+        try {
+            String raw = httpJson(base + "/rest/v1/elder_contacts?elder_id=eq." + enc(elderId)
+                    + "&select=sort_order&order=sort_order.desc&limit=1", "GET", key, null, null);
+            if (raw != null) {
+                JSONArray arr = new JSONArray(raw);
+                return arr.length() == 0 ? 1 : arr.getJSONObject(0).optInt("sort_order", 0) + 1;
+            }
+        } catch (Exception ignored) {}
+        return Math.max(1, localIndex + 1);
+    }
+
+    /**
+     * The single day a fasting alert is for: fasting_date when the family set it, otherwise the
+     * first time_hm after the reminder was created (created at 20:00 for 08:00 = tomorrow).
+     */
+    static String fastingDay(JSONObject o, String timeHm) {
+        String explicit = o.isNull("fasting_date") ? "" : o.optString("fasting_date", "");
+        if (explicit.length() >= 10) return explicit.substring(0, 10);
+        long created = parseTimestampMs(o.isNull("created_at") ? "" : o.optString("created_at", ""));
+        if (created <= 0) created = System.currentTimeMillis();
+        LocalDateTime createdLocal = LocalDateTime.ofInstant(Instant.ofEpochMilli(created), ZoneId.systemDefault());
+        LocalTime at;
+        try {
+            String[] p = timeHm.trim().split(":");
+            at = LocalTime.of(Integer.parseInt(p[0]), Integer.parseInt(p[1]));
+        } catch (RuntimeException e) {
+            at = LocalTime.of(8, 0);
+        }
+        LocalDate day = createdLocal.toLocalTime().isBefore(at)
+                ? createdLocal.toLocalDate() : createdLocal.toLocalDate().plusDays(1);
+        return day.toString();
+    }
+
+    /** PostgREST timestamptz ("2026-12-07T18:41:19.52+00:00") to epoch ms; 0 when empty or invalid. */
+    static long parseTimestampMs(String ts) {
+        if (ts == null || ts.isEmpty()) return 0L;
+        try {
+            return OffsetDateTime.parse(ts).toInstant().toEpochMilli();
+        } catch (DateTimeParseException e) {
+            try {
+                return OffsetDateTime.parse(ts.replace(' ', 'T')).toInstant().toEpochMilli();
+            } catch (DateTimeParseException e2) {
+                Log.w(TAG, "unreadable timestamp: " + ts);
+                return 0L;
+            }
+        }
+    }
+
+    private static String nowIsoUtc() {
+        return Instant.now().toString();
+    }
+
+    private static String enc(String v) {
+        try {
+            return URLEncoder.encode(v, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return v;
+        }
+    }
+
+    private static String httpJson(String urlStr, String method, String apiKey, String jsonBody, String prefer)
+            throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setConnectTimeout(8000);
+        conn.setReadTimeout(18000);
+        conn.setRequestMethod(method);
+        conn.setRequestProperty("apikey", apiKey);
+        // Mejora 2b: with a device session the access token is the bearer. Without one,
+        // legacy anon JWTs go in both headers; new publishable keys in apikey only.
+        if (sessionBearer != null) {
+            conn.setRequestProperty("Authorization", "Bearer " + sessionBearer);
+        } else if (apiKey.startsWith("eyJ")) {
+            conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+        }
+        conn.setRequestProperty("Content-Type", "application/json");
+        if (prefer != null) conn.setRequestProperty("Prefer", prefer);
+
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) {
+            // Log the table path only: never the key, the host or the filter values.
+            String path = new URL(urlStr).getPath();
+            Log.w(TAG, method + " " + path + " -> HTTP " + code);
+        }
+        InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+        if (is == null) return null;
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+        }
+        return (code >= 200 && code < 300) ? sb.toString() : null;
+    }
+}

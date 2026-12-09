@@ -1,0 +1,53 @@
+package org.abueloos.os;
+
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.ContactsContract;
+import android.telecom.Call;
+import android.telecom.CallScreeningService;
+
+/**
+ * Anti-Scam Call Firewall:
+ * When "Bloquear desconocidos" is active in AbueloOS Familia (and no temporary 3h Doctor Window is open),
+ * silently rejects commercial/scam calls from numbers outside family favorites & system Contacts.
+ * Both values come from public.elders (block_unknown_callers, doctor_window_until): FamilySyncClient
+ * stores them every sync, and AbueloStore.blockUnknownCallers() returns false until the window ends.
+ */
+public final class AbueloCallScreeningService extends CallScreeningService {
+    @Override
+    public void onScreenCall(Call.Details callDetails) {
+        if (callDetails.getCallDirection() != Call.Details.DIRECTION_INCOMING
+                || !AbueloStore.blockUnknownCallers(this)) {
+            respondToCall(callDetails, new CallResponse.Builder().build());
+            return;
+        }
+
+        Uri handle = callDetails.getHandle();
+        String number = handle == null ? "" : handle.getSchemeSpecificPart();
+        if (isTrustedCaller(number)) {
+            respondToCall(callDetails, new CallResponse.Builder().build());
+        } else {
+            respondToCall(callDetails, new CallResponse.Builder()
+                    .setDisallowCall(true)
+                    .setRejectCall(true)
+                    .setSkipCallLog(false)
+                    .setSkipNotification(true)
+                    .build());
+        }
+    }
+
+    private boolean isTrustedCaller(String number) {
+        if (number == null || number.isEmpty()) return false;
+        if (AbueloStore.findContactByNumber(this, number) != null) return true;
+        try {
+            Uri lookup = Uri.withAppendedPath(
+                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+            try (Cursor c = getContentResolver().query(
+                    lookup, new String[]{ContactsContract.PhoneLookup._ID}, null, null, null)) {
+                return c != null && c.moveToFirst();
+            }
+        } catch (RuntimeException e) {
+            return true; // Fail-open if Contacts permission missing so we never miss a legitimate call
+        }
+    }
+}
