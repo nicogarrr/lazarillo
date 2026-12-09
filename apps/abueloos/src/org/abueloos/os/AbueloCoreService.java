@@ -45,6 +45,10 @@ public final class AbueloCoreService extends Service {
     private static final int NOTIF_ID = 1001;
     private static final int MIN_BRIGHTNESS = 115; // ~45% of 255
     private static final long TICK_MS = 30_000L;
+    /** Margen de la marca de llamada-alarma (C): cubre desde que el screening
+     *  rompe el silencio hasta que el timbre suena de verdad (Telecom tarda en
+     *  poner el modo RINGTONE). */
+    public static final long LLAMADA_ALARMA_MARGEN_MS = 45_000L;
     private static final long SYNC_INTERVAL_MS = 180_000L; // 3 min
 
     private static final int[] LOUD_STREAMS = {
@@ -314,24 +318,49 @@ public final class AbueloCoreService extends Service {
 
         // 2. Volume or Automatic Church/Doctor Vibration Mode
         if (audio != null) {
-            if (AbueloStore.isTemporaryQuietActive(c)) {
-                if (audio.getRingerMode() != AudioManager.RINGER_MODE_VIBRATE) {
-                    try {
-                        audio.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
-                    } catch (RuntimeException ignored) {}
+            // Llamada-alarma (C): con la marca viva NO se vuelve a vibración
+            // hasta que el timbre suena de verdad. El margen de la marca
+            // (~45 s) cubre el hueco entre el screening y que Telecom ponga
+            // el modo RINGTONE: sin él, esta guardia vería modo NORMAL justo
+            // después de romper el silencio y devolvería el móvil a vibración
+            // ANTES del primer timbre (auditoría 9 dic, medido). Se limpia al
+            // terminar la llamada (ya sonó y el modo vuelve a NORMAL) o al
+            // agotarse el margen sin timbre, y entonces cae abajo, donde
+            // isTemporaryQuietActive decide vibración o 100%.
+            boolean alarmaProtegida = false;
+            long alarmaHasta = AbueloStore.llamadaAlarmaHasta(c);
+            if (alarmaHasta > 0) {
+                boolean sonando = audio.getMode() != AudioManager.MODE_NORMAL;
+                if (sonando) {
+                    AbueloStore.setLlamadaAlarmaSono(c, true);
+                    alarmaProtegida = true;
+                } else if (AbueloStore.llamadaAlarmaSono(c)
+                        || System.currentTimeMillis() >= alarmaHasta) {
+                    AbueloStore.setLlamadaAlarma(c, 0);
+                } else {
+                    alarmaProtegida = true;
                 }
-            } else {
-                if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
-                    try {
-                        audio.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
-                    } catch (RuntimeException ignored) {}
-                }
-                for (int stream : LOUD_STREAMS) {
-                    int max = audio.getStreamMaxVolume(stream);
-                    if (audio.getStreamVolume(stream) < max) {
+            }
+            if (!alarmaProtegida) {
+                if (AbueloStore.isTemporaryQuietActive(c)) {
+                    if (audio.getRingerMode() != AudioManager.RINGER_MODE_VIBRATE) {
                         try {
-                            audio.setStreamVolume(stream, max, 0);
+                            audio.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
                         } catch (RuntimeException ignored) {}
+                    }
+                } else {
+                    if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
+                        try {
+                            audio.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+                        } catch (RuntimeException ignored) {}
+                    }
+                    for (int stream : LOUD_STREAMS) {
+                        int max = audio.getStreamMaxVolume(stream);
+                        if (audio.getStreamVolume(stream) < max) {
+                            try {
+                                audio.setStreamVolume(stream, max, 0);
+                            } catch (RuntimeException ignored) {}
+                        }
                     }
                 }
             }

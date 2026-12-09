@@ -386,6 +386,36 @@ Tests: 133/133 [medido por el autor].
 
 Tests: 137/137 [medido por el autor].
 
+## Llamada-alarma en silencio (C, capturas de X, 9 dic 2026)
+
+Una llamada entrante de un contacto de confianza (familia) rompe el
+silencio de la zona iglesia/clínica o del modo quiet de 1 h y suena como
+alarma: el screening sube el tono al máximo antes de que el móvil empiece
+a sonar. Reglas:
+
+- Un desconocido NUNCA rompe el silencio (sería un altavoz gratis para el
+  estafador en plena iglesia): la decisión es pura en `LlamadaAlarmaCore`.
+- La marca de alarma lleva un margen de ~45 s: Telecom tarda en poner el
+  modo de audio RINGTONE tras el screening y, sin ese margen,
+  `enforceSafeState` vería modo NORMAL y devolvería el móvil a vibración
+  ANTES del primer timbre (auditoría 9 dic, medido). Con la marca viva la
+  guardia no toca el tono; la marca se limpia al terminar la llamada (ya
+  sonó y el modo vuelve a NORMAL) o al agotarse el margen sin timbre, y
+  ahí se restaura lo que toque: vibración si el quiet sigue, 100 % si ya
+  expiró. Sin listeners ni permisos nuevos (READ_PHONE_STATE y
+  MODIFY_AUDIO_SETTINGS ya estaban en el manifiesto).
+- Supuesto declarado (auditoría 9 dic): la confianza va por NÚMERO de
+  llamada, suplantable — quien falsee el número de un familiar rompe el
+  silencio. Es el mismo supuesto del filtro de llamadas ya existente,
+  pero ahora con efecto audible.
+- [sin verificar] en móvil real: que el tono suba antes del primer ring
+  (el screening corre justo antes de que el sistema empiece a sonar).
+
+Tests: 148/148 [medido por el autor] (9 nuevos de `LlamadaAlarmaTest`:
+decisión pura, guardia durante el timbre, restauración al terminar,
+margen sin timbre y el caso del auditor "marca puesta y modo aún NORMAL =
+no restaurar todavía").
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -410,7 +440,8 @@ Tests: 137/137 [medido por el autor].
   `AlertPersistenceTest`); 128 tests OK tras C3b, C3c y A4-integridad; 133
   tests OK tras C3d (boot persistido, sobrecargas solo-tests, cola robusta;
   +5); 137 tests OK tras M5 (UX SOS; +4); 139 tests OK tras el batch de
-  hardening de M5 (+2: flag en otra fuente, escalado de un paso) [medido
+  hardening de M5 (+2: flag en otra fuente, escalado de un paso); 148
+  tests OK tras la llamada-alarma (C; +9 de `LlamadaAlarmaTest`) [medido
   por el autor, 9 dic 2026; el auditor ejecutó AlertEngineTest y
   AlertPersistenceTest].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];

@@ -175,6 +175,36 @@ public final class AbueloStore {
                 .apply();
     }
 
+    /**
+     * Llamada-alarma (C): hora (ms) hasta la que la marca está viva. La pone
+     * el screening al romper el silencio para un contacto de confianza y la
+     * limpia AbueloCoreService al restaurar el modo. El margen (~45 s) cubre
+     * el hueco entre romper el silencio y que Telecom ponga el modo de audio
+     * RINGTONE: sin él, enforceSafeState vería modo NORMAL justo después del
+     * screening y devolvería el móvil a vibración ANTES del primer timbre
+     * (auditoría 9 dic, medido).
+     */
+    public static long llamadaAlarmaHasta(Context c) {
+        return prefs(c).getLong("llamada_alarma_hasta_ms", 0L);
+    }
+
+    /** true si el móvil ya llegó a sonar/en llamada con la marca viva. */
+    public static boolean llamadaAlarmaSono(Context c) {
+        return prefs(c).getBoolean("llamada_alarma_sono", false);
+    }
+
+    public static void setLlamadaAlarmaSono(Context c, boolean sono) {
+        prefs(c).edit().putBoolean("llamada_alarma_sono", sono).apply();
+    }
+
+    /** Marca viva hasta hastaMs (0 = limpia); al marcar, "sonó" se reinicia. */
+    public static void setLlamadaAlarma(Context c, long hastaMs) {
+        prefs(c).edit()
+                .putLong("llamada_alarma_hasta_ms", Math.max(0L, hastaMs))
+                .putBoolean("llamada_alarma_sono", false)
+                .apply();
+    }
+
     public static boolean isTemporaryQuietActive(Context c) {
         return System.currentTimeMillis() < prefs(c).getLong("quiet_until_ms", 0L)
                 || prefs(c).getBoolean("in_church_geofence", false);

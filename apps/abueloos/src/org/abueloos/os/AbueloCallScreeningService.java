@@ -1,10 +1,13 @@
 package org.abueloos.os;
 
+import android.content.Context;
 import android.database.Cursor;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.provider.ContactsContract;
 import android.telecom.Call;
 import android.telecom.CallScreeningService;
+import android.util.Log;
 
 /**
  * Anti-Scam Call Firewall:
@@ -16,15 +19,28 @@ import android.telecom.CallScreeningService;
 public final class AbueloCallScreeningService extends CallScreeningService {
     @Override
     public void onScreenCall(Call.Details callDetails) {
-        if (callDetails.getCallDirection() != Call.Details.DIRECTION_INCOMING
-                || !AbueloStore.blockUnknownCallers(this)) {
+        if (callDetails.getCallDirection() != Call.Details.DIRECTION_INCOMING) {
             respondToCall(callDetails, new CallResponse.Builder().build());
             return;
         }
 
         Uri handle = callDetails.getHandle();
         String number = handle == null ? "" : handle.getSchemeSpecificPart();
-        if (isTrustedCaller(number)) {
+        boolean trusted = isTrustedCaller(number);
+
+        // Llamada-alarma (C): un contacto de confianza rompe el silencio
+        // (zona iglesia/clínica o modo quiet de 1 h) y suena como alarma.
+        // Un desconocido NUNCA lo rompe (LlamadaAlarmaCore).
+        if (LlamadaAlarmaCore.debeRomperSilencio(trusted, AbueloStore.isTemporaryQuietActive(this))) {
+            romperSilencio();
+        }
+
+        if (!AbueloStore.blockUnknownCallers(this)) {
+            respondToCall(callDetails, new CallResponse.Builder().build());
+            return;
+        }
+
+        if (trusted) {
             respondToCall(callDetails, new CallResponse.Builder().build());
         } else {
             // Aviso a la familia (escudo anti-estafa): la llamada se
@@ -36,6 +52,24 @@ public final class AbueloCallScreeningService extends CallScreeningService {
                     .setSkipCallLog(false)
                     .setSkipNotification(true)
                     .build());
+        }
+    }
+
+    /** Sube el tono al máximo aunque el móvil esté en silencio; nunca lanza. */
+    private void romperSilencio() {
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) return;
+            audio.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_RING);
+            audio.setStreamVolume(AudioManager.STREAM_RING, max, 0);
+            // Margen que cubre hasta que Telecom pone el modo RINGTONE y el
+            // timbre suena de verdad (~45 s; auditoría 9 dic).
+            AbueloStore.setLlamadaAlarma(this,
+                    System.currentTimeMillis() + AbueloCoreService.LLAMADA_ALARMA_MARGEN_MS);
+        } catch (RuntimeException e) {
+            // Si no se puede romper el silencio, la llamada sigue su curso.
+            Log.w("AbueloCallScreening", "llamada-alarma: no se pudo romper el silencio", e);
         }
     }
 
