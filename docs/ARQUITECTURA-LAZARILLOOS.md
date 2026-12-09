@@ -21,17 +21,23 @@ Contexto de mercado y prioridades: [MERCADO.md](MERCADO.md),
 |---|---|
 | 1. Móvil Android kiosco LazarilloOS | Perfiles Esencial/Medio/Avanzado, botón AYUDA/SOS y enlace con la familia. Implementado en código; **NO PROBADO** en móvil real |
 | 2. Pastilla wearable/colgante | SOS, LSM6DSOX (IMU), BMP390 (barómetro), DW3000 (UWB), vibración y pitido, carga magnética. Caída por impacto + pérdida de altura > 60 cm + posición tumbada, con pre-alarma de 25 s cancelable. Solo **DISEÑO**; sin hardware |
-| 3. Casa | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional. Solo **DISEÑO**; sin hardware |
+| 3. Casa | 3-5 balizas UWB, sensores de puerta, sensor de cama, ambiente y tablet de 10 pulgadas fija/hub; radar 60 GHz **opcional y no por defecto**, solo fallback si UWB/CSI no cubren baño/dormitorio. Solo **DISEÑO**; sin hardware. Ver [KIT-CASA.md](KIT-CASA.md) |
 
 La app Familia es transversal: hoy lee los avisos del móvil; la **cascada** de
 avisos con «Me encargo» (acuse y resolución) es **DISEÑO** y no existe canal
 real ni push. Lo que hay hoy es lectura de avisos **SIMULADOS**.
 
+Los perfiles **Esencial/Medio/Avanzado solo cambian la UI y las apps**. El kit
+físico, los sensores y el modo noche son **idénticos** en los tres perfiles:
+mismos umbrales, mismas reglas y mismos límites. Ningún perfil desbloquea
+hardware distinto ni claims médicos.
+
 ### Diagrama textual
 
 ```text
    [3] CASA (DISEÑO, sin hardware)
-       3-5 balizas UWB · radar de presencia baño/dormitorio · sensores de puerta
+       3-5 balizas UWB · puertas · cama · ambiente
+       radar 60 GHz opcional (solo fallback; no por defecto)
        tablet de 10" fija/hub · altavoz opcional
                  │ UWB: posición/estancia; trazas locales, solo resumen diario
                  ▼
@@ -60,7 +66,7 @@ existen como código.
 |---|---|---|---|
 | 1. Móvil Android | Código en `apps/lazarilloos/`: kiosk/Device Owner, perfiles, AYUDA/SOS con cancelación, motor de alertas, escudo, geocerca, fotos y bus; nube y apps de familia en `supabase/` y `apps/familia-*` | — | Móvil real, Device Owner/OEM, Doze y flujo completo con un mayor; avisos **SIMULADOS** sin push |
 | 2. Pastilla | Nada | SOS, LSM6DSOX, BMP390, DW3000, vibración/pitido, carga magnética, caída por impacto + pérdida de altura > 60 cm + posición tumbada y pre-alarma 25 s cancelable | Todo: prototipo, caídas reales, batería, carga y adherencia |
-| 3. Casa | Nada | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional | Todo: instalación, cobertura, convivencia de radios y despliegue en una casa |
+| 3. Casa | Nada | 3-5 balizas UWB, sensores de puerta, cama y ambiente, tablet/hub; radar 60 GHz opcional solo como fallback de cobertura en baño/dormitorio, nunca por defecto ni para signos vitales | Todo: instalación, cobertura, convivencia de radios y despliegue en una casa |
 | App Familia | Lectura de avisos en Android; iOS escrito y **SIN COMPILAR** | Cascada de avisos y «Me encargo» con acuse y resolución | Canal real, push, acuse y resolución: hoy solo lectura de avisos **SIMULADOS** |
 
 ### Fases 0-5 (plan DISEÑO)
@@ -120,6 +126,7 @@ piezas (móvil kiosco, pastilla y casa) está arriba y no se repite.
 | Artefacto | Qué aporta | Estado | Enlace |
 |---|---|---|---|
 | CAD 3D y hardware | Diseño paramétrico, BOM, impresión, montaje, pruebas, antena, IP67 y certificación | **DISEÑO**; sin prototipo físico, sin IP67 ni antena medidas, sin CE/RED | [hardware/](../hardware/) |
+| Kit Casa y modo noche | Anclas, puertas, cama, ambiente, radar opcional (solo fallback) y reglas nocturnas puras | **DISEÑO + SIMULADO**; sin kit ni vivienda instrumentada, sin validación clínica | [KIT-CASA.md](KIT-CASA.md) |
 | Casas sintéticas | Pisos españoles sintéticos CC0 para el túnel y el replay | **SIMULADO**; no son viviendas reales | [houses/](../Indoor-UWB/tests/sim/houses/) |
 | Túnel de viento | Metodología y escenarios de simulación UWB/CSI | **DISEÑO / NO PROBADO**; la fidelidad global no está medida | [TUNEL_VIENTO.md](TUNEL_VIENTO.md) |
 | Salud | Frontera entre bienestar de bajo riesgo y MDR | **DISEÑO**; sin revisión legal ni validación clínica | [SALUD.md](SALUD.md) |
@@ -130,7 +137,7 @@ piezas (móvil kiosco, pastilla y casa) está arriba y no se repite.
 | Elemento | Implementado | Diseño | No probado |
 |---|---|---|---|
 | Móvil kiosco, apps y nube | Código y migraciones 001-016 | — | Móvil real, avisos reales, push y Supabase real |
-| Pastilla y casa | Nada | SOS, IMU, barómetro, UWB, vibración/pitido y carga; anclas, radar, puertas, tablet/hub y altavoz | Todo: prototipo, caídas, batería, carga, instalación y convivencia de radios |
+| Pastilla y casa | Nada | SOS, IMU, barómetro, UWB, vibración/pitido y carga; anclas, puertas, cama, ambiente, tablet/hub, altavoz y radar opcional (solo fallback) | Todo: prototipo, caídas, batería, carga, instalación y convivencia de radios |
 | CAD 3D y hardware | Nada | CAD paramétrico, BOM, impresión, montaje, pruebas, antena, IP67 y certificación | Todo: pieza física, medidas, conformidad y certificación |
 | Casas sintéticas y túnel | Datos sintéticos y documento de método | Escenarios de validación | Fidelidad contra viviendas reales y captura en placa |
 | Salud y 112 | Nada | Clasificación bienestar/MDR y límites del 112 | Revisión legal, validación clínica y llamada automática |

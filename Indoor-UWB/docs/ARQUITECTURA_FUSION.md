@@ -39,7 +39,8 @@ CAPA HABITACION (infraestructura)
   anclas UWB  -> z-fall candidato 0.71 s [medido emu lote 36], asigna persona -> habitacion
   CSI ESP32   -> presencia/respiracion en ESA habitacion:
                  FP "tag soltado": 6/6->0/6 en SIM [lote 25]; en real la confirmacion CSI es priorizadora (~78% vacia correcta [lote 43]); heuristico rapido UWB z_post<0.10 m: 6/6 sin esperar al CSI [emu, lote 37b]
-  PIR (opc.)  -> gate habitacion vacia/ocupada (redundante si hay CSI)
+  PIR / radar 60 GHz (opc.) -> gate habitacion vacia/ocupada (redundante si hay CSI;
+                               radar solo fallback, NO por defecto, NO signos vitales)
         |
         v
 CAPA CONFIRMACION LENTA (~200 paquetes; <= 30 s cota conservadora [medido real lote 37])
@@ -82,7 +83,7 @@ simulacion/emulador y se etiqueta abajo):
 | IMU en tag (LSM6DS3) | impacto inmediato, funciona sin cobertura | latencia 0.55 s en simulacion parametrica (lote 32), no con IMU real; UWB 0.71 s en emulador (lote 36) | ~1-2 EUR, <1 mA | ALTO: alarma ~1.3x mas rapida + cobertura fuera de casa; NO distingue tag-soltado (FP 12/12 en sim) | [sim calibrado lote 32; literatura IMU cintura >95% [leido]; sin hardware IMU probado] |
 | Barometro (BMP390) | altura relativa, prior de z | RMSE z 0.133->0.087 m (-35%); latencia UWB 1.03->0.80 s | ~1-2 EUR, ~3 uA | MEDIO: mejora z y latencia en toda la cadena; inutil solo (FP 10/12 sofa/agacharse) | [sim calibrado lote 32; sigma 0.06 m de datasheet [leido]] |
 | PIR | bit habitacion ocupada | (no medido) | ~1 EUR, uA | BAJO: redundante con presencia-CSI si ya hay CSI; util solo sin CSI | [hipotesis] |
-| mmWave (IWR6843) | nube de puntos, caida sin wearable | literatura >90% deteccion caida | ~25-40 EUR/habitacion, ~2 W | BAJO para nosotros: solo si una habitacion critica (bano) queda sin anclas ni tag | [leido; hipotesis de valor en nuestro caso] |
+| mmWave / radar 60 GHz (IWR6843 o similar) | presencia/movimiento, caida sin wearable | literatura >90% deteccion caida | ~20-40 EUR/habitacion, ~1-2 W | DESCARTADO POR DEFECTO: solo fallback si UWB/CSI no cubren bano o dormitorio; nunca para apnea, sueno, SpO2 ni pulso | [leido; hipotesis de valor en nuestro caso] |
 
 ## Que esta medido donde
 
@@ -106,4 +107,26 @@ simulacion/emulador y se etiqueta abajo):
 3. CSI queda como observacion advisory de respiracion (su rol probado), no
    como detector primario de caidas ni como supresor de alarmas (ML no
    transfiere cross-usuario sin entrenar in-situ). [medido real]
-4. PIR y mmWave: descartados salvo hueco de cobertura concreto. [hipotesis]
+4. PIR y radar 60 GHz: **por defecto NO**. El radar solo se contempla como
+   fallback de presencia/movimiento si UWB y CSI no cubren bano o dormitorio;
+   no se usa para apnea, fases de sueno, SpO2 ni pulso. Cualquier instalacion
+   exige justificar el hueco de cobertura y documentarlo. [hipotesis]
+
+## Radar 60 GHz: fallback opcional, no por defecto
+
+La contradiccion de la propuesta v2 queda resuelta asi:
+
+- El kit de casa **no incluye radar** en la configuracion base. La presencia se
+  cubre con UWB (posicion/estancia) y CSI (presencia/actividad), y la cama y
+  las puertas con sensores de contacto.
+- El radar 60 GHz es un **fallback** para una habitacion critica (bano o
+  dormitorio) que no quede cubierta por UWB/CSI. Se instala apagado, se
+  justifica con una medida de cobertura y se documenta en el consentimiento.
+- Aunque se instale, solo aporta presencia/movimiento. **No** mide respiracion,
+  apnea, fases de sueno, SpO2 ni pulso fiable, y no cambia el nivel de alerta
+  por si solo.
+- Sin camara ni microfono en bano ni dormitorio; el radar no es una camara,
+  pero sigue siendo un dato sensible que se procesa en local.
+
+Detalle de colocacion, privacidad, reglas nocturnas y limites MDR/GDPR:
+[`docs/KIT-CASA.md`](../../docs/KIT-CASA.md).

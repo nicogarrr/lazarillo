@@ -1,0 +1,4 @@
+# Demo SIMULADA de bienestar nocturno (sin hardware).
+# Ningun umbral esta validado clinicamente; no detecta caidas.
+noche normal: salidas=3 banos=1 fuera=8.0 min conf=alta
+noche con salida sin retorno: eventos=salida_cama,cama_sin_retorno,no_vuelve_cama conf=alta
