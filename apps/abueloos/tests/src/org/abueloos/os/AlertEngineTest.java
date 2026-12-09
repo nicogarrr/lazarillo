@@ -15,6 +15,7 @@ import org.abueloos.os.alerts.AlertEngine.Message;
 import org.abueloos.os.alerts.AlertEngine.SimulatedQueue;
 import org.abueloos.os.alerts.AlertEngine.Step;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -762,6 +763,43 @@ public class AlertEngineTest {
         SimulatedQueue q = new SimulatedQueue();
         AlertEngine eng = new AlertEngine(cfg(), q);
         eng.procesar(ev("sos", "pulsado", "7", 1000), 1000, 500);
+        List<Message> paso1 = eng.tick(1030, 530);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    // ---------------- Reservas del auditor sobre M5 ----------------
+
+    @Test
+    public void flagEnOtraFuenteNoSaltaLaConfirmacion() {
+        // Reserva del auditor: el salto del paso 0 es SOLO para la regla
+        // "sos". Si alguien quitara el "sos".equals(regla), un flag
+        // confirmadoPorMayor en otra fuente saltaría su paso 0: este test
+        // caza esa mutación (botón de pulsera con flag: su paso de
+        // confirmación en pantalla llega a los 30 s como siempre).
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        Event e = ev("band", "button", "7", 1000);
+        e.confirmadoPorMayor = true;
+        eng.procesar(e, 1000, 500);
+        List<Message> paso1 = eng.tick(1030, 530);
+        assertEquals(1, paso1.size());
+        assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
+    }
+
+    @Test
+    public void flagConEscaladoDeUnPasoNoExplotaNiSalta() {
+        // Reserva del auditor: con un escalado de UN solo paso, el guard
+        // pasos.size() > 1 evita tanto el salto como el get(1) que lanzaría
+        // IndexOutOfBounds fuera de try/catch si alguien lo relajara a > 0.
+        Config c = cfg();
+        c.escalation.put(AlertEngine.AVISO, new ArrayList<>(Collections.singletonList(
+                new AlertEngine.Step(30, Collections.singletonList(AlertEngine.ROL_CONFIRMACION_MAYOR)))));
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(c, q);
+        Event e = ev("sos", "pulsado", "7", 1000);
+        e.confirmadoPorMayor = true;
+        eng.procesar(e, 1000, 500); // no lanza
         List<Message> paso1 = eng.tick(1030, 530);
         assertEquals(1, paso1.size());
         assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);

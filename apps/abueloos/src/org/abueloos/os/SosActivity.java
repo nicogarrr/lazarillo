@@ -246,8 +246,9 @@ public final class SosActivity extends Activity {
             } else {
                 vib.vibrate(ms);
             }
-        } catch (RuntimeException ignored) {
-            // Sin vibración la pantalla sigue cumpliendo.
+        } catch (RuntimeException e) {
+            // Sin vibración la pantalla sigue cumpliendo, pero queda rastro.
+            android.util.Log.w("SosActivity", "sin vibración de confirmación", e);
         }
     }
 

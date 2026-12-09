@@ -243,7 +243,9 @@ piloto: la clave anon leía y escribía TODA la base). Cerrado:
   ABUELOOS_DEVICE_CLAIM_CODE, canjea el código. Los mensajes ya no
   mencionan la 003: el camino soportado es el código de vinculación.
 - El código se ve en la app de familia (C4b, 9 dic): el admin lo genera y
-  lo muestra para su abuelo sin tocar SQL a mano.
+  lo muestra para su abuelo sin tocar SQL a mano. Ojo: el servidor puede
+  devolver un código ya caducado (caduca a las 24 h) y la app lo muestra
+  tal cual [leído: migración 010, el listado no filtra por caducidad].
 - [sin verificar] contra un Supabase real: el signup del usuario device y
   el canje van ensayados en Postgres local + revisión de la API de GoTrue,
   no contra un proyecto vivo.
@@ -354,15 +356,35 @@ adb/prefs hasta A1.
 - El motor persiste `Settings.Global.BOOT_COUNT`: un cambio de boot o un
   retroceso del monótono se toma por reinicio y el motor continúa desde lo
   persistido (lado seguro: retrasa, nunca adelanta). Un llamador sin
-  BOOT_COUNT pasa -1 y NO se interpreta como reinicio (con test).
+  BOOT_COUNT pasa -1 y NO se interpreta como reinicio (test añadido en
+  M5).
 - `tick(t)` y `procesar(ev, t)` quedan `@Deprecated` solo-tests (mono=t);
   el móvil llama a las variantes completas con mono y boot.
 - Cola: un mensaje persistido con un escape roto (%ZZ) decodifica a texto
   null; con él el POST de subida fallaba (columna not null) y bloqueaba la
-  cola entera hasta el reinicio. Ahora ese mensaje se descarta con Log.w y
-  la cola sigue.
+  cola entera hasta el reinicio. Ahora ese mensaje se descarta y la cola
+  sigue (el Log.w del descarte llega con M5).
 
-Tests: 133/133 [medido].
+Tests: 133/133 [medido por el autor].
+
+## UX SOS: pedir ayuda es lo grande y sin espera si ya confirmó (M5, 9 dic 2026)
+
+- NECESITO AYUDA es el botón GRANDE (112 dp, el primero); ESTOY BIEN pasa
+  a secundario y neutro (gris, 64 dp): ya no es el verde grande, y un toque
+  despistado no cierra la ayuda sobre el botón más llamativo.
+- Tras NECESITO AYUDA hay confirmación física y visible: vibración de
+  400 ms (si el vibrador falla, Log.w y la pantalla sigue) y la cuenta
+  atrás se convierte en un check gris con el texto honesto C1 intacto
+  ("NO hemos avisado a nadie").
+- Si el mayor ya pulsó a propósito, el motor se salta la confirmación en
+  pantalla de los 30 s (`Event.confirmadoPorMayor`, SOLO en la regla
+  "sos") y la familia llega en su tiempo normal (+930 s). Si la cuenta
+  atrás se agota sola, el paso de pantalla sigue existiendo.
+- Lleva las dos reservas que C3d dejó para este parche: Log.w al
+  descartar el mensaje con escape roto de la cola y el test "boot
+  guardado, luego -1 no congela el motor".
+
+Tests: 137/137 [medido por el autor].
 
 ## Estado honesto
 
@@ -387,7 +409,10 @@ Tests: 133/133 [medido].
   provisionar; +1 test) [medido, 9 dic 2026]; 101 tests OK tras C3 (+3 de
   `AlertPersistenceTest`); 128 tests OK tras C3b, C3c y A4-integridad; 133
   tests OK tras C3d (boot persistido, sobrecargas solo-tests, cola robusta;
-  +5) [todo medido, 9 dic 2026].
+  +5); 137 tests OK tras M5 (UX SOS; +4); 139 tests OK tras el batch de
+  hardening de M5 (+2: flag en otra fuente, escalado de un paso) [medido
+  por el autor, 9 dic 2026; el auditor ejecutó AlertEngineTest y
+  AlertPersistenceTest].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
   `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de
@@ -399,9 +424,11 @@ Tests: 133/133 [medido].
   sintaxis de 004-007). La 009 (unirse a familia sin distinguir
   mayúsculas) va con el mismo arnés [sin verificar en este entorno]. La
   010 (alta del usuario device) trae asserts nuevos en el sim de Postgres,
-  incluido "un viewer no lee el código ni por la tabla" [medido, 9 dic
-  2026]; el signup del device y el canje contra un Supabase real quedan
-  [sin verificar].
+  incluido "un viewer no lee el código ni por la tabla" [medido por el
+  autor de C4 en el sim; verificado aquí por lectura de la migración:
+  elder_device_claims sin grants para anon ni authenticated y device_code
+  solo cuando role='admin']; el signup del device y el canje contra un
+  Supabase real quedan [sin verificar].
 
 ## Pendiente (bloquea producción, no la integración)
 
