@@ -605,7 +605,8 @@ def _parse_body(value):
 def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
              nlos_bias=(0.10, 0.50), sigma_nlos=0.15, p_drop=0.0,
              bias_anchor=None, body=None, dead=None, p_out=0.0,
-             clock_drift=False, k_el=0.0, prior=None, collect_fixes=False):
+             clock_drift=False, k_el=0.0, prior=None, collect_fixes=False,
+             solver=None):
     house = ensure_house(house)
     if not isinstance(trajectory, Trajectory):
         raise ValueError("trajectory must be a Trajectory from generate_trajectory")
@@ -656,9 +657,14 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
         measured, rssi, responded = sim.cycle(px, py, pz)
         valid = [bool(responded[i]) and math.isfinite(measured[i])
                  and measured[i] > 0.0 for i in range(len(anchors))]
-        solution, fixed, n_used = solve_position(
-            anchors, measured, valid, last, bounds=house["bounds"],
-            ceiling_m=house["ceiling_m"])
+        if solver is None:
+            solution, fixed, n_used = solve_position(
+                anchors, measured, valid, last, bounds=house["bounds"],
+                ceiling_m=house["ceiling_m"])
+        else:
+            solution, fixed, n_used = solver(
+                anchors, measured, valid, last, bounds=house["bounds"],
+                ceiling_m=house["ceiling_m"], rssi=rssi)
         if fixed:
             last = solution.copy()
             estimates[k] = solution
@@ -766,7 +772,7 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
                     sigma_los=0.10, p_nlos=0.0, nlos_bias=(0.10, 0.50),
                     sigma_nlos=0.15, p_drop=0.0, bias_anchor=None, body=None,
                     dead=None, p_out=0.0, clock_drift=False, k_el=0.0,
-                    prior=None, collect_fixes=False):
+                    prior=None, collect_fixes=False, solver=None):
     house = ensure_house(house)
     seed_list = _parse_seeds(seeds)
     traj = generate_trajectory(
@@ -779,7 +785,7 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
             nlos_bias=nlos_bias, sigma_nlos=sigma_nlos, p_drop=p_drop,
             bias_anchor=bias_anchor, body=body, dead=dead, p_out=p_out,
             clock_drift=clock_drift, k_el=k_el, prior=prior,
-            collect_fixes=collect_fixes))
+            collect_fixes=collect_fixes, solver=solver))
     return {
         "schema_version": SCHEMA_VERSION,
         "house": {
