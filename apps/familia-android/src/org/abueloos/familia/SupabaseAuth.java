@@ -143,6 +143,25 @@ final class SupabaseAuth {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** Tokens cifrados con SecretCrypto; lo que quedó en texto plano se migra al leer. */
+    private static String readSecret(SharedPreferences p, String key) {
+        String raw = p.getString(key, "");
+        if (raw.isEmpty()) return "";
+        if (!SecretCrypto.isEncrypted(raw)) {
+            p.edit().putString(key, SecretCrypto.encrypt(raw)).apply();
+            return raw;
+        }
+        return SecretCrypto.decrypt(raw);
+    }
+
+    private static void writeSecret(SharedPreferences p, String key, String value) {
+        if (value == null || value.isEmpty()) {
+            p.edit().remove(key).apply();
+        } else {
+            p.edit().putString(key, SecretCrypto.encrypt(value)).apply();
+        }
+    }
+
     /**
      * Session storage on this phone. The login (url/key/email/password) comes from
      * FamilyStore at call time so it always matches the configured cloud; only the
@@ -162,11 +181,13 @@ final class SupabaseAuth {
         @Override public String apiKey() { return key; }
         @Override public String email() { return email; }
         @Override public String password() { return password; }
-        @Override public String accessToken() { return prefs.getString(K_ACCESS, ""); }
-        @Override public String refreshToken() { return prefs.getString(K_REFRESH, ""); }
+        @Override public String accessToken() { return readSecret(prefs, K_ACCESS); }
+        @Override public String refreshToken() { return readSecret(prefs, K_REFRESH); }
         @Override public long expiresAt() { return prefs.getLong(K_EXPIRES, 0L); }
         @Override public void save(String a, String r, long exp) {
-            prefs.edit().putString(K_ACCESS, a).putString(K_REFRESH, r).putLong(K_EXPIRES, exp).apply();
+            writeSecret(prefs, K_ACCESS, a);
+            writeSecret(prefs, K_REFRESH, r);
+            prefs.edit().putLong(K_EXPIRES, exp).apply();
         }
         @Override public void clear() {
             prefs.edit().remove(K_ACCESS).remove(K_REFRESH).remove(K_EXPIRES).apply();
