@@ -1,101 +1,222 @@
-# Seguridad de Lazarillo: amenazas, auth, secretos y releases
+# Seguridad de Lazarillo: amenazas, auth, secretos y nube
 
-Brecha 3 de `docs/PRODUCTO_ESTADO.md`. Código en `Indoor-UWB/security/`.
-Todo lo de esta página es local, €0 y sin tocar sistemas reales de Nico.
-Etiquetas: **MEDIDO** (tests host), **SIMULADO** (sin sistema real detrás),
-**DISEÑO** (escrito, no ejecutado contra el sistema), **NO PROBADO**.
+Estado a 2026-12-09, HEAD `22852e00`. Cubre dos superficies: el pipeline
+local/indoor (`Indoor-UWB/`) y la nube LazarilloOS (`supabase/` + apps). Lo
+local es €0 y no toca sistemas reales de Nico; la nube no está desplegada en
+un proyecto real.
+
+Etiquetas: **MEDIDO** (tests o ejecución local con alcance declarado),
+**SIMULADO** (sin sistema real detrás), **DISEÑO** (escrito, no ejecutado
+contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 
 ## Invariantes que la seguridad no puede romper
 
 - La CSI nunca suprime ni silencia una alarma; es solo aviso (CSI_ADVISORY).
 - La caída es NOT_INFERRED: ningún rol, token o configuración puede marcar
-  una caída como confirmada o descartada.
+  una caída como confirmada o descartada. El acelerómetro solo declara
+  CANDIDATO.
 - IMU experimental desactivado por defecto.
 - Sin claims clínicos ni validación médica.
 - Ninguna alerta sale hacia personas reales sin autorización de Nico; el
-  producto offline no notifica a nadie.
-- Sin egreso de red por defecto; servicio y broker solo loopback.
-- Los secretos no viven en el repo. Nunca.
+  producto offline no notifica a nadie y el canal de LazarilloOS sigue
+  SIMULADO (sin push/FCM, 112 y teleasistencia como etiquetas).
+- Sin egreso de red por defecto en el pipeline indoor; el servicio y el
+  broker solo loopback. Las apps LazarilloOS sí hablan con Supabase cuando se
+  configuran: ahí la frontera es Auth + RLS.
+- Los secretos no viven en el repo. Nunca. La clave `anon` de Supabase es
+  pública por diseño; `service_role` no vive en ninguna app.
 
-## Modelo de amenazas (corto)
+## Correcciones respecto a la versión anterior
+
+- **El servicio local ya existe**: `Indoor-UWB/service/service.py` implementa
+  un servicio en loopback/SIMULADO con MQTT/UDP, probado en host. Lo que
+  sigue sin existir es su despliegue real con auth/TLS y hardware.
+- **El escáner de secretos ya está en CI**: `ci.yml` tiene el job
+  `secret-scan` (y el smoke de Windows lo repite). No hay que “añadirlo”;
+  lo que falta es que GitHub Actions vuelva a arrancar: desde el 8-dic los
+  workflows dan `startup_failure`/BuildFailed y no hay checks. Evidencia:
+  MEDIDO en local (0 hallazgos); CI DISEÑO/NO EJECUTADO.
+
+## Modelo de amenazas (local/indoor)
 
 | Componente | Amenaza | Impacto | Mitigación actual | Estado |
 |---|---|---|---|---|
-| Servicio local (futuro, Brecha 2) | Escucha en red expuesta a la LAN | Cualquiera en la wifi lee posiciones de una persona en su casa | `require_loopback` fail-closed; solo 127.0.0.1 | MEDIDO el guardarraíl; servicio NO EXISTE aún |
+| Servicio local | Escucha en red expuesta a la LAN | Cualquiera en la wifi lee posiciones de una persona en su casa | `require_loopback` fail-closed; solo 127.0.0.1/::1/localhost | MEDIDO el guardarraíl y el servicio SIMULADO; despliegue NO PROBADO |
 | Servicio local | Token robado o en claro en disco | Suplantación de operador | En disco solo SHA-256 del token; comparación en tiempo constante; fichero 0600 fuera del repo | MEDIDO en tests host |
 | Servicio local | Acción destructiva por rol bajo | Cambio de config por un dispositivo o lector | Matriz rol→acción, deny-by-default, acción desconocida denegada | MEDIDO en tests host |
 | Broker MQTT | Cliente anónimo publica telemetría falsa o lee zonas | Posiciones falsas → zonas falsas → reglas eldercare engañadas | `allow_anonymous false` + password_file + ACL por principal; tag solo escribe sus tópicos | DISEÑO NO PROBADO contra Mosquitto real |
 | Broker MQTT | Tráfico espiado en LAN | Lectura de presencia/hábitos | TLS 1.3 obligatorio en el listener | DISEÑO NO PROBADO |
-| UDP CSI (futuro) | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | Restricción de confianza: aceptar solo de IPs de nodos conocidos; la CSI no tiene autoridad de alarma por diseño | DISEÑO; capture/auth de nodos pendiente (Brecha 4) |
-| Repo / releases | Secreto comiteado (precedente real: password wifi en historial) | Compromiso de credenciales del hogar | Escáner `secretos.py` + política de secretos fuera del repo + rotación cuando hay hallazgo | MEDIDO el escáner (heurístico, no garantía) |
-| Repo / releases | Artefacto de release manipulado o sin procedencia | Instalar algo que no es lo auditado | Tags firmados + SHA256SUMS firmados + SBOM por release (política abajo) | DISEÑO; ceremonia NO ENSAYADA |
-| Dependencias | Vulnerabilidad en paho/numpy/crates | Riesgo heredado | SBOM por release para poder responder "¿qué lleva puesto?"; versiones declaradas, no resueltas | GENERADO (SBOM), análisis de CVEs NO HECHO (sin red) |
+| UDP CSI | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | Restricción de confianza: aceptar solo IPs de nodos conocidos; la CSI no tiene autoridad de alarma por diseño | DISEÑO; captura/auth de nodos pendiente |
+| Repo / releases | Secreto comiteado (precedente real: contraseña wifi en historial) | Compromiso de credenciales del hogar | Escáner `secretos.py` + política de secretos fuera del repo + rotación cuando hay hallazgo | MEDIDO el escáner local (heurístico, 0 hallazgos); CI NO EJECUTADO |
+| Repo / releases | Artefacto de release manipulado o sin procedencia | Instalar algo que no es lo auditado | Tags firmados + SHA256SUMS firmados + SBOM por release | DISEÑO; ceremonia NO ENSAYADA |
+| Dependencias | Vulnerabilidad en paho/numpy/crates | Riesgo heredado | SBOM por release; versiones declaradas, no resueltas | SBOM GENERADO; análisis de CVEs NO HECHO |
 
-Fuera de alcance por ahora: seguridad física de tags/ánclas, hardening del SO
-anfitrión, y cualquier cosa en la nube (no hay egreso por defecto).
+La seguridad física de tags/ánclas, el hardening del SO anfitrión y el
+despliegue real del broker quedan fuera de esta página.
 
-## Auth del servicio y del broker
+## Nube LazarilloOS: Auth, RLS 001-014 y device por elder
 
-**Servicio (loopback):** tokens `lzr_<hex>` por principal con rol
-(`admin`, `operador`, `lectura`, `dispositivo`). El operador recibe el token
-una vez; en disco solo su SHA-256. Cada operación pasa por
-`authorize(token, acción)`. Implementado en `Indoor-UWB/security/auth.py`
-(MEDIDO en tests; consumo real pendiente del servicio vivo).
+La nube es Supabase (Postgres + Auth + Storage + Edge Functions). La clave
+`anon` puede viajar en las apps; no da acceso por sí sola desde la 004. La
+autorización vive en RLS y en funciones `security definer`.
+
+### Auth
+
+- Email + contraseña de Supabase Auth. La app Familia crea cuenta o entra;
+  el móvil del mayor usa un usuario Auth propio con rol `device`.
+- Android cifra contraseña/tokens con AES/GCM del AndroidKeyStore
+  (`SecretCrypto`, con fallback en claro si el keystore no está disponible).
+  iOS usa Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
+- Queda un riesgo de pantalla: `FamilyLinkDialog` (Android) y
+  `CloudSettingsView` (iOS) precargan la contraseña en el campo.
+
+### RLS 004-011: aislamiento por familia y device por abuelo
+
+| Control | Implementación | Evidencia | Estado |
+|---|---|---|---|
+| Aislamiento por familia | `abuelo_my_family_ids`, `abuelo_has_family_role`, `abuelo_elder_role`; políticas en familias, miembros, elders, contactos, recordatorios, geocercas, telemetría, pulsera, avisos y TV | tests SQL 004-014 en Docker local | MEDIDO en local; NO PROBADO en proyecto real |
+| Roles | `admin` CRUD de su familia; `viewer` lectura; `device` lee su abuelo y escribe telemetría/pulsera/avisos/recordatorios confirmados | 004 + 011 | MEDIDO en local |
+| Device por elder | `abuelo_is_elder_device(elder_id)` exige `elders.device_user_id = auth.uid()` y pertenencia `device` a la familia del elder; todas las lecturas/escrituras del device pasan por ahí | 011 + `test_011_device_per_elder.sql` | MEDIDO en local |
+| Backfill 011 | Solo asigna `device_user_id` en familias con exactamente 1 elder y 1 device; el resto queda null y debe reclamar con 010 | 011 | DISEÑO conservador; NO PROBADO producción |
+| Grants | `anon` sin acceso a tablas; `authenticated` con permisos limitados por políticas; funciones nuevas con `revoke` explícito de `public`/`anon` | 004, 010, 012 | MEDIDO en local |
+
+Huecos de identidad del device (P0):
+
+- `elders.device_user_id` no tiene `unique` ni FK a `auth.users`.
+- Un mismo usuario puede canjear códigos de varios elders y ser device de
+  todos; el aislamiento “un móvil, un abuelo” no está garantizado.
+- Un admin puede escribir `device_user_id` directamente sin pasar por
+  `abuelo_claim_device`; la 011 no lo impide.
+- Si un miembro existente canjea el código, conserva su rol anterior y el
+  device anterior ya fue expulsado; no hay transacción que lo corrija.
+- `family_members` (SELECT de 004) muestra `apns_voip_token` y
+  `apns_push_token` a cualquier miembro, incluido viewer/device.
+
+### Invitaciones, códigos y seed
+
+| Elemento | Estado | Hueco |
+|---|---|---|
+| Código de familia 001 | 8 hex (`encode(gen_random_bytes(4),'hex')`) | El seed `ABUELO01` sigue existiendo y no caduca |
+| Código nuevo 012 | 32 hex, caduca a 90 días; rotación solo admin | Los códigos existentes quedan sin caducidad para no romper el piloto |
+| Unión 009/012 | Case-insensitive; cuotas 5 familias/usuario, 20 miembros/familia, 20 elders/familia | Códigos visibles: `families` y `abuelo_family_state` devuelven `invite_code` a viewer/device; el device no debería verlo |
+| Rate limit 012 | 20 uniones/h y 10 claims/h contados en tablas privadas | Solo cuenta intentos COMPLETADOS: un `RAISE` revierte la fila del intento |
+| Salvaguardas 012 | Salir de familia y borrar familia; el último admin no puede salir | Carreras posibles entre dos admins o dos claims; no hay bloqueo explícito |
+| Borrado 012 | `abuelo_delete_family` borra familia y datos por cascade | No borra el usuario Auth (exige `service_role`); no hay borrado de cuenta ni exportación/GDPR |
+
+### Storage 013: fotos de contactos
+
+- Bucket privado `contact-photos`, límite 512 KB, solo `image/jpeg`,
+  `image/png` y `image/webp`. Ruta `<elder_id>/<contact_id>-<marca>.jpg`.
+- Lectura: cualquier miembro de la familia del elder, incluido `device`
+  (el kiosk descarga las fotos). Escritura/update/delete: solo `admin` de esa
+  familia. `anon` no tiene políticas.
+- El primer segmento de la ruta decide el permiso; la app valida que la ruta
+  sea de su propio elder y el kiosk rechaza rutas con `..`, absolutas o de
+  otra carpeta.
+- **Estado**: DISEÑO + test SQL local con esquema `storage` SIMULADO. NO
+  PROBADO contra un Supabase real. Nada en la base liga `photo_url` con el
+  objeto real: si se borra el objeto o se guarda una ruta sin subir la foto,
+  el kiosk debe tratar la descarga fallida como “sin foto”. No hay limpieza
+  de objetos huérfanos en el bucket.
+
+### Edge Function `emtusa-bus` (014)
+
+- Proxy de la API pública de EMTUSA. Verifica el token de usuario de Supabase
+  antes de responder; las credenciales EMTUSA viven en secrets del servidor y
+  viajan en el body del login, no en la URL.
+- Sin `EMTUSA_USER`/`EMTUSA_PASS`, responde llegadas simuladas con
+  `simulado:true`; el kiosk las etiqueta como SIMULADO y nunca las presenta
+  como reales.
+- Caché de token y caché negativa de login (60 s); no hay prueba contra la
+  API real ni despliegue. Coste €0 si se usa el plan gratuito.
+
+### Keystore y Keychain
+
+- Android: `SecretCrypto` usa AES/GCM con clave del AndroidKeyStore. Si el
+  keystore no está disponible (tests host o dispositivo sin proveedor),
+  devuelve el texto plano como fallback declarado; no se ha probado en un
+  móvil real.
+- iOS: `Keychain.swift` guarda contraseña y tokens con
+  `AfterFirstUnlockThisDeviceOnly`; migra valores antiguos de `UserDefaults`.
+  Sin compilar ni ejecutar aquí.
+- Riesgo abierto: la contraseña se precarga en los campos de login de ambas
+  apps; el cifrado en reposo no protege de una mirada a la pantalla.
+
+### GDPR y borrado
+
+- No hay borrado de cuenta desde la app ni desde una función: borrar un
+  usuario Auth exige `service_role`.
+- `abuelo_delete_family` (012) borra la familia y sus datos por cascade, pero
+  no el usuario Auth ni sus membresías en otras familias.
+- No hay exportación de datos, retención definida ni borrado de objetos de
+  Storage. Es un hueco P0/P1 antes de usuarios reales.
+
+## Auth del servicio local y del broker
+
+**Servicio (loopback):** tokens `lzr_<hex>` por principal con rol (`admin`,
+`operador`, `lectura`, `dispositivo`). El operador recibe el token una vez;
+en disco solo su SHA-256. Cada operación pasa por `authorize(token, acción)`.
+Implementado en `Indoor-UWB/security/auth.py` y consumido por el servicio
+local SIMULADO; el despliegue real sigue pendiente.
 
 **Broker:** Mosquitto local con TLS + `password_file` + `acl_file`
 (`Indoor-UWB/security/mosquitto/*.example`, generados por `mqtt_acl.py`).
 Denegación por defecto; cada tag solo escribe `uwb/tag/<id>/{status,diag}`;
 el puente lee telemetría y escribe `lazarillo/#` y `homeassistant/#`; HA solo
-lee `lazarillo/#`. Las contraseñas del broker se generan con
-`auth.mint_token` y se meten con `mosquitto_passwd` en la máquina destino
-(herramienta externa, no ejecutada aquí). **NO PROBADO**: antes de darlo por
-desplegado hay que validar la config contra el Mosquitto real
-(`mosquitto -c mosquitto.conf -v`) con autorización de Nico.
+lee `lazarillo/#`. Las contraseñas se generan con `auth.mint_token` y se
+meten con `mosquitto_passwd` en la máquina destino. **NO PROBADO**: falta
+validar la config contra el Mosquitto real con autorización de Nico.
 
 ## Política de secretos
 
 1. Un secreto entra al sistema solo por variable de entorno `LAZARILLO_*` o
-   por fichero 0600 en un directorio fuera del repo (p.ej. `/etc/lazarillo/`).
-   `secretos.load_secret` rechaza cualquier ruta dentro del repo, symlinks y
-   permisos más abiertos que 0600.
+   por fichero 0600 en un directorio fuera del repo (p. ej. `/etc/lazarillo/`).
+   `secretos.load_secret` rechaza rutas dentro del repo, symlinks y permisos
+   más abiertos que 0600.
 2. Ningún secreto se commitea. El escáner (`python3
-   Indoor-UWB/security/secretos.py [ruta]`) busca claves privadas PEM,
-   tokens GitHub/Slack/Google/AWS y asignaciones `password|secret|token|api_key
-   = <literal>`. Es **heurístico**: un hallazgo exige rotar o documentar un
-   falso positivo en `.lazarillo-secrets-allow` con motivo; "sin hallazgos"
-   no prueba ausencia.
-3. Si un secreto toca el repo: se considera comprometido → rotación, no
-   solo borrado del commit (el historial lo conserva; ya pasó con la wifi
-   del tag y se rotó).
+   Indoor-UWB/security/secretos.py [ruta]`) busca claves privadas PEM, tokens
+   GitHub/Slack/Google/AWS y asignaciones `password|secret|token|api_key =
+   <literal>`. Es **heurístico**: un hallazgo exige rotar o documentar un
+   falso positivo en `.lazarillo-secrets-allow` con motivo; “sin hallazgos” no
+   prueba ausencia. Ya corre en `ci.yml` (job `secret-scan`) y en el smoke de
+   Windows; hoy no hay check verde por el fallo de Actions.
+3. Si un secreto toca el repo: se considera comprometido → rotación, no solo
+   borrado del commit (el historial lo conserva; ya pasó con la wifi del tag y
+   se rotó).
 4. Rotación: nuevo token con `mint_token`, retirar la línea vieja del store,
    reiniciar el servicio. Pendiente de ensayar en despliegue real.
+5. En la nube: `service_role` nunca en apps ni en el repo; las claves de
+   EMTUSA van en secrets de Supabase; la `anon` se considera pública.
 
 ## Política de releases y firmas
 
-1. **Versionado:** semver `vX.Y.Z`. El código del producto aún es
-   pre-1.0; los tags de release solo se crean cuando el piloto consolida.
+1. **Versionado:** semver `vX.Y.Z`. El código del producto aún es pre-1.0;
+   los tags de release solo se crean cuando el piloto consolida.
 2. **Tag firmado:** `git tag -s vX.Y.Z` (GPG o SSH de Nico). Los tags sin
    firma no son releases. Verificación: `git tag -v vX.Y.Z`.
 3. **Artefactos:** cada release adjunta `SHA256SUMS` generado con
-   `Indoor-UWB/security/checksums.py write` (formato `sha256sum -c`) y el
-   fichero de sumas firmado (`gpg --detach-sign` o minisign de Nico).
+   `Indoor-UWB/security/checksums.py write` y el fichero de sumas firmado.
 4. **SBOM:** cada release adjunta el SBOM regenerado: `python3
-   Indoor-UWB/security/sbom.py --revision vX.Y.Z --out lazarillo-sbom.cdx.json`.
-   El snapshot del árbol vive en `Indoor-UWB/security/sbom/`; las versiones
-   son DECLARADAS en manifiestos, no resueltas (SIMULADO).
+   Indoor-UWB/security/sbom.py --revision vX.Y.Z --out
+   lazarillo-sbom.cdx.json`. Las versiones son DECLARADAS en manifiestos, no
+   resueltas (SIMULADO).
 5. **Procedencia de firmware:** ningún binario de firmware se copia de
-   terceros sin licencia clara y build propia reproducible. La entrega CSI se
-   pondrá verde construyendo el firmware del repo, no copiando binarios ni
-   nombres de workflow ajenos (regla del proyecto).
+   terceros sin licencia clara y build propia reproducible.
 6. **Rollback:** release anterior verificable por el mismo mecanismo (tag
-   firmado + sumas). Sin imágenes rollback guardadas por defecto (regla de
-   Nico para despliegues).
+   firmado + sumas). Sin imágenes rollback guardadas por defecto.
 
 ## Pendiente honesto
 
-- Validar Mosquitto real, rotación real y ceremonia de firma real: todo
-  requiere la máquina de Nico y su autorización.
-- El escáner debería correr en CI cuando el piloto integre workflows (no se
-  tocan en este carril).
+- Validar Mosquitto real, rotación real y ceremonia de firma real: requiere
+  la máquina de Nico y su autorización.
+- CI: los workflows existen (incluido `secret-scan` y los bancos Android,
+  iOS, Supabase y UWB), pero Actions no arranca desde el 8-dic; no hay
+  evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
+- Nube real: desplegar 001-014, probar Auth/RLS/Storage/Edge, cerrar los
+  huecos de device/invitaciones/storage y definir borrado/GDPR.
+- Aviso real a personas: no existe canal autorizado; todo sigue SIMULADO.
+- Rol SMS del escudo: `provision_phone.sh` lo pide como best effort; sin
+  `ROLE_SMS` el filtro puede no ver todos los SMS. Es un P0 de producto, no
+  una frontera de la nube.

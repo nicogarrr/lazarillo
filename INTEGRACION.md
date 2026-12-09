@@ -4,14 +4,100 @@ Contenido añadido por la PR de integración (rama `integracion/abueloos`).
 No borra ni mueve nada de lo existente: solo añade `apps/`, `supabase/` y
 `docs/` nuevos.
 
+## Estado a 2026-12-09 (HEAD `22852e00`)
+
+Resumen ejecutivo del árbol fusionado. Documentos hermanos:
+[ESTADO-2026-12.md](docs/ESTADO-2026-12.md), [ROADMAP.md](docs/ROADMAP.md),
+[MERCADO.md](docs/MERCADO.md) (no se duplica aquí),
+[PRODUCTO_ESTADO.md](docs/PRODUCTO_ESTADO.md) (mapa de evidencia y huecos
+P0/P1/P2) y [SEGURIDAD.md](docs/SEGURIDAD.md) (modelo de amenazas y nube).
+Arquitectura: [ARQUITECTURA-LAZARILLOOS.md](docs/ARQUITECTURA-LAZARILLOOS.md).
+
+Conteos actuales: **274 `@Test` Java** (228 app del mayor + 46 Familia
+Android), **6 XCTest iOS** escritos y no ejecutados, **635 funciones test
+Python**, **131 `#[test]` Rust** (22 solver + 109 vitals), **11 ficheros SQL**
+y migraciones **001-014**. Son conteos/estado: no se afirma que las suites
+nuevas pasen.
+
+| Novedad | Estado |
+|---|---|
+| 011 device por abuelo | `abuelo_is_elder_device`; MEDIDO en Postgres local, con huecos P0 de identidad |
+| 012 invitaciones | Código 32 hex/90 días, cuotas, rate limit, salir/borrar familia; rate limit solo cuenta completados |
+| 013 fotos de contacto | Bucket privado 512 KB; DISEÑO + esquema Storage simulado, no probado en Supabase real |
+| 014 bus EMTUSA | Paradas por elder + Edge Function; SIMULADO si faltan secrets, no desplegado |
+| SOS con cancelación | Doble toque y guarda de llamada; MEDIDO tests host, sin móvil real |
+| Caídas / teleasistencia / llamada-alarma / fence | CANDIDATO, etiqueta simbólica y aviso local; SIMULADO |
+| iOS | 5 pestañas, avisos, Keychain y descubrimiento; **SIN COMPILAR** aquí |
+| CI | 4 workflows definidos, Actions con `startup_failure`/BuildFailed desde el 8-dic |
+| Visión v2 (8-dic) | Tres piezas: móvil (código), pastilla y casa (solo **DISEÑO**, sin hardware) |
+
+## Visión de producto y límites
+
+La propuesta Lazarillo + AbueloOS v2 (8-dic-2026) describe tres piezas. Este
+repo implementa la 1; la 2 y la 3 son solo **DISEÑO**, sin hardware.
+
+| Pieza | Qué es | Estado |
+|---|---|---|
+| 1. Móvil Android kiosco AbueloOS | Perfiles Esencial/Medio/Avanzado, AYUDA/SOS y familia | Implementado en código; **NO PROBADO** en móvil real |
+| 2. Pastilla colgante | SOS, LSM6DSOX, BMP390, DW3000, vibración/pitido, carga magnética; caída por impacto + pérdida de altura > 60 cm + posición tumbada; pre-alarma 25 s cancelable | **DISEÑO**; sin hardware |
+| 3. Casa | 3-5 balizas UWB, radar de presencia en baño/dormitorio, sensores de puerta, tablet de 10 pulgadas fija/hub y altavoz opcional | **DISEÑO**; sin hardware |
+
+La app Familia es transversal: hoy lee avisos **SIMULADOS**; la cascada con
+«Me encargo» (acuse y resolución) es **DISEÑO** y no hay canal real ni push.
+
+| Fase | Alcance |
+|---|---|
+| 0 | Medir la placa |
+| 1 | Alcance/estancia |
+| 2 | 3D + barómetro |
+| 3 | Pastilla y fiabilidad |
+| 4 | Piloto familiar |
+| 5 | Exterior; 112 automático en Fase 6 |
+
+Hasta la Fase 4 no hay nada instalable en una casa con un mayor; el 112
+automático está apagado hasta la Fase 6.
+
+**Límites declarados**: no es producto sanitario, no es central de 24 h, no
+sustituye al 112, no promete ahorro ni autonomía concreta, no detecta todas
+las caídas, no hace llamada automática al 112 antes de la Fase 6, no es para
+demencia sin supervisión, no está disponible, no tiene precio de venta y no se
+ha probado con mayores.
+
+Estado de software a HEAD `22852e00`: **274 `@Test` Java** (228 app del mayor
++ 46 Familia Android), **6 XCTest iOS** escritos y no ejecutados, migraciones
+**001-014** con RLS, device por abuelo, invitaciones, fotos y bus EMTUSA;
+avisos **SIMULADOS** sin push, iOS **SIN COMPILAR** y CI en
+`startup_failure`. Detalle y arquitectura:
+[ARQUITECTURA-LAZARILLOOS.md](docs/ARQUITECTURA-LAZARILLOOS.md). Contexto:
+[MERCADO.md](docs/MERCADO.md), [ROADMAP.md](docs/ROADMAP.md) y
+[ESTADO-2026-12.md](docs/ESTADO-2026-12.md).
+
+## Artefactos de hardware, simulación y salud (2026-12)
+
+Se añaden artefactos que no cambian el estado del producto: siguen sin
+hardware construido, sin certificación, sin validación clínica y con el 112
+automático apagado. [hardware/](hardware/) reúne CAD 3D paramétrico, BOM,
+impresión, montaje, pruebas, antena, IP67 y certificación (**DISEÑO**);
+[Indoor-UWB/tests/sim/houses/](Indoor-UWB/tests/sim/houses/) contiene pisos
+españoles sintéticos CC0 para el túnel (**SIMULADO**); y
+[TUNEL_VIENTO.md](docs/TUNEL_VIENTO.md), [SALUD.md](docs/SALUD.md) y
+[EMERGENCIAS-112.md](docs/EMERGENCIAS-112.md) describen la validación
+simulada, la frontera bienestar/MDR y los límites del 112 (**DISEÑO**). El kit
+3D y el producto montado, con sus costes y obligaciones, se detallan en
+[MERCADO.md](docs/MERCADO.md) §8; no se duplican aquí. La app normal solo
+puede abrir el marcador del 112: la llamada automática exige OEM/sistema,
+certificación y Fase 6.
+
 ## Contenido
 
 - `apps/abueloos/` — app Android del móvil del mayor (con tests Robolectric),
   más `scripts/` de aprovisionamiento y `.env.example` (plantilla sin secretos).
 - `apps/familia-android/` — app Android de la familia (con tests).
 - `apps/familia-ios/` — app iPhone de la familia.
-- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-010
-  y su banco de pruebas con Postgres local.
+- `supabase/migrations/` + `supabase/tests/` — esquema multi-familia 001-014
+  (device por abuelo, invitaciones, fotos y bus) y su banco de pruebas con
+  Postgres local.
+- `supabase/functions/emtusa-bus/` — Edge Function de paradas EMTUSA.
 - `docs/ARQUITECTURA-LAZARILLOOS.md` — cómo encaja con Indoor-UWB.
 - `docs/PERFILES-SIMPLIFICACION.md` — perfiles Esencial/Medio/Avanzado (v2.5).
 - `docs/MARCA.md` — decisión de marca LazarilloOS y su única fuente.
@@ -190,8 +276,9 @@ correcto que puede sorprender: una llamada ANÓNIMA (sin sesión) a la tabla
 da 401/403, no 404; en ese caso el refresco mostrará "HTTP 401 al leer
 los avisos". Es lo esperado mientras la app no lleve sesión: la 006 solo
 deja leer a la familia autenticada. Parseo puro en `AlertsCore` (tests
-JVM). iPhone: pendiente, va en el parche siguiente [sin verificar aquí:
-no hay toolchain Swift].
+JVM). iPhone: el lector está implementado en `AlertsTab.swift` (misma tabla
+006) y tiene 6 XCTest escritos, pero aquí no hay Xcode/toolchain Swift:
+compilación y ejecución quedan **SIN COMPILAR / NO EJECUTADAS**.
 
 ## SOS honesto y llamada real (C1, 9 dic 2026)
 
@@ -497,9 +584,9 @@ mayor sale de una: `FenceCore` decide dentro/fuera con histéresis (fuera
 zona en el texto y lo resuelve al volver a una zona conocida. La regla
 dura sigue intacta: el motor no infiere nada; quien declara es el fence.
 
-- Interino: TODA zona avisa al salir. El flag 'alarma' por zona llega con
-  la migración 011 de Nico; aquí no se toca. Hasta entonces, la familia
-  controla el aviso creando o quitando zonas.
+- Interino: TODA zona avisa al salir. El flag 'alarma' por zona sigue
+  pendiente; la migración 011 publicada es la de device por abuelo, no la del
+  flag. Hasta entonces, la familia controla el aviso creando o quitando zonas.
 - Cadencia: la del tick de posición (~10 min, FIX_INTERVAL) — NO es un
   fence en tiempo real [medido]; la salida se avisa como tarde en el
   siguiente fix. Sin posición usable no se declara nada: jamás una salida
@@ -521,58 +608,49 @@ caídas y 2 de teleasistencia — bloqueo de emergencias y rol 112).
   verificación legal pendiente.
 - **Sin validación clínica**: las reglas (caída, bienestar) son hipótesis.
 
-## Verificación
+## Verificación (2026-12-09)
 
-- `apps/abueloos/tests/run.sh` → 74 tests OK [medido, 8 dic 2026];
-  89 tests OK tras los cambios del 9 dic (kiosk dinámico, cuenta Google,
-  datos móviles, confirm_tap) [medido, 9 dic 2026]; 95 tests OK tras el
-  escudo anti-estafa con aviso a la familia (5 nuevos de `ScamShieldTest`;
-  main había sumado 1 test más entretanto) [medido, 9 dic 2026]; 97 tests
-  OK tras la v2 del escudo (avisos puntuales con ventana, nombre del
-  provisionamiento; +2 tests) [medido, 9 dic 2026]; 98 tests OK tras la v3
-  (recuento de silenciados en el siguiente aviso, identidad re-aplicada al
-  provisionar; +1 test) [medido, 9 dic 2026]; 101 tests OK tras C3 (+3 de
-  `AlertPersistenceTest`); 128 tests OK tras C3b, C3c y A4-integridad; 133
-  tests OK tras C3d (boot persistido, sobrecargas solo-tests, cola robusta;
-  +5); 137 tests OK tras M5 (UX SOS; +4); 139 tests OK tras el batch de
-  hardening de M5 (+2: flag en otra fuente, escalado de un paso); 148
-  tests OK tras la llamada-alarma (C; +9 de `LlamadaAlarmaTest`); 157
-  tests OK tras las caídas por acelerómetro (D; +9: 6 de
-  `FallDetectorCoreTest` y 3 del motor con source movil); 166 tests OK
-  tras la teleasistencia (E; +9: 4 de `TeleasistenciaCoreTest`, 1 del
-  motor y 4 Robolectric); 178 tests OK tras el fence del móvil (B; +12:
-  5 de `FenceCoreTest`, 2 del motor, 3 de bordes del detector y 2 de
-  teleasistencia) [medido por el autor, 9 dic 2026; el auditor ejecutó
-  AlertEngineTest y AlertPersistenceTest].
-- `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
-  16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
-  `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de
-  avisos (4 nuevos de `AlertsCore`) [medido, 9 dic 2026].
-- `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
-  sobre Postgres local [medido, 8 dic 2026]. La 008 va con el mismo arnés;
-  en este entorno no había servidor Postgres local, así que su ejecución
-  queda [sin verificar] aquí (sí revisada contra el seed de test_004 y la
-  sintaxis de 004-007). La 009 (unirse a familia sin distinguir
-  mayúsculas) va con el mismo arnés [sin verificar en este entorno]. La
-  010 (alta del usuario device) trae asserts nuevos en el sim de Postgres,
-  incluido "un viewer no lee el código ni por la tabla" [medido por el
-  autor de C4 en el sim; verificado aquí por lectura de la migración:
-  elder_device_claims sin grants para anon ni authenticated y device_code
-  solo cuando role='admin']; el signup del device y el canje contra un
-  Supabase real quedan [sin verificar].
+| Banco | Conteo / estado | Evidencia |
+|---|---|---|
+| App del mayor (Android) | 228 `@Test` | conteo estático; última ejecución registrada por el autor: 178/178 el 9 dic, antes de los últimos batches; no re-ejecutada en esta pasada |
+| Familia Android | 46 `@Test` | conteo estático; última ejecución registrada: 20/20 el 9 dic; no re-ejecutada aquí |
+| Familia iOS | 6 XCTest | escritos; NO EJECUTADOS (sin Xcode/toolchain Swift) |
+| Python | 635 funciones `test_` | tools 13 / installer 23 / eldercare 29 / service 27 en verde local; product 16/17 (el fallo es 0600 en Windows) |
+| Rust | 131 `#[test]` (22 solver + 109 vitals) | conteo estático; `cargo` no re-verificado en esta pasada |
+| SQL/Supabase | 11 ficheros de test | migraciones 001-014 + RLS en Docker local en verde |
+| Escáner de secretos | 0 hallazgos | ejecución local; el job `secret-scan` existe en `ci.yml`, pero Actions no arranca |
+| CI | 4 workflows | `startup_failure`/BuildFailed desde el 8-dic; no hay checks |
+
+Las cifras 178/178, 20/20 y las anteriores de este documento son el último
+registro del autor por lote, no una ejecución de este HEAD. Los tests nuevos
+(SOS cancelación, fotos, bus, iOS) no se re-ejecutaron aquí; no se afirma que
+pasen.
 
 ## Pendiente (bloquea producción, no la integración)
 
-- Canal de aviso real a personas: hoy todo es cola SIMULADA [leído: cola.py].
-- Verificación legal del aviso al 112 (perfil simultáneo, OFF por defecto).
-- `Indoor-UWB/security/secretos.py`: marcado para revisar con Nico (no leído).
-- Deuda conocida del enlace (auditoría 9 dic): sin cuota de familias/elders
-  por cuenta (alta libre de momento) y el invite_code sigue siendo 8 hex sin
-  límite de intentos de unión; pendiente endurecer ambos. La edad del alta
-  sí queda validada (0-120).
-- App de iPhone: los cambios de enlace (auth + `FamilyLinkView`) son espejo
-  de la lógica testada en Android, pero aquí no hay toolchain Swift:
-  compilación y UI [sin verificar]. Pendiente compilar en Xcode y probar el
-  flujo completo en un iPhone real. La contraseña se guarda en UserDefaults
-  en claro (Android: SharedPreferences, igual): pendiente pasarla a Keychain
-  / Keystore (auditoría R4).
+- Canal de aviso real a personas: hoy todo es cola SIMULADA; sin push/FCM,
+  sin acuse ni resolución. Ver [PRODUCTO_ESTADO.md](docs/PRODUCTO_ESTADO.md).
+- Verificación legal del aviso al 112 (perfil simultáneo, OFF por defecto);
+  teleasistencia sigue siendo una etiqueta simbólica.
+- Nube: desplegar 001-014 y probar Auth/RLS/Storage/Edge contra un Supabase
+  real. Huecos P0/P1: `elders.device_user_id` sin unique/FK, un usuario
+  device de varios elders, admin que escribe `device_user_id` sin claim,
+  miembro existente que canjea y conserva rol, tokens APNs visibles a
+  cualquier miembro, `invite_code` visible a viewer/device y seed `ABUELO01`
+  sin caducidad.
+- Invitaciones: la 012 ya añade cuotas (5 familias/usuario, 20 miembros y 20
+  elders por familia), código 32 hex/90 días y rate limit; quedan el seed sin
+  caducidad y el rate limit que solo cuenta intentos completados.
+- Storage 013: probado solo con esquema simulado; sin limpieza de objetos
+  huérfanos. Sin borrado de cuenta ni GDPR (borrar Auth exige `service_role`).
+- `Indoor-UWB/security/secretos.py`: ya está leído y conectado a `ci.yml`
+  (job `secret-scan` + smoke Windows); el problema es que Actions no arranca.
+- App de iPhone: auth + `FamilyLinkView`, 5 pestañas, avisos, Keychain y
+  descubrimiento están implementados, pero **SIN COMPILAR** aquí. La
+  contraseña se precarga en `CloudSettingsView`; `pendingElderFields` no se
+  persiste; no notifica avisos. Pendiente compilar en Xcode y probar en un
+  iPhone real.
+- Android: la contraseña se precarga en `FamilyLinkDialog`; los avisos solo
+  notifican con la app viva; no hay push/FCM.
+- CI: 4 workflows definidos pero sin ejecución desde el 8-dic; Android, iOS,
+  Rust y CI quedan **NO VERIFICADOS** en este HEAD.

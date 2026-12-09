@@ -1,10 +1,95 @@
 # Estado de validación y archivo de resultados
 
-## Estado actual: main f4026fc, 2026-10-30
+## Estado 2026-12 (HEAD 22852e00)
 
-No hay hardware nuevo ni validación clínica. El banco host ejecuta código del
-firmware con mocks; el emulador usa un canal simulado. Compilar ESP32 no
-verifica radio, SPI, coexistencia WiFi ni comportamiento temporal en placa.
+Resumen vigente a 2026-12-09. No reescribe ni sustituye los resultados
+históricos de las secciones siguientes: las etiquetas y límites de este
+apartado son los que deben citarse como estado actual.
+
+| Área | Estado | Qué hay y qué límite tiene |
+|---|---|---|
+| Cadena UWB/CSI | MEDIDO en host/emu/sim/replay; NO PROBADO en hardware de esta evolución | Banco host con mocks, emulador de canal, simulador y replay de CSV. No prueba radio, SPI, Wi-Fi ni temporización en placa; el TFG 2025 sí midió 5/1 sin CSI (abajo) |
+| Altura `z` | SIMULADO | Solo emulador (z RMSE 0,32-0,48 m en la geometría actual). No existe `z_true` ni captura real con verdad de altura |
+| Fusión Rust UWB+CSI | SIMULADO | El solver solo se ejecuta con `experiment_ranges` y `evidence=SIMULATED`; el firmware no emite esos campos |
+| Consumidor en vivo | SIMULADO / NO PROBADO | Sin `experiment_ranges`, el modo es `UWB_ONLY_CSI_ADVISORY`; no hay refinado real |
+| CSI | SIMULADO + datasets públicos reales offline | Es advisory: no asocia persona-CSI y no suprime alarmas. No hay CSI real en la misma sala que el UWB |
+| Cadencia | Diseño/emulador y CSV históricos | 2 tags x 33 ms ≈ 15 Hz/tag de diseño/emulador; los CSV históricos dan 18,5-19,2 Hz. No reproducido en esta revisión |
+| MQTT | NO PROBADO en seguridad | Tag anónimo contra broker fijo; servicio local loopback/QoS0. Sin auth/TLS; Mosquitto/TLS/ACL son ejemplos no probados |
+| Tests | MEDIDO como recuento, no como cobertura | 635 funciones Python; 131 `#[test]` Rust = 22 del solver + 109 del crate vendorizado `vitals`; 11 ficheros SQL de pruebas. Los tests de `tools/test_z_analysis.py` y `tools/test_calibrate_anchor_bias.py` no están en ningún runner |
+| TFM | Pregunta abierta | No hay resultado positivo de `z` fiable ni de fusión UWB+CSI real; faltan E1/E3c, E2, E4 y E5 |
+
+### Huecos que impiden afirmar "z fiable + UWB+CSI"
+
+| Hueco | Efecto |
+|---|---|
+| `z_clamped=True` en el consumidor | Rechaza el fix completo; debería aceptar `x`/`y` y marcar solo la `z` |
+| Frescura por hora de recepción y `at_ns=now` para todos los rangos | No hay edad ni incertidumbre por rango; la fusión no puede ponderar ni detectar rangos viejos |
+| Vitales CSI a 1 Hz por defecto frente a ventana de 500 ms (`product/config.sim.json`) | La observación CSI caduca entre paquetes; además no lleva `boot_id` ni identidad de sesión |
+| Warmup del baseline con `t > 15` en tiempo absoluto | No descarta el arranque si la sesión no empieza en 0; el baseline puede usar datos de warmup |
+| Dos validadores de zonas (`zones_plan.py` y `scan-room/zones.py`) | Uno aplica prioridad y franja `z_min`/`z_max`; el otro exige frescura de 500 ms y devuelve `UNKNOWN` en solape. Una zona puede cambiar según la ruta |
+| TDMA/SNTP frágil | Sin SNTP sincronizado el slot cae a `millis()` y las fases no están alineadas; 15 Hz es diseño/emulador, no garantía en placa |
+| `ANCHOR_BIAS_M` desconectada del firmware | El sketch usa 12 entradas indexadas por `anchor_id`; la herramienta emite un array del tamaño de las anclas identificadas. Aplicarla a mano puede desplazar el índice |
+| Solver sin timeout | Una llamada colgada bloquea el consumidor |
+| `Product` muta estado antes de las alertas | Un fallo en el motor de alertas deja estado ya actualizado |
+| Ejemplo de producto sin `cargo build` | En checkout limpio el binario del solver no existe y el instalador rechaza la configuración (`solver: no existe ...`); el ejemplo no arranca |
+
+### Qué se puede defender en el TFM
+
+La defensa honesta es una **pregunta abierta**: la arquitectura está
+propuesta, el emulador y los datasets permiten explorar el problema, pero no
+hay evidencia de hardware de esta evolución ni de fusión real. La línea base
+medida del TFG 2025 es 5/1, sin z válida ni CSI (ver sección siguiente).
+Faltan, como mínimo:
+
+* **E1/E3c**: `z` con verdad externa, anclas a dos alturas y GDOP vertical.
+* **E2**: NLOS medido y etiquetado.
+* **E4**: CSI real en la misma sala que el UWB.
+* **E5**: fusión UWB+CSI real, no solo con rangos sintéticos.
+
+Sin esas campañas no se puede afirmar "z fiable" ni "UWB+CSI" como resultado.
+Los criterios de aceptación de [`PROTOCOLO_Z.md`](PROTOCOLO_Z.md) siguen
+pendientes de datos reales.
+
+## Línea base TFG 2025 (medida)
+
+El TFG original (2025) sí midió hardware real: 5 anclas MakerFabs + 1 tag
+ESP32-UWB-DW3000 en una pista de futsal. Es la referencia histórica de este
+repo; no describe el HEAD actual (6 anclas + 1 tag, firmware TDMA de 2 tags),
+que no está validado en placa. Etiquetas: MEDIDO (campaña real), NO PROBADO
+(sin medida), CALCULADO (aritmética) y LEÍDO (fuentes externas).
+
+| Métrica | Valor | Etiqueta |
+|---|---|---|
+| Hardware | 5 anclas + 1 tag; anclas a 1,8-2,0 m | MEDIDO |
+| Escenario | Pista de futsal; un solo tag | MEDIDO |
+| TDMA | Slot de 40 ms, monotag (25 Hz de slot) | MEDIDO |
+| MQTT | 13-18 Hz | MEDIDO |
+| Latencia extremo a extremo | 98 ms media / P95 112 ms | MEDIDO |
+| Precisión global (x/y) | P95 27,6 cm | MEDIDO |
+| Disponibilidad | 97 % | MEDIDO |
+| Pérdida | <2 %; 92 % de gaps <50 ms | MEDIDO |
+| GDOP | <2,1 | MEDIDO |
+| Tolerancia a fallos | Pierde 2 anclas con <20 % de pérdida de precisión | MEDIDO |
+| Algoritmo | Trilateración adaptativa + doble Kalman | MEDIDO |
+| Autonomía | 9-11 h | NO PROBADO (teórica) |
+| Coste | ~70 €/tag; pista 8 anclas + 5 tags = 1.094 € (218,80 €/jugador; 132 €/jugador con 12 tags) | CALCULADO |
+| Comparativa EPTS | Kinexon 1.000-1.500 €/jugador + licencia; Catapult 600 €/jugador/año; Second Spectrum >25.000 €/pista | LEÍDO (fuentes externas) |
+
+Límites: un tag, 5 anclas, futsal, sin `z` validada (Nico la reporta poco
+fiable), sin CSI y sin multi-tag. No es una instalación de vivienda ni una
+validación clínica. Por tanto esta línea base **no cubre** la pregunta actual
+del TFM (z fiable + fusión UWB+CSI) ni debe citarse como evidencia del HEAD
+`22852e00`. No confundir cadencias: el TFG 2025 midió 13-18 Hz MQTT con un
+tag y slot de 40 ms; este HEAD diseña 2 tags x 33 ms (~15 Hz/tag) y los CSV
+históricos dan 18,5-19,2 Hz con `NUM_TAGS=2`; el 15 Hz es diseño/emulador.
+
+## Estado 2026-10 (histórico): main f4026fc, 2026-10-30
+
+No hay hardware nuevo de esta evolución ni validación clínica; la línea base
+medida de hardware real sigue siendo el TFG 2025 (5/1, arriba). El banco host
+ejecuta código del firmware con mocks; el emulador usa un canal simulado.
+Compilar ESP32 no verifica radio, SPI, coexistencia WiFi ni comportamiento
+temporal en placa.
 GitHub CI se informa por separado del banco local. La UI sigue en PR118
 pendiente de aprobación, fuera de main.
 
@@ -51,7 +136,7 @@ Documento único para el TFG. Etiquetas:
 **[medido real]** = datos reales (CSVs UWB de Nico / dataset WiFall ESP32-CSI real).
 **[medido sim]** = simulador de canal CSI/OFDM (modelo, no datos).
 **[leído]** = fuente externa verificada (datasheet, repo, paper) sin ejecución propia.
-**[calculado]** = aritmética sobre los anteriores. **Sin hardware nuevo: nada medido en banco físico.**
+**[calculado]** = aritmética sobre los anteriores. **Sin hardware nuevo en esos lotes: nada de este archivo histórico se midió en banco físico; la línea base de hardware real es la del TFG 2025, arriba.**
 
 Fuentes de ruido/bias UWB: CSVs reales de Nico (bias por ancla ±0.10-0.45 m, σ≈5-6 cm tras quitar bias) [medido real, tests/results/calibracion_csv.txt].
 

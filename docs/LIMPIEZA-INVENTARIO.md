@@ -1,4 +1,11 @@
-# Limpieza del repo: inventario y clasificación (2026-12-08)
+# Limpieza del repo: inventario y clasificación (snapshot histórico)
+
+> **Aviso:** este documento es una instantánea histórica de la rama
+> `limpieza/repo-final`, basada en `40ecc354` (2026-10-31) y redactada el
+> 2026-12-08. **No describe el estado actual de `main`.** A 2026-12-09 el HEAD
+> es `22852e00` y `git ls-files` cuenta 1.125 ficheros rastreados (1.191 en
+> disco excluyendo `.git`). Los 838 ficheros de este informe son el resultado
+> de aquella limpieza, no el tamaño actual del repo.
 
 Encargo de Nico: "Limpia el repo al completo y deja todo lo final", con
 inventario completo, clasificación conservar/mover/borrar/licencias,
@@ -8,13 +15,19 @@ conteo de ficheros restantes. Aviso previo si aparece un secreto.
 Hecho en la rama `limpieza/repo-final`, sin tocar `main`. Todo el borrado pasa
 por esta PR para que Nico lo revise antes de mezclar.
 
-## Conteo
+## Conteo (snapshot, no HEAD actual)
 
-- Antes: 854 ficheros en `HEAD` (40ecc354).
-- Borrados: 16 (lista abajo). Movidos: 0.
-- Después: **838 ficheros**.
+- Base del snapshot: `40ecc354` (2026-10-31), 854 ficheros rastreados.
+- Borrados en la limpieza: 16 (lista abajo). Movidos: 0.
+- Después de la limpieza: **838 ficheros**.
+- Estado actual a `22852e00` (2026-12-09): **1.125 ficheros** con
+  `git ls-files`; 1.191 en disco excluyendo `.git` [medido].
+- Los conteos intermedios de 1.178 (disco) y 1.112 (rastreados) que
+  aparecieron en revisiones anteriores no se reproducen en este HEAD; el
+  número vigente es 1.125 rastreados. Al haber añadido `apps/`, `supabase/`
+  y los carriles de fotos/BUS, el repo creció desde el snapshot.
 
-## Qué se borra y por qué (lista de borrados)
+## Qué se borra y por qué (lista de borrados del snapshot)
 
 | Fichero | Motivo |
 | --- | --- |
@@ -41,7 +54,7 @@ tests ni documentación. Las 12 capturas `uwb_ranging_*` reales se CONSERVAN:
 son la evidencia de medida citada por `tests/NOTAS.md` (pesos del solver) y
 `tests/sim/dw3000_sim.py` (dispersión RSSI) [leído].
 
-## Clasificación por directorio (854 → 838)
+## Clasificación por directorio (854 → 838, snapshot)
 
 | Ruta | Ficheros | Clase | Motivo |
 | --- | --- | --- | --- |
@@ -66,10 +79,29 @@ son la evidencia de medida citada por `tests/NOTAS.md` (pesos del solver) y
 | `Indoor-UWB/scripts/` | 3 → 2 | conservar menos `results.txt` | Utilidades de análisis |
 | `Indoor-UWB/security/` | 15 | conservar | auth, ACL MQTT, checksums, SBOM, **secretos.py: NO leído ni tocado; marcado para revisar con Nico** |
 | `Indoor-UWB/service/` | 7 | conservar | Servicio + tests |
-| `Indoor-UWB/tests/` | 292 | conservar | Banco completo; `tests/results/*.txt/json` son fixtures referenciados por los tests [leído] |
+| `Indoor-UWB/tests/` | 292 | conservar | Banco completo; ver nota de fixtures vs snapshots |
 | `Indoor-UWB/tools/` | 29 | conservar / licencias | scan-room (open3d LICENSE.open3d, vendor three.js LICENSE.three), etc. |
 | `Indoor-UWB/uwb_data/` | 52 → 37 | conservar menos 15 vacías | `uwb_positions_*` tienen golden sha256 (replay); `uwb_ranging_*` reales = evidencia de calibración |
 | Raíz `Indoor-UWB/` | 5 | conservar | README, pyproject, requirements, analyze_performance.py |
+
+No se listan `apps/` ni `supabase/`: no existían en `40ecc354`; se añadieron
+después y no forman parte de este snapshot.
+
+## Fixtures vs snapshots (aclaración)
+
+- **Fixtures de entrada reales:** los CSV de `Indoor-UWB/uwb_data/` usados por
+  replay/calibración y los `Indoor-UWB/tests/replay/golden/*.sha256`, que son
+  expectativas de regresión y no se regeneran para ocultar un fallo.
+- **Baselines consumidos por tests:** por ejemplo
+  `Indoor-UWB/tests/results/scenario_bench_baseline.json`, que
+  `scenario_bench.py --check` compara de verdad.
+- **Snapshots históricos:** la mayoría de los `.txt` de
+  `Indoor-UWB/tests/results/` son informes congelados de lotes anteriores
+  (evidencia y trazabilidad), no entradas que los tests lean. Citar una cifra
+  de ahí no la convierte en una medición nueva.
+- **Generados en ejecución:** `Indoor-UWB/tests/generated/` no está
+  rastreado; se crea al ejecutar el banco (`tag_core.cpp`, ejecutables,
+  objetos) y no es fuente ni fixture.
 
 ## Licencias presentes (conservadas, sin tocar)
 
@@ -78,13 +110,15 @@ son la evidencia de medida citada por `tests/NOTAS.md` (pesos del solver) y
 `Indoor-UWB/tools/scan-room/open3d/LICENSE.open3d`,
 `Indoor-UWB/tools/scan-room/vendor/LICENSE.three`,
 `Indoor-UWB/modules/csi/LICENSE` + `NOTICE` + `provenance/RuView-LICENSE` (MIT RuView),
-`Indoor-UWB/modules/esphome-uwb/LICENSE` + `NOTICE`.
+`Indoor-UWB/modules/esphome-uwb/LICENSE` + `NOTICE`,
+`LICENSE` + `NOTICE` (mapa de licencias y atribuciones) y `LICENSE.abueloos`
+(MIT de las apps).
 Referencia: `docs/PROCEDENCIA_Y_LICENCIAS.md` y `components.json`.
 
 ## Secretos
 
 - Escaneo de patrones (tokens GitHub, claves privadas, claves API comunes)
-  sobre todo el tree: **0 hallazgos** [medido con git grep].
+  sobre todo el tree: **0 hallazgos** [reportado 2026-12-09].
 - `Indoor-UWB/security/secretos.py` (+ su test): **no leído a propósito**.
   Marcado para revisar con Nico; no se mueve ni se borra.
 - Último commit de main ya sacó un teléfono real de los tests [leído del log].
@@ -96,11 +130,16 @@ Referencia: `docs/PROCEDENCIA_Y_LICENCIAS.md` y `components.json`.
    cosmética y no aporta. No hecho.
 2. `Indoor-UWB/tests/INFORME.md` y `NOTAS.md` documentan decisiones del TFM:
    conservar aunque sean notas de trabajo.
-3. `Indoor-UWB/modules/csi/provenance/REMOVED-UPSTREAM-PATHS.txt` (201 KB) es
-   higiene de procedencia: se conserva.
+3. `Indoor-UWB/modules/csi/provenance/REMOVED-UPSTREAM-PATHS.txt` es higiene
+   de procedencia: se conserva.
 
-## Verificación
+## Verificación del snapshot y estado posterior
 
 - `git grep` de cada fichero borrado: 0 referencias en código, tests ni docs
-  [medido].
-- Suites ejecutadas tras el borrado: ver el cuerpo de la PR.
+  [medido en la limpieza].
+- Suites ejecutadas tras el borrado: ver el cuerpo de la PR de la limpieza.
+- Comprobación actual (2026-12-09, fuera del snapshot): escáner 0; Supabase
+  001-014 verde en el ensayo local; tools 13, installer 23, eldercare 29 y
+  service 27; product 16/17 porque el permiso 0600 no es fiable en Windows.
+  Son resultados locales reportados, no CI remota: GitHub Actions está en
+  `startup_failure` desde el 8-dic-2026 y no hay checks en `22852e00`.

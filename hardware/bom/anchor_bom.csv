@@ -1,0 +1,9 @@
+component,qty,unit_eur_estimate,notes
+MaUWB/Makerfabs ESP32-S3 UWB (DW3000),1,25.00,o ESP32-S3 + DWM3000
+USB-C 5V power supply,1,5.00,o PoE/adaptador; no incluido
+USB-C cable,1,2.00,longitud segun instalacion
+Wall/ceiling mount (3D printed),1,1.50,~20 g PETG/ASA
+M3 screws + anchors,2,0.60,montaje sin taladrar si se usa VHB
+VHB/Command adhesive,1,1.50,probar retirada
+Cable channel (optional),1,2.00,estetica y proteccion
+TOTAL,,37.60,estimacion sin IVA ni instalacion
