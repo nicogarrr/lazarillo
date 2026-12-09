@@ -30,6 +30,9 @@ arregla desde el repositorio**: el patrón (workflow válido, 0 jobs, fallo
 inmediato) apunta a un bloqueo de cuenta/organización (billing, límite de
 minutos, pago rechazado o Actions deshabilitado), no a un error de YAML.
 
+Diagnóstico reproducible y pasos exactos: `bash scripts/check_actions_health.sh`
+y `docs/CI-BILLING.md`.
+
 Cómo comprobarlo:
 
 1. Abre el repositorio en GitHub y ve a **Settings → Billing and plans →

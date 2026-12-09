@@ -7,6 +7,8 @@ case "${1:-quick}" in
     python3 Indoor-UWB/alerts/tests/test_alerts_policy.py
     bash Indoor-UWB/security/tests/run_tests.sh
     python3 Indoor-UWB/capture/test_capture.py
+    python3 Indoor-UWB/hil/test_hil_validate.py
+    python3 scripts/test_export_stl.py
     python3 Indoor-UWB/tests/host/eldercare/test_eldercare_rules.py
     python3 Indoor-UWB/tests/host/eldercare/test_eldercare_night.py
     python3 Indoor-UWB/tests/imu/test_imu_contract.py
