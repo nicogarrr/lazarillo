@@ -1,0 +1,111 @@
+package org.abueloos.os;
+
+import static org.junit.Assert.assertEquals;
+
+import org.abueloos.os.FallDetectorCore.Resultado;
+import org.junit.Test;
+
+/**
+ * Detector de caídas por acelerómetro (D, 9 dic 2026): DECLARA candidatos
+ * (caída libre + impacto + inmovilidad) y reanudaciones; nunca confirma.
+ * La secuencia y los umbrales quedan fijados por estos tests.
+ */
+public class FallDetectorCoreTest {
+
+    private static final float G = FallDetectorCore.G;
+
+    private static void reposo(FallDetectorCore d, long desdeMs, long hastaMs, long pasoMs) {
+        for (long t = desdeMs; t <= hastaMs; t += pasoMs) {
+            d.muestra(t, 0f, 0f, G);
+        }
+    }
+
+    @Test
+    public void vidaNormalNoDeclaraNada() {
+        FallDetectorCore d = new FallDetectorCore();
+        // Caminar: oscilación alrededor de 1 g.
+        for (long t = 0; t < 30_000; t += 50) {
+            float g = G * (1f + 0.5f * (t % 200 < 100 ? 1 : -1));
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, g));
+        }
+    }
+
+    @Test
+    public void caidaLibreImpactoEInmovilidadDeclaraCandidatoYLuegoReanudado() {
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        // Caída libre de 300 ms.
+        for (int i = 0; i < 6; i++) {
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 0f));
+            t += 50;
+        }
+        // Impacto de 3,5 g.
+        assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 3.5f * G));
+        t += 50;
+        // Inmovilidad: 8 s en la banda de reposo → CANDIDATO.
+        for (int i = 0; i < 159; i++) {
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, G));
+            t += 50;
+        }
+        assertEquals(Resultado.CANDIDATO, d.muestra(t, 0f, 0f, G));
+        t += 50;
+        // Se reanuda el movimiento durante 1 s → REANUDADO.
+        for (int i = 0; i < 20; i++) {
+            d.muestra(t, 0f, 0f, 2f * G);
+            t += 50;
+        }
+        assertEquals(Resultado.REANUDADO, d.muestra(t, 0f, 0f, 2f * G));
+    }
+
+    @Test
+    public void golpeSinCaidaLibreNoDeclara() {
+        // El móvil se deja sobre la mesa de golpe: impacto sin caída libre.
+        FallDetectorCore d = new FallDetectorCore();
+        reposo(d, 0, 1000, 50);
+        assertEquals(Resultado.NADA, d.muestra(1050, 0f, 0f, 4f * G));
+        reposo(d, 1100, 10_000, 50);
+        assertEquals(Resultado.NADA, d.muestra(10_050, 0f, 0f, G));
+    }
+
+    @Test
+    public void caidaConLevantarseEnseguidaNoDeclara() {
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        for (int i = 0; i < 6; i++) { d.muestra(t, 0f, 0f, 0f); t += 50; }
+        d.muestra(t, 0f, 0f, 3.5f * G); t += 50;
+        // 2 s quieto y luego se levanta: no hay inmovilidad sostenida.
+        reposo(d, t, t + 2000, 50); t += 2050;
+        for (int i = 0; i < 30; i++) {
+            assertEquals(Resultado.NADA, d.muestra(t, 0f, 0f, 1.8f * G));
+            t += 50;
+        }
+        // Y tras eso no hay candidato pendiente ni reanudado fantasma.
+        reposo(d, t, t + 10_000, 50);
+        assertEquals(Resultado.NADA, d.muestra(t + 10_050, 0f, 0f, G));
+    }
+
+    @Test
+    public void caidaLibreDemasiadoCortaNoDeclara() {
+        // Caída libre de 50 ms (< 120 ms mínimo) seguida de impacto: no vale.
+        FallDetectorCore d = new FallDetectorCore();
+        assertEquals(Resultado.NADA, d.muestra(0, 0f, 0f, 0f));
+        assertEquals(Resultado.NADA, d.muestra(50, 0f, 0f, 3.5f * G));
+        reposo(d, 100, 10_000, 50);
+        assertEquals(Resultado.NADA, d.muestra(10_050, 0f, 0f, G));
+    }
+
+    @Test
+    public void trasReanudarElDetectorVuelveAVigilar() {
+        FallDetectorCore d = new FallDetectorCore();
+        long t = 0;
+        for (int i = 0; i < 6; i++) { d.muestra(t, 0f, 0f, 0f); t += 50; }
+        d.muestra(t, 0f, 0f, 3.5f * G); t += 50;
+        reposo(d, t, t + 8000, 50); t += 8050;
+        for (int i = 0; i < 21; i++) { d.muestra(t, 0f, 0f, 2f * G); t += 50; }
+        // Tras REANUDADO, una nueva secuencia completa vuelve a declarar.
+        for (int i = 0; i < 6; i++) { d.muestra(t, 0f, 0f, 0f); t += 50; }
+        d.muestra(t, 0f, 0f, 3.5f * G); t += 50;
+        for (int i = 0; i < 159; i++) { d.muestra(t, 0f, 0f, G); t += 50; }
+        assertEquals(Resultado.CANDIDATO, d.muestra(t, 0f, 0f, G));
+    }
+}

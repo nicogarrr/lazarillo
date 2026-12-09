@@ -508,6 +508,14 @@ public final class AlertEngine {
             if ("sin_inmovilidad".equals(ev.type)) return new String[]{"cerrar_resuelta", "inmovilidad", null, null};
             if ("inmovilidad".equals(ev.type)) return new String[]{"abrir", "inmovilidad", VIGILANCIA, "OBSERVADO"};
             throw new IllegalArgumentException("tipo band desconocido: " + ev.type);
+        } else if ("movil".equals(ev.source)) {
+            // Acelerómetro del propio móvil (D, 9 dic): el FallDetectorCore
+            // DECLARA candidatos; el motor no infiere nada (regla dura).
+            // Misma regla "caida" que la pulsera: la clave tag|regla dedupea
+            // (si la pulsera ya abrió la caída, el móvil no duplica el aviso).
+            if ("fall_candidate".equals(ev.type)) return new String[]{"abrir", "caida", VIGILANCIA, "CANDIDATO"};
+            if ("fall_normal".equals(ev.type)) return new String[]{"cerrar_baseline", "caida", null, null};
+            throw new IllegalArgumentException("tipo movil desconocido: " + ev.type);
         } else if ("escudo".equals(ev.source)) {
             // Escudo anti-estafa del propio móvil (ScamShieldCore): certeza
             // NOT_INFERRED porque el móvil no infiere estafas; informa de

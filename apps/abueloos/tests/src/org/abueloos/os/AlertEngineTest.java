@@ -804,4 +804,43 @@ public class AlertEngineTest {
         assertEquals(1, paso1.size());
         assertEquals(Collections.singletonList("pantalla-mayor"), paso1.get(0).destinatarios);
     }
+
+    // ---------------- D (9 dic): caída declarada por el acelerómetro del móvil ----------------
+
+    @Test
+    public void movilFallCandidateAbreCaidaComoCandidato() {
+        // D: el FallDetectorCore del móvil DECLARA candidatos; el motor los
+        // trata igual que los de la pulsera (misma regla "caida", VIGILANCIA,
+        // certeza CANDIDATO) y nunca infiere nada por su cuenta.
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        List<Message> first = eng.procesar(ev("movil", "fall_candidate", "7", 1000), 1000, 500);
+        assertEquals(1, first.size());
+        assertEquals(AlertEngine.VIGILANCIA, first.get(0).nivel);
+        assertTrue(first.get(0).texto.contains("Carmen"));
+        assertEquals(1, eng.abiertas().size());
+        assertEquals("caida", eng.abiertas().get(0).regla);
+        assertEquals("CANDIDATO", eng.abiertas().get(0).certeza);
+    }
+
+    @Test
+    public void movilFallNormalCierraBaseline() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        eng.procesar(ev("movil", "fall_candidate", "7", 1000), 1000, 500);
+        eng.procesar(ev("movil", "fall_normal", "7", 1030), 1030, 530);
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void movilTipoDesconocidoLanza() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        try {
+            eng.procesar(ev("movil", "magia", "7", 1000), 1000, 500);
+            fail("tipo movil desconocido debe lanzar");
+        } catch (IllegalArgumentException esperada) {
+            // Falla en voz alta, como el resto de fuentes.
+        }
+    }
 }

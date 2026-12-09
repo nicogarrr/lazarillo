@@ -60,13 +60,14 @@ public final class AbueloCallScreeningService extends CallScreeningService {
         try {
             AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             if (audio == null) return;
+            // La marca va PRIMERO: si la guardia corre en la ventana entre
+            // el screening y setRingerMode, la encuentra viva y no devuelve
+            // el móvil a vibración (la misma carrera de v1, en pequeño).
+            AbueloStore.setLlamadaAlarma(this,
+                    System.currentTimeMillis() + AbueloCoreService.LLAMADA_ALARMA_MARGEN_MS);
             audio.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
             int max = audio.getStreamMaxVolume(AudioManager.STREAM_RING);
             audio.setStreamVolume(AudioManager.STREAM_RING, max, 0);
-            // Margen que cubre hasta que Telecom pone el modo RINGTONE y el
-            // timbre suena de verdad (~45 s; auditoría 9 dic).
-            AbueloStore.setLlamadaAlarma(this,
-                    System.currentTimeMillis() + AbueloCoreService.LLAMADA_ALARMA_MARGEN_MS);
         } catch (RuntimeException e) {
             // Si no se puede romper el silencio, la llamada sigue su curso.
             Log.w("AbueloCallScreening", "llamada-alarma: no se pudo romper el silencio", e);

@@ -402,8 +402,14 @@ a sonar. Reglas:
   guardia no toca el tono; la marca se limpia al terminar la llamada (ya
   sonó y el modo vuelve a NORMAL) o al agotarse el margen sin timbre, y
   ahí se restaura lo que toque: vibración si el quiet sigue, 100 % si ya
-  expiró. Sin listeners ni permisos nuevos (READ_PHONE_STATE y
-  MODIFY_AUDIO_SETTINGS ya estaban en el manifiesto).
+  expiró. Si la llamada se cuelga antes de sonar, la restauración puede
+  tardar hasta ~75 s (margen de 45 s + un tick de 30 s). Sin listeners ni
+  permisos nuevos (READ_PHONE_STATE y MODIFY_AUDIO_SETTINGS ya estaban en
+  el manifiesto).
+- Conocido y aceptado: mientras la marca vive (esos ~45 s como mucho),
+  cualquier otra llamada entrante, incluso de un desconocido, suena a
+  todo volumen por efecto colateral; la ventana es corta y la alternativa
+  (volver a vibración al instante) era el fallo de v1.
 - Supuesto declarado (auditoría 9 dic): la confianza va por NÚMERO de
   llamada, suplantable — quien falsee el número de un familiar rompe el
   silencio. Es el mismo supuesto del filtro de llamadas ya existente,
@@ -415,6 +421,40 @@ Tests: 148/148 [medido por el autor] (9 nuevos de `LlamadaAlarmaTest`:
 decisión pura, guardia durante el timbre, restauración al terminar,
 margen sin timbre y el caso del auditor "marca puesta y modo aún NORMAL =
 no restaurar todavía").
+
+## Caídas por acelerómetro (D, 9 dic 2026)
+
+El acelerómetro del propio móvil es un SEGUNDO detector de caídas, junto
+a la pulsera: declara CANDIDATO al AlertEngine y nunca confirma. La regla
+dura del motor sigue intacta: el motor solo mapea, no infiere; quien
+declara es el detector.
+
+- Máquina de estados pura en `FallDetectorCore`
+  (QUIET→CAIENDO→INMOVIL→DECLARADO): caída libre (<0,6 g durante ~120 ms),
+  impacto (>3,0 g) e inmovilidad sostenida (~8 s) tras el impacto declaran
+  `fall_candidate` como CANDIDATO; si el movimiento se reanuda antes,
+  `fall_normal` cierra el baseline. Umbrales por defecto conservadores
+  [sin verificar] ajuste con caídas reales.
+- El evento entra al motor con source "movil" y el mismo sosTag/bootCount
+  que la pulsera: la clave tag|regla dedupea, así que si la pulsera ya
+  abrió la caída el móvil no duplica el aviso. Rama "movil" nueva en
+  `AlertEngine.map`: `fall_candidate` abre la caída en VIGILANCIA como
+  CANDIDATO; `fall_normal` cierra el baseline; tipo desconocido lanza,
+  como el resto de fuentes.
+- Etiquetas honestas: SIMULADO y SIN VALIDACIÓN CLÍNICA. Un acelerómetro
+  de bolsillo no es un detector médico: los falsos positivos (sentarse de
+  golpe) y los falsos negativos (caída suave) son esperables, y ninguna
+  pantalla promete detección fiable.
+- Sensado a ~20 Hz (SENSOR_DELAY_GAME), suficiente para ver la caída
+  libre sin cebar la batería [sin verificar] consumo en móvil real. Sin
+  acelerómetro (o si el registro falla), el servicio sigue sin detector
+  (try/catch con Log.w, nunca tumba las guardias).
+- 112 sigue OFF y SIMULADO siempre; el escalado lo decide el motor con
+  sus tiempos de siempre.
+
+Tests: 157/157 [medido por el autor] (9 nuevos: 6 puros de
+`FallDetectorCoreTest` y 3 del motor con source movil en
+`AlertEngineTest`).
 
 ## Estado honesto
 
@@ -441,8 +481,10 @@ no restaurar todavía").
   tests OK tras C3d (boot persistido, sobrecargas solo-tests, cola robusta;
   +5); 137 tests OK tras M5 (UX SOS; +4); 139 tests OK tras el batch de
   hardening de M5 (+2: flag en otra fuente, escalado de un paso); 148
-  tests OK tras la llamada-alarma (C; +9 de `LlamadaAlarmaTest`) [medido
-  por el autor, 9 dic 2026; el auditor ejecutó AlertEngineTest y
+  tests OK tras la llamada-alarma (C; +9 de `LlamadaAlarmaTest`); 157
+  tests OK tras las caídas por acelerómetro (D; +9: 6 de
+  `FallDetectorCoreTest` y 3 del motor con source movil) [medido por el
+  autor, 9 dic 2026; el auditor ejecutó AlertEngineTest y
   AlertPersistenceTest].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de

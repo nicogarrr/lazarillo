@@ -11,6 +11,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -183,7 +187,60 @@ public final class AbueloCoreService extends Service {
         } catch (RuntimeException ignored) {}
 
         handler.post(periodicTick); // its first run starts location updates (see ensureLocationUpdates)
+
+        // D: detector de caídas por acelerómetro (declara CANDIDATO al motor;
+        // nunca confirma). ~20 Hz (SENSOR_DELAY_GAME) para ver la caída libre
+        // sin cebar la batería [sin verificar] consumo en móvil real. Sin
+        // acelerómetro (o si el registro falla), el resto del servicio sigue.
+        try {
+            SensorManager sm = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+            Sensor acc = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc != null) {
+                fallDetector = new FallDetectorCore();
+                sm.registerListener(fallListener, acc, SensorManager.SENSOR_DELAY_GAME);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "sin acelerómetro: detector de caídas apagado", e);
+        }
     }
+
+    /** D: cada muestra va al FallDetectorCore; lo que declare va al motor. */
+    private volatile FallDetectorCore fallDetector;
+    private final SensorEventListener fallListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent e) {
+            FallDetectorCore detector = fallDetector;
+            if (detector == null || e.values == null || e.values.length < 3) return;
+            FallDetectorCore.Resultado r;
+            try {
+                r = detector.muestra(e.timestamp / 1_000_000L,
+                        e.values[0], e.values[1], e.values[2]);
+            } catch (RuntimeException ex) {
+                return; // una muestra mala nunca tumba las guardias
+            }
+            if (r == FallDetectorCore.Resultado.NADA) return;
+            try {
+                long t = System.currentTimeMillis() / 1000L;
+                org.abueloos.os.alerts.AlertEngine.Event ev =
+                        new org.abueloos.os.alerts.AlertEngine.Event();
+                ev.source = "movil";
+                ev.type = r == FallDetectorCore.Resultado.CANDIDATO
+                        ? "fall_candidate" : "fall_normal";
+                ev.tag = org.abueloos.os.alerts.AlertCenter.sosTag(AbueloCoreService.this);
+                ev.evidenceT = t;
+                long mono = SystemClock.elapsedRealtime() / 1000L;
+                org.abueloos.os.alerts.AlertCenter.engine(AbueloCoreService.this)
+                        .procesar(ev, t, mono,
+                                org.abueloos.os.alerts.AlertCenter.bootCount(AbueloCoreService.this));
+                org.abueloos.os.alerts.AlertCenter.tick(AbueloCoreService.this, t, mono);
+            } catch (RuntimeException ex) {
+                Log.w(TAG, "evento de caída no procesado", ex);
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
 
     private static final long FIX_INTERVAL_MS = 10 * 60_000L;
 
