@@ -638,6 +638,51 @@ final class FamilyStore {
         }
         changed();
         upsertRow(T_CONTACTS, c.id, payloadOrNull(c), "Contacto «" + c.name + "» guardado", nameOf(c.elderId), true);
+        if (photo != null) uploadContactPhoto(c.id, c.elderId);
+    }
+
+    /**
+     * Sube la foto del contacto al bucket privado (mejora G) con ruta nueva y, si sale bien,
+     * guarda photo_url (upsert). Si falla, la foto sigue en este móvil y el kiosk enseña las
+     * iniciales: se avisa y no se reintenta solo [sin verificar en dispositivo].
+     */
+    private void uploadContactPhoto(String contactId, String elderId) {
+        if (!isCloudConfigured()) return;
+        Bitmap bmp = image("contact-" + contactId);
+        String ruta = PhotoUploadCore.rutaObjeto(elderId, contactId, System.currentTimeMillis());
+        if (bmp == null || ruta == null) return;
+        String url = supabaseUrl, key = supabaseKey;
+        background(() -> {
+            byte[] bytes = PhotoUploadCore.ajustar((maxSide, quality) -> {
+                try {
+                    Bitmap b = scaleToFit(bmp, maxSide);
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    return b.compress(Bitmap.CompressFormat.JPEG, quality, bo) ? bo.toByteArray() : null;
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            });
+            if (bytes == null) return Models.Outcome.failed("la foto no cabe en 512 KB.");
+            CloudClient.Response r = CloudClient.uploadBinary(url, key,
+                    PhotoUploadCore.pathSubida(ruta), bytes, "image/jpeg");
+            if (r.error != null) return Models.Outcome.failed(r.error);
+            if (!r.ok()) return Models.Outcome.failed("la nube no aceptó la foto (HTTP " + r.status + ").");
+            return Models.Outcome.OK;
+        }, outcome -> {
+            if (outcome == null || outcome.isFailed()) {
+                showToast("La foto se guardó en este móvil, pero no se pudo subir: "
+                        + (outcome != null ? outcome.why : "error inesperado.")
+                        + " Su móvil no la verá.", TOAST_WARNING);
+                return;
+            }
+            int i = indexOfContact(contactId);
+            if (i < 0) return; // el contacto se borró mientras subía
+            Models.Contact c = contacts.get(i);
+            c.photoUrl = ruta;
+            changed();
+            upsertRow(T_CONTACTS, c.id, payloadOrNull(c), "Foto de «" + c.name + "» subida",
+                    nameOf(c.elderId), true);
+        });
     }
 
     void deleteContacts(List<String> ids) {
@@ -1543,6 +1588,7 @@ final class FamilyStore {
             c.isSpeedDial = row.optBoolean("is_speed_dial", false);
             c.autoAnswer = row.optBoolean("auto_answer", false);
             c.sortOrder = row.optInt("sort_order", 99);
+            c.photoUrl = str(row, "photo_url", "");
             c.isSample = false;
         }
         for (Iterator<Models.Contact> it = contacts.iterator(); it.hasNext(); ) {

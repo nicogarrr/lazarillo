@@ -205,6 +205,8 @@ final class Models {
         int sortOrder;
         /** A face photo stored only on this device (FamilyStore.contactPhoto). */
         boolean hasPhoto;
+        /** Ruta del objeto en el bucket contact-photos (elder_contacts.photo_url), o "". */
+        String photoUrl = "";
         /** Example row that only exists on this device; dropped when the cloud connects. */
         boolean isSample;
 
@@ -212,7 +214,7 @@ final class Models {
             Contact c = new Contact();
             c.id = id; c.elderId = elderId; c.name = name; c.relation = relation; c.phone = phone;
             c.isSpeedDial = isSpeedDial; c.autoAnswer = autoAnswer; c.sortOrder = sortOrder;
-            c.hasPhoto = hasPhoto; c.isSample = isSample;
+            c.hasPhoto = hasPhoto; c.isSample = isSample; c.photoUrl = photoUrl;
             return c;
         }
 
@@ -227,6 +229,8 @@ final class Models {
             o.put("is_speed_dial", isSpeedDial);
             o.put("auto_answer", autoAnswer);
             o.put("sort_order", sortOrder);
+            // Solo si hay ruta: sin la clave el upsert no toca photo_url en la nube.
+            if (photoUrl != null && !photoUrl.isEmpty()) o.put("photo_url", photoUrl);
             return o;
         }
 
@@ -248,6 +252,7 @@ final class Models {
             c.autoAnswer = o.optBoolean("auto_answer", false);
             c.sortOrder = o.optInt("sort_order", 99);
             c.hasPhoto = o.optBoolean("has_photo", false);
+            c.photoUrl = o.isNull("photo_url") ? "" : o.optString("photo_url", "");
             c.isSample = o.optBoolean("is_sample", false);
             return c;
         }

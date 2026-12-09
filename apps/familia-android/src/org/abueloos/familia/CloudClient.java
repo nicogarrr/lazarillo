@@ -153,6 +153,57 @@ final class CloudClient {
     }
 
     /** URL-encodes one query value (ids in eq./in. filters). */
+    /**
+     * Sube un objeto a Supabase Storage (POST binario, objeto nuevo) con la sesión de Familia.
+     * path como "storage/v1/object/contact-photos/<ruta>". Nunca sobrescribe (sin x-upsert).
+     */
+    static Response uploadBinary(String baseUrl, String key, String path, byte[] data, String mime) {
+        HttpURLConnection conn = null;
+        try {
+            if (!path.startsWith("storage/v1/object/")) return new Response(0, "", "ruta de subida no válida.");
+            URL url = new URL(baseUrl + "/" + path);
+            if (!"https".equals(url.getProtocol()) && !"http".equals(url.getProtocol())) {
+                return new Response(0, "", "la dirección de la nube no es válida.");
+            }
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setUseCaches(false);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("apikey", key);
+            String bearer = null;
+            BearerProvider provider = bearerProvider;
+            if (provider != null) {
+                try {
+                    bearer = provider.bearerToken();
+                } catch (SupabaseAuth.AuthException e) {
+                    return new Response(0, "", "no se pudo iniciar sesión en la nube (" + e.getMessage() + ").");
+                }
+            }
+            if (bearer == null || bearer.isEmpty()) {
+                return new Response(0, "", "hace falta iniciar sesión en la nube para subir fotos.");
+            }
+            conn.setRequestProperty("Authorization", "Bearer " + bearer);
+            conn.setRequestProperty("Content-Type", mime);
+            conn.setDoOutput(true);
+            conn.setFixedLengthStreamingMode(data.length);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(data);
+            }
+            int code = conn.getResponseCode();
+            InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            return new Response(code, read(is), null);
+        } catch (java.net.UnknownHostException e) {
+            return new Response(0, "", "no hay conexión con la nube (no se encuentra el servidor).");
+        } catch (java.net.SocketTimeoutException e) {
+            return new Response(0, "", "no hay conexión con la nube (no contesta).");
+        } catch (Exception e) {
+            return new Response(0, "", "no hay conexión con la nube (" + e.getClass().getSimpleName() + ").");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     static String enc(String v) {
         try {
             return URLEncoder.encode(v, "UTF-8");
