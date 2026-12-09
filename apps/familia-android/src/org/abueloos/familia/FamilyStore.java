@@ -93,6 +93,7 @@ final class FamilyStore {
 
     private final List<Models.Elder> elders = new ArrayList<>();
     private final List<Models.BandState> bandStates = new ArrayList<>();
+    private final List<AlertsCore.AlertMsg> alertMessages = new ArrayList<>();
     private final List<Models.Contact> contacts = new ArrayList<>();
     private final List<Models.Reminder> reminders = new ArrayList<>();
     private final List<Models.Geofence> geofences = new ArrayList<>();
@@ -210,6 +211,13 @@ final class FamilyStore {
 
     /** All grandparents, in display order. Do not modify the list or its objects. */
     /** Estado de la pulsera de un mayor (mejora 6), o null si no hay fila. */
+    /** Avisos del AlertEngine del móvil del mayor (006), más recientes primero. */
+    List<AlertsCore.AlertMsg> alertMessagesFor(String elderId) {
+        List<AlertsCore.AlertMsg> out = new ArrayList<>();
+        for (AlertsCore.AlertMsg m : alertMessages) if (m.elderId.equals(elderId)) out.add(m);
+        return out;
+    }
+
     Models.BandState bandStateFor(String elderId) {
         for (Models.BandState b : bandStates) if (b.elderId.equals(elderId)) return b;
         return null;
@@ -1190,8 +1198,9 @@ final class FamilyStore {
         final Set<String> deletesDone = new HashSet<>();
         final Set<String> upsertsDone = new HashSet<>();
         String error;
-        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band;
+        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts;
         boolean bandTableMissing;
+        boolean alertsTableMissing;
         final List<String> ids = new ArrayList<>();
     }
 
@@ -1250,12 +1259,19 @@ final class FamilyStore {
         // debe romper el refresco: simplemente no hay datos de pulsera.
         res.band = CloudClient.request(url, key, "GET", "elder_band_state?elder_id=" + ids, null, null);
         res.bandTableMissing = res.band != null && res.band.status == 404;
+        // Avisos del AlertEngine (006). Una nube sin la migración responde 404
+        // y no debe romper el refresco: simplemente no hay avisos (como la pulsera).
+        res.alerts = CloudClient.request(url, key, "GET",
+                "elder_alert_messages?elder_id=" + ids + "&order=occurred_at.desc&limit=50", null, null);
+        res.alertsTableMissing = res.alerts != null && res.alerts.status == 404;
         if (!res.telemetry.ok()) res.error = "HTTP " + res.telemetry.status + " al leer el estado.";
         else if (!res.reminders.ok()) res.error = listError(res.reminders, "las medicinas");
         else if (!res.contacts.ok()) res.error = listError(res.contacts, "los contactos");
         else if (!res.geofences.ok()) res.error = listError(res.geofences, "los lugares");
         else if (!res.bandTableMissing && res.band != null && !res.band.ok())
             res.error = listError(res.band, "la pulsera");
+        else if (!res.alertsTableMissing && res.alerts != null && !res.alerts.ok())
+            res.error = listError(res.alerts, "los avisos");
         return res;
     }
 
@@ -1323,6 +1339,11 @@ final class FamilyStore {
                 Models.BandState b = Models.BandState.fromJson(CloudClient.Response.row(rows6, i));
                 if (!b.elderId.isEmpty()) bandStates.add(b);
             }
+        }
+        // 7. Alert messages (escudo anti-estafa, SOS, pulsera, bienestar)
+        if (res.alerts != null && res.alerts.ok()) {
+            alertMessages.clear();
+            alertMessages.addAll(AlertsCore.parse(res.alerts.rows()));
         }
 
         if (res.error != null) setFailed(res.error);

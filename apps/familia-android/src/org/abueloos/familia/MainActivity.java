@@ -40,9 +40,10 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     static final int TAB_CONTACTS = 1;
     static final int TAB_REMINDERS = 2;
     static final int TAB_PHONE = 3;
+    static final int TAB_ALERTS = 4;
 
-    private static final String[] TAB_TITLES = {"Estado", "Contactos", "Medicinas", "Su móvil"};
-    private static final int[] TAB_ICONS = {R.drawable.ic_heart, R.drawable.ic_group, R.drawable.ic_pill, R.drawable.ic_smartphone};
+    private static final String[] TAB_TITLES = {"Estado", "Contactos", "Medicinas", "Su móvil", "Avisos"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_heart, R.drawable.ic_group, R.drawable.ic_pill, R.drawable.ic_smartphone, R.drawable.ic_bell};
     private static final long AUTO_REFRESH_MS = 60_000;
     private static final int REQ_PICK_IMAGE = 41;
     /** Even with no new data, redraw now and then so "hace 5 minutos" and late medicines stay true. */
@@ -644,6 +645,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
             case TAB_CONTACTS: return ContactsScreen.build(this);
             case TAB_REMINDERS: return RemindersScreen.build(this);
             case TAB_PHONE: return PhoneScreen.build(this);
+            case TAB_ALERTS: return AlertsScreen.build(this);
             default: return StatusScreen.build(this);
         }
     }

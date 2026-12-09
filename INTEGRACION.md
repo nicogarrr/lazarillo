@@ -174,6 +174,25 @@ anti-smishing de SMS, banco bloqueado durante llamadas). Ahora además:
   `elder_alert_messages` (lector en construcción, parche aparte); de
   momento el aviso queda en la tabla que ya sube `FamilySyncClient`.
 
+## Lector de avisos en la app de la familia (9 dic 2026, Android)
+
+Nueva pestaña "Avisos" en la app Familia Android: lee `elder_alert_messages`
+(migración 006) dentro del `refresh()` habitual (más recientes primero,
+límite 50) y los pinta tal cual llegan: nivel con distintivo de color
+(INFO gris, VIGILANCIA azul, AVISO ámbar, CRITICO rojo), fecha corta y el
+texto con su marca `[Lazarillo SIMULADO]` visible — la familia debe verla
+mientras el canal real no esté autorizado. La fecha corta convierte el
+`occurred_at` (UTC) a la hora LOCAL del dispositivo de la familia: mostrar
+la hora UTC tal cual daría un desfase de 1-2 h en avisos de seguridad
+(auditoría 9 dic). Una nube sin la 006 responde 404 y el refresco no se
+rompe (mismo criterio que la pulsera con la 005). OJO, comportamiento
+correcto que puede sorprender: una llamada ANÓNIMA (sin sesión) a la tabla
+da 401/403, no 404; en ese caso el refresco mostrará "HTTP 401 al leer
+los avisos". Es lo esperado mientras la app no lleve sesión: la 006 solo
+deja leer a la familia autenticada. Parseo puro en `AlertsCore` (tests
+JVM). iPhone: pendiente, va en el parche siguiente [sin verificar aquí:
+no hay toolchain Swift].
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
@@ -197,7 +216,8 @@ anti-smishing de SMS, banco bloqueado durante llamadas). Ahora además:
   provisionar; +1 test) [medido, 9 dic 2026].
 - `apps/familia-android/tests/run.sh` → 7 tests OK [medido, 8 dic 2026];
   16 tests OK tras el enlace familia ⇄ LazarilloOS (9 nuevos de
-  `FamilyLinkCore`) [medido, 9 dic 2026].
+  `FamilyLinkCore`) [medido, 9 dic 2026]; 20 tests OK tras el lector de
+  avisos (4 nuevos de `AlertsCore`) [medido, 9 dic 2026].
 - `supabase/tests/run_local_tests.sh` → migraciones 001-007 + RLS en verde
   sobre Postgres local [medido, 8 dic 2026]. La 008 y su test van con el
   mismo arnés; en este entorno no hay servidor Postgres local, así que la
