@@ -99,6 +99,14 @@ public final class AbueloCoreService extends Service {
             enforceSafeState("tick");
             ensureLocationUpdates();
             checkGeofencesAndSync();
+            // C3: el AlertEngine avanza en segundo plano (auditoría 9 dic: el
+            // tick solo corría con la pantalla SOS abierta y un reinicio lo
+            // perdía todo). 30 s bastan: con la pantalla SOS abierta, ella
+            // misma hace tick cada 1 s. Nunca lanza: un fallo aquí no puede
+            // tumbar las guardias del kiosk.
+            try {
+                org.abueloos.os.alerts.AlertCenter.tick(AbueloCoreService.this, System.currentTimeMillis() / 1000L);
+            } catch (RuntimeException ignored) {}
             handler.postDelayed(this, TICK_MS);
         }
     };

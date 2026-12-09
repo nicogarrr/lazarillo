@@ -802,4 +802,214 @@ public final class AlertEngine {
         a.msgs++;
         return msg;
     }
+
+    // ------------------------------------------------------------------
+    // Persistencia (C3, auditoría 9 dic): el estado del motor sobrevive al
+    // reinicio del móvil. Sin esto el escalado a familia 1+2 se perdía si
+    // el SOS llegaba con la pantalla cerrada o el móvil se reiniciaba.
+    //
+    // Formato de TEXTO plano (sin org.json: el motor es Java puro y sus
+    // tests corren en JVM sin Android). Una línea por dato, campos por
+    // tabulador, textos con URLEncoder (nunca contienen tabuladores).
+    // importState NUNCA lanza: una línea corrupta se ignora, no tumba el
+    // arranque del móvil del mayor. Lo que no se persiste (declarado):
+    // historial de alertas cerradas y contadores de métricas.
+    // ------------------------------------------------------------------
+
+    private static final String STATE_MAGIC = "LZENG1";
+
+    private static String enc(String v) {
+        if (v == null) return "";
+        try {
+            return java.net.URLEncoder.encode(v, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return "";
+        }
+    }
+
+    private static String dec(String v) {
+        if (v == null || v.isEmpty()) return null;
+        try {
+            return java.net.URLDecoder.decode(v, "UTF-8");
+        } catch (IllegalArgumentException | java.io.UnsupportedEncodingException e) {
+            return null;
+        }
+    }
+
+    private static String num(long v) { return Long.toString(v); }
+
+    private static String numOr(Long v) { return v == null ? "-1" : Long.toString(v); }
+
+    private static long parseLong(String v, long def) {
+        try {
+            return Long.parseLong(v);
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /** Estado serializado (ver formato arriba). Lo guarda AlertCenter en AbueloStore. */
+    public String exportState() {
+        StringBuilder b = new StringBuilder(1024);
+        b.append(STATE_MAGIC).append('\n');
+        b.append("reloj\t").append(numOr(reloj)).append('\n');
+        b.append("n\t").append(n).append('\n');
+        for (Map.Entry<String, Long> e : cooldownHasta.entrySet()) {
+            b.append("cooldown\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
+        }
+        for (Map.Entry<String, Long> e : puntualUltimo.entrySet()) {
+            int sup = puntualSuprimidos.containsKey(e.getKey()) ? puntualSuprimidos.get(e.getKey()) : 0;
+            b.append("puntual\t").append(enc(e.getKey())).append('\t').append(num(e.getValue()))
+                    .append('\t').append(sup).append('\n');
+        }
+        for (Map.Entry<String, Long> e : vistoT.entrySet()) {
+            b.append("visto\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
+        }
+        for (Map.Entry<String, Long> e : ultimoBanoT.entrySet()) {
+            b.append("banouso\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
+        }
+        for (Map.Entry<String, Long> e : banoDentroT.entrySet()) {
+            b.append("banodentro\t").append(enc(e.getKey())).append('\t').append(num(e.getValue())).append('\n');
+        }
+        for (Map.Entry<String, ArrayDeque<Long>> e : enviosClave.entrySet()) {
+            b.append("envclave\t").append(enc(e.getKey())).append('\t').append(dequeTxt(e.getValue())).append('\n');
+        }
+        b.append("envglobal\t").append(dequeTxt(enviosGlobal)).append('\n');
+        for (Alert a : abiertas.values()) {
+            b.append("alert")
+                    .append('\t').append(enc(a.id))
+                    .append('\t').append(enc(a.tag))
+                    .append('\t').append(enc(a.regla))
+                    .append('\t').append(enc(a.nivel))
+                    .append('\t').append(enc(a.certeza))
+                    .append('\t').append(enc(a.fall))
+                    .append('\t').append(enc(a.estado))
+                    .append('\t').append(num(a.openedT))
+                    .append('\t').append(num(a.evidenceT))
+                    .append('\t').append(enc(a.ackQuien))
+                    .append('\t').append(numOr(a.ackT))
+                    .append('\t').append(a.msgs)
+                    .append('\t').append(enc(a.zone))
+                    .append('\t').append(numOr(a.stillS))
+                    .append('\t').append(a.csi == null ? "-1" : a.csi ? "1" : "0")
+                    .append('\t').append(enc(a.label))
+                    .append('\t').append(numOr(a.pendiente))
+                    .append('\t').append(enc(a.notaExtra))
+                    .append('\t').append(numOr(a.criticoT))
+                    .append('\t').append(a.simultaneoActivo ? "1" : "0")
+                    .append('\t').append(a.escPaso)
+                    .append('\t').append(numOr(a.proxEscT))
+                    .append('\n');
+        }
+        return b.toString();
+    }
+
+    private static String dequeTxt(ArrayDeque<Long> d) {
+        StringBuilder b = new StringBuilder();
+        for (Long v : d) {
+            if (b.length() > 0) b.append(',');
+            b.append(v);
+        }
+        return b.toString();
+    }
+
+    /** Restaura lo exportado por exportState. Tolerante: líneas malas se saltan. */
+    public void importState(String state) {
+        if (state == null) return;
+        String[] lines = state.split("\n");
+        if (lines.length == 0 || !STATE_MAGIC.equals(lines[0])) return;
+        for (int i = 1; i < lines.length; i++) {
+            try {
+                importLine(lines[i]);
+            } catch (RuntimeException ignored) {
+                // Una línea corrupta no puede impedir el arranque del motor.
+            }
+        }
+    }
+
+    private void importLine(String line) {
+        if (line == null || line.isEmpty()) return;
+        String[] f = line.split("\t", -1);
+        switch (f[0]) {
+            case "reloj":
+                if (f.length >= 2 && !"-1".equals(f[1])) reloj = parseLong(f[1], 0);
+                break;
+            case "n":
+                if (f.length >= 2) n = (int) parseLong(f[1], 0);
+                break;
+            case "cooldown":
+                if (f.length >= 3 && dec(f[1]) != null) cooldownHasta.put(dec(f[1]), parseLong(f[2], 0));
+                break;
+            case "puntual":
+                if (f.length >= 4 && dec(f[1]) != null) {
+                    puntualUltimo.put(dec(f[1]), parseLong(f[2], 0));
+                    puntualSuprimidos.put(dec(f[1]), (int) parseLong(f[3], 0));
+                }
+                break;
+            case "visto":
+                if (f.length >= 3 && dec(f[1]) != null) vistoT.put(dec(f[1]), parseLong(f[2], 0));
+                break;
+            case "banouso":
+                if (f.length >= 3 && dec(f[1]) != null) ultimoBanoT.put(dec(f[1]), parseLong(f[2], 0));
+                break;
+            case "banodentro":
+                if (f.length >= 3 && dec(f[1]) != null) banoDentroT.put(dec(f[1]), parseLong(f[2], 0));
+                break;
+            case "envclave":
+                if (f.length >= 3 && dec(f[1]) != null) enviosClave.put(dec(f[1]), parseDeque(f[2]));
+                break;
+            case "envglobal":
+                if (f.length >= 2) {
+                    ArrayDeque<Long> d = parseDeque(f[1]);
+                    enviosGlobal.addAll(d);
+                }
+                break;
+            case "alert":
+                importAlert(f);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static ArrayDeque<Long> parseDeque(String txt) {
+        ArrayDeque<Long> d = new ArrayDeque<>();
+        if (txt == null || txt.isEmpty()) return d;
+        for (String v : txt.split(",")) {
+            try {
+                d.addLast(Long.parseLong(v));
+            } catch (NumberFormatException ignored) {}
+        }
+        return d;
+    }
+
+    private void importAlert(String[] f) {
+        if (f.length < 23) return;
+        Alert a = new Alert();
+        a.id = dec(f[1]);
+        a.tag = dec(f[2]);
+        a.regla = dec(f[3]);
+        a.nivel = dec(f[4]);
+        a.certeza = dec(f[5]);
+        a.fall = dec(f[6]);
+        a.estado = dec(f[7]);
+        if (a.id == null || a.tag == null || a.regla == null || a.nivel == null) return;
+        if (!ORDEN.contains(a.nivel)) return; // nivel desconocido: no restaurar
+        a.openedT = parseLong(f[8], 0);
+        a.evidenceT = parseLong(f[9], 0);
+        a.ackQuien = dec(f[10]);
+        a.ackT = "-1".equals(f[11]) ? null : parseLong(f[11], 0);
+        a.msgs = (int) parseLong(f[12], 0);
+        a.zone = dec(f[13]);
+        a.stillS = "-1".equals(f[14]) ? null : parseLong(f[14], 0);
+        a.csi = "-1".equals(f[15]) ? null : "1".equals(f[15]);
+        a.label = dec(f[16]);
+        a.pendiente = "-1".equals(f[17]) ? null : parseLong(f[17], 0);
+        a.notaExtra = dec(f[18]);
+        a.criticoT = "-1".equals(f[19]) ? null : parseLong(f[19], 0);
+        a.simultaneoActivo = "1".equals(f[20]);
+        a.escPaso = (int) parseLong(f[21], 0);
+        a.proxEscT = "-1".equals(f[22]) ? null : parseLong(f[22], 0);
+        abiertas.put(a.key(), a);
+    }
 }

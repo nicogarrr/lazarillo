@@ -286,6 +286,15 @@ public final class AbueloStore {
         return prefs(c).getString("device_email", "");
     }
 
+    /** Estado serializado del AlertEngine (C3); "" si nunca se ha guardado. */
+    public static String alertEngineState(Context c) {
+        return prefs(c).getString("alert_engine_state", "");
+    }
+
+    public static void setAlertEngineState(Context c, String state) {
+        prefs(c).edit().putString("alert_engine_state", state == null ? "" : state).apply();
+    }
+
     public static String devicePassword(Context c) {
         return prefs(c).getString("device_password", "");
     }

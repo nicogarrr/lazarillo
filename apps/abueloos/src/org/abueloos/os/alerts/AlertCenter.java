@@ -38,6 +38,12 @@ public final class AlertCenter {
             cfgRef = cfg;
             outbox = new AlertEngine.SimulatedQueue();
             engine = new AlertEngine(cfg, outbox);
+            // C3: estado persistido (alertas abiertas, escalado, cooldowns):
+            // un reinicio del móvil ya no pierde un SOS en curso.
+            String guardado = AbueloStore.alertEngineState(c);
+            if (guardado != null && !guardado.isEmpty()) {
+                engine.importState(guardado);
+            }
             // Identidad del provisionamiento USB (AbueloStore.setElderProfile):
             // el tag es el elder_id de la nube y el nombre sale en los textos
             // ("Carmen"), nunca "persona sin identificar (tag movil)".
@@ -73,6 +79,23 @@ public final class AlertCenter {
 
     public static synchronized void setSosTag(String t) {
         if (t != null && !t.isEmpty()) tag = t;
+    }
+
+    /**
+     * Un tick del motor + persistencia (C3). Lo llaman SosActivity (1 s con
+     * la pantalla abierta) y AbueloCoreService (30 s en segundo plano: el
+     * escalado a familia 1+2 avanza aunque el mayor no toque el móvil).
+     */
+    public static synchronized void tick(Context c, long nowS) {
+        engine(c).tick(nowS);
+        guardar(c);
+    }
+
+    /** Persiste el estado del motor tras eventos que no van seguidos de tick. */
+    public static synchronized void guardar(Context c) {
+        if (engine != null) {
+            AbueloStore.setAlertEngineState(c, engine.exportState());
+        }
     }
 
     /** Solo tests: reinicia el motor y la cola. */

@@ -61,6 +61,7 @@ public final class ScamShieldCore {
         try {
             long t = System.currentTimeMillis() / 1000L;
             AlertCenter.engine(c).procesar(evento(tipo, AlertCenter.sosTag(c), t), t);
+            AlertCenter.guardar(c);
         } catch (RuntimeException ex) {
             Log.w(TAG, "no se pudo registrar el bloqueo " + tipo, ex);
         }

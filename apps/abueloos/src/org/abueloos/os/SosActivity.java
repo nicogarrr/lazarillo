@@ -61,7 +61,7 @@ public final class SosActivity extends Activity {
             }
             countdown.setText(String.valueOf((left + 999) / 1000));
             // Un tick por segundo: el motor avisa/escala mientras tanto.
-            AlertCenter.engine(SosActivity.this).tick(nowS());
+            AlertCenter.tick(SosActivity.this, nowS());
             handler.postDelayed(this, 250);
         }
     };
@@ -198,7 +198,7 @@ public final class SosActivity extends Activity {
         e.tag = AlertCenter.sosTag(this);
         e.evidenceT = t;
         AlertCenter.engine(this).procesar(e, t);
-        AlertCenter.engine(this).tick(t);
+        AlertCenter.tick(this, t);
         // C1: NUNCA prometer un aviso que no llega. El evento queda en el
         // log de la nube (la familia puede verlo en su pestaña Avisos), pero
         // nadie recibe nada en tiempo real: la salida real es llamar.

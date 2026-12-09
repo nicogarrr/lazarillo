@@ -261,6 +261,33 @@ sección "Conectar la nube" que los scripts citan ahora existe de verdad
 en README.md, y `.env` entra en .gitignore (la contraseña del usuario
 device se escribe ahí en claro; auditoría 9 dic, R4).
 
+## El motor de alertas avanza siempre y sobrevive al reinicio (C3, 9 dic 2026)
+
+Dos huecos de la revisión, cerrados:
+
+- **Tick en segundo plano**: el AlertEngine solo avanzaba mientras la
+  pantalla AYUDA estaba abierta (tick de 1 s); un SOS con la pantalla
+  apagada nunca escalaba a familia 2. Ahora `AbueloCoreService` (que ya
+  corre siempre como servicio en primer plano del kiosk) hace
+  `AlertCenter.tick` en su ciclo de 30 s: el escalado AVISO/CRITICO y los
+  avisos puntuales avanzan aunque el mayor no toque el móvil. Con la
+  pantalla abierta, ella sigue con su tick de 1 s (resolución fina del
+  countdown); 30 s basta para el escalado. Nunca lanza: un fallo del
+  motor no puede tumbar las guardias del kiosk.
+- **Persistencia del estado**: `AlertEngine.exportState()/importState()`
+  serializan alertas abiertas (con su paso de escalado y próxima hora),
+  cooldowns, ventanas de avisos puntuales del escudo (con el recuento de
+  silenciados), relojes de bienestar y las ventanas de rate-limit.
+  Formato de texto plano con URLEncoder (el motor es Java puro y sus
+  tests corren sin Android); import tolerante: una línea corrupta se
+  ignora, nunca impide arrancar. AlertCenter restaura al crear el motor
+  y guarda tras cada tick y tras cada evento del escudo/SOS
+  (AbueloStore, SharedPreferences). Declarado: no se persisten el
+  historial de alertas cerradas ni los contadores de métricas.
+- Tests nuevos (`AlertPersistenceTest`, 3): round-trip con escalado que
+  SIGUE tras el "reinicio", ventana anti-tormenta del escudo que no se
+  reinicia, e import tolerante a basura. 101/101 [medido].
+
 ## Estado honesto
 
 - **Todo aviso a personas es SIMULADO** (cola local + log en nube); no hay
