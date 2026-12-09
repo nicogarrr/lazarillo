@@ -1,6 +1,6 @@
 # Home Assistant integration
 
-RuView publishes its full WiFi-sensing capability set to **Home Assistant** via MQTT auto-discovery (HA-DISCO) and to **any Matter controller** (Apple Home / Google Home / Alexa / SmartThings / HA) via a built-in Matter Bridge (HA-FABRIC). This document is the operator guide for both paths. Design rationale: [ADR-115](../adr/ADR-115-home-assistant-integration.md).
+RuView publishes its full WiFi-sensing capability set to **Home Assistant** via MQTT auto-discovery (HA-DISCO) and to **any Matter controller** (Apple Home / Google Home / Alexa / SmartThings / HA) via a built-in Matter Bridge (HA-FABRIC). This document is the operator guide for both paths. Design rationale: ADR-115.
 
 > **Tested against** Home Assistant Core **2025.5**, Mosquitto add-on **6.4**, and Matter (chip-tool) **1.3**. Bump the matrix when you change tested versions.
 
@@ -42,7 +42,7 @@ If nothing appears in HA's Settings → Devices, see [Troubleshooting](#troubles
 
 ### 3. Stop the publisher cleanly
 
-Ctrl-C (SIGINT/SIGTERM) stops the server. It does **not** publish `offline` first, and no MQTT last-will is registered, so every availability topic keeps its last retained value until the server starts again (MEASURED: no availability message in the last 6 s of a SIGTERM'd run, see [ADR-115 §11](../adr/ADR-115-home-assistant-integration.md#11-status-note-p45-semantic-states-on-the-live-publisher-2026-10-02)). While the server runs, a node that stops sending frames goes `offline` at the next 30 s availability heartbeat.
+Ctrl-C (SIGINT/SIGTERM) stops the server. It does **not** publish `offline` first, and no MQTT last-will is registered, so every availability topic keeps its last retained value until the server starts again (MEASURED: no availability message in the last 6 s of a SIGTERM'd run, see ADR-115 §11). While the server runs, a node that stops sending frames goes `offline` at the next 30 s availability heartbeat.
 
 ---
 
@@ -68,7 +68,7 @@ The server publishes heart and breathing rate only after explicit calibration, w
 
 ### Semantic automation primitives (6 entities)
 
-Small finite-state machines run inside the server, one set per node, sampled once per second ([ADR-115 §3.12](../adr/ADR-115-home-assistant-integration.md#312-semantic-automation-primitives-ha-mind), P4.5). All of them are unavailable for the first 60 s after start (warmup). After that each publishes its current state, then on every change.
+Small finite-state machines run inside the server, one set per node, sampled once per second (ADR-115 §3.12, P4.5). All of them are unavailable for the first 60 s after start (warmup). After that each publishes its current state, then on every change.
 
 | HA entity | Slug | HA component | What it fires on | Available when |
 |---|---|---|---|---|
@@ -79,7 +79,7 @@ Small finite-state machines run inside the server, one set per node, sampled onc
 | Possible distress | `possible_distress` | `binary_sensor` | HR ≥ 1.5× resting baseline + motion >20% + no fall, for 60 s | after warmup, while heart rate is available |
 | Fall risk elevated | `fall_risk_elevated` | `sensor` | 0–100 score: 10 per fall in 24 h + 50 × motion variance over 60 s | after warmup, while the fall detector is available |
 
-Per-node motion is a three-level classification, so the motion thresholds above effectively mean "moving" or "not moving". The precision and recall figures in [`semantic-primitives-metrics.md`](./semantic-primitives-metrics.md) are CLAIMED: the replay tooling they cite is not in the repository. No `reason` attribute is published yet; the explanation tags stay server-side.
+Per-node motion is a three-level classification, so the motion thresholds above effectively mean "moving" or "not moving". The precision and recall figures in `semantic-primitives-metrics.md` are CLAIMED: the replay tooling they cite is not in the repository. No `reason` attribute is published yet; the explanation tags stay server-side.
 
 ### Not announced
 
@@ -102,7 +102,7 @@ These entities from ADR-115 §3.1 and §3.12 are not announced, because the sens
 | `fall` | once per detected fall | 1 / not retained |
 | availability | on every transition, and all topics every 30 s | 1 / retained |
 
-Before [#2093](https://github.com/ruvnet/RuView/issues/2093), `presence` was published on every CSI frame (MEASURED 37.9 msg/s with one node, 1 msg per ~45 s after the fix; see [ADR-115 §11](../adr/ADR-115-home-assistant-integration.md#11-status-note-p45-semantic-states-on-the-live-publisher-2026-10-02)).
+Before [#2093](https://github.com/ruvnet/RuView/issues/2093), `presence` was published on every CSI frame (MEASURED 37.9 msg/s with one node, 1 msg per ~45 s after the fix; see ADR-115 §11).
 
 ### Device identity
 
@@ -386,7 +386,7 @@ Older releases derived device ids from the process id. See [Device identity](#de
 
 ### "Plaintext MQTT on non-localhost broker" WARN
 
-Per [ADR-115 §3.9](../adr/ADR-115-home-assistant-integration.md#39-tls--auth), v0.7.0 warns and continues; v0.8.0 will hard-fail. Either:
+Per ADR-115 §3.9, v0.7.0 warns and continues; v0.8.0 will hard-fail. Either:
 
 - Add `--mqtt-tls` and supply a CA if your broker uses a self-signed cert, or
 - Move the broker to `localhost` (e.g. run Mosquitto inside the same host as `sensing-server`).
@@ -397,7 +397,7 @@ The Matter Bridge can't be started from `sensing-server` yet (see the note under
 
 1. Check the setup code in your `--matter-setup-file` log (defaults to printing on startup).
 2. Make sure the host running `sensing-server` is on the same WiFi subnet as the controller.
-3. If Apple Home complains about an unknown vendor, that's expected — RuView uses dev VID `0xFFF1` until P10 (see [ADR §9.9](../adr/ADR-115-home-assistant-integration.md#9b-matter-path-p7p10)). Tap "Add anyway".
+3. If Apple Home complains about an unknown vendor, that's expected — RuView uses dev VID `0xFFF1` until P10 (see ADR §9.9). Tap "Add anyway".
 
 ---
 
@@ -513,8 +513,8 @@ Privacy mode narrows what crosses the MQTT wire. It is not a compliance certific
 
 ## References
 
-- [ADR-115](../adr/ADR-115-home-assistant-integration.md) — full design rationale
-- [`semantic-primitives-metrics.md`](./semantic-primitives-metrics.md) — per-primitive precision/recall
+- ADR-115 — full design rationale
+- `semantic-primitives-metrics.md` — per-primitive precision/recall
 - Home Assistant MQTT integration: https://www.home-assistant.io/integrations/mqtt/
 - Mosquitto add-on: https://github.com/home-assistant/addons/tree/master/mosquitto
 - HACS follow-on (planned): https://github.com/ruvnet/hass-wifi-densepose

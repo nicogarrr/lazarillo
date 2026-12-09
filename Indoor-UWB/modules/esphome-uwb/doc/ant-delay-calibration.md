@@ -44,9 +44,9 @@ Assumed `target distance` = 10m.
 After 16 rounds (2<sup>16</sup>=32768=initial range size) the search will terminate.<br>
 This whole procedure is **repeated 5 times** and will take approximately **3 minutes**.<br>
 
-Finally, the **calibrated** antenna delay is reported to **Home Assistant**. See `antenna_calibration_delay_result` in [Full Documentation](full-documentation.adoc).
+Finally, the **calibrated** antenna delay is reported to **Home Assistant**. See `antenna_calibration_delay_result` in Full Documentation.
 
-The calibrated antenna delay is **not stored** on the Makerfabs ESP32 UWB DW3000 device. In order to tell the device to use this value, set `antenna_delay` in `uwb` section of ESPHome YAML. Refer to [Full Documentation](full-documentation.adoc).
+The calibrated antenna delay is **not stored** on the Makerfabs ESP32 UWB DW3000 device. In order to tell the device to use this value, set `antenna_delay` in `uwb` section of ESPHome YAML. Refer to Full Documentation.
 
 ## How to perform antenna delay calibration
 
@@ -120,7 +120,7 @@ When calibration procedure has finished, the result is available in Home Assista
 
 It is adviced to repeat antenna delay calibration with different anchors and different target distances.<br>
 
-The **Calibrated antenna delay** can then be configured to `tag` and `anchor` devices with `antenna_delay` in `uwb` section of ESPHome YAML. Refer to [Full Documentation](full-documentation.adoc).
+The **Calibrated antenna delay** can then be configured to `tag` and `anchor` devices with `antenna_delay` in `uwb` section of ESPHome YAML. Refer to Full Documentation.
 
 In my experiments I noticed that a very small change of the tag location (while keeping target distance same) results in slightly different calibration results of about +/- 10.<br>
 IC temperature and IC voltage differences seem to not impact antenna delay calibration significantly.<br>
