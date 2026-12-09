@@ -3,7 +3,7 @@
 -- caducidad 24 h, bloqueo por fallos y sustitución del device anterior (R2).
 -- Se ejecuta tras 001-010 y test_004..009. Usuarios del seed de test_004:
 --   A1=1111 admin F1, V1=2222 viewer F1, D1=3333 device F1, A2=4444 admin F2.
---   Nuevos: N1=7777, N2=8888, N3=9999 (usuarios Auth recién creados).
+--   Nuevos: N1=7777, N2=8888, N3=abab (usuarios Auth recién creados).
 
 \set ON_ERROR_STOP on
 
@@ -175,6 +175,12 @@ select test_assert((select count(*) from public.family_members m
                       and m.role = 'device') = 1,
                    'R2: N2 es el device de la familia');
 
+-- H3 (011): N1, ya sin membresía, tampoco puede leer al elder que tenía.
+set request.jwt.claim.sub = '77777777-7777-7777-7777-777777777777';
+select test_assert((select count(*) from public.elders
+                    where id = (select elder from t010)) = 0,
+                   'R2 + H3: N1 sin membresía ya no ve su antiguo elder');
+
 -- ---------------------------------------------------------------------------
 -- 6. Caducidad 24 h: un código viejo no canjea y se limpia.
 -- ---------------------------------------------------------------------------
@@ -184,7 +190,9 @@ reset role;  -- superusuario del ensayo: envejece el código (la tabla no tiene 
 update public.elder_device_claims set created_at = now() - interval '25 hours'
 where elder_id = (select elder from t010);
 set role authenticated;
-set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
+-- N3 es un usuario NUEVO: no reutilizar 9999, que test_009 dejó como viewer de
+-- F1 (con H3 un viewer no es device aunque tenga device_user_id).
+set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
 do $$
 begin
   perform public.abuelo_claim_device((select elder from t010), (select code from t010));
@@ -198,16 +206,17 @@ exception when others then
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 7. Sin contador de fallos (se desharía con el rollback del savepoint de
---    plpgsql; medido): la defensa es 48 bits + un solo uso + caducidad.
---    Tras el caducado de 6, el admin rota y N3 canjea bien.
+-- 7. En 010 no había contador de fallos (se desharía con el rollback del
+--    savepoint de plpgsql; medido); 012 añade un rate limit de intentos
+--    COMPLETADOS (10/h), no de fallos. Tras el caducado de 6, el admin rota y
+--    N3 canjea bien.
 -- ---------------------------------------------------------------------------
 set request.jwt.claim.sub = '11111111-1111-1111-1111-111111111111';
 update t010 set code = public.abuelo_device_invite((select elder from t010));
-set request.jwt.claim.sub = '99999999-9999-9999-9999-999999999999';
+set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
 select public.abuelo_claim_device((select elder from t010), (select code from t010));
 select test_assert((select e.device_user_id from public.elders e
-                    where e.id = (select elder from t010)) = '99999999-9999-9999-9999-999999999999',
+                    where e.id = (select elder from t010)) = 'abababab-abab-abab-abab-abababababab',
                    'rotación tras caducidad: N3 canjea y queda enlazado');
 
 -- Estado final del admin: enlazado y sin código pendiente.
@@ -217,5 +226,38 @@ select test_assert((select count(*) from jsonb_array_elements(public.abuelo_fami
                       and (e ->> 'device_linked')::boolean = true
                       and e ->> 'device_code' is null) = 1,
                    'A1: device_linked=true y sin código pendiente');
+
+-- ---------------------------------------------------------------------------
+-- 8. H3 (011): N3 es el device de Benito; no ve ni escribe a Carmen.
+-- ---------------------------------------------------------------------------
+set request.jwt.claim.sub = 'abababab-abab-abab-abab-abababababab';
+select test_assert((select count(*) from public.elders
+                    where id = (select elder from t010)) = 1,
+                   'N3 (device): lee a su abuelo (Benito)');
+select test_assert((select count(*) from public.elders where id = 'carmen') = 0,
+                   'N3 (device): NO ve a Carmen (otro elder de F1)');
+do $$
+begin
+  insert into public.elder_telemetry (elder_id, battery_percent) values ('carmen', 42);
+  raise exception 'FAIL: N3 escribió telemetry de Carmen';
+exception when insufficient_privilege then
+  raise notice 'ok: N3 no escribe telemetry de otro elder';
+end $$;
+do $$
+begin
+  insert into public.elder_band_events (elder_id, kind, occurred_at) values ('carmen', 'state', now());
+  raise exception 'FAIL: N3 escribió eventos de pulsera de Carmen';
+exception when insufficient_privilege then
+  raise notice 'ok: N3 no escribe la pulsera de otro elder';
+end $$;
+do $$
+begin
+  insert into public.elder_alert_messages
+      (elder_id, alerta_id, nivel, accion, destinatarios, texto, occurred_at)
+  values ('carmen', 'A-N3', 'INFO', 'abrir', '[]', 'x', now());
+  raise exception 'FAIL: N3 escribió avisos de Carmen';
+exception when insufficient_privilege then
+  raise notice 'ok: N3 no escribe avisos de otro elder';
+end $$;
 
 reset role;
