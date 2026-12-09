@@ -1,0 +1,91 @@
+{
+  "schema": "lazarillo/cad-exports/1",
+  "version": "0.1.0",
+  "note": "Dimensiones esperadas calculadas a partir de lib/params.scad y de la geometria del .scad. NO son medidas de una pieza real: nada se ha renderizado ni impreso. La tolerancia solo compara el STL exportado con esta expectativa aritmetica.",
+  "models": [
+    {
+      "id": "tag_slim_case",
+      "scad": "tag/tag_case.scad",
+      "defines": {"part": "case", "rugged": false},
+      "expected_bbox_mm": [36.0, 28.0, 9.5],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "tag_slim_lid",
+      "scad": "tag/tag_case.scad",
+      "defines": {"part": "lid", "rugged": false},
+      "expected_bbox_mm": [36.0, 28.0, 3.2],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "tag_rugged_case",
+      "scad": "tag/tag_case.scad",
+      "defines": {"part": "case", "rugged": true},
+      "expected_bbox_mm": [41.0, 33.0, 12.5],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "tag_rugged_lid",
+      "scad": "tag/tag_case.scad",
+      "defines": {"part": "lid", "rugged": true},
+      "expected_bbox_mm": [41.0, 33.0, 3.2],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "anchor_case",
+      "scad": "anchor/anchor_case.scad",
+      "defines": {"part": "case"},
+      "expected_bbox_mm": [73.0, 33.0, 12.0],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "anchor_lid",
+      "scad": "anchor/anchor_case.scad",
+      "defines": {"part": "lid"},
+      "expected_bbox_mm": [73.0, 33.0, 3.2],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "wall_ceiling_mount",
+      "scad": "mount/wall_ceiling.scad",
+      "defines": {},
+      "expected_bbox_mm": [80.0, 40.0, 17.1],
+      "bbox_tolerance_mm": 1.0
+    },
+    {
+      "id": "wrist_mount",
+      "scad": "wearable/wrist_mount.scad",
+      "defines": {},
+      "expected_bbox_mm": [42.0, 34.0, 5.0],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "pendant_mount",
+      "scad": "wearable/pendant_mount.scad",
+      "defines": {},
+      "expected_bbox_mm": [40.0, 30.0, 6.0],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "belt_clip",
+      "scad": "clip/belt_clip.scad",
+      "defines": {},
+      "expected_bbox_mm": [44.0, 38.0, 12.0],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "charger_dock",
+      "scad": "charger/dock.scad",
+      "defines": {},
+      "expected_bbox_mm": [60.0, 40.0, 8.0],
+      "bbox_tolerance_mm": 0.6
+    },
+    {
+      "id": "fit_coupon",
+      "scad": "tests/fit_coupon.scad",
+      "defines": {"part": "all"},
+      "expected_bbox_mm": [100.0, 70.0, 10.0],
+      "bbox_tolerance_mm": 0.6
+    }
+  ]
+}

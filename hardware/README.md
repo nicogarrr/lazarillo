@@ -26,7 +26,9 @@ lista de componentes.
 | `cad/charger/dock.scad` | Dock pogo + imanes |
 | `cad/tests/fit_coupon.scad` | Cupón de ajuste (PCB, batería, boss M2 y junta) |
 | `bom/*.csv` | Componentes y coste orientativo |
+| `cad/export_manifest.json` | Modelos, bbox esperada y tolerancia para el exportador STL |
 | `docs/GUIDE.md` | Impresión, montaje, pruebas, antena, IP67 y certificación |
+| `docs/PRINT_VALIDATION.md` | Cupón, tolerancias, checklist y límites (nada impreso) |
 | `docs/TEST_LOG.csv` | Plantilla de registro de pruebas (fecha, pieza, material, ajuste, IP67, rango, notas) |
 | `LICENSE-HARDWARE.md` | Licencia propuesta para los diseños |
 | `THIRD_PARTY.md` | Referencias y licencias de diseños ajenos (no copiados) |
@@ -37,7 +39,9 @@ lista de componentes.
 2. Abre `cad/tag/tag_case.scad` y ajusta `part` (`case`/`lid`/`both`) y
    `rugged` (`false` slim, `true` rugged).
 3. Revisa `cad/lib/params.scad` con las medidas reales de tu placa, batería y
-   antena. Exporta STL: `F6` o `File > Export > Export as STL`.
+   antena. Exporta STL: `F6`/`File > Export > Export as STL` o
+   `python scripts/export_stl.py export` (falla claro si falta OpenSCAD; ver
+   `docs/PRINT_VALIDATION.md`).
 4. Imprime primero el **cupón de ajuste**
    (`cad/tests/fit_coupon.scad`; ver `docs/GUIDE.md`) antes de la caja
    completa.
