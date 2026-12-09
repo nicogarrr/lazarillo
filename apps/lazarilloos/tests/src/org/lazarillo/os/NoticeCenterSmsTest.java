@@ -31,7 +31,7 @@ public class NoticeCenterSmsTest {
     @Before
     public void setUp() {
         c = ApplicationProvider.getApplicationContext();
-        AlertCenter.resetForTests(c);
+        AlertCenter.resetForTests();
         LazarilloStore.setElderProfile(c, "carmen", "Carmen", "");
     }
 

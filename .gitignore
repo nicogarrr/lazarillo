@@ -8,8 +8,10 @@ apps/*/tests/build-tests/
 # Builds y material de firma de las apps: nunca al repo.
 apps/*/build/
 apps/*/keystore/
+apps/assets/
 *.jks
 *.apk
+*.idsig
 
 # Herramientas y dependencias locales.
 target/

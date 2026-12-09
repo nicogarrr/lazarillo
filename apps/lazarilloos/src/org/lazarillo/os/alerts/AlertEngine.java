@@ -351,6 +351,17 @@ public final class AlertEngine {
         }
     }
 
+    /**
+     * Actualiza solo la hora de pared (acuses desde la nube). Es un instante
+     * real, no monotono: no puede mover el tiempo motor ni disparar TTL,
+     * escalado o reglas de bienestar.
+     */
+    private void relojPared(long t) {
+        if (t < 0) throw new IllegalArgumentException("t debe ser >= 0");
+        if (reloj != null && t < reloj) t = reloj;
+        reloj = t;
+    }
+
     private void reloj(long t) {
         reloj(t, t);
     }
@@ -711,7 +722,7 @@ public final class AlertEngine {
 
     /** Acuse de recibo explícito; frena el escalado de esa alerta. */
     public boolean ack(String alertaId, long t, String quien) {
-        reloj(t);
+        relojPared(t);
         if (quien == null || quien.isEmpty())
             throw new IllegalArgumentException("quien ack vacío");
         for (Alert a : abiertas.values()) {
@@ -732,7 +743,7 @@ public final class AlertEngine {
      * elder_alert_messages. Idempotente: si no está abierta devuelve false.
      */
     public boolean resolver(String alertaId, long t, String quien) {
-        reloj(t);
+        relojPared(t);
         for (Alert a : new ArrayList<>(abiertas.values())) {
             if (a.id.equals(alertaId)) {
                 if (quien != null && !quien.isEmpty()) {

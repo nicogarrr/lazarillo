@@ -53,6 +53,13 @@
       <artifactId>robolectric</artifactId>
       <version>${robolectric.version}</version>
       <scope>test</scope>
+      <exclusions>
+        <!-- monitor/tracing solo se publican como AAR; se piden abajo con <type>aar</type> -->
+        <exclusion>
+          <groupId>androidx.test</groupId>
+          <artifactId>monitor</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>androidx.test</groupId>
@@ -60,11 +67,35 @@
       <version>${androidx.test.core.version}</version>
       <type>aar</type>
       <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>androidx.test</groupId>
+          <artifactId>monitor</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>androidx.tracing</groupId>
+          <artifactId>tracing</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>androidx.test</groupId>
       <artifactId>monitor</artifactId>
       <version>${androidx.test.monitor.version}</version>
+      <type>aar</type>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>androidx.tracing</groupId>
+          <artifactId>tracing</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <!-- Maven pediria tracing como JAR (no existe); Google Maven solo publica AAR. -->
+    <dependency>
+      <groupId>androidx.tracing</groupId>
+      <artifactId>tracing</artifactId>
+      <version>1.1.0</version>
       <type>aar</type>
       <scope>test</scope>
     </dependency>
