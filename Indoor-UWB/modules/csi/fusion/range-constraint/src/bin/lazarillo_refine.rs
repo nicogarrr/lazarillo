@@ -10,7 +10,11 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
  for _ in 0..count{u.push(UwbObservation{key,range:RangeConstraint{tag_id:key.tag_id,anchor_id:n!(u32),anchor_pos:[n!(f64),n!(f64),n!(f64)],measured_range_m:n!(f64),uncertainty_m:n!(f64),signal_quality:n!(f32),at_ns:now}})}
  if it.next().is_some(){return Err("trailing input".into())}
  let r=refine_associated(key,now,age,p,&u).map_err(|e|format!("{:?}",e))?;
- if !r.position.iter().all(|x|x.is_finite())||!r.rms_residual_sigma.is_finite(){return Err("nonfinite result".into())}
- println!("{} {} {} {} {}",r.position[0],r.position[1],r.position[2],r.rms_residual_sigma,r.rejected_anchors.len());Ok(())
+ // Fallback already ran inside refine_associated; if even that is non-finite
+ // there is no usable fix and the host must not treat it as refined.
+ if !r.is_finite(){return Err("nonfinite result".into())}
+ print!("{} {} {} {} {}",r.position[0],r.position[1],r.position[2],r.rms_residual_sigma,r.rejected_anchors.len());
+ for id in &r.rejected_anchors{print!(" {}",id)}
+ println!();Ok(())
 }
 fn main(){if let Err(e)=run(){eprintln!("rejected: {}",e);std::process::exit(2)}}

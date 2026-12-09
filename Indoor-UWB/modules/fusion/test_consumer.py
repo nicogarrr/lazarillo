@@ -2,7 +2,7 @@ import unittest,copy,os
 from consumer import Consumer
 class Test(unittest.TestCase):
  def setUp(self):
-  self.c=Consumer({'0':[0,0,0],'1':[4,0,0],'2':[0,4,0],'3':[0,0,3]},os.environ['LAZARILLO_SOLVER'],{'n1':'room'})
+  self.c=Consumer({'0':[0,0,0],'1':[4,0,0],'2':[0,4,0],'3':[0,0,3]},os.environ['LAZARILLO_SOLVER'],{'n1':'room'},frame_id='test-frame')
   self.d=dict(tag_id=7,boot_id=3,seq=1,units='m',fix_valid=True,fix_age_ms=20,z_clamped=False,position=dict(x=2,y=2,z=1))
  def test_firmware_schema_uwb_only(self):
   r=self.c.ingest('uwb/tag/7/status',self.d,100);self.assertFalse(r['refined']);self.assertEqual(r['csi'],{})

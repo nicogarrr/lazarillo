@@ -1,13 +1,38 @@
 """Local host consumer: actual UWB MQTT schema + explicit normalized CSI advisory.
 No network by default, no alarms, no cloud, no credentials or clinical inference.
 CSI firmware is UDP ADR-018, NOT native MQTT. Its local optional UDP adapter is below.
+The MQTT ``lazarillo/csi/<node>/activity`` topic is LEGACY/TEST-ONLY: no firmware
+producer exists; the real CSI path is edge-vitals UDP -> Product.ingest_udp.
 """
 import argparse,json,math,re,subprocess,sys,time,struct,threading,socket
 from pathlib import Path
+
+def frame_key(raw):
+    """Frame key u32 for the Rust IPC from an int or a stable string.
+
+    The product config names frames as text (e.g. "demo-meters-floor0") while
+    the solver FrameKey uses u32. Hashing is deterministic (FNV-1a 32); it is
+    a namespace, not a measured frame id. Collisions are possible but a wrong
+    match still requires explicit experiment metadata and CSI never gates
+    alarms. ints must fit u32.
+    """
+    if isinstance(raw,bool) or raw is None:
+        raise ValueError('frame_id entero/string requerido')
+    if isinstance(raw,int):
+        if not 0<=raw<=0xFFFFFFFF: raise ValueError('frame_id entero fuera de u32')
+        return raw
+    if isinstance(raw,str) and raw:
+        h=2166136261
+        for b in raw.encode('utf-8'):
+            h^=b; h=(h*16777619)&0xFFFFFFFF
+        return h
+    raise ValueError('frame_id entero/string no vacio requerido')
+
 class Consumer:
-    def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000):
+    def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000, frame_id=None):
         self.anchors=anchors; self.solver=solver; self.zone_nodes=zone_nodes
-        self.max_age_ms=max_age_ms; self.last={}; self.csi={};self.observations={}
+        self.max_age_ms=max_age_ms; self.frame_id=frame_id
+        self.last={}; self.csi={};self.observations={}
     def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None):
         # Actual packed LE edge_vitals_pkt_t,32bytes. No invented device boot ID.
         if len(packet)!=32:raise ValueError('UDP length')
@@ -22,13 +47,20 @@ class Consumer:
         self.last[key]=ts
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
         self.csi[node]=(now,bool(flags&1))
-        self.observations[node]={'schema':'lazarillo/csi/observation/1','node_id':int(node),'room_id':self.zone_nodes[node],'ts_ms':ts,'presence':bool(flags&1),'presence_confirmed':None,'fall':bool(flags&2),'motion':bool(flags&4),'breathing_bpm':br/100 if br else None,'heartrate_bpm':hr/10000 if hr else None,'rssi_dbm':rssi,'n_persons':count,'presence_score':presence,'motion_energy':motion,'evidence_path':'unknown'}
+        # ts is device uptime, NOT capture wall time; freshness is receive age
+        # only (see freshness note below). presence flags describe the room.
+        obs={'schema':'lazarillo/csi/observation/1','node_id':int(node),'room_id':self.zone_nodes[node],'ts_ms':ts,'presence':bool(flags&1),'presence_confirmed':None,'fall':bool(flags&2),'motion':bool(flags&4),'breathing_bpm':br/100 if br else None,'heartrate_bpm':hr/10000 if hr else None,'rssi_dbm':rssi,'n_persons':count,'presence_score':presence,'motion_energy':motion,'evidence_path':'unknown'}
+        self.observations[node]=obs
+        return obs
     def ingest(self,topic,payload,received_ms=None):
         now=received_ms if received_ms is not None else time.monotonic_ns()//1000000
         d=json.loads(payload) if isinstance(payload,(str,bytes)) else payload
         if not isinstance(d,dict):raise ValueError('object required')
         m=re.fullmatch(r'lazarillo/csi/([A-Za-z0-9_-]+)/activity',topic)
         if m:
+            # LEGACY/TEST-ONLY contract: the ESP32 firmware emits 32-byte
+            # edge-vitals over UDP, not this MQTT topic. Kept for replay/tests;
+            # it is not the primary CSI path.
             node=m[1]
             if node not in self.zone_nodes or type(d.get('active')) is not bool:raise ValueError('unknown node or activity')
             seq=d.get('seq');boot=d.get('boot_id')
@@ -51,23 +83,60 @@ class Consumer:
         # them from packet time. Numerical refinement requires explicit offline
         # experiment metadata, not fields guessed from RSSI or fixed sigmas.
         position=p; mode='UWB_ONLY_CSI_ADVISORY'; refined=False
+        rms=None; rejected=[]; rejected_count=0; solver_error=None
+        frame=None; time_basis=None
         ranges=d.get('experiment_ranges')
         if ranges is not None:
             if d.get('evidence')!='SIMULATED':raise ValueError('range experiment must be simulated')
-            fields=[tag,boot,1,now*1000000,self.max_age_ms*1000000,*p,len(ranges)]
+            # Frame comes from the payload or the product config; never a
+            # hardcoded 1. Validated as int/u32 or stable string hash.
+            frame=frame_key(d.get('frame_id',self.frame_id))
+            # There is no device capture timestamp in the current UWB status,
+            # so the solver's at_ns is the RECEIVE time (received_ms), not an
+            # invented device clock. Times are only used for staleness.
+            time_basis='RECEIVE_TIME'
+            fields=[tag,boot,frame,now*1000000,self.max_age_ms*1000000,*p,len(ranges)]
             for r in ranges:
                 a=self.anchors[str(r['anchor_id'])]
                 vals=[*a,r['range_m'],r['uncertainty_m'],r['quality']]
                 if not all(map(finite,vals)):raise ValueError('invalid range')
                 fields.extend([r['anchor_id'],*vals])
-            out=subprocess.run([self.solver],input=' '.join(map(str,fields)),text=True,capture_output=True,check=True).stdout.split()
-            position=list(map(float,out[:3]));refined=True;mode='SIMULATED_RANGE_REFINEMENT_CSI_ADVISORY'
+            try:
+                proc=subprocess.run([self.solver],input=' '.join(map(str,fields)),text=True,capture_output=True,check=True)
+            except (subprocess.SubprocessError,OSError) as e:
+                # Solver failure is NOT fatal for the person pipeline: keep the
+                # validated UWB-only position and label the degradation.
+                solver_error='%s: %s'%(type(e).__name__,str(e)[:300])
+                mode='UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED'
+            else:
+                out=proc.stdout.split()
+                try:
+                    if len(out)<3:raise ValueError('salida truncada')
+                    cand=list(map(float,out[:3]));out_rms=float(out[3]) if len(out)>=4 else None
+                except ValueError as e:
+                    solver_error='solver output: %s'%e
+                    mode='UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED'
+                else:
+                    if not all(math.isfinite(x) for x in cand) or (out_rms is not None and not math.isfinite(out_rms)):
+                        solver_error='solver devolvio valores no finitos'
+                        mode='UWB_ONLY_CSI_ADVISORY_SOLVER_FAILED'
+                    else:
+                        position=cand;refined=True
+                        mode='SIMULATED_RANGE_REFINEMENT_CSI_ADVISORY'
+                        rms=out_rms
+                        try:
+                            if len(out)>=5:
+                                rejected_count=int(out[4])
+                                ids=[int(x) for x in out[5:5+rejected_count]]
+                                rejected=ids if len(ids)==rejected_count else []
+                        except ValueError:
+                            rejected=[];rejected_count=0
         self.last[key]=seq
         advisory={node:{'zone':self.zone_nodes[node],'active':active,'freshness':'RECEIVE_AGE_ONLY','device_boot':'UNKNOWN'} for node,(at,active) in list(self.csi.items()) if 0<=now-at<=self.max_age_ms}
-        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'mode':mode,'refined':refined,'csi':advisory,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
+        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--solver',required=True);p.add_argument('--broker');p.add_argument('--udp-port',type=int);p.add_argument('--udp-bind',default='127.0.0.1');p.add_argument('--port',type=int,default=1883);a=p.parse_args()
-    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'])
+    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'))
     def handle(topic,payload):
         try:
             result=c.ingest(topic,payload)

@@ -204,6 +204,35 @@ class ClientTest(unittest.TestCase):
         finally:
             c.close()
 
+    def test_ping_sent_despite_incoming_telemetry(self):
+        # _last_io se refresca al recibir PUBLISH; el keepalive MQTT depende
+        # del ultimo paquete ENVIADO por el cliente. Con telemetria entrante
+        # continua debe seguir habiendo PINGREQ.
+        c = self.make_client()
+        try:
+            wait_for(lambda: self.state_count('CONNECTED') == 1, what='CONNECT')
+            end = time.monotonic() + 1.6
+            seq = 0
+            while time.monotonic() < end:
+                self.broker.publish('uwb/tag/7/status',
+                                    '{"seq":%d}' % seq)
+                seq += 1
+                time.sleep(0.05)
+            wait_for(lambda: self.broker.pings >= 1, timeout=2.0,
+                     what='PINGREQ con trafico entrante')
+        finally:
+            c.close()
+
+    def test_last_sent_advances_on_ping(self):
+        c = self.make_client()
+        try:
+            wait_for(lambda: self.state_count('CONNECTED') == 1, what='CONNECT')
+            first = c._last_sent
+            wait_for(lambda: self.broker.pings >= 1, timeout=3.0, what='PINGREQ')
+            self.assertGreater(c._last_sent, first)
+        finally:
+            c.close()
+
     def test_non_loopback_refused(self):
         with self.assertRaises(ValueError):
             MqttClient('10.0.0.1', 1883, 'x', ['uwb/#'], lambda *a: None)

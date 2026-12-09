@@ -26,55 +26,43 @@ import json
 import sys
 from pathlib import Path
 
-_MQTT = Path(__file__).resolve().parents[2] / "mqtt"
-if str(_MQTT) not in sys.path:
-    sys.path.insert(0, str(_MQTT))
+_ROOT = Path(__file__).resolve().parents[2]
+for _p in (_ROOT / "mqtt", _ROOT / "installer"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from lazarillo_topics import (  # noqa: E402
     BRIDGE_AVAILABILITY, ONLINE, valid_publish_topic, topic_match)
-from zones_plan import validate_plan, is_finite  # noqa: E402
+from zones_plan import validate_plan  # noqa: E402
 from ha_discovery import plan_discovery, dumps  # noqa: E402
+from installer import validate_config as validate_product_config  # noqa: E402
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
-SCHEMA = "lazarillo/product/1"
-EVIDENCE_LABELS = ("SIMULADO", "MEDIDO", "SIMULATED_CONFIGURATION_NOT_INSTALLATION")
 
 
-def validate_config(cfg):
+def validate_config(cfg, base=None):
     """Rechaza (ValueError) cualquier config que no sea comisionable.
 
-    No relanza la validación completa del entry offline (lazarillo.py): aquí
-    se valida lo que el comisionado HA USA (plano, anclas como referencia de
-    instalación, frame y evidencia), con la misma filosofía de rechazo.
+    Usa EXACTAMENTE el validador del instalador (mismo contrato que la entrada
+    de producto): esquema/unidades/frame/evidencia/plano/anclas/geometría/
+    zone_nodes/udp_sources/solver. ``base`` (directorio de la config) activa
+    la comprobación de que el solver existe; sin base se omite SOLO esa
+    comprobación de fichero (el resto es idéntico, paridad accept/reject).
+    Devuelve el plano validado.
     """
     if not isinstance(cfg, dict):
         raise ValueError("config debe ser un objeto JSON")
-    if cfg.get("schema") != SCHEMA:
-        raise ValueError(f"schema debe ser {SCHEMA!r}")
-    if cfg.get("units") != "m":
-        raise ValueError("units debe ser 'm' (el plano y HA hablan en metros)")
-    if not isinstance(cfg.get("frame_id"), str) or not cfg["frame_id"]:
-        raise ValueError("frame_id (cadena no vacía) requerido")
-    ev = cfg.get("evidence")
-    if not isinstance(ev, str) or not any(tag in ev for tag in ("SIMULADO", "MEDIDO", "SIMULATED")):
-        raise ValueError("evidence debe etiquetar la procedencia (SIMULADO/MEDIDO/...)")
-    plan = validate_plan(cfg.get("plan"))  # ValueError con detalle si el plano no vale
-    anchors = cfg.get("anchors_m")
-    if not isinstance(anchors, dict) or not anchors:
-        raise ValueError("anchors_m (id -> [x,y,z]) requerido")
-    for aid, p in anchors.items():
-        if (not isinstance(p, list) or len(p) != 3
-                or any(not is_finite(v) or abs(v) > 500 for v in p)):
-            raise ValueError(f"ancla {aid!r}: [x,y,z] finitos |v|<=500 m requeridos")
-    mag = cfg.get("max_age_ms")
-    if not isinstance(mag, int) or isinstance(mag, bool) or mag <= 0:
-        raise ValueError("max_age_ms entero positivo requerido")
-    return plan
+    base_path = Path(base) if base is not None else Path.cwd()
+    ok, reasons, _warnings, _report = validate_product_config(
+        cfg, base_path, require_solver_file=base is not None)
+    if not ok:
+        raise ValueError("; ".join(reasons))
+    return validate_plan(cfg.get("plan"))
 
 
-def discovery_plan(cfg, prefix="homeassistant"):
+def discovery_plan(cfg, prefix="homeassistant", base=None):
     """[(topic, payload_json, retain)] de comisionado: availability + zonas."""
-    plan = validate_config(cfg)
+    plan = validate_config(cfg, base=base)
     msgs = [(BRIDGE_AVAILABILITY, ONLINE, True)]
     for topic, payload in plan_discovery(plan, prefix):
         msgs.append((topic, dumps(payload), True))
@@ -84,9 +72,9 @@ def discovery_plan(cfg, prefix="homeassistant"):
     return msgs
 
 
-def review_report(cfg, prefix="homeassistant"):
+def review_report(cfg, prefix="homeassistant", base=None):
     """Informe de revisión en seco: qué se publicaría, con etiquetas."""
-    msgs = discovery_plan(cfg, prefix)
+    msgs = discovery_plan(cfg, prefix, base=base)
     lines = [
         "REVISIÓN DE COMISIONADO HA (en seco: no se ha publicado nada)",
         f"  frame_id: {cfg['frame_id']}   evidence: {cfg['evidence']}",
@@ -165,11 +153,13 @@ def main(argv=None):
     ap.add_argument("--mqtt-host", default="127.0.0.1")
     ap.add_argument("--mqtt-port", type=int, default=1883)
     a = ap.parse_args(argv)
-    cfg = json.loads(Path(a.config).read_text())
+    cfg_path = Path(a.config)
+    cfg = json.loads(cfg_path.read_text())
+    base = cfg_path.resolve().parent
     if not a.publish:
-        print(review_report(cfg, a.prefix))
+        print(review_report(cfg, a.prefix, base=base))
         return 0
-    msgs = discovery_plan(cfg, a.prefix)
+    msgs = discovery_plan(cfg, a.prefix, base=base)
     if a.publish == "sim":
         from sim_broker import SimBroker
         broker = SimBroker()

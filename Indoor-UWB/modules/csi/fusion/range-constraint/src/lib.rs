@@ -103,6 +103,16 @@ pub struct RefineResult {
     pub iterations: usize,
 }
 
+impl RefineResult {
+    /// True when the result is usable: finite position and finite RMS.
+    /// `rms_residual_sigma` is infinite when every range was gated out, and
+    /// the host binary treats that as fatal unless the UWB-only fallback ran.
+    #[must_use]
+    pub fn is_finite(&self) -> bool {
+        self.position.iter().all(|v| v.is_finite()) && self.rms_residual_sigma.is_finite()
+    }
+}
+
 /// Constraint-aware position refiner (ADR-144 §2.3).
 ///
 /// Minimises `Σ ((|p - aᵢ| - rᵢ) / σᵢ)²` over admitted constraints by gradient
@@ -542,6 +552,36 @@ mod tests {
         assert!(res.rejected_anchors.contains(&9), "outlier ejected at the final re-gate");
         let err = ((res.position[0]-truth[0]).powi(2)+(res.position[1]-truth[1]).powi(2)).sqrt();
         assert!(err < 0.05, "re-solved on good anchors, err={err}");
+    }
+
+    #[test]
+    fn lazarillo_nonfinite_result_is_detected() {
+        let base = RefineResult {
+            position: [0.0; 3],
+            rms_residual_sigma: 0.0,
+            rejected_anchors: Vec::new(),
+            stale_dropped: Vec::new(),
+            iterations: 0,
+        };
+        assert!(base.is_finite());
+        assert!(!RefineResult { position: [f64::NAN, 0.0, 0.0], ..base.clone() }.is_finite());
+        assert!(!RefineResult { rms_residual_sigma: f64::INFINITY, ..base }.is_finite());
+    }
+
+    #[test]
+    fn lazarillo_multilaterate_is_uwb_only_fallback() {
+        // All-gated prior case: multilateration ignores the bad prior and
+        // localises from UWB ranges alone (CSI never suppresses alarms).
+        let truth = [2.0, 2.0, 0.0];
+        let anchors: [[f64; 3]; 3] = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0]];
+        let constraints: Vec<RangeConstraint> = anchors.iter().enumerate().map(|(i, &a)| {
+            let r = ((truth[0]-a[0]).powi(2)+(truth[1]-a[1]).powi(2)+(truth[2]-a[2]).powi(2)).sqrt();
+            RangeConstraint { uncertainty_m: 0.3, ..rc(i as u32, a, r) }
+        }).collect();
+        let res = RangeConstraintFusion::default().multilaterate(&constraints);
+        assert!(res.is_finite());
+        let err = ((res.position[0]-truth[0]).powi(2)+(res.position[1]-truth[1]).powi(2)).sqrt();
+        assert!(err < 0.10, "UWB-only fallback localises near truth, err={err}");
     }
 
     #[test]

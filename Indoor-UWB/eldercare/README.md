@@ -18,12 +18,18 @@ plan = {'version': 1, 'units': 'm', 'zones': [
     {'id': 'aseo',  'polygon': [[6,0],[9,0],[9,3],[6,3]]},
 ]}
 m = ElderMonitor(plan, utc_offset_min=60)   # plano v1 de tools/scan-room
-estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
-                csi_room_empty=None, tag_worn=None)
+estado = m.step(t_orden, x, y, fix_valid=True, age_ms=40,
+                csi_room_empty=None, tag_worn=None,
+                wall_t=epoch_segundos)  # epoch solo para dia/noche; t_orden
+                                        # es monotono/received_s en vivo
 # estado: OK | VIGILANCIA | AVISO | NO_DATOS | TAG_NO_PUESTO
 # eventos: m.events (vigilancia / aviso / resuelto / no_datos / datos_ok)
 ```
 
+- **Dos relojes**: `t` ordena muestras (monotono en vivo / `received_s` en
+  replay); `wall_t` es epoch de pared y es el UNICO que decide dia/noche. Si
+  se omite `wall_t` se usa `t` (modo legacy de tests). El servicio vivo pasa
+  siempre `wall_t`; usar el monotono como epoch fue el bug H7.
 - **Entrada**: muestras de posición como las publica el tag
   (`uwb/tag/<ID>/status`: x, y, fix_valid, fix_age_ms), más dos opcionales:
   `csi_room_empty` (hint CSI de estancia vacía) y `tag_worn` (contrato IMU

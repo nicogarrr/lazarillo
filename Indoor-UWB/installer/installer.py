@@ -214,21 +214,28 @@ def _check_zone_nodes(cfg):
     return reasons
 
 
-def _check_solver(cfg, base):
+def _check_solver(cfg, base, require_solver_file=True):
     solver = cfg.get('solver')
     if not isinstance(solver, str) or not solver:
         return ['solver: ruta relativa requerida']
     p = Path(solver)
     if p.is_absolute():
         return ['solver: ruta absoluta no admitida (config portable)']
+    if not require_solver_file:
+        return []
     resolved = (base / p).resolve()
     if not resolved.is_file():
         return [f'solver: no existe {solver} (resuelto desde {base})']
     return []
 
 
-def validate_config(cfg, base):
-    """Devuelve (accepted, reasons, warnings, report). No lanza por contrato."""
+def validate_config(cfg, base, require_solver_file=True):
+    """Devuelve (accepted, reasons, warnings, report). No lanza por contrato.
+
+    ``require_solver_file=False`` is for callers that cannot resolve a base
+    directory (e.g. commissioning from an in-memory dict): every other check
+    is identical, so accept/reject parity is preserved with a base.
+    """
     reasons, warnings = [], []
     if not isinstance(cfg, dict):
         return False, ['config: objeto JSON requerido'], [], {}
@@ -269,7 +276,7 @@ def validate_config(cfg, base):
         reasons += _check_zone_nodes(cfg)
     else:
         reasons += ['zone_nodes/udp_sources: no verificables sin plan válido']
-    reasons += _check_solver(cfg, base)
+    reasons += _check_solver(cfg, base, require_solver_file)
     prov = cfg.get('provenance')
     if prov is None:
         if ev == EVIDENCE_MEASURED:

@@ -88,10 +88,13 @@ DEFAULT_RULES = {
 class ElderMonitor:
     """Maquina de estados de estancia/inmovilidad para UN tag.
 
-    Entrada por muestra: t (s unix, estrictamente creciente), x, y (m),
-    fix_valid, age_ms (como publica el firmware), y opcionales
-    csi_room_empty (hint CSI, priorizador) y tag_worn (contrato IMU
-    simulado). Los avisos se evaluan por estancia y franja (dia/noche).
+    Entrada por muestra: t (reloj de ORDENACION, estrictamente creciente:
+    monotono en vivo, received_s en replay), wall_t (epoch de pared para la
+    franja dia/noche; separado del anterior), x, y (m), fix_valid, age_ms
+    (como publica el firmware), y opcionales csi_room_empty (hint CSI,
+    priorizador) y tag_worn (contrato IMU simulado). Los avisos se evaluan
+    por estancia y franja (dia/noche). Si wall_t no se da, se usa t (modo
+    legacy de tests); el servicio vivo SIEMPRE pasa wall_t epoch.
     """
 
     def __init__(self, plan, rules=None, night_windows=((22 * 60, 8 * 60),),
@@ -136,6 +139,7 @@ class ElderMonitor:
 
     def reset(self):
         self.last_t = None
+        self.wall_t = None         # epoch de pared (solo franja dia/noche)
         self.last_valid_t = None
         self.zone = None          # zona confirmada (histeresis)
         self.zone_enter = None
@@ -153,7 +157,10 @@ class ElderMonitor:
 
     # -- internos ---------------------------------------------------------
     def _is_night(self, t):
-        m = int(((t + self.utc_offset_min * 60) % 86400) // 60)
+        # Franja horaria SIEMPRE sobre epoch de pared. El reloj de ordenacion
+        # (monotono en vivo) no tiene hora del dia: usarlo aqui fue el bug H7.
+        wall = self.wall_t if self.wall_t is not None else t
+        m = int(((wall + self.utc_offset_min * 60) % 86400) // 60)
         for start, end in self.night_windows:
             if start <= end:
                 if start <= m < end:
@@ -202,12 +209,22 @@ class ElderMonitor:
         self.events.append(ev)
 
     # -- entrada ----------------------------------------------------------
+    def update_csi_hint(self, room_empty):
+        """Fija/limpia el hint CSI sin avanzar el reloj de la persona.
+
+        None = sin observacion fresca (se limpia el hint anterior). Solo
+        prioriza avisos: jamas cambia nivel, cierra ni suprime nada.
+        """
+        self.csi_empty = None if room_empty is None else bool(room_empty)
+
     def step(self, t, x=None, y=None, *, fix_valid=True, age_ms=0,
-             csi_room_empty=None, tag_worn=None):
+             csi_room_empty=None, tag_worn=None, wall_t=None):
         # reloj no finito o no creciente: muestra rechazada, nunca rompe el flujo
         if not _finite(t) or (self.last_t is not None and t <= self.last_t):
             self.rejected += 1
             return self._state(self.last_t if _finite(self.last_t) else 0.0)
+        # wall_t es el unico reloj valido para hora del dia; None = legacy.
+        self.wall_t = wall_t if _finite(wall_t) else None
         dt = t - self.last_t if self.last_t is not None else 0.0
         gap = self.last_t is not None and dt > self.max_gap
         self.last_t = t
@@ -295,6 +312,7 @@ class ElderMonitor:
             'dwell_s': t - self.zone_enter if self.zone_enter is not None else None,
             'still_s': round(self.still_s, 3),
             'night': night,
+            'csi_room_empty': self.csi_empty,
             'tag_worn': self.worn,
             'tag_worn_note': ('TAG_NO_PUESTO_SOSPECHA (experimento IMU; no suprime el baseline UWB)'
                               if self.worn is False and not self.tag_worn_suppresses else None),
