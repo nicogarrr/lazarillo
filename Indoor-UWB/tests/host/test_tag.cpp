@@ -119,6 +119,38 @@ int main() {
     CHECK(!overlap, "tdma: tags 1 and 2 never share a slot ms");
     CHECK(t1 == 33 && t2 == 33, "tdma: each tag gets exactly 33 ms per 66 ms cycle");
 
+    // ---- One sweep per TDMA cycle (not one per 12 ms poll) ----
+    {
+        CHECK(tdmaTimeInCycleFromMs(0) == 0 && tdmaTimeInCycleFromMs(65) == 65 &&
+              tdmaTimeInCycleFromMs(66) == 0 && tdmaTimeInCycleFromMs(67) == 1,
+              "tdma: in-cycle position from a basis ms");
+        CHECK(tdmaCycleIndexFromMs(0) == 0 && tdmaCycleIndexFromMs(65) == 0 &&
+              tdmaCycleIndexFromMs(66) == 1 && tdmaCycleIndexFromMs(132) == 2,
+              "tdma: cycle index advances exactly every 66 ms");
+        uint64_t last = UINT64_MAX;
+        int starts = 0;
+        // Evaluate every millisecond for 3 cycles (the firmware loop does):
+        // exactly one start per cycle, always inside our slot.
+        for (uint64_t ms = 0; ms < 3 * (uint64_t)TDMA_CYCLE_MS; ms++) {
+            uint64_t cyc = tdmaCycleIndexFromMs(ms);
+            unsigned long tic = tdmaTimeInCycleFromMs(ms);
+            if (tdmaSweepDue(true, tic, 1, cyc, &last)) starts++;
+        }
+        CHECK(starts == 3, "tdma: exactly one sweep per cycle when checked every ms");
+        last = UINT64_MAX; starts = 0;
+        for (uint64_t ms = 0; ms < 3 * (uint64_t)TDMA_CYCLE_MS; ms++) {
+            uint64_t cyc = tdmaCycleIndexFromMs(ms);
+            unsigned long tic = tdmaTimeInCycleFromMs(ms);
+            if (tdmaSweepDue(true, tic, 2, cyc, &last)) starts++;
+        }
+        CHECK(starts == 3, "tdma: tag 2 also gets exactly one sweep per cycle");
+        last = UINT64_MAX;
+        CHECK(!tdmaSweepDue(false, 0, 1, 0, &last), "tdma: low-power probe gate blocks between probes");
+        CHECK(tdmaSweepDue(true, 0, 1, 0, &last), "tdma: probe due starts the first sweep");
+        CHECK(!tdmaSweepDue(true, 1, 1, 0, &last), "tdma: same cycle cannot start a second sweep");
+        CHECK(tdmaSweepDue(true, 0, 1, 1, &last), "tdma: next cycle starts a new sweep");
+    }
+
     // ---- Floor fix r4: banda configurable con defaults legacy ----
     CHECK(FLOOR_FIX_Z_MIN == 0.0f && FLOOR_FIX_Z_MAX == 2.5f,
           "floorfix: banda por defecto [0, 2.5] (legacy)");

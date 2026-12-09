@@ -75,6 +75,21 @@ class TestConfig(unittest.TestCase):
         for e in m.events:
             self.assertIn('SIMULADO', e['label'])
 
+    def test_max_age_configurable(self):
+        # Default legacy 500 follows scan-room; Product passes the validated
+        # config value so the slow layer cannot silently reject a fix that
+        # Consumer already accepted (e.g. max_age_ms=1000).
+        m = rules.ElderMonitor(PLAN)
+        m.step(0, *SALON, age_ms=501)
+        self.assertIsNone(m.last_valid_t)
+        m = rules.ElderMonitor(PLAN, max_age_ms=1000)
+        m.step(0, *SALON, age_ms=800)
+        self.assertEqual(m.last_valid_t, 0)
+        with self.assertRaises(ValueError):
+            rules.ElderMonitor(PLAN, max_age_ms=0)
+        with self.assertRaises(ValueError):
+            rules.ElderMonitor(PLAN, max_age_ms=float('nan'))
+
 
 class TestBaseTiempo(unittest.TestCase):
     """H7: la franja dia/noche usa epoch de pared (wall_t), NUNCA el reloj de
