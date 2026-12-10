@@ -1,7 +1,7 @@
 # Pruebas manuales: centro de avisos mejorado (caducidad, historial y voz de llegada)
 
-Sin compilar en el sandbox (no hay SDK de Android): probar en un móvil con LazarilloOS instalado
-y la **migración 019** aplicada en la nube.
+Probar en un móvil con LazarilloOS, la **migración 019** y usuarios autenticados:
+el dispositivo asignado al mayor y un familiar con rol admin o viewer.
 
 ## Caducidad (D13)
 
@@ -28,10 +28,16 @@ y la **migración 019** aplicada en la nube.
 10. Deja caducar un aviso (o ábrelo y espera 2 h) con la nube conectada: en la siguiente
     sincronización aparece una fila en `elder_expired_notices` con quién (solo si es contacto),
     cuándo pasó, cuándo lo vio y cuándo caducó. El texto del SMS no se guarda nunca.
-11. Un aviso de un desconocido sube como «número desconocido» y sin número.
+11. Un aviso de un desconocido sube como «número desconocido». No se sube ningún número.
 12. Cada aviso caducado se sube una sola vez aunque se sincronice muchas veces.
 13. En SQL: las filas de más de 7 días no se devuelven (política) y se borran en cada subida
     (disparador); nunca hay más de 60 por mayor.
 
-La lista «Avisos que ya no ve» dentro de la app de la familia llega en un PR aparte; los datos
-ya están en la nube desde esta migración.
+14. En Familia Android y iOS, abre **Estado > Avisos que ya no ve** y actualiza. Comprueba
+    el tipo y la hora del aviso, y «Lo abrió» o «No lo abrió» según el dato del móvil.
+15. Cambia de mayor: no se mezclan avisos. Antes de aplicar 019, el historial se muestra como
+    no disponible y las demás tarjetas siguen funcionando.
+
+`supabase/tests/test_019_expired_notices.sql` cubre aislamiento por familia y mayor,
+privacidad, marcas de visto y exclusión de filas viejas. Las pruebas de cliente viven en
+`ExpiredNoticeTest` (Android, Robolectric) y `ExpiredNoticeTests` (iOS, XCTest).

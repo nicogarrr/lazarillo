@@ -73,8 +73,33 @@ final class StatusScreen {
         page.addView(bandCard(a, store, e));
         page.addView(locationCard(a, store, e, zones));
         page.addView(callCard(a, store, e));
+        if (store.isCloudConfigured() && !e.isSample) {
+            page.addView(expiredNoticesCard(a, store.expiredNoticesFor(e.id), store.expiredNoticesStatus()));
+        }
         page.addView(quietPlacesCard(a, store, e, zones));
         return Ui.scroll(a, page);
+    }
+
+    static View expiredNoticesCard(Context context, List<ExpiredNotice> notices, String state) {
+        LinearLayout card = Ui.card(context);
+        card.addView(Ui.cardHeader(context, "Avisos que ya no ve",
+                "Llamadas perdidas y mensajes de los últimos 7 días. No se muestra el texto del mensaje.",
+                R.drawable.ic_bell, Ui.ORANGE));
+        if (!"loaded".equals(state)) {
+            String message = "Esperando la sincronización.";
+            if ("unavailable".equals(state)) message = "El historial aún no está disponible en esta nube.";
+            if ("error".equals(state)) message = "No se pudo cargar. Desliza hacia abajo para actualizar.";
+            card.addView(Ui.caption(context, message));
+        } else if (notices.isEmpty()) {
+            card.addView(Ui.caption(context, "Ningún aviso caducado en los últimos 7 días."));
+        } else {
+            for (ExpiredNotice notice : notices) {
+                card.addView(Ui.divider(context, 0));
+                card.addView(Ui.text(context, notice.title(), 15, Ui.TEXT, true));
+                card.addView(Ui.caption(context, notice.detail()));
+            }
+        }
+        return card;
     }
 
     // ==========================================================================================

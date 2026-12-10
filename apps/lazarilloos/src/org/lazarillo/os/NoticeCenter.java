@@ -191,6 +191,10 @@ public final class NoticeCenter {
     /** The notices she should see now, newest first. Expired ones move to the history here. */
     public static List<NoticeItem> pendingNotices(Context c) {
         syncFromCallLog(c);
+        return expirePendingNotices(c);
+    }
+
+    static List<NoticeItem> expirePendingNotices(Context c) {
         boolean changed;
         List<NoticeItem> live = new ArrayList<>();
         synchronized (NoticeCenter.class) {
@@ -198,7 +202,7 @@ public final class NoticeCenter {
             List<NoticeItem> expired = new ArrayList<>();
             for (NoticeItem it : loadList(c, KEY_ITEMS)) {
                 if (now >= it.expiresAtMs()) {
-                    expired.add(it.withExpired(now));
+                    expired.add(it.withExpired(it.expiresAtMs()));
                 } else {
                     live.add(it);
                 }
@@ -240,7 +244,8 @@ public final class NoticeCenter {
     public static String senderLabel(Context c, NoticeItem item) {
         LazarilloStore.ContactItem contact = LazarilloStore.findContactByNumber(c, item.phone);
         if (contact != null) return titleCase(shortFamilyName(contact.name));
-        return labelWithoutContact(item);
+        String label = labelWithoutContact(item);
+        return !label.isEmpty() ? label : item.isMissedCall() ? HIDDEN_NAME : NO_SENDER_NAME;
     }
 
     /**
@@ -250,7 +255,7 @@ public final class NoticeCenter {
     static String labelWithoutContact(NoticeItem item) {
         String stored = item.senderName.trim();
         if (item.known && !stored.isEmpty()) return titleCase(stored);
-        if (item.isCallable()) return PhoneFormat.display(item.phone);
+        if (item.isCallable()) return formatPhoneForDisplay(item.phone);
         if (stored.isEmpty() || stored.equals(HIDDEN_NAME) || stored.equals(NO_SENDER_NAME)) return "";
         return stored;
     }
@@ -334,7 +339,7 @@ public final class NoticeCenter {
             return false;
         }
         boolean known = contact != null;
-        String name = known ? shortFamilyName(contact.name) : PhoneFormat.display(cleanPhone);
+        String name = known ? shortFamilyName(contact.name) : formatPhoneForDisplay(cleanPhone);
         if (name.isEmpty()) name = HIDDEN_NAME;
         long when = clampToNow(whenMs);
         long arrived = System.currentTimeMillis();
@@ -413,7 +418,7 @@ public final class NoticeCenter {
             name = shortFamilyName(contact.name);
             phone = contact.phone;
         } else if (isNumber) {
-            name = PhoneFormat.display(sender);
+            name = formatPhoneForDisplay(sender);
             phone = sender;
         } else {
             name = sender.isEmpty() ? NO_SENDER_NAME : sender;
@@ -527,7 +532,8 @@ public final class NoticeCenter {
 
     private static boolean ringerAllowsSound(Context app) {
         AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-        return am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL;
+        return !LazarilloStore.isTemporaryQuietActive(app)
+                && (am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL);
     }
 
     // --- expiry timer -----------------------------------------------------------------------------
@@ -614,7 +620,7 @@ public final class NoticeCenter {
         if (list.size() > MAX_NOTICES) {
             long now = System.currentTimeMillis();
             List<NoticeItem> overflow = new ArrayList<>();
-            for (NoticeItem it : list.subList(MAX_NOTICES, list.size())) overflow.add(it.withExpired(now));
+            for (NoticeItem it : list.subList(MAX_NOTICES, list.size())) overflow.add(it.withExpired(Math.min(now, it.expiresAtMs())));
             addToHistory(c, overflow, now);
         }
         saveList(c, KEY_ITEMS, kept);
@@ -641,7 +647,7 @@ public final class NoticeCenter {
 
     /** Ids de avisos caducados ya subidos a elder_expired_notices. */
     public static Set<String> noticesUploaded(Context c) {
-        String csv = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        String csv = prefs(c)
                 .getString(KEY_UPLOADED, "");
         Set<String> out = new HashSet<>();
         for (String id : csv.split(",")) if (!id.isEmpty()) out.add(id);
@@ -654,8 +660,21 @@ public final class NoticeCenter {
             if (sb.length() > 0) sb.append(',');
             sb.append(id);
         }
-        c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs(c)
                 .edit().putString(KEY_UPLOADED, sb.toString()).apply();
+    }
+
+    /** Al cambiar de mayor o proyecto no se comparte el historial anterior. */
+    static synchronized void resetForIdentityChange(Context c) {
+        prefs(c).edit().remove(KEY_ITEMS).remove(KEY_HISTORY).remove(KEY_UPLOADED)
+                .putLong(KEY_WATERMARK, System.currentTimeMillis()).apply();
+    }
+
+    private static String formatPhoneForDisplay(String raw) {
+        String digits = normalize9(raw);
+        return digits.length() == 9
+                ? digits.substring(0, 3) + " " + digits.substring(3, 6) + " " + digits.substring(6)
+                : raw == null ? "" : raw.trim();
     }
 
     private static void notifyChanged(Context c) {

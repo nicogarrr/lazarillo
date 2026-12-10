@@ -362,6 +362,16 @@ final class FamilyStore: ObservableObject {
     @Published var contacts: [ElderContact] { didSet { scheduleSave() } }
     @Published var reminders: [ElderReminder] { didSet { scheduleSave() } }
     @Published var geofences: [QuietGeofence] { didSet { scheduleSave() } }
+    @Published private(set) var expiredNotices: [ExpiredNotice] = []
+    @Published private(set) var expiredNoticesStatus = ""
+    private var noticeCloudGeneration = 0
+
+    private func clearExpiredNotices() {
+        noticeCloudGeneration += 1
+        expiredNotices = []
+        expiredNoticesStatus = ""
+    }
+
     @Published var alerts: [AlertMessage] = []
     @Published var selectedElderId: String { didSet { scheduleSave() } }
     private var pendingDeletes: Set<PendingDelete> { didSet { scheduleSave() } }
@@ -862,8 +872,10 @@ final class FamilyStore: ObservableObject {
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = password.trimmingCharacters(in: .whitespacesAndNewlines)
         let loginChanged = trimmed != supabaseUrl || e != authEmail || p != authPassword
+        let newKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if loginChanged || newKey != supabaseKey { clearExpiredNotices() }
         supabaseUrl = trimmed
-        supabaseKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        supabaseKey = newKey
         cloudElderColumns = nil // puede ser otra nube: se reaprende en el próximo refresco
         authEmail = e
         authPassword = p
@@ -881,6 +893,7 @@ final class FamilyStore: ObservableObject {
     }
 
     func disconnectCloud() {
+        clearExpiredNotices()
         supabaseUrl = ""
         supabaseKey = ""
         authEmail = ""
@@ -946,6 +959,7 @@ final class FamilyStore: ObservableObject {
         if isRefreshing { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        let noticeGeneration = noticeCloudGeneration
 
         // Reintenta lo que quedó a medias antes de leer: ninguna escritura de este iPhone
         // debe perderse porque la nube aún no la tenía.
@@ -986,6 +1000,7 @@ final class FamilyStore: ObservableObject {
         geofences.removeAll { $0.isSample || !realIds.contains($0.elderId) }
 
         guard !elders.isEmpty else {
+            if noticeGeneration == noticeCloudGeneration { expiredNotices = [] }
             alerts = []
             cloud = .ok(Date())
             return
@@ -1094,6 +1109,21 @@ final class FamilyStore: ObservableObject {
             "GET", "elder_alert_messages?select=*&order=occurred_at.desc&limit=50", body: nil)
         if alertError == nil && (200..<300).contains(alertStatus) {
             alerts = AlertMessage.parse(Self.rows(alertData))
+        }
+
+        if noticeGeneration == noticeCloudGeneration {
+            let (history, status, error) = await rawRequest(
+                "GET", "elder_expired_notices?select=\(ExpiredNotice.columns)&order=expired_at.desc,id.asc",
+                body: nil)
+            guard noticeGeneration == noticeCloudGeneration else { return }
+            if error == nil && (200..<300).contains(status) {
+                expiredNotices = Self.rows(history).compactMap { ExpiredNotice(row: $0) }
+                    .filter { realIds.contains($0.elderId) }
+                expiredNoticesStatus = "loaded"
+            } else {
+                expiredNotices = []
+                expiredNoticesStatus = status == 404 ? "unavailable" : "error"
+            }
         }
 
         cloud = .ok(Date())
@@ -1501,6 +1531,7 @@ final class FamilyStore: ObservableObject {
 
     /// Puts the sample family back (keeps the cloud connection).
     func resetToSample() {
+        clearExpiredNotices()
         for name in (try? FileManager.default.contentsOfDirectory(atPath: Self.dataDirectory.path)) ?? [] {
             try? FileManager.default.removeItem(at: Self.fileURL(name))
         }

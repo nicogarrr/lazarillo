@@ -4,14 +4,10 @@
 --      los sube; la app de la familia lista los últimos 7 días, para que un
 --      mensaje de una clínica que ella no conoce no se pierda. Las filas de más
 --      de 7 días se borran en cada subida y no se devuelven nunca. Máximo 60
---      por mayor. Solo quién y cuándo: nunca el texto del mensaje (cualquiera
---      con la clave de la familia puede leer estas filas, y los textos llevan
---      códigos de banco y citas médicas).
+--      por mayor. Solo quién y cuándo: nunca el número ni el texto del mensaje.
 --
--- Mismo modelo de confianza que 002: la clave anónima va dentro de las apps y
--- funciona como una contraseña de familia; alcanza solo a los mayores de la
--- familia piloto de 002.
---
+-- Como en 011: solo la familia autenticada lee y solo el dispositivo
+-- asignado a ese mayor puede subir avisos. Sin acceso anon.
 -- Se puede ejecutar más de una vez.
 -- ============================================================================
 
@@ -21,7 +17,7 @@ create table if not exists public.elder_expired_notices (
     kind text not null check (kind in ('call', 'sms')),
     sender text not null default '' check (char_length(sender) <= 60),  -- nombre de contacto tal
                                                  -- cual lo ve ella, si no 'número desconocido'
-    phone text not null default '' check (char_length(phone) <= 32),  -- solo si es contacto
+    phone text not null default '',              -- siempre vacío, como body
     body text not null default '',               -- siempre '' (ver el trigger); se guarda la
                                                  -- columna para no rechazar móviles antiguos
     known boolean not null default false,        -- el remitente es uno de sus contactos
@@ -58,9 +54,9 @@ begin
         new.seen_at := least(new.seen_at, new.expired_at);
     end if;
     new.body := '';
+    new.phone := '';
     if not new.known then
         new.sender := 'número desconocido';
-        new.phone := '';
     end if;
     new.uploaded_at := now();
     return new;
@@ -73,7 +69,7 @@ create trigger elder_expired_notices_scrub
     for each row execute function public.elder_expired_notices_scrub();
 
 alter table public.elder_expired_notices drop constraint if exists elder_expired_notices_no_body;
-alter table public.elder_expired_notices add constraint elder_expired_notices_no_body check (body = '');
+alter table public.elder_expired_notices add constraint elder_expired_notices_no_body check (body = '' and phone = '');
 alter table public.elder_expired_notices drop constraint if exists elder_expired_notices_unknown_hidden;
 alter table public.elder_expired_notices add constraint elder_expired_notices_unknown_hidden
     check (known or (sender = 'número desconocido' and phone = ''));
@@ -102,38 +98,30 @@ create trigger elder_expired_notices_prune
     after insert or update on public.elder_expired_notices
     for each statement execute function public.elder_expired_notices_prune();
 
--- La familia lee y puede quitar filas; el móvil las sube y actualiza
--- (POST elder_expired_notices?on_conflict=elder_id,id con resolution=merge-duplicates).
--- Las filas de más de 7 días no se devuelven nunca, aunque aún no se hayan podado.
+-- Lectura de la propia familia; subida solo desde el móvil asignado.
 drop policy if exists pilot_expired_notices_select on public.elder_expired_notices;
-create policy pilot_expired_notices_select on public.elder_expired_notices
-    for select to anon, authenticated
-    using (public.lazarillo_is_pilot_elder(elder_id) and expired_at >= now() - interval '7 days');
-
 drop policy if exists pilot_expired_notices_insert on public.elder_expired_notices;
-create policy pilot_expired_notices_insert on public.elder_expired_notices
-    for insert to anon, authenticated
-    with check (public.lazarillo_is_pilot_elder(elder_id)
-                and expired_at >= now() - interval '7 days'
-                and expired_at <= now() + interval '10 minutes'
-                and happened_at <= expired_at);
-
 drop policy if exists pilot_expired_notices_update on public.elder_expired_notices;
-create policy pilot_expired_notices_update on public.elder_expired_notices
-    for update to anon, authenticated
-    using (public.lazarillo_is_pilot_elder(elder_id))
-    with check (public.lazarillo_is_pilot_elder(elder_id)
-                and expired_at >= now() - interval '7 days'
-                and expired_at <= now() + interval '10 minutes'
-                and happened_at <= expired_at);
-
 drop policy if exists pilot_expired_notices_delete on public.elder_expired_notices;
-create policy pilot_expired_notices_delete on public.elder_expired_notices
-    for delete to anon, authenticated
-    using (public.lazarillo_is_pilot_elder(elder_id));
+drop policy if exists rls_expired_notices_select on public.elder_expired_notices;
+create policy rls_expired_notices_select on public.elder_expired_notices
+    for select to authenticated
+    using (expired_at >= now() - interval '7 days' and (
+        public.lazarillo_elder_role(elder_id) in ('admin', 'viewer')
+        or public.lazarillo_is_elder_device(elder_id)
+    ));
 
-revoke all on public.elder_expired_notices from anon, authenticated;
-grant select, insert, update, delete on public.elder_expired_notices to anon, authenticated;
+drop policy if exists rls_expired_notices_insert on public.elder_expired_notices;
+create policy rls_expired_notices_insert on public.elder_expired_notices
+    for insert to authenticated
+    with check (public.lazarillo_is_elder_device(elder_id));
 
--- PostgREST recoge la tabla nueva sin reiniciar.
+drop policy if exists rls_expired_notices_update on public.elder_expired_notices;
+create policy rls_expired_notices_update on public.elder_expired_notices
+    for update to authenticated
+    using (public.lazarillo_is_elder_device(elder_id))
+    with check (public.lazarillo_is_elder_device(elder_id));
+
+revoke all on public.elder_expired_notices from public, anon, authenticated;
+grant select, insert, update on public.elder_expired_notices to authenticated;
 notify pgrst, 'reload schema';

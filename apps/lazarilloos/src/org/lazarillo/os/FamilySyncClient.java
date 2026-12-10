@@ -102,7 +102,7 @@ public final class FamilySyncClient {
             // 2. Upload what was created on the phone and the cloud has not accepted yet.
             uploadPendingContacts(c);
             uploadPendingReminders(c);
-            uploadExpiredNotices(c);
+            uploadExpiredNotices(c, base, key, elderId);
             int alertsSent = uploadAlertMessages(c);
             // Acuses/resoluciones de la familia: dejan de escalar en el móvil.
             int acksApplied = pullAlertAcks(c);
@@ -581,14 +581,13 @@ public final class FamilySyncClient {
 
     /**
      * Sube los avisos que salieron de sus pantallas en los últimos 7 días (D27), cada uno una
-     * sola vez. Privacidad: el nombre y el número solo viajan si el remitente sigue en sus
-     * contactos; el texto del mensaje, nunca (la clave de la familia lee estas filas).
+     * sola vez. Solo se comparte el nombre si sigue en sus contactos. Nunca se suben el texto
+     * del SMS ni su número.
      */
-    private static void uploadExpiredNotices(Context c) {
-        String base = LazarilloStore.supabaseUrl(c);
-        String key = LazarilloStore.supabaseAnonKey(c);
-        String elderId = LazarilloStore.elderId(c);
-        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) return;
+    private static void uploadExpiredNotices(Context c, String base, String key, String elderId) {
+        if (sessionBearer == null || !base.equals(LazarilloStore.supabaseUrl(c))
+                || !elderId.equals(LazarilloStore.elderId(c))) return;
+        NoticeCenter.expirePendingNotices(c); // caduca pendientes incluso si Inicio no está abierto
         List<NoticeCenter.NoticeItem> history = NoticeCenter.expiredHistory(c);
         if (history.isEmpty()) return;
         Set<String> sent = NoticeCenter.noticesUploaded(c);
@@ -596,6 +595,7 @@ public final class FamilySyncClient {
         for (NoticeCenter.NoticeItem it : history) current.add(it.id);
         sent.retainAll(current); // olvida ids que ya no están en el historial local
         for (NoticeCenter.NoticeItem it : history) {
+            if (!base.equals(LazarilloStore.supabaseUrl(c)) || !elderId.equals(LazarilloStore.elderId(c))) return;
             if (sent.contains(it.id) || it.expiredAtMs <= 0) continue;
             try {
                 boolean known = it.known
@@ -604,8 +604,9 @@ public final class FamilySyncClient {
                 o.put("elder_id", elderId);
                 o.put("id", it.id);
                 o.put("kind", it.isMissedCall() ? "call" : "sms");
-                o.put("sender", known ? NoticeCenter.senderLabel(c, it) : "número desconocido");
-                o.put("phone", known ? it.phone : "");
+                String label = known ? NoticeCenter.senderLabel(c, it) : "número desconocido";
+                int length = label.codePointCount(0, label.length());
+                o.put("sender", label.substring(0, label.offsetByCodePoints(0, Math.min(60, length))));
                 o.put("known", known);
                 o.put("call_count", Math.max(1, Math.min(99, it.count)));
                 o.put("happened_at", Instant.ofEpochMilli(
@@ -621,7 +622,9 @@ public final class FamilySyncClient {
                 Log.w(TAG, "aviso caducado no subido, se reintenta: " + e.getMessage());
             }
         }
-        NoticeCenter.setNoticesUploaded(c, sent);
+        if (base.equals(LazarilloStore.supabaseUrl(c)) && elderId.equals(LazarilloStore.elderId(c))) {
+            NoticeCenter.setNoticesUploaded(c, sent);
+        }
     }
 
     /** Puts a contact added on the phone after the family's own list instead of at sort_order 0. */

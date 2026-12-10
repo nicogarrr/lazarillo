@@ -19,6 +19,10 @@ import java.util.List;
  *   in Spanish over the speaker, with "ESCUCHAR OTRA VEZ" and "ENTENDIDO · QUITAR AVISO".
  */
 public final class NoticeActivity extends Activity {
+    private static volatile boolean showing;
+
+    static boolean isShowing() { return showing; }
+
     private LinearLayout root;
     private String lastSpokenId = "";
 
@@ -36,7 +40,14 @@ public final class NoticeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showing = true;
         renderCurrentNotice();
+    }
+
+    @Override
+    protected void onPause() {
+        showing = false;
+        super.onPause();
     }
 
     private void renderCurrentNotice() {

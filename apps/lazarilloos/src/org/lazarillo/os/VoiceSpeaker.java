@@ -1,6 +1,7 @@
 package org.lazarillo.os;
 
 import android.content.Context;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -63,6 +64,7 @@ public final class VoiceSpeaker {
     /** Si la llamada dura más que esto, el aviso hablado se descarta. */
     private static final long AMBIENT_MAX_WAIT_MS = 2 * 60_000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Runnable CHECK_AMBIENT = VoiceSpeaker::checkAmbient;
     private static String ambientText;
     private static long ambientQueuedAt;
     private static Context ambientContext;
@@ -76,28 +78,37 @@ public final class VoiceSpeaker {
         if (text == null || text.trim().isEmpty()) return;
         Context app = c.getApplicationContext();
         if (LazarilloInCallService.currentCall() == null) {
-            speak(app, text);
+            ambientText = null;
+            ambientContext = null;
+            MAIN.removeCallbacks(CHECK_AMBIENT);
+            if (allowsAmbient(app)) speak(app, text);
             return;
         }
         boolean polling = ambientText != null;
         ambientText = text;
         ambientQueuedAt = SystemClock.uptimeMillis();
         ambientContext = app;
-        if (!polling) MAIN.postDelayed(VoiceSpeaker::checkAmbient, AMBIENT_POLL_MS);
+        if (!polling) MAIN.postDelayed(CHECK_AMBIENT, AMBIENT_POLL_MS);
     }
 
     private static synchronized void checkAmbient() {
         if (ambientText == null || ambientContext == null) return;
-        if (LazarilloInCallService.currentCall() != null) {
-            MAIN.postDelayed(VoiceSpeaker::checkAmbient, AMBIENT_POLL_MS);
+        boolean fresh = SystemClock.uptimeMillis() - ambientQueuedAt <= AMBIENT_MAX_WAIT_MS;
+        if (fresh && LazarilloInCallService.currentCall() != null) {
+            MAIN.postDelayed(CHECK_AMBIENT, AMBIENT_POLL_MS);
             return;
         }
         String text = ambientText;
-        boolean fresh = SystemClock.uptimeMillis() - ambientQueuedAt <= AMBIENT_MAX_WAIT_MS;
         Context app = ambientContext;
         ambientText = null;
         ambientContext = null;
-        if (fresh) speak(app, text);
+        if (fresh && allowsAmbient(app)) speak(app, text);
+    }
+
+    private static boolean allowsAmbient(Context c) {
+        AudioManager am = c.getSystemService(AudioManager.class);
+        return !NoticeActivity.isShowing() && !LazarilloStore.isTemporaryQuietActive(c)
+                && (am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL);
     }
 
     private static void selectWarmestSpanishVoice(TextToSpeech engine) {
