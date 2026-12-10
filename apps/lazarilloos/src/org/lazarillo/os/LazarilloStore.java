@@ -355,7 +355,8 @@ public final class LazarilloStore {
                 .putBoolean("outdoor_exterior", core.esExterior())
                 .putLong("outdoor_exterior_desde_ms", core.exteriorDesdeMs())
                 .putInt("outdoor_dentro_casa", core.dentroCasa())
-                .putLong("outdoor_tag_not_ok_desde_ms", core.tagNotOkDesdeMs())
+                .putLong("outdoor_fuera_desde_ms", core.fueraDesdeMs())
+                .putLong("outdoor_tag_perdida_desde_ms", core.tagPerdidaDesdeMs())
                 .apply();
     }
 
@@ -363,7 +364,8 @@ public final class LazarilloStore {
         android.content.SharedPreferences p = prefs(c);
         core.restaurar(
                 p.getInt("outdoor_dentro_casa", -1),
-                p.getLong("outdoor_tag_not_ok_desde_ms", -1L),
+                p.getLong("outdoor_fuera_desde_ms", -1L),
+                p.getLong("outdoor_tag_perdida_desde_ms", -1L),
                 p.getBoolean("outdoor_exterior", false),
                 p.getLong("outdoor_exterior_desde_ms", -1L));
     }

@@ -96,6 +96,24 @@ public class BandStatusScreenTest {
     }
 
     @Test
+    public void exteriorFrescoExigeTelemetriaReciente() {
+        // A2 (auditoría 10 dic 2026): un position_mode=exterior_gps con
+        // telemetría vencida NO es evidencia de exterior y no esconde la pulsera.
+        long now = 1_700_000_000_000L;
+        Models.Elder e = new Models.Elder();
+        e.positionMode = "exterior_gps";
+        e.telemetryUpdatedAt = now - 60_000L; // 1 min: fresco
+        assertTrue(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = now - 31 * 60_000L; // 31 min: vencido
+        assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = 0; // nunca recibida
+        assertFalse(e.exteriorFresco(now));
+        e.positionMode = "casa_uwb";
+        e.telemetryUpdatedAt = now - 60_000L;
+        assertFalse(e.exteriorFresco(now));
+    }
+
+    @Test
     public void statusTabShowsBandCardWithRoomAndBattery() throws Exception {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         // La pestaña por defecto es "Estado" y el mayor de ejemplo seleccionado es Manolo.

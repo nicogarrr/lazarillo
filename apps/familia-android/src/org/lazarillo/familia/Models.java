@@ -106,6 +106,9 @@ final class Models {
         /** A2 (migración 021): modo de posición declarado por el móvil del mayor
          *  ("casa_uwb"/"exterior_gps"); "" = app anterior a la 021, se trata como casa. */
         String positionMode = "";
+        /** A2: margen de frescura de la telemetría para creer el modo exterior
+         *  (el móvil sincroniza cada ~1 min en exterior; 10 min de margen). */
+        static final long EXTERIOR_FRESCO_MS = 10 * 60_000L;
         /** True until real telemetry from the phone has been received. */
         boolean telemetryIsSample = true;
         /** Part of the built-in example family; dropped when the cloud lists the real grandparents. */
@@ -213,6 +216,17 @@ final class Models {
             JSONObject x = o.optJSONObject("extras");
             e.extras = x != null ? x : new JSONObject();
             return e;
+        }
+
+        /**
+         * A2: true si el móvil declara modo exterior con telemetría FRESCA.
+         * Una telemetría vieja (móvil apagado fuera, sync caído) no es
+         * evidencia de exterior y no esconde el estado de la pulsera.
+         */
+        boolean exteriorFresco(long nowMs) {
+            return "exterior_gps".equals(positionMode)
+                    && telemetryUpdatedAt > 0
+                    && nowMs - telemetryUpdatedAt <= EXTERIOR_FRESCO_MS;
         }
     }
 

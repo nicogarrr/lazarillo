@@ -153,10 +153,11 @@ final class StatusScreen {
         String subtitle = updated > 0 ? "Actualizado " + FamilyStore.relative(updated) : null;
         card.addView(Ui.cardHeader(a, "Pulsera", subtitle, R.drawable.ic_clock, Ui.ACCENT));
 
-        // A2 (migración 021): con el modo exterior declarado por el móvil, la
-        // habitación de la pulsera es un dato viejo de casa y "sin posición" no
-        // es alarma: es lo esperado cuando el mayor está fuera.
-        boolean fueraDeCasa = "exterior_gps".equals(e.positionMode);
+        // A2 (migración 021): con el modo exterior declarado por el móvil Y
+        // telemetría fresca, la habitación de la pulsera es un dato viejo de
+        // casa y "sin posición" no es alarma: es lo esperado fuera. Con dato
+        // vencido NO se esconde la pulsera (auditoría 10 dic 2026).
+        boolean fueraDeCasa = e.exteriorFresco(System.currentTimeMillis());
         LinearLayout tiles = Ui.row(a);
         tiles.setPadding(0, Ui.dp(a, 10), 0, 0);
         tiles.addView(Ui.statTile(a, R.drawable.ic_location,
@@ -287,6 +288,8 @@ final class StatusScreen {
         LinearLayout card = Ui.card(a, 0);
         String place = e.locationName == null || e.locationName.trim().isEmpty()
                 ? "Posición de su móvil" : e.locationName.trim();
+        // A2: rótulo de exterior solo con telemetría fresca.
+        if (e.exteriorFresco(System.currentTimeMillis())) place = "Fuera de casa · GPS del móvil";
 
         // Map
         TileMapView map = new TileMapView(a);

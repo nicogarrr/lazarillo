@@ -477,11 +477,21 @@ public final class LazarilloCoreService extends Service {
     private void checkGeofencesAndSync() {
         Location last = bestLastLocation();
         long lastAge = last == null ? Long.MAX_VALUE : fixAgeMs(last);
-        // A2: null = sin muestra GPS usable o sin zona 'home' (no se evalúa la
-        // geocerca de salida y el modo exterior se conserva, nunca se inventa).
-        Boolean dentroCasaAhora = null;
+        List<LazarilloStore.GeofenceZone> zones = LazarilloStore.geofences(this);
+        // A2: geocerca de exterior. Tres estados distintos que no se mezclan:
+        // - sin zona 'home' configurada: la función está APAGADA (y desactiva
+        //   un exterior activo si la familia retira la última zona);
+        // - fix viejo (>30 min, como el mapa de familia) o impreciso: SIN
+        //   MUESTRA, no se evalúa y el modo se conserva (histéresis);
+        // - fix fresco y apto: dentro/fuera de las zonas 'home'.
+        int fenceOutdoor = OutdoorCore.FENCE_SIN_ZONA;
+        for (LazarilloStore.GeofenceZone z : zones) {
+            if ("home".equals(z.kind)) {
+                fenceOutdoor = OutdoorCore.FENCE_SIN_MUESTRA;
+                break;
+            }
+        }
         if (last != null && lastAge <= QUIET_FIX_MAX_AGE_MS) {
-            List<LazarilloStore.GeofenceZone> zones = LazarilloStore.geofences(this);
             boolean insideQuietZone = false;
             String zoneName = "";
             for (LazarilloStore.GeofenceZone z : zones) {
@@ -527,19 +537,22 @@ public final class LazarilloCoreService extends Service {
                     Log.w(TAG, "evento de fence no procesado", ex);
                 }
             }
-            // A2: la geocerca de salida son las zonas kind='home'. Dentro si
-            // alguna declara dentro; fuera si hay zona home y ninguna dentro.
-            boolean hayZonaHome = false;
-            boolean dentroDeAlgunaHome = false;
-            for (LazarilloStore.GeofenceZone z : zones) {
-                if (!"home".equals(z.kind)) continue;
-                hayZonaHome = true;
-                if (fenceCore.estaDentro(z.name)) {
-                    dentroDeAlgunaHome = true;
-                    break;
+            // A2: la geocerca de salida son las zonas kind='home'. Solo un fix
+            // FRESCO (≤30 min, como el mapa) y con precisión apta evalúa; un
+            // GPS viejo de la histéresis de silencio (3 h) jamás declara exterior.
+            if (fenceOutdoor == OutdoorCore.FENCE_SIN_MUESTRA
+                    && OutdoorCore.fixAptoParaExterior(lastAge,
+                            last.hasAccuracy(), last.getAccuracy())) {
+                boolean dentroDeAlgunaHome = false;
+                for (LazarilloStore.GeofenceZone z : zones) {
+                    if ("home".equals(z.kind) && fenceCore.estaDentro(z.name)) {
+                        dentroDeAlgunaHome = true;
+                        break;
+                    }
                 }
+                fenceOutdoor = dentroDeAlgunaHome
+                        ? OutdoorCore.FENCE_DENTRO : OutdoorCore.FENCE_FUERA;
             }
-            if (hayZonaHome) dentroCasaAhora = dentroDeAlgunaHome;
         } else {
             // No usable position (location off, no permission, or hours without a fix):
             // never leave the phone stuck on vibrate because of an old church/clinic fix.
@@ -548,13 +561,15 @@ public final class LazarilloCoreService extends Service {
 
         long now = System.currentTimeMillis();
 
-        // A2: modo exterior. La vuelta la declara la entrada en la geocerca o
-        // la pulsera volviendo a 'ok' (la UWB en casa manda sobre el GPS).
+        // A2: modo exterior. Activación: fuera sostenido ≥5 min con fix apto
+        // + pérdida de pulsera CONFIRMADA ≥5 min. Vuelta: entrada en la
+        // geocerca, pulsera 'ok' (la UWB manda sobre el GPS) o retirada de la
+        // zona home.
         if (!outdoorStateLoaded) {
             LazarilloStore.loadOutdoorState(this, outdoorCore);
             outdoorStateLoaded = true;
         }
-        if (outdoorCore.evaluar(dentroCasaAhora, bandCloudOk(now), now)) {
+        if (outdoorCore.evaluar(fenceOutdoor, bandCloudEstado(now), now)) {
             Log.i(TAG, "modo exterior: " + (outdoorCore.esExterior() ? "activado" : "desactivado"));
         }
         LazarilloStore.setOutdoorState(this, outdoorCore);
@@ -569,11 +584,20 @@ public final class LazarilloCoreService extends Service {
         }
     }
 
-    /** A2: pulsera con señal viva según la nube (zone_state 'ok' reciente). */
-    private boolean bandCloudOk(long nowMs) {
-        if (!"ok".equals(LazarilloStore.bandCloudZoneState(this))) return false;
+    /**
+     * A2: estado de la pulsera según la nube, en tres valores que NO se
+     * colapsan: pérdida CONFIRMADA (no_fix/offline fresco), señal viva (ok
+     * fresco) o DESCONOCIDA (sin pulsera, fetch fallido o dato caducado).
+     * Solo la pérdida confirmada alimenta el reloj de OutdoorCore.
+     */
+    private int bandCloudEstado(long nowMs) {
+        String z = LazarilloStore.bandCloudZoneState(this);
+        if (z.isEmpty()) return OutdoorCore.TAG_DESCONOCIDA;
         long upd = FamilySyncClient.parseTimestampMs(LazarilloStore.bandCloudUpdatedAt(this));
-        return upd > 0 && nowMs - upd <= BAND_CLOUD_MAX_AGE_MS;
+        if (upd <= 0 || nowMs - upd > BAND_CLOUD_MAX_AGE_MS) return OutdoorCore.TAG_DESCONOCIDA;
+        if ("ok".equals(z)) return OutdoorCore.TAG_OK;
+        if ("no_fix".equals(z) || "offline".equals(z)) return OutdoorCore.TAG_PERDIDA;
+        return OutdoorCore.TAG_DESCONOCIDA;
     }
 
     @SuppressLint("MissingPermission")

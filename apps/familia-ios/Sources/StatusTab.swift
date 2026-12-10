@@ -232,7 +232,9 @@ struct LocationCard: View {
                 Image(systemName: "location.fill")
                     .foregroundStyle(elder.tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(elder.locationName).font(.subheadline.weight(.semibold))
+                    // A2: rótulo de exterior solo con telemetría fresca.
+                    Text(elder.exteriorFresco ? "Fuera de casa · GPS del móvil" : elder.locationName)
+                        .font(.subheadline.weight(.semibold))
                     Text(caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)

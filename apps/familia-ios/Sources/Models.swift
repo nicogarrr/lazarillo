@@ -106,6 +106,13 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var telemetryIsSample: Bool
 
     var morningCheckinDone: Bool { morningCheckinDate == FamilyStore.todayString() }
+    /// A2 (migración 021): true si el móvil declara modo exterior con telemetría
+    /// FRESCA (sincroniza cada ~1 min en exterior; 10 min de margen). Un dato
+    /// viejo no es evidencia de exterior.
+    var exteriorFresco: Bool {
+        guard positionMode == "exterior_gps", let t = telemetryUpdatedAt else { return false }
+        return Date().timeIntervalSince(t) <= 10 * 60
+    }
     var doctorWindowOpen: Bool { (doctorWindowUntil ?? .distantPast) > Date() }
     var tint: Color { Brand.tint(for: id) }
 }
@@ -1025,12 +1032,13 @@ final class FamilyStore: ObservableObject {
             if let v = row["is_charging"] as? Bool { elders[i].isCharging = v }
             if let v = row["in_quiet_mode"] as? Bool { elders[i].inQuietMode = v }
             elders[i].morningCheckinDate = row["morning_checkin_date"] as? String ?? ""
+            // A2: el rótulo de "Fuera de casa" se decide al mostrar
+            // (exteriorFresco), no aquí.
             elders[i].positionMode = row["position_mode"] as? String
             if let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double {
                 elders[i].latitude = lat
                 elders[i].longitude = lon
-                elders[i].locationName = elders[i].positionMode == "exterior_gps"
-                    ? "Fuera de casa · GPS del móvil" : "Última posición de su móvil"
+                elders[i].locationName = "Última posición de su móvil"
                 elders[i].hasLiveLocation = true
             } else {
                 // The phone clears its position when it has none from the last 30 minutes.
