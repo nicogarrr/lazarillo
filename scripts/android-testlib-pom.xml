@@ -10,6 +10,9 @@
     - androidx.test:core 1.6.1 (ApplicationProvider)
     - androidx.test:monitor 1.7.2 (InstrumentationRegistry; versión que
       declara Robolectric 4.14.1)
+    - ZXing core 3.5.3 (SOLO pruebas: decodifica el QR que la app genera con
+      código propio, para exigir que la URL oficial salga exacta; la app no
+      lo usa ni lo empaqueta)
   androidx.test se publica en Google Maven, no en Maven Central.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -31,6 +34,7 @@
     <robolectric.version>4.14.1</robolectric.version>
     <androidx.test.core.version>1.6.1</androidx.test.core.version>
     <androidx.test.monitor.version>1.7.2</androidx.test.monitor.version>
+    <zxing.version>3.5.3</zxing.version>
   </properties>
 
   <repositories>
@@ -90,6 +94,13 @@
           <artifactId>tracing</artifactId>
         </exclusion>
       </exclusions>
+    </dependency>
+    <!-- ZXing: solo para las pruebas (verificar que el QR propio decodifica). -->
+    <dependency>
+      <groupId>com.google.zxing</groupId>
+      <artifactId>core</artifactId>
+      <version>${zxing.version}</version>
+      <scope>test</scope>
     </dependency>
     <!-- Maven pediria tracing como JAR (no existe); Google Maven solo publica AAR. -->
     <dependency>
