@@ -154,6 +154,14 @@ public class HouseSetupCoreTest {
         assertEquals(HouseSetupCore.ResultadoEscritura.PREVIA_CONSERVADA,
                 HouseSetupCore.clasificarRespuestaEscritura(500,
                         "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}"));
+        // El diagnostico por cuerpo SOLO vale en el 500 documentado (auditoría
+        // v6): un 2xx u otro 5xx con el mismo cuerpo NO declara nada.
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(200,
+                        "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}"));
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(502,
+                        "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}"));
     }
 
     @Test

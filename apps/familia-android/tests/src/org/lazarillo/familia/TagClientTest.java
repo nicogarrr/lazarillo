@@ -44,6 +44,7 @@ public class TagClientTest {
         boolean escribeOk = true;
         boolean activacionNoConfirmada = false;
         boolean escribeAterriza = true;  // si la escritura llegó de verdad
+        boolean respuesta2xxContradictoria = false;  // 2xx != 202 con cuerpo de error
         int timeoutEnPeticion = -1;      // 1-based: esa petición no responde
 
         @Override
@@ -83,6 +84,14 @@ public class TagClientTest {
                 if (!escribeOk)
                     return new TagClient.Respuesta(500,
                             "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}");
+                if (respuesta2xxContradictoria) {
+                    // 2xx que NO es el acuse 202, con un cuerpo que contradice:
+                    // no puede declarar nada (auditoría v6). La escritura SÍ
+                    // llegó (runtime la declara), la persistencia es incierta.
+                    versionVigente = 8;
+                    return new TagClient.Respuesta(200,
+                            "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}");
+                }
                 if (activacionNoConfirmada) {
                     if (escribeAterriza) versionVigente = 8;  // la escritura SÍ llegó
                     return new TagClient.Respuesta(500,
@@ -190,6 +199,26 @@ public class TagClientTest {
         assertTrue(tag.peticiones.contains("GET http://tag.local/config"));  // relectura
         // desarme intentado pese al fallo (mejor esfuerzo)
         assertTrue(tag.cuenta("POST http://tag.local/config/install") >= 1);
+    }
+
+    @Test
+    public void respuesta2xxContradictoriaEsEstadoDesconocido() {
+        // Un 2xx distinto de 202 con cuerpo de error DOCUMENTADO de 500:
+        // el diagnóstico por cuerpo no aplica fuera del 500 (auditoría v6).
+        FakeTag tag = new FakeTag();
+        tag.respuesta2xxContradictoria = true;
+        TagClient.Resultado r = TagClient.subirConfiguracion(
+                tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
+        assertEquals(TagClient.EstadoSubida.ESTADO_DESCONOCIDO, r.estado);
+        // NUNCA se declara conservada la anterior a partir de ese cuerpo
+        assertFalse(r.mensaje, r.mensaje.contains("sigue intacta"));
+        // hubo relectura y el manejo de la incertidumbre es explícito
+        assertTrue(tag.peticiones.contains("GET http://tag.local/config"));
+        assertEquals(Integer.valueOf(8), r.versionVigente);  // la escritura SÍ llegó
+        assertTrue(r.mensaje, r.mensaje.contains("podría ser la versión NUEVA"));
+        // y no se recomienda reintentar sin verificar
+        assertTrue(r.mensaje, r.mensaje.contains("No repitas el alta sin comprobar"));
+        assertEquals(2, tag.cuenta("POST http://tag.local/config/install"));  // y desarme
     }
 
     @Test

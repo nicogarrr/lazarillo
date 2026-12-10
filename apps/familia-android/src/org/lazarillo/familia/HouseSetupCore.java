@@ -223,8 +223,14 @@ final class HouseSetupCore {
         // otro 2xx no confirma nada y cae en ESTADO_DESCONOCIDO (auditoría v5).
         if (httpStatus == 202) return ResultadoEscritura.ENCOLADA;
         if (httpStatus >= 400 && httpStatus < 500) return ResultadoEscritura.RECHAZADA;
-        String e = errorBody == null ? "" : errorBody;
-        if (e.contains("slot write not verified")) return ResultadoEscritura.PREVIA_CONSERVADA;
+        // El diagnóstico por cuerpo solo vale en el estado de error DOCUMENTADO
+        // (500). Un 2xx con cuerpo contradictorio NO puede declarar conservada
+        // la configuración anterior (auditoría v6).
+        if (httpStatus == 500) {
+            String e = errorBody == null ? "" : errorBody;
+            if (e.contains("slot write not verified"))
+                return ResultadoEscritura.PREVIA_CONSERVADA;
+        }
         // "index flip unconfirmed" y "activation not confirmed": no se puede
         // saber qué versión arrancará tras reiniciar.
         return ResultadoEscritura.ESTADO_DESCONOCIDO;
