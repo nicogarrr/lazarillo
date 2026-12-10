@@ -43,11 +43,17 @@ package org.lazarillo.os;
  *   sin_posicion y SIN coordenadas.
  * - Los fixes se comparan por reloj MONOTÓNICO estrictamente creciente
  *   (elapsedRealtime, como bestLastLocation): un fix igual o más viejo que
- *   el último evaluado se ignora, y la medida de huecos no depende del
- *   reloj de pared. Las marcas monotónicas solo son comparables dentro del
- *   mismo arranque (mismaBoot); un reinicio del dispositivo es un hueco no
- *   medible y la evidencia de "fuera sostenido" no lo sobrevive (el modo
- *   exterior activo sí, por histéresis).
+ *   el último evaluado se ignora. Los DOS temporizadores (fuera sostenido
+ *   y pérdida confirmada) y los huecos se miden en monotónico: un ajuste
+ *   del reloj de pared no puede simular cinco minutos de evidencia.
+ * - Las marcas y temporizadores monotónicos solo son comparables dentro
+ *   del mismo arranque, identificado con Settings.Global.BOOT_COUNT (como
+ *   AlertCenter), no con el reloj de pared. Un reinicio del dispositivo es
+ *   un hueco no medible: la evidencia de tramo (fueraDesde/obsFuera), las
+ *   marcas de fix y el reloj de pérdida NO lo sobreviven (el modo exterior
+ *   activo sí, por histéresis). Y defensivamente: un "fuera" sin tramo
+ *   abierto (fueraDesde < 0) empieza el tramo con ESA observación, nunca
+ *   hereda un cronómetro.
  * - Las fechas FUTURAS no son frescura: un updated_at de pulsera por
  *   encima del reloj local (más allá del desfase FUTURO_SKEW_MS) se trata
  *   como DESCONOCIDA, igual que un dato caducado.
@@ -89,10 +95,6 @@ public final class OutdoorCore {
     /** Desfase de reloj tolerado entre móvil y nube; más allá, una fecha
      *  FUTURA se trata como dato no válido (nunca como fresco). */
     public static final long FUTURO_SKEW_MS = 2 * 60_000L;
-    /** Tolerancia al comparar el instante de arranque persistido con el
-     *  actual (ruido de cómputo, no de reloj): bootWallMs es estable en ms. */
-    public static final long BOOT_SKEW_MS = 10_000L;
-
     /** Modo de posición publicado (migración 021): UWB de casa. */
     public static final String MODO_CASA_UWB = "casa_uwb";
     /** Modo de posición publicado: GPS del móvil con fix apto. */
@@ -141,21 +143,23 @@ public final class OutdoorCore {
     }
 
     /**
-     * True si el móvil NO se reinició entre dos escrituras de estado. El
+     * True si el móvil NO se reinició entre dos escrituras de estado,
+     * comparando Settings.Global.BOOT_COUNT (como hace AlertCenter): el
      * reloj monotónico (elapsedRealtime) vuelve a cero con cada arranque,
-     * así que las marcas mono persistidas solo son comparables dentro del
-     * mismo arranque. bootWallMs = currentTimeMillis - elapsedRealtime es
-     * estable durante todo un arranque y cambia con cada reinicio.
+     * así que las marcas y temporizadores mono persistidos solo son
+     * comparables dentro del mismo arranque. Se prefiere BOOT_COUNT a
+     * currentTimeMillis - elapsedRealtime porque este último también salta
+     * cuando el usuario o la red ajustan el reloj de pared.
      */
-    public static boolean mismaBoot(long bootWallPersistidaMs, long bootWallActualMs) {
-        return bootWallPersistidaMs > 0
-                && Math.abs(bootWallActualMs - bootWallPersistidaMs) <= BOOT_SKEW_MS;
+    public static boolean mismaBoot(long bootCountPersistido, long bootCountActual) {
+        return bootCountPersistido >= 0 && bootCountPersistido == bootCountActual;
     }
 
     /** Estado de la geocerca de casa: -1 desconocido, 0 fuera, 1 dentro. */
     private int dentroCasa = -1;
-    /** Wall ms de la primera observación apta fuera del tramo actual; -1 = no fuera. */
-    private long fueraDesdeMs = -1;
+    /** Marca MONOTÓNICA (elapsedRealtime ms) de la primera observación apta
+     *  fuera del tramo actual; -1 = no hay tramo abierto. */
+    private long fueraDesdeMonoMs = -1;
     /** Observaciones aptas DISTINTAS fuera en el tramo actual. */
     private int obsFuera = 0;
     /** Marca MONOTÓNICA (ms de elapsedRealtime) del último fix evaluado:
@@ -165,9 +169,12 @@ public final class OutdoorCore {
     /** Marca monotónica de la última observación apta (detecta huecos sin
      *  depender del reloj de pared). Misma comparabilidad que arriba. */
     private long ultimaObsMonoMs = -1;
-    /** Wall ms en que la pulsera pasó a pérdida confirmada; -1 = no perdida. */
-    private long tagPerdidaDesdeMs = -1;
+    /** Marca MONOTÓNICA en que la pulsera pasó a pérdida confirmada; -1 =
+     *  no perdida. Medirla en monotónico impide que un ajuste del reloj de
+     *  pared simule minutos de pérdida continua. */
+    private long tagPerdidaDesdeMonoMs = -1;
     private boolean exterior;
+    /** Wall ms de la entrada en modo exterior (solo informativo; no decide). */
     private long exteriorDesdeMs = -1;
 
     public boolean esExterior() {
@@ -184,16 +191,16 @@ public final class OutdoorCore {
         return dentroCasa;
     }
 
-    public long fueraDesdeMs() {
-        return fueraDesdeMs;
+    public long fueraDesdeMonoMs() {
+        return fueraDesdeMonoMs;
     }
 
     public int obsFuera() {
         return obsFuera;
     }
 
-    public long tagPerdidaDesdeMs() {
-        return tagPerdidaDesdeMs;
+    public long tagPerdidaDesdeMonoMs() {
+        return tagPerdidaDesdeMonoMs;
     }
 
     public long ultimoFixMonoMs() {
@@ -205,27 +212,29 @@ public final class OutdoorCore {
     }
 
     /**
-     * Restaura el estado persistido (arranque del servicio). Las marcas
-     * monotónicas llegan ya validadas por el llamador con mismaBoot: si el
-     * dispositivo se reinició desde la persistencia, deben llegar -1 (y la
-     * evidencia de tramo, fueraDesdeMs/obsFuera, reiniciada), porque un
-     * reinicio es un hueco no medible.
+     * Restaura el estado persistido (arranque del servicio). Las marcas y
+     * temporizadores monotónicos llegan ya validados por el llamador con
+     * mismaBoot (BOOT_COUNT): si el dispositivo se reinició desde la
+     * persistencia, deben llegar TODOS a -1 (tramo, marcas de fix y reloj
+     * de pérdida), porque un reinicio es un hueco no medible y ningún
+     * cronómetro de evidencia lo sobrevive. exteriorDesdeMs es wall y solo
+     * informativo: sí puede conservarse.
      */
-    public void restaurar(int dentroCasa, long fueraDesdeMs, int obsFuera,
-                          long ultimoFixMonoMs, long ultimaObsMonoMs, long tagPerdidaDesdeMs,
+    public void restaurar(int dentroCasa, long fueraDesdeMonoMs, int obsFuera,
+                          long ultimoFixMonoMs, long ultimaObsMonoMs, long tagPerdidaDesdeMonoMs,
                           boolean exterior, long exteriorDesdeMs) {
         this.dentroCasa = dentroCasa;
-        this.fueraDesdeMs = fueraDesdeMs;
+        this.fueraDesdeMonoMs = fueraDesdeMonoMs;
         this.obsFuera = obsFuera;
         this.ultimoFixMonoMs = ultimoFixMonoMs;
         this.ultimaObsMonoMs = ultimaObsMonoMs;
-        this.tagPerdidaDesdeMs = tagPerdidaDesdeMs;
+        this.tagPerdidaDesdeMonoMs = tagPerdidaDesdeMonoMs;
         this.exterior = exterior;
         this.exteriorDesdeMs = exterior ? exteriorDesdeMs : -1;
     }
 
     private void limpiarEvidenciaFuera() {
-        fueraDesdeMs = -1;
+        fueraDesdeMonoMs = -1;
         obsFuera = 0;
     }
 
@@ -241,22 +250,27 @@ public final class OutdoorCore {
      * @param tag       TAG_OK / TAG_PERDIDA / TAG_DESCONOCIDA según
      *                  estadoTagDesdeNube. TAG_DESCONOCIDA invalida el reloj
      *                  de pérdida: no suma huecos.
-     * @param fixMonoMs marca MONOTÓNICA (elapsedRealtime ms) del fix
-     *                  evaluado. Deduplicación y orden estrictamente
-     *                  creciente: un fix con marca igual o MENOR que el
-     *                  último evaluado se ignora (releído o desordenado).
-     *                  Se ignora con FENCE_SIN_MUESTRA/FENCE_SIN_ZONA.
-     * @param nowMs     wall clock ms del tick.
+     * @param fixMonoMs  marca MONOTÓNICA (elapsedRealtime ms) del fix
+     *                   evaluado. Deduplicación y orden estrictamente
+     *                   creciente: un fix con marca igual o MENOR que el
+     *                   último evaluado se ignora (releído o desordenado).
+     *                   Se ignora con FENCE_SIN_MUESTRA/FENCE_SIN_ZONA.
+     * @param nowMonoMs  reloj MONOTÓNICO del tick: los dos temporizadores
+     *                   (fuera sostenido, pérdida confirmada) se miden con
+     *                   él, para que un ajuste del reloj de pared no simule
+     *                   minutos de evidencia.
+     * @param nowWallMs  reloj de pared del tick: solo para la marca
+     *                   informativa exteriorDesdeMs.
      * @return true si el modo cambió en esta evaluación.
      */
-    public boolean evaluar(int fence, int tag, long fixMonoMs, long nowMs) {
+    public boolean evaluar(int fence, int tag, long fixMonoMs, long nowMonoMs, long nowWallMs) {
         boolean antes = exterior;
 
         // Pulsera: la pérdida tiene que estar confirmada de forma continua.
         if (tag == TAG_PERDIDA) {
-            if (tagPerdidaDesdeMs < 0) tagPerdidaDesdeMs = nowMs;
+            if (tagPerdidaDesdeMonoMs < 0) tagPerdidaDesdeMonoMs = nowMonoMs;
         } else {
-            tagPerdidaDesdeMs = -1;
+            tagPerdidaDesdeMonoMs = -1;
             if (tag == TAG_OK) {
                 // La UWB ve al mayor en casa: manda sobre cualquier GPS.
                 exterior = false;
@@ -286,26 +300,32 @@ public final class OutdoorCore {
                 } else {
                     if (dentroCasa != 0) {
                         dentroCasa = 0;
-                        fueraDesdeMs = nowMs;
+                        fueraDesdeMonoMs = nowMonoMs;
                         obsFuera = 0;
-                    } else if (ultimaObsMonoMs >= 0
-                            && fixMonoMs - ultimaObsMonoMs > OBS_GAP_MAX_MS) {
-                        // Hueco largo sin observación apta: el "sostenido" se rompe.
-                        fueraDesdeMs = nowMs;
+                    } else if (fueraDesdeMonoMs < 0
+                            || (ultimaObsMonoMs >= 0
+                                    && fixMonoMs - ultimaObsMonoMs > OBS_GAP_MAX_MS)) {
+                        // Sin tramo abierto (p. ej. restauración tras un
+                        // reinicio del dispositivo) el tramo empieza con
+                        // ESTA observación: nunca se hereda un cronómetro.
+                        // Un hueco largo sin observación apta también rompe
+                        // el "sostenido".
+                        fueraDesdeMonoMs = nowMonoMs;
                         obsFuera = 0;
                     }
                     obsFuera++;
                     ultimaObsMonoMs = fixMonoMs;
                     // Activación: dos observaciones aptas distintas, fuera
                     // sostenido ≥ FUERA_MIN_MS y pérdida CONFIRMADA en este
-                    // mismo tick (tagPerdidaDesdeMs >= 0 implica TAG_PERDIDA
-                    // ahora: cualquier otro estado lo invalida arriba).
+                    // mismo tick (tagPerdidaDesdeMonoMs >= 0 implica
+                    // TAG_PERDIDA ahora: cualquier otro estado lo invalida
+                    // arriba). Ambos cronómetros son monotónicos.
                     if (!exterior && obsFuera >= 2
-                            && tagPerdidaDesdeMs >= 0
-                            && nowMs - fueraDesdeMs >= FUERA_MIN_MS
-                            && nowMs - tagPerdidaDesdeMs >= TAG_LOST_MS) {
+                            && tagPerdidaDesdeMonoMs >= 0
+                            && nowMonoMs - fueraDesdeMonoMs >= FUERA_MIN_MS
+                            && nowMonoMs - tagPerdidaDesdeMonoMs >= TAG_LOST_MS) {
                         exterior = true;
-                        exteriorDesdeMs = nowMs;
+                        exteriorDesdeMs = nowWallMs;
                     }
                 }
                 break;

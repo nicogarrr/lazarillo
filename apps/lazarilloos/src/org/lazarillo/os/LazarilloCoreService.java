@@ -589,13 +589,16 @@ public final class LazarilloCoreService extends Service {
         // zona home. La marca monotónica deduplica con orden estrictamente
         // creciente: un fix releído o desordenado no es muestra nueva.
         if (!outdoorStateLoaded) {
-            LazarilloStore.loadOutdoorState(this, outdoorCore, bootWallMs());
+            LazarilloStore.loadOutdoorState(this, outdoorCore,
+                    org.lazarillo.os.alerts.AlertCenter.bootCount(this));
             outdoorStateLoaded = true;
         }
-        if (outdoorCore.evaluar(fenceOutdoor, bandCloudEstado(now), outdoorFixMonoMs, now)) {
+        if (outdoorCore.evaluar(fenceOutdoor, bandCloudEstado(now), outdoorFixMonoMs,
+                SystemClock.elapsedRealtime(), now)) {
             Log.i(TAG, "modo exterior: " + (outdoorCore.esExterior() ? "activado" : "desactivado"));
         }
-        LazarilloStore.setOutdoorState(this, outdoorCore, bootWallMs());
+        LazarilloStore.setOutdoorState(this, outdoorCore,
+                org.lazarillo.os.alerts.AlertCenter.bootCount(this));
 
         // Cadencia de sync: en exterior publicamos cada 1 min (en casa, 3 min).
         // OJO: esto NO aumenta la cadencia de los fixes (~10 min [medido]);
@@ -661,15 +664,6 @@ public final class LazarilloCoreService extends Service {
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    /**
-     * Instante de arranque en wall ms: estable durante todo un arranque del
-     * dispositivo y distinto tras cada reinicio. Identifica la boot para
-     * saber si las marcas monotónicas persistidas siguen siendo comparables.
-     */
-    private static long bootWallMs() {
-        return System.currentTimeMillis() - SystemClock.elapsedRealtime();
     }
 
     private static long fixAgeMs(Location l) {

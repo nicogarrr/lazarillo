@@ -15,7 +15,7 @@ import java.util.Collections;
  * del móvil. La UWB en casa manda sobre el GPS; sin muestra apta nunca se
  * declara nada; sin zona home la función está apagada.
  *
- * Cobertura pedida por la auditoría del 10 dic 2026 (tres rondas): fix de 31
+ * Cobertura pedida por la auditoría del 10 dic 2026 (cuatro rondas): fix de 31
  * min y GPS impreciso no evalúan; pérdida FRESCA exigida en el tick de
  * activación con huecos desconocidos que invalidan el reloj (dato caducado
  * y fetch fallido); un fix releído no es observación nueva; los fixes
@@ -25,7 +25,11 @@ import java.util.Collections;
  * ronda: la publicación del modo exige el fix apto del MISMO tick (fix
  * reciente impreciso o GPS ausente ⇒ sin_posicion sin coordenadas); los
  * fixes se comparan por reloj monotónico estrictamente creciente; las
- * fechas FUTURAS no son frescura (ni pulsera ni presentación).
+ * fechas FUTURAS no son frescura (ni pulsera ni presentación). Cuarta
+ * ronda: una restauración tras reinicio no hereda cronómetros (tramo ni
+ * reloj de pérdida), un "fuera" sin tramo abierto lo abre con esa
+ * observación, y los dos temporizadores se miden en monotónico para que
+ * un ajuste del reloj de pared no simule cinco minutos de evidencia.
  */
 public class OutdoorCoreTest {
 
@@ -68,31 +72,31 @@ public class OutdoorCoreTest {
     @Test
     public void dentroDeCasaNuncaEsExterior() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FD, TP, T0, T0));
-        assertFalse(o.evaluar(FD, TP, T0 + 60_000L, T0 + 30 * 60_000L));
+        assertFalse(o.evaluar(FD, TP, T0, T0, T0));
+        assertFalse(o.evaluar(FD, TP, T0 + 60_000L, T0 + 30 * 60_000L, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
     }
 
     @Test
     public void salidaConPerdidaConfirmadaYDosObservacionesDeclaraExterior() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(FD, TO, T0 - 60_000L, T0 - 60_000L);
+        o.evaluar(FD, TO, T0 - 60_000L, T0 - 60_000L, T0 - 60_000L);
         // Sale: primera observación fuera + pulsera pasa a no_fix confirmado.
-        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
         // El MISMO fix releído cada tick NO es observación nueva: 30 min
         // después sigue sin activar por mucho que los temporizadores corran.
-        assertFalse(o.evaluar(FF, TP, T0, T0 + 30 * 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0, T0 + 30 * 60_000L, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
         // Una segunda observación distinta tras un hueco > 30 min rompe el
         // tramo sostenido: tampoco activa (empieza tramo nuevo).
-        assertFalse(o.evaluar(FF, TP, T0 + 31 * 60_000L, T0 + 31 * 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + 31 * 60_000L, T0 + 31 * 60_000L, T0 + 31 * 60_000L));
         assertFalse(o.esExterior());
         // Otra observación a los 5 min del nuevo tramo: dos observaciones,
         // fuera sostenido 5 min y pérdida confirmada continua: activa.
-        assertTrue(o.evaluar(FF, TP, T0 + 36 * 60_000L, T0 + 36 * 60_000L));
+        assertTrue(o.evaluar(FF, TP, T0 + 36 * 60_000L, T0 + 36 * 60_000L, T0 + 36 * 60_000L));
         assertTrue(o.esExterior());
         // Estable en ticks siguientes.
-        assertFalse(o.evaluar(FF, TP, T0 + 37 * 60_000L, T0 + 37 * 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + 37 * 60_000L, T0 + 37 * 60_000L, T0 + 37 * 60_000L));
         assertTrue(o.esExterior());
     }
 
@@ -102,24 +106,24 @@ public class OutdoorCoreTest {
         // 5 min (dato caducado o fetch fallido): NO activa, y el hueco no
         // suma al reloj.
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FF, TP, T0, T0));
-        assertFalse(o.evaluar(FF, TD, T0 + L, T0 + L));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
+        assertFalse(o.evaluar(FF, TD, T0 + L, T0 + L, T0 + L));
         assertFalse(o.esExterior());
         // La pérdida vuelve confirmada: el reloj empieza de cero.
-        assertFalse(o.evaluar(FF, TP, T0 + L + 60_000L, T0 + L + 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + L + 60_000L, T0 + L + 60_000L, T0 + L + 60_000L));
         assertFalse(o.esExterior());
         // 5 min de confirmación continua después: activa.
-        assertTrue(o.evaluar(FF, TP, T0 + 2 * L + 60_000L, T0 + 2 * L + 60_000L));
+        assertTrue(o.evaluar(FF, TP, T0 + 2 * L + 60_000L, T0 + 2 * L + 60_000L, T0 + 2 * L + 60_000L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void tagDesconocidaNuncaActivaExterior() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(FD, TO, T0, T0);
+        o.evaluar(FD, TO, T0, T0, T0);
         for (int i = 1; i <= 10; i++) {
             long t = T0 + i * 10 * 60_000L;
-            assertFalse(o.evaluar(FF, TD, t, t));
+            assertFalse(o.evaluar(FF, TD, t, t, t));
         }
         assertFalse(o.esExterior());
     }
@@ -127,24 +131,24 @@ public class OutdoorCoreTest {
     @Test
     public void arranqueFueraSinEntradaPreviaNecesitaDosObservacionesYTemporizadores() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
         assertFalse(o.esExterior());
         // Segunda observación a los 4 min: fuera aún no sostenido 5 min.
-        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
         // Tercera a los 5 min: activa.
-        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L));
+        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L, T0 + L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void huecoLargoSinObservacionRompeElFueraSostenido() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
         // 40 min sin observación apta (> OBS_GAP_MAX_MS): el tramo se rompe.
-        assertFalse(o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L, T0 + 40 * 60_000L));
         assertFalse(o.esExterior());
         // Otra observación a los 5 min del nuevo tramo: ahora sí.
-        assertTrue(o.evaluar(FF, TP, T0 + 45 * 60_000L, T0 + 45 * 60_000L));
+        assertTrue(o.evaluar(FF, TP, T0 + 45 * 60_000L, T0 + 45 * 60_000L, T0 + 45 * 60_000L));
         assertTrue(o.esExterior());
     }
 
@@ -155,45 +159,45 @@ public class OutdoorCoreTest {
         // activación sigue exigiendo dos observaciones y los dos relojes.
         OutdoorCore o = new OutdoorCore();
         o.restaurar(1, -1, 0, -1, -1, -1, false, -1);
-        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
         assertFalse(o.esExterior());
-        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
-        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L));
+        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
+        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L, T0 + L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void laVueltaACasaApagaElModo() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(FF, TP, T0, T0);
-        o.evaluar(FF, TP, T0 + L, T0 + L);
+        o.evaluar(FF, TP, T0, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L, T0 + L);
         assertTrue(o.esExterior());
-        assertTrue(o.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L));
+        assertTrue(o.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L, T0 + 2 * L));
         assertFalse(o.esExterior());
     }
 
     @Test
     public void laPulseraRecuperadaApagaElModoAunqueElGpsDigaFuera() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(FF, TP, T0, T0);
-        o.evaluar(FF, TP, T0 + L, T0 + L);
+        o.evaluar(FF, TP, T0, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L, T0 + L);
         assertTrue(o.esExterior());
         // GPS clavado fuera al volver: la UWB manda y apaga el modo.
-        assertTrue(o.evaluar(FS, TO, T0 + 2 * L, T0 + 2 * L));
+        assertTrue(o.evaluar(FS, TO, T0 + 2 * L, T0 + 2 * L, T0 + 2 * L));
         assertFalse(o.esExterior());
     }
 
     @Test
     public void sinMuestraGpsNoSeDeclaraNada() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FS, TP, -1, T0));
-        assertFalse(o.evaluar(FS, TP, -1, T0 + 30 * 60_000L));
+        assertFalse(o.evaluar(FS, TP, -1, T0, T0));
+        assertFalse(o.evaluar(FS, TP, -1, T0 + 30 * 60_000L, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
         // Con el modo ya activo, perder el GPS lo conserva (histéresis).
-        o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L);
-        o.evaluar(FF, TP, T0 + 40 * 60_000L + L, T0 + 40 * 60_000L + L);
+        o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L, T0 + 40 * 60_000L);
+        o.evaluar(FF, TP, T0 + 40 * 60_000L + L, T0 + 40 * 60_000L + L, T0 + 40 * 60_000L + L);
         assertTrue(o.esExterior());
-        assertFalse(o.evaluar(FS, TP, -1, T0 + 41 * 60_000L + L));
+        assertFalse(o.evaluar(FS, TP, -1, T0 + 41 * 60_000L + L, T0 + 41 * 60_000L + L));
         assertTrue(o.esExterior());
     }
 
@@ -204,7 +208,7 @@ public class OutdoorCoreTest {
         OutdoorCore o = new OutdoorCore();
         o.restaurar(0, T0, 2, T0, T0, T0, true, T0 + L);
         assertTrue(o.esExterior());
-        assertTrue(o.evaluar(FZ, TP, -1, T0 + 2 * L));
+        assertTrue(o.evaluar(FZ, TP, -1, T0 + 2 * L, T0 + 2 * L));
         assertFalse(o.esExterior());
         assertEquals(-1, o.dentroCasa());
     }
@@ -212,20 +216,20 @@ public class OutdoorCoreTest {
     @Test
     public void elEstadoPersistidoSobreviveAlReinicio() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(FF, TP, T0, T0);
-        o.evaluar(FF, TP, T0 + L, T0 + L);
+        o.evaluar(FF, TP, T0, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L, T0 + L);
         assertTrue(o.esExterior());
 
         OutdoorCore r = new OutdoorCore();
-        r.restaurar(o.dentroCasa(), o.fueraDesdeMs(), o.obsFuera(),
-                o.ultimoFixMonoMs(), o.ultimaObsMonoMs(), o.tagPerdidaDesdeMs(),
+        r.restaurar(o.dentroCasa(), o.fueraDesdeMonoMs(), o.obsFuera(),
+                o.ultimoFixMonoMs(), o.ultimaObsMonoMs(), o.tagPerdidaDesdeMonoMs(),
                 o.esExterior(), o.exteriorDesdeMs());
         assertTrue(r.esExterior());
         assertEquals(o.exteriorDesdeMs(), r.exteriorDesdeMs());
         // El fix ya evaluado no se re-cuenta tras el reinicio.
-        assertFalse(r.evaluar(FF, TP, T0 + L, T0 + L + 60_000L));
+        assertFalse(r.evaluar(FF, TP, T0 + L, T0 + L + 60_000L, T0 + L + 60_000L));
         assertTrue(r.esExterior());
-        assertTrue(r.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L));
+        assertTrue(r.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L, T0 + 2 * L));
         assertFalse(r.esExterior());
     }
 
@@ -248,15 +252,15 @@ public class OutdoorCoreTest {
 
         // Fix apto fuera (distancia 500): primera observación.
         fenceExterior.muestra(Collections.singletonList(new FenceCore.Zona("casa", 500f, radio)));
-        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0, T0));
         // Fix IMPRECISO (1500 m) que daría "dentro" (distancia 50): el
         // servicio NO lo alimenta al fence de exterior; solo llega SIN_MUESTRA.
-        assertFalse(o.evaluar(FS, TP, T0 + 60_000L, T0 + 60_000L));
+        assertFalse(o.evaluar(FS, TP, T0 + 60_000L, T0 + 60_000L, T0 + 60_000L));
         assertFalse(o.esExterior());
         // Fix apto dentro al llegar a casa: el fence dedicado declara y apaga.
         fenceExterior.muestra(Collections.singletonList(new FenceCore.Zona("casa", 50f, radio)));
         assertTrue(fenceExterior.estaDentro("casa"));
-        assertFalse(o.evaluar(FD, TP, T0 + 2 * 60_000L, T0 + 2 * 60_000L));
+        assertFalse(o.evaluar(FD, TP, T0 + 2 * 60_000L, T0 + 2 * 60_000L, T0 + 2 * 60_000L));
         assertFalse(o.esExterior());
         assertEquals(1, o.dentroCasa());
     }
@@ -267,19 +271,19 @@ public class OutdoorCoreTest {
         // solo cuenta si es estrictamente mayor que la última evaluada: un
         // fix desordenado (menor) o releído (igual) no es observación nueva.
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(FF, TP, 1_000L, T0));
+        assertFalse(o.evaluar(FF, TP, 1_000L, T0, T0));
         assertEquals(1, o.obsFuera());
         // Marca MENOR (fix viejo desordenado): ignorada aunque los relojes
         // de pared del tick ya cumplirían los temporizadores.
-        assertFalse(o.evaluar(FF, TP, 500L, T0 + L));
+        assertFalse(o.evaluar(FF, TP, 500L, T0 + L, T0 + L));
         assertEquals(1, o.obsFuera());
         assertFalse(o.esExterior());
         // Marca IGUAL (el mismo fix releído): ignorada.
-        assertFalse(o.evaluar(FF, TP, 1_000L, T0 + L));
+        assertFalse(o.evaluar(FF, TP, 1_000L, T0 + L, T0 + L));
         assertEquals(1, o.obsFuera());
         // Marca estrictamente mayor: segunda observación, y con 5 min fuera
         // y pérdida continua confirmada, activa.
-        assertTrue(o.evaluar(FF, TP, 1_001L, T0 + L));
+        assertTrue(o.evaluar(FF, TP, 1_001L, T0 + L, T0 + L));
         assertTrue(o.esExterior());
     }
 
@@ -322,9 +326,57 @@ public class OutdoorCoreTest {
 
     @Test
     public void lasMarcasMonotonicasSoloValenDentroDelMismoArranque() {
-        assertTrue(OutdoorCore.mismaBoot(T0, T0 + 5_000L));
-        assertTrue(OutdoorCore.mismaBoot(T0, T0 - 5_000L));
-        assertFalse(OutdoorCore.mismaBoot(T0, T0 + 60_000L));
-        assertFalse(OutdoorCore.mismaBoot(-1L, T0));
+        // BOOT_COUNT: igual = mismo arranque; distinto o ausente = no.
+        assertTrue(OutdoorCore.mismaBoot(7, 7));
+        assertFalse(OutdoorCore.mismaBoot(7, 8));
+        assertFalse(OutdoorCore.mismaBoot(-1, 7));
+    }
+
+    @Test
+    public void restauracionDesdeFueraInactivoNoHeredaCronometros() {
+        // Cuarta ronda: tras un reinicio del dispositivo en un tramo FUERA
+        // aún no activado, el almacén descarta tramo, marcas y reloj de
+        // pérdida (restaurar con todo -1) pero conserva dentroCasa=0. Dos
+        // fixes aptos separados por SEGUNDOS NO pueden activar: el tramo y
+        // la pérdida necesitan sus 5 min nuevos de evidencia.
+        OutdoorCore o = new OutdoorCore();
+        o.restaurar(0, -1, 0, -1, -1, -1, false, -1);
+        assertFalse(o.evaluar(FF, TP, 100L, T0, T0));
+        assertFalse(o.esExterior());
+        assertFalse(o.evaluar(FF, TP, 200L, T0 + 5_000L, T0 + 5_000L));
+        assertFalse(o.esExterior());
+        // Un fix a ≥ 5 min (con pérdida confirmada continua esos 5 min): sí.
+        assertTrue(o.evaluar(FF, TP, 300L, T0 + L, T0 + L));
+        assertTrue(o.esExterior());
+    }
+
+    @Test
+    public void fueraSinTramoAbiertoEmpiezaElTramoConEsaObservacion() {
+        // Defensa (cuarta ronda): aunque una restauración trajera un reloj
+        // de pérdida viejo, un "fuera" con fueraDesde < 0 abre tramo con la
+        // PRIMERA observación nueva: los 5 min de fuera son siempre nuevos.
+        OutdoorCore o = new OutdoorCore();
+        o.restaurar(0, -1, 0, -1, -1, T0 - 3_600_000L, false, -1);
+        assertFalse(o.evaluar(FF, TP, 100L, T0, T0));
+        assertFalse(o.evaluar(FF, TP, 200L, T0 + 5_000L, T0 + 5_000L));
+        assertFalse(o.esExterior());
+        assertTrue(o.evaluar(FF, TP, 300L, T0 + L, T0 + L));
+        assertTrue(o.esExterior());
+    }
+
+    @Test
+    public void unAjusteDelRelojDeParedNoSimulaEvidencia() {
+        // Cuarta ronda: los dos temporizadores son monotónicos. Si el reloj
+        // de pared salta 10 minutos entre dos fixes separados por 10
+        // segundos reales, la activación NO puede ocurrir.
+        OutdoorCore o = new OutdoorCore();
+        long mono0 = 50_000L;
+        assertFalse(o.evaluar(FF, TP, 100L, mono0, T0));
+        // Pared +10 min, monotónico +10 s: sigue sin activar.
+        assertFalse(o.evaluar(FF, TP, 200L, mono0 + 10_000L, T0 + 10 * 60_000L));
+        assertFalse(o.esExterior());
+        // 5 min MONOTÓNICOS después: ahora sí (pérdida continua esos 5 min).
+        assertTrue(o.evaluar(FF, TP, 300L, mono0 + L, T0 + 10 * 60_000L + L));
+        assertTrue(o.esExterior());
     }
 }
