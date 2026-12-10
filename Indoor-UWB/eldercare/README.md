@@ -17,13 +17,19 @@ plan = {'version': 1, 'units': 'm', 'zones': [
     {'id': 'salon', 'polygon': [[0,0],[5,0],[5,4],[0,4]]},
     {'id': 'aseo',  'polygon': [[6,0],[9,0],[9,3],[6,3]]},
 ]}
-m = ElderMonitor(plan, utc_offset_min=60)   # plano v1 de tools/scan-room
-estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
-                csi_room_empty=None, tag_worn=None)
+m = ElderMonitor(plan, utc_offset_min=60)   # plano v1 (mqtt/zones_core)
+estado = m.step(t_orden, x, y, fix_valid=True, age_ms=40,
+                csi_room_empty=None, tag_worn=None,
+                wall_t=epoch_segundos)  # epoch solo para dia/noche; t_orden
+                                        # es monotono/received_s en vivo
 # estado: OK | VIGILANCIA | AVISO | NO_DATOS | TAG_NO_PUESTO
 # eventos: m.events (vigilancia / aviso / resuelto / no_datos / datos_ok)
 ```
 
+- **Dos relojes**: `t` ordena muestras (monotono en vivo / `received_s` en
+  replay); `wall_t` es epoch de pared y es el UNICO que decide dia/noche. Si
+  se omite `wall_t` se usa `t` (modo legacy de tests). El servicio vivo pasa
+  siempre `wall_t`; usar el monotono como epoch fue el bug H7.
 - **Entrada**: muestras de posición como las publica el tag
   (`uwb/tag/<ID>/status`: x, y, fix_valid, fix_age_ms), más dos opcionales:
   `csi_room_empty` (hint CSI de estancia vacía) y `tag_worn` (contrato IMU
@@ -32,6 +38,37 @@ estado = m.step(t_unix, x, y, fix_valid=True, age_ms=40,
   módulo **nunca publica MQTT**). La entrega real encaja con el blueprint
   HA `Indoor-UWB/modules/csi/examples/ha-blueprints/04-alert-elderly-inactivity-anomaly.yaml`
   (un `binary_sensor` alimentado por este estado); cablearlo es otro carril.
+
+## Modo noche (Kit Casa)
+
+`night.py` añade reglas puras de **bienestar nocturno** sobre sensores de cama
+y puertas, sin duplicar la inmovilidad de `rules.py`: consume sus eventos
+(`vigilancia` / `aviso`) y los clasifica por zona. Reglas propias:
+`cama_sin_retorno` (20 min), `no_vuelve_cama` (45 min o amanecer),
+`bano_prolongado` (20 min) y reenvío de `caida_candidata` externa. El radar 60
+GHz no está en el modo noche por defecto. Detalle y límites:
+[`docs/KIT-CASA.md`](../../docs/KIT-CASA.md).
+
+```python
+from night import NightMonitor
+
+n = NightMonitor(utc_offset_min=60)      # ventana 22:00-08:00
+estado = n.step(t_orden, wall_t=epoch, bed_occupied=True,
+                in_bathroom=False, zone='dormitorio')
+resumen = n.night_summary()              # simulated + confidence (datos)
+```
+
+Tests: `python3 tests/host/eldercare/test_eldercare_night.py` (23 casos
+sintéticos). No detecta caídas ni es monitorización médica.
+
+## Plan de zonas (fuente unica)
+
+`ElderMonitor` valida y localiza con `mqtt/zones_core.py`, la misma fuente que
+`mqtt/zones_plan.py` (producto/HA/instalador) y `tools/scan-room/zones.py`.
+Semantica: borde excluido; solape sin prioridad -> UNKNOWN; `priority` maxima
+desempata zonas anidadas; `z_min`/`z_max` solo filtrarian con z finita, pero
+estas reglas son 2D y NUNCA usan z. Por eso un fix con `z_clamped=true` sigue
+aportando x/y validos a estancia/inmovilidad.
 
 ## Reglas duras (de lo medido en el repo)
 

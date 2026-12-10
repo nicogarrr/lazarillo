@@ -99,9 +99,9 @@ wifi-densepose-vitals/src/
 
 | Crate | Role |
 |-------|------|
-| [`wifi-densepose-hardware`](../wifi-densepose-hardware) | Provides raw CSI frames from ESP32 |
-| [`wifi-densepose-mat`](../wifi-densepose-mat) | Uses vital signs for survivor triage |
-| [`wifi-densepose-signal`](../wifi-densepose-signal) | Advanced signal processing algorithms |
+| `wifi-densepose-hardware` | Provides raw CSI frames from ESP32 |
+| `wifi-densepose-mat` | Uses vital signs for survivor triage |
+| `wifi-densepose-signal` | Advanced signal processing algorithms |
 
 ## License
 

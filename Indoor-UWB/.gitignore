@@ -39,6 +39,7 @@ Thumbs.db
 # (uwb_data/ se incluye manualmente con git add -f)
 outputs/
 processed_data/
-*.png 
-uwb_data/# excepcion: mock de secrets.h para tests host/CI (valores de mentira)
+*.png
+uwb_data/
+# excepción: mock de secrets.h para tests host/CI (valores de mentira)
 !tests/host/mock/secrets.h

@@ -59,6 +59,20 @@ int main() {
     DW3000.current = {1, 0, 2, false};
     CHECK(!isExpectedRangingFrame(1, 4, -1), "report: wrong stage rejected");
 
+    // ---- Stage 3 ALSO checks the report sender (cross-tag / cross-anchor fix) ----
+    // The mock models the real wire format: the report's byte read by
+    // getSenderID() is the anchor's own ID; destination stays 0.
+    DW3000.current = {1, 0, 4, false, 5};
+    CHECK(isExpectedReportFrame(1, 5), "report: report from the expected anchor accepted");
+    DW3000.current = {1, 0, 4, false, 6};
+    CHECK(!isExpectedReportFrame(1, 5), "report: report from another anchor rejected (was accepted)");
+    DW3000.current = {1, 0, 4, false, 0};
+    CHECK(!isExpectedReportFrame(1, 5), "report: report without an anchor ID rejected");
+    DW3000.current = {1, 0, 3, false, 5}; // another tag's FINAL still cannot pass as a report
+    CHECK(!isExpectedReportFrame(1, 5), "report: stage-3 frame rejected even with a valid sender");
+    DW3000.current = {1, 0, 4, true, 5};  // poisoned report
+    CHECK(!isExpectedReportFrame(1, 5), "report: error frame rejected even with a valid sender");
+
     // ---- 40-bit timestamp deltas (wrap every ~4.8 h) ----
     int dv = 0;
     CHECK(deltaTs40(2000000, 1000000, &dv) && dv == 1000000, "ts40: normal delta");
@@ -104,6 +118,38 @@ int main() {
     }
     CHECK(!overlap, "tdma: tags 1 and 2 never share a slot ms");
     CHECK(t1 == 33 && t2 == 33, "tdma: each tag gets exactly 33 ms per 66 ms cycle");
+
+    // ---- One sweep per TDMA cycle (not one per 12 ms poll) ----
+    {
+        CHECK(tdmaTimeInCycleFromMs(0) == 0 && tdmaTimeInCycleFromMs(65) == 65 &&
+              tdmaTimeInCycleFromMs(66) == 0 && tdmaTimeInCycleFromMs(67) == 1,
+              "tdma: in-cycle position from a basis ms");
+        CHECK(tdmaCycleIndexFromMs(0) == 0 && tdmaCycleIndexFromMs(65) == 0 &&
+              tdmaCycleIndexFromMs(66) == 1 && tdmaCycleIndexFromMs(132) == 2,
+              "tdma: cycle index advances exactly every 66 ms");
+        uint64_t last = UINT64_MAX;
+        int starts = 0;
+        // Evaluate every millisecond for 3 cycles (the firmware loop does):
+        // exactly one start per cycle, always inside our slot.
+        for (uint64_t ms = 0; ms < 3 * (uint64_t)TDMA_CYCLE_MS; ms++) {
+            uint64_t cyc = tdmaCycleIndexFromMs(ms);
+            unsigned long tic = tdmaTimeInCycleFromMs(ms);
+            if (tdmaSweepDue(true, tic, 1, cyc, &last)) starts++;
+        }
+        CHECK(starts == 3, "tdma: exactly one sweep per cycle when checked every ms");
+        last = UINT64_MAX; starts = 0;
+        for (uint64_t ms = 0; ms < 3 * (uint64_t)TDMA_CYCLE_MS; ms++) {
+            uint64_t cyc = tdmaCycleIndexFromMs(ms);
+            unsigned long tic = tdmaTimeInCycleFromMs(ms);
+            if (tdmaSweepDue(true, tic, 2, cyc, &last)) starts++;
+        }
+        CHECK(starts == 3, "tdma: tag 2 also gets exactly one sweep per cycle");
+        last = UINT64_MAX;
+        CHECK(!tdmaSweepDue(false, 0, 1, 0, &last), "tdma: low-power probe gate blocks between probes");
+        CHECK(tdmaSweepDue(true, 0, 1, 0, &last), "tdma: probe due starts the first sweep");
+        CHECK(!tdmaSweepDue(true, 1, 1, 0, &last), "tdma: same cycle cannot start a second sweep");
+        CHECK(tdmaSweepDue(true, 0, 1, 1, &last), "tdma: next cycle starts a new sweep");
+    }
 
     // ---- Floor fix r4: banda configurable con defaults legacy ----
     CHECK(FLOOR_FIX_Z_MIN == 0.0f && FLOOR_FIX_Z_MAX == 2.5f,

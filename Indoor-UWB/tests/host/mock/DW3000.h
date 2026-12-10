@@ -14,6 +14,7 @@ struct MockFrame {
     int dest;     // destination ID byte
     int stage;    // ds stage bits
     bool error;   // mode == 7 (error frame)
+    int sender = 0; // byte 0x12:0x01, what getSenderID() reads (RT report: anchor ID)
 };
 
 struct DW3000RawDiag { uint32_t ip_diag1_raw; uint16_t pac; uint8_t dgc; uint32_t f1, f2, f3; bool valid; }; // espejo de DW3000.h
@@ -66,6 +67,9 @@ struct MockDW3000Class {
         if (tag_mode && tag_resp_pending && mock_millis >= tag_resp_at) {
             tag_resp_pending = false; delivered++;
             current.status = 1; current.dest = tag_resp_dest; current.stage = tag_resp_stage; current.error = tag_resp_err;
+            // ds_sendRTInfo swaps the IDs: the report's byte 0x12:0x01 (getSenderID())
+            // carries the anchor's own destination = ID_PONG; other stages carry 0.
+            current.sender = (tag_resp_stage == 4) ? cur_anchor : 0;
             pending = 1;
         }
         return pending;
@@ -73,7 +77,7 @@ struct MockDW3000Class {
     bool ds_isErrorFrame() { return current.error; }
     int ds_getStage() { return current.stage; }
     int getDestinationID() { return current.dest; }
-    int getSenderID() { return 0; }
+    int getSenderID() { return current.sender; }
     void ds_sendErrorFrame() { errorFrames_sent++; }
     bool ds_sendFrame(int stage) {
         sendFrame_calls++; last_sent_stage = stage;

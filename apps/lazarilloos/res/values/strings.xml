@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LazarilloOS</string>
+    <string name="brand">LazarilloOS</string>
+    <!-- Marca del producto (LazarilloOS): única fuente del nombre visible. -->
+    <!-- Si la marca cambia, se toca SOLO esta línea (ver docs/MARCA.md). -->
+    <string name="brand_name">LazarilloOS</string>
+
+    <!-- 1-Word Ultra-Direct Action Labels for maximum legibility at 26dp -->
+    <string name="tile_phone">LLAMAR</string>
+    <string name="tile_teleasistencia">TELEASISTENCIA</string>
+    <string name="tile_photos">FOTOS</string>
+    <string name="tile_camera">CÁMARA</string>
+    <string name="tile_radio">RADIO</string>
+    <string name="tile_bank">MI BANCO</string>
+    <string name="tile_whatsapp">WHATSAPP</string>
+    <string name="tile_messages">MENSAJES</string>
+    <string name="tile_maps">MAPAS</string>
+    <string name="tile_bus">BUS</string>
+    <string name="tile_more_apps">MÁS APPS</string>
+    <string name="btn_sos">AYUDA</string>
+    <string name="tile_alarm">DESPERTADOR</string>
+
+    <string name="btn_home">VOLVER AL INICIO</string>
+
+    <!-- M2 v2 (9 dic, 18:18): Nico revocó el nombre genérico anterior:
+         TODO lo visible es Lazarillo (producto) / LazarilloOS (app del móvil),
+         ver docs/MARCA.md. -->
+    <string name="splash_starting">Iniciando LazarilloOS</string>
+    <string name="lock_title">LazarilloOS</string>
+    <!-- El subtítulo "open source" era marca del proyecto origen; la procedencia
+         vive en LICENSE.apps, no en la pantalla de bloqueo del mayor. -->
+    <string name="lock_subtitle"></string>
+
+    <string name="battery_normal">Batería %1$d\u00A0%%</string>
+    <string name="battery_charging">Cargando %1$d\u00A0%%</string>
+    <string name="battery_low">¡Cargar móvil! %1$d\u00A0%%</string>
+    <string name="clock_description">Hora actual</string>
+
+    <string name="app_missing">No está disponible %1$s. Avisa a tu familia.</string>
+    <string name="confirm_open">%1$s: TOCA OTRA VEZ PARA ABRIR</string>
+    <string name="vishing_block">SEGURIDAD FAMILIAR: Estás en una llamada. Nadie del banco pide entrar aquí por teléfono.</string>
+
+    <!-- Wake-up alarms (DESPERTADOR) -->
+    <string name="alarm_title">Despertador</string>
+    <string name="alarm_setup_title">⏰ DESPERTADOR</string>
+    <string name="alarm_card">⏰ %1$s</string>
+    <string name="alarm_remove">QUITAR</string>
+    <string name="alarm_hours">HORA</string>
+    <string name="alarm_minutes">MINUTOS</string>
+    <string name="alarm_save">GUARDAR</string>
+    <string name="alarm_saved">Te despertaré a %1$s.</string>
+    <string name="alarm_removed">He quitado la alarma de %1$s.</string>
+    <string name="alarm_duplicate">Ya tienes una alarma a %1$s.</string>
+    <string name="alarm_limit_one">Ya tienes tu alarma. Quítala para poner otra.</string>
+    <string name="alarm_limit_many">Ya tienes %1$d alarmas. Quita una para poner otra.</string>
+    <string name="alarm_greeting">Buenos días, %1$s. Hoy es %2$s.</string>
+    <string name="alarm_stop">¡YA ME HE LEVANTADO!</string>
+    <string name="next_alarm_today">⏰ Hoy %1$s</string>
+    <string name="next_alarm_tomorrow">⏰ Mañana %1$s</string>
+
+    <string name="family_title">Panel Técnico Familiar</string>
+    <string name="family_hint">Oculto para el mayor (mantener esquina superior derecha 4 s).</string>
+    <string name="family_settings">Ajustes del sistema</string>
+    <string name="family_splash">Probar pantalla de bienvenida</string>
+    <string name="family_lock">Aplicar fondo de bloqueo alto contraste</string>
+    <string name="family_home">Selector de pantalla de inicio</string>
+    <string name="family_all_apps">Todas las aplicaciones instaladas</string>
+    <string name="lock_done">Fondo aplicado.</string>
+    <string name="lock_failed">No se pudo cambiar el fondo.</string>
+    <string name="notice_arrival_call">%1$s te ha llamado. Toca la tarjeta de arriba.</string>
+    <string name="notice_arrival_sms">Tienes un mensaje de %1$s. Toca la tarjeta de arriba.</string>
+    <string name="notice_arrival_unknown">Cuidado, es un número que no conoces. Toca la tarjeta de arriba.</string>
+</resources>

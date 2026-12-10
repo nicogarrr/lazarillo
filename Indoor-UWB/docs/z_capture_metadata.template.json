@@ -1,0 +1,79 @@
+{
+  "schema": "lazarillo-z-capture/1",
+  "campaign_id": "TODO",
+  "session_id": "TODO",
+  "operator": "TODO",
+  "date_utc": "TODO",
+  "notes": "Plantilla: sustituir TODOs. Una captura con TODOs no es evidencia.",
+  "firmware": {
+    "tag_sha256": "TODO",
+    "anchor_sha256": "TODO",
+    "tag_version": "TODO",
+    "anchor_version": "TODO",
+    "filter_version": "TODO",
+    "compiled_utc": "TODO"
+  },
+  "clock": {
+    "sntp_synced": false,
+    "device_clock": "millis",
+    "utc_offset_s": null,
+    "boot_id_start": "TODO",
+    "boot_id_end": "TODO",
+    "restarts_or_resyncs": []
+  },
+  "hardware": {
+    "board": "Makerfabs ESP32 UWB DW3000",
+    "dw3000_chip_revision": "TODO",
+    "tag_id": 1,
+    "anchor_ids": [1, 2, 3, 4, 5, 6],
+    "tag_antenna_orientation": "TODO",
+    "anchor_antenna_orientation": "TODO"
+  },
+  "geometry": {
+    "units": "m",
+    "source": "tape",
+    "tolerance_m": 0.02,
+    "anchors": [
+      {"id": 1, "x": "TODO", "y": "TODO", "z": "TODO"},
+      {"id": 2, "x": "TODO", "y": "TODO", "z": "TODO"},
+      {"id": 3, "x": "TODO", "y": "TODO", "z": "TODO"},
+      {"id": 4, "x": "TODO", "y": "TODO", "z": "TODO"},
+      {"id": 5, "x": "TODO", "y": "TODO", "z": "TODO"},
+      {"id": 6, "x": "TODO", "y": "TODO", "z": "TODO"}
+    ]
+  },
+  "measurement": {
+    "condition": "LOS",
+    "n_points": 20,
+    "repetitions": 3,
+    "static_seconds": 60,
+    "tag_heights_m": ["TODO"],
+    "truth_source": "tape",
+    "truth_tolerance_m": {"xy": 0.02, "z": 0.01},
+    "held_out": {"persons": [], "rooms": []}
+  },
+  "fault_injection": {
+    "enabled": false,
+    "type": "none",
+    "params": {},
+    "expected_observation": ""
+  },
+  "files": {
+    "positions_csv": "TODO",
+    "positions_csv_sha256": "TODO",
+    "ranges_csv": "TODO",
+    "ranges_csv_sha256": "TODO"
+  },
+  "acceptance": {
+    "vertical_gdop_max": 3.0,
+    "z_bias_abs_max_m": 0.10,
+    "z_rmse_max_m": 0.25,
+    "z_mae_max_m": 0.20,
+    "z_p95_abs_max_m": 0.40,
+    "xy_rmse_max_m": 0.15,
+    "z_repeatability_std_max_m": 0.05,
+    "fix_rate_min": 0.95,
+    "note": "umbrales propuestos y revisables; no son resultados"
+  },
+  "invalidators": []
+}

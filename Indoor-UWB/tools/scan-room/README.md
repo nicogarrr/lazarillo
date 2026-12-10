@@ -50,8 +50,10 @@ include furniture and miss doors. It is not used automatically as an obstruction
 
 ## Shared zone layer (simulation only)
 `python3 test_zones.py` checks synthetic home and court fixtures. zones.py
-maps a valid fresh position to one polygon; boundary/outside/overlap/stale
-becomes UNKNOWN. It produces an MQTT PREVIEW but never connects or sends.
+delegates validation/lookup to the single source `mqtt/zones_core.py` (same as
+product/HA and eldercare): boundary/outside/equal-priority overlap/stale is
+UNKNOWN, `priority` breaks nested-zone ties, and optional `z_min`/`z_max` only
+filter when a finite z is passed (pass None when UWB z is clamped). It produces an MQTT PREVIEW but never connects or sends.
 Estancia dwell and immobility are experimental indicators; sample gaps reset
 history. No fall inference, clinical guarantee or safety alert. Sport position
 uses explicit synthetic court coordinates, not verified regulations or accuracy.

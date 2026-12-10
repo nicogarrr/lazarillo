@@ -312,6 +312,18 @@ class TestReglasDuras(unittest.TestCase):
                                 csi=False), 100.0)
         self.assertEqual(r[0]['prioridad_csi'], 'CONFIRMADA_PRESENCIA')
 
+    def test_csi_presente_no_borra_caida(self):
+        # El baseline UWB es la autoridad de caida; una observacion CSI de
+        # presencia contemporanea NO cierra ni rebaja esa alerta.
+        m = motor()
+        m.procesar(ev_base('confirmed_down', 100.0), 100.0)
+        m.procesar(ev_elder('aviso', 101.0, zone='salon', still_s=1600,
+                            csi=False), 101.0)
+        caida = [a for a in m.abiertas() if a['regla'] == 'caida']
+        self.assertEqual(len(caida), 1)
+        self.assertEqual(caida[0]['estado'], 'ABIERTA')
+        self.assertEqual(caida[0]['nivel'], 'CRITICO')
+
     def test_contrato_fall_not_inferred(self):
         m = motor()
         with self.assertRaises(ValueError):
@@ -358,9 +370,9 @@ class TestReglasDuras(unittest.TestCase):
         m = motor()
         r = m.procesar(ev_elder('aviso', 100.0, zone='aseo', still_s=1600), 100.0)
         self.assertIn('persona sin identificar (tag T1)', r[0]['texto'])
-        m2 = motor(personas={'T1': 'Abuela'})
+        m2 = motor(personas={'T1': 'Mayora'})
         r2 = m2.procesar(ev_elder('aviso', 100.0, zone='aseo', still_s=1600), 100.0)
-        self.assertIn('Abuela', r2[0]['texto'])
+        self.assertIn('Mayora', r2[0]['texto'])
 
 
 class TestTextosYCanal(unittest.TestCase):

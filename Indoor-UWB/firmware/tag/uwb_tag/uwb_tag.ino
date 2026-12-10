@@ -6,6 +6,7 @@
 #define MQTT_MAX_PACKET_SIZE 2048 
 #include <PubSubClient.h>
 #include <cmath>  // For fabs, sqrt, etc.
+#include <cstring>  // strlen for optional MQTT auth/TLS macros
 #include <ArduinoJson.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
@@ -53,13 +54,43 @@ AsyncWebServer server(HTTP_PORT);
 AsyncWebSocket ws("/ws");
 
 // MQTT Configuration
-const char* mqtt_server = "10.42.0.1"; 
-const int mqtt_port = 1883;
+const char* mqtt_server = "10.42.0.1";
+#ifndef MQTT_PORT
+#define MQTT_PORT 1883
+#endif
+const int mqtt_port = MQTT_PORT;
+
+// Optional MQTT auth/TLS, compile-time only. DEFAULTS KEEP TODAY'S BEHAVIOR:
+// plaintext anonymous LAN on port 1883. Define MQTT_USER/MQTT_PASS (in
+// secrets.h or -D) for user/password auth; set MQTT_USE_TLS=true and
+// MQTT_CA_CERT to the broker's real CA PEM for TLS. No certificate is
+// invented here: real TLS needs a TLS-enabled broker (typically 8883) and a
+// CA you obtained/verified yourself. With TLS on and no CA the tag refuses to
+// connect (fail closed) instead of silently using setInsecure().
+#ifndef MQTT_USE_TLS
+#define MQTT_USE_TLS false
+#endif
+#ifndef MQTT_USER
+#define MQTT_USER ""
+#endif
+#ifndef MQTT_PASS
+#define MQTT_PASS ""
+#endif
+#ifndef MQTT_CA_CERT
+#define MQTT_CA_CERT ""
+#endif
+#if MQTT_USE_TLS
+#include <WiFiClientSecure.h>
+#endif
 char status_topic[30];
 // Geometria del despliegue para la web UI (se construye en setup() desde
 // anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
-static char CONFIG_JSON[512];                      
+static char CONFIG_JSON[512];
+#if MQTT_USE_TLS
+WiFiClientSecure espClient;
+#else
 WiFiClient espClient;
+#endif
 PubSubClient client(espClient);
 
 // ===== TDMA Configuration (INDOOR) =====
@@ -731,7 +762,11 @@ bool refineGaussNewton(int* available_anchors, int count, float* x, float* y, fl
 
 // Sesgo de ranging por ancla (m). Ceros por defecto; medir en el despliegue
 // (procedimiento: tests/results/anchor_autocal.txt, APS014/ALADIn).
-static const float ANCHOR_BIAS_M[12] = {0,0,0,0,0,0,0,0,0,0,0,0};  // AJUSTAR POR DESPLIEGUE
+// INDICE INTERNO: es la posicion 0-based del array (ii), la MISMA fila que
+// anchorsPos[ii] y ID_PONG[ii]; NO es el id fisico del ancla. Con IDs
+// 1..6 el sesgo del ancla 3 va en ANCHOR_BIAS_M[2]. Debe tener exactamente
+// NUM_ANCHORS entradas; tools/check_firmware_config.py lo verifica.
+static const float ANCHOR_BIAS_M[NUM_ANCHORS] = {0,0,0,0,0,0};  // AJUSTAR POR DESPLIEGUE
 
 float kalmanFilterDistance(float measurement, int anchor_id) {
     // Correccion de sesgo por ancla [medido CSV: +-0.10..0.45 m; proyecta ~4.5x
@@ -926,6 +961,25 @@ static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expect
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
+// Stage 3 also needs to know WHICH anchor produced the stage-4 report: the
+// report is addressed to destination 0 (library wire format), so the stage
+// check alone accepts a report from any anchor. A tag hearing another
+// exchange's report would then compute a distance to the wrong anchor with
+// the other pair's timestamps.
+//
+// Wire detail (DW3000.cpp, ds_sendRTInfo): the library writes the anchor's
+// `destination` variable into byte 0x12:0x01 (the byte getSenderID() reads)
+// and the anchor's `sender` into 0x12:0x02 (getDestinationID()). This
+// anchor.ino sets destination = ID_PONG before the stage-2 response, so byte
+// 0x12:0x01 carries the anchor ID in its reports. That makes
+// getSenderID()==ID_PONG the correct check even though the field is named
+// "sender" in the driver. An anchor firmware that does not populate that
+// byte would now be rejected (fail closed): reflash anchors and tag together.
+static bool isExpectedReportFrame(int rx_status, int expected_sender) {
+    if (!isExpectedRangingFrame(rx_status, 4, -1)) return false;
+    if (expected_sender >= 0 && DW3000.getSenderID() != expected_sender) return false;
+    return true;
+}
 // DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
 // Masking the delta to 40 bits survives the wrap; the result must still fit
 // the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
@@ -947,19 +1001,58 @@ static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
 // other. While unsynced it falls back to millis() (documented as NOT
 // synchronized between tags). SNTP accuracy on a LAN (order of ms) is far
 // below the 33 ms slot width, so sync jitter cannot flip a slot.
-static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
+struct TdmaTick {
+    unsigned long in_cycle;  // ms inside the current TDMA cycle
+    uint64_t cycle;          // cycle counter (one sweep max per value)
+};
+
+static unsigned long tdmaTimeInCycleFromMs(uint64_t basis_ms) {
+    return (unsigned long)(basis_ms % TDMA_CYCLE_MS);
+}
+
+static uint64_t tdmaCycleIndexFromMs(uint64_t basis_ms) {
+    return basis_ms / TDMA_CYCLE_MS;
+}
+
+// One snapshot of the time basis for BOTH fields: calling gettimeofday twice
+// around a cycle boundary could pair the old cycle index with the new slot
+// phase and skip or duplicate a sweep.
+static TdmaTick tdmaTick(unsigned long fallback_millis) {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
+    uint64_t basis_ms = fallback_millis;
     if (tv.tv_sec > 1700000000L) { // same "synced" criterion as utc_s
-        uint64_t epoch_ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
-        return (unsigned long)(epoch_ms % TDMA_CYCLE_MS);
+        basis_ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
     }
-    return fallback_millis % TDMA_CYCLE_MS;
+    TdmaTick t;
+    t.in_cycle = tdmaTimeInCycleFromMs(basis_ms);
+    t.cycle = tdmaCycleIndexFromMs(basis_ms);
+    return t;
+}
+
+static unsigned long tdmaTimeInCycle(unsigned long fallback_millis) {
+    return tdmaTick(fallback_millis).in_cycle;
 }
 
 static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
     unsigned long slot_start = (unsigned long)(tag_id - 1) * TDMA_SLOT_DURATION_MS;
     return time_in_cycle >= slot_start && time_in_cycle < slot_start + TDMA_SLOT_DURATION_MS;
+}
+
+// One sweep per TDMA cycle, not merely one per 12 ms poll. The old gate reset
+// its update timer every 12 ms, so inside the 33 ms slot a sweep that ended
+// early (all anchors skipped/backed off) could start again two or three times,
+// burning airtime and colliding with the next tag. The emulator already
+// models one sweep per slot (tests/host/emu/tag_runner.inc, last_slot_idx);
+// this makes the sketch match it. probe_due is false between the 1 Hz probes
+// while the tag sleeps in low power, so the same helper also throttles those.
+static bool tdmaSweepDue(bool probe_due, unsigned long time_in_cycle, int tag_id,
+                         uint64_t cycle_index, uint64_t* last_cycle) {
+    if (!probe_due) return false;
+    if (!tdmaIsMySlot(time_in_cycle, tag_id)) return false;
+    if (*last_cycle == cycle_index) return false;
+    *last_cycle = cycle_index;
+    return true;
 }
 // END HOST-TESTABLE
 
@@ -1084,10 +1177,10 @@ void TaskUWB(void *pvParameters) {
         local_anchor_distance[anchor_idx] = 0; local_pot_sig[anchor_idx] = -120.0f;
     };
 
-    unsigned long lastUpdate = millis();
     unsigned long lastActivityTime = millis();
     bool lowPowerMode = false;
-    unsigned long updateInterval = 12;
+    unsigned long lastProbeMs = millis(); // low power: at most one probe per second
+    uint64_t last_swept_cycle = UINT64_MAX;
 
     for(;;) {
         unsigned long currentMillis = millis();
@@ -1096,282 +1189,282 @@ void TaskUWB(void *pvParameters) {
         // Low Power Logic: activity means an anchor actually answered.
         if (!lowPowerMode && lowPowerShouldEnter(currentMillis - lastActivityTime)) {
             lowPowerMode = true;
-            updateInterval = 1000;
         }
 
-        if (currentMillis - lastUpdate >= updateInterval) {
-            lastUpdate = currentMillis;
-            
-            unsigned long time_in_cycle = tdmaTimeInCycle(currentMillis);
-            bool is_my_slot = tdmaIsMySlot(time_in_cycle, TAG_ID);
-
-            // In low power we still probe (at the 1 Hz updateInterval):
-            // ranging is the only way to notice the anchors came back.
-            if (is_my_slot) {
+        // In low power we still probe at ~1 Hz: ranging is the only way to
+        // notice the anchors came back. The 1 s gate must NOT be consumed by
+        // checks outside our slot (the old code reset its timer before the
+        // slot test, so a miss cost another whole second and re-acquisition
+        // could take many seconds). Evaluate the slot every tick; the probe
+        // decision throttles, and tdmaSweepDue guarantees one sweep/cycle.
+        bool probe_due = !lowPowerMode || (currentMillis - lastProbeMs >= 1000);
+        TdmaTick tick = tdmaTick(currentMillis);
+        if (tdmaSweepDue(probe_due, tick.in_cycle, TAG_ID, tick.cycle, &last_swept_cycle)) {
+            if (lowPowerMode) lastProbeMs = currentMillis;
                 
-                // Reset local status
-                for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
+            // Reset local status
+            for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
 #ifdef UWB_DIAG_RAW
-                for(int k=0; k<NUM_ANCHORS; k++) local_diag_ok[k] = false;
+            for(int k=0; k<NUM_ANCHORS; k++) local_diag_ok[k] = false;
 #endif
 
-                // Ranging Loop
-                for (int ii = 0; ii < NUM_ANCHORS; ii++) {
-                    // Dynamic Skipping Check
-                    if (!anchor_is_active[ii]) {
-                        if (millis() - anchor_inactive_ts[ii] < anchor_backoff_ms[ii]) {
-                            local_anchor_distance[ii] = 0;
-                            local_pot_sig[ii] = -120.0f;
-                            continue;
+            // Ranging Loop
+            for (int ii = 0; ii < NUM_ANCHORS; ii++) {
+                // Dynamic Skipping Check
+                if (!anchor_is_active[ii]) {
+                    if (millis() - anchor_inactive_ts[ii] < anchor_backoff_ms[ii]) {
+                        local_anchor_distance[ii] = 0;
+                        local_pot_sig[ii] = -120.0f;
+                        continue;
+                    }
+                }
+
+                // A slow anchor (or its recovery) may have eaten the rest
+                // of our slot: stop before transmitting in the NEXT tag's
+                // slot. The remaining anchors are simply not ranged this
+                // cycle (their last filtered value is published).
+                if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
+                    break;
+                }
+
+                DW3000.setDestinationID(ID_PONG[ii]);
+                fin_de_com = 0;
+                curr_stage = 0;
+                waitingForResponse = false;
+                foreign_grace_used = false;
+
+                while (fin_de_com == 0) {
+                    // Timeout Logic
+                    if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
+                        registerAnchorFailure(ii);
+                        consecutive_timeouts++;
+                        // Light recovery first: clear status + re-arm RX is
+                        // enough after a lost frame. The old full
+                        // softReset+init costs 300+ ms (softReset has a
+                        // 100 ms delay, init() 200 ms + IDLE waits) - ten
+                        // TDMA slots lost per single timeout. Escalate to
+                        // the full re-init only when a whole sweep fails,
+                        // which points to a wedged radio, not a lost frame.
+                        if (consecutive_timeouts >= NUM_ANCHORS) {
+                            consecutive_timeouts = 0;
+                            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                        } else {
+                            DW3000.clearSystemStatus(); DW3000.standardRX();
                         }
+                        local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
+                        fin_de_com = 1; break;
                     }
 
-                    // A slow anchor (or its recovery) may have eaten the rest
-                    // of our slot: stop before transmitting in the NEXT tag's
-                    // slot. The remaining anchors are simply not ranged this
-                    // cycle (their last filtered value is published).
-                    if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
-                        break;
-                    }
-
-                    DW3000.setDestinationID(ID_PONG[ii]);
-                    fin_de_com = 0;
-                    curr_stage = 0;
-                    waitingForResponse = false;
-                    foreign_grace_used = false;
-
-                    while (fin_de_com == 0) {
-                        // Timeout Logic
-                        if (waitingForResponse && ((millis() - timeoutStart) >= RESPONSE_TIMEOUT)) {
-                            registerAnchorFailure(ii);
-                            consecutive_timeouts++;
-                            // Light recovery first: clear status + re-arm RX is
-                            // enough after a lost frame. The old full
-                            // softReset+init costs 300+ ms (softReset has a
-                            // 100 ms delay, init() 200 ms + IDLE waits) - ten
-                            // TDMA slots lost per single timeout. Escalate to
-                            // the full re-init only when a whole sweep fails,
-                            // which points to a wedged radio, not a lost frame.
-                            if (consecutive_timeouts >= NUM_ANCHORS) {
-                                consecutive_timeouts = 0;
-                                DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
-                            } else {
-                                DW3000.clearSystemStatus(); DW3000.standardRX();
-                            }
-                            local_anchor_distance[ii] = 0; local_pot_sig[ii] = -120.0f;
-                            fin_de_com = 1; break;
-                        }
-
-                        // State Machine
-                        switch (curr_stage) {
-                            case 0: // Poll
-                                if (!DW3000.ds_sendFrame(1)) {
-                                    // POLL never left the chip: the old code read a
-                                    // stale TX timestamp and burned a whole
-                                    // RESPONSE_TIMEOUT waiting for an answer to a
-                                    // frame nobody received. Recover immediately.
-                                    txFailRecover(ii);
-                                    fin_de_com = 1;
-                                    break;
-                                }
-                                consecutive_tx_fails = 0;
-                                tx = DW3000.readTXTimestamp();
-                                curr_stage = 1; timeoutStart = millis(); waitingForResponse = true;
-                                break;
-                            case 1: // Wait for Response
-                                if ((rx_status = DW3000.receivedFrameSucc())) {
-                                    DW3000.clearSystemStatus();
-                                    if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
-                                        curr_stage = 2; waitingForResponse = false;
-                                    } else if (!foreign_grace_used) {
-                                        // Foreign frame received while waiting: our RESP may sit
-                                        // right behind it. Grant ONE extra timeout window instead
-                                        // of counting an anchor failure on someone else's traffic.
-                                        foreign_grace_used = true; timeoutStart = millis();
-                                    }
-                                    // Any other frame (the other tag's traffic,
-                                    // an error frame, a wrong stage) is ignored
-                                    // here: RESPONSE_TIMEOUT above handles the
-                                    // failure. Before, a foreign frame counted
-                                    // as an anchor failure AND triggered a
-                                    // 300+ ms full radio re-init.
-                                }
-                                break;
-                            case 2: // Send Final
-                                rx = DW3000.readRXTimestamp();
-                                if (!DW3000.ds_sendFrame(3)) {
-                                    // FINAL never left the chip: the anchor times
-                                    // out on its side; drop the exchange now with
-                                    // the same recovery as a failed POLL.
-                                    txFailRecover(ii);
-                                    fin_de_com = 1;
-                                    break;
-                                }
-                                consecutive_tx_fails = 0;
-                                {
-                                    long long tx_prev = tx;
-                                    tx = DW3000.readTXTimestamp();
-                                    if (!deltaTs40(rx, tx_prev, &t_roundA) || !deltaTs40(tx, rx, &t_replyA)) {
-                                        // 40-bit wrap or absurd delay: drop the
-                                        // exchange instead of feeding the
-                                        // ranging math garbage.
-                                        waitingForResponse = false;
-                                        fin_de_com = 1;
-                                        break;
-                                    }
-                                }
-                                curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
-                                break;
-                            case 3: // Wait for Report
-                                if ((rx_status = DW3000.receivedFrameSucc())) {
-                                    DW3000.clearSystemStatus();
-                                    if (isExpectedRangingFrame(rx_status, 4, -1)) {
-                                        clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
-                                    } else if (!foreign_grace_used) {
-                                        foreign_grace_used = true; timeoutStart = millis();
-                                    }
-                                    // Same as stage 1: ignore foreign/late
-                                    // frames, let RESPONSE_TIMEOUT fail the
-                                    // exchange. (The RT report carries
-                                    // destination 0 by library design, so only
-                                    // the stage identifies it.)
-                                }
-                                break;
-                            case 4: // Calculate
-                                ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
-                                float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
-                                local_pot_sig[ii] = DW3000.getSignalStrength();
-#ifdef UWB_DIAG_RAW
-                                local_raw_m[ii] = distance_meters; DW3000.readRawDiag(&local_diag[ii]); local_diag_ok[ii] = true;
-#endif
-
-                                if (isPlausibleDistance(distance_meters)) {
-                                    local_anchor_responded[ii] = true;
-                                    anchor_is_active[ii] = true; anchor_fail_count[ii] = 0; anchor_backoff_ms[ii] = 0;
-                                    consecutive_timeouts = 0;
-
-                                    // NLOS quality for the solver + telemetry
-                                    float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
-                                    local_anchor_fp[ii] = fp_dbm;
-                                    local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
-                                    local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
-
-                                    // 1. Apply Median Filter (Remove Glitches)
-                                    float median_dist = calculateMedian(distance_meters, ii);
-
-                                    // 2. Apply Kalman Filter (Smooth Noise)
-                                    local_anchor_distance[ii] = kalmanFilterDistance(median_dist, ii);
-                                } else {
-                                    // Garbage ranging: exclude it from the fix
-                                    // (before it stayed 'responded' with d=0,
-                                    // the maximum solver weight) and count it
-                                    // as a failed exchange for skip logic.
-                                    local_anchor_responded[ii] = false;
-                                    local_anchor_distance[ii] = 0;
-                                    registerAnchorFailure(ii);
-                                }
+                    // State Machine
+                    switch (curr_stage) {
+                        case 0: // Poll
+                            if (!DW3000.ds_sendFrame(1)) {
+                                // POLL never left the chip: the old code read a
+                                // stale TX timestamp and burned a whole
+                                // RESPONSE_TIMEOUT waiting for an answer to a
+                                // frame nobody received. Recover immediately.
+                                txFailRecover(ii);
                                 fin_de_com = 1;
                                 break;
-                        }
-                    }
-                } // End Anchor Loop
-                int responding_anchors = 0;
-                int responded_idx[NUM_ANCHORS];
-                for(int k=0; k<NUM_ANCHORS; k++) {
-                    if(local_anchor_responded[k]) responded_idx[responding_anchors++] = k;
-                }
-
-                bool fix_ok = false;
-                bool z_clamped = false;
-                if (responding_anchors >= 4) {
-                    float x, y, z;
-                    // 1 damped Gauss-Newton iteration on the true range cost
-                    // (measured best trade-off: 2 undamped iterations win more
-                    // in motion but cost static z variance). GN failure => the
-                    // fix is SKIPPED, we no longer keep the WLSQ point: a WLSQ
-                    // point that GN cannot refine is itself suspect (fuzz T8:
-                    // WLSQ (29,19,-32) kept on GN divergence, compressed by
-                    // the soft limits to x=15.4 m and integrated into the
-                    // Kalman; the |theta|>50 guard cannot see it, it passes at
-                    // <50). [medido: fuzz T8 host 10 fixes fuera de cota -> 0]
-                    if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)
-                        && refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality, 1)) {
-                        // Smooth Limits (derivados de anchorsPos; con la sala
-                        // actual identicos a los valores cableados originales)
-                        applySoftLimits(x, y, z);
-
-                        // Floor fix r4: una z fuera de [0, 2.5] nunca es fisica en
-                        // la sala (geometria z degradada). Antes se forzaba z=1.0
-                        // DESPUES de integrarla: la basura entraba al Kalman y la
-                        // publicacion saltaba a 1.0 m, ocultando una caida real el
-                        // 55% de los ciclos con picos [medido host test_floorfix].
-                        // Ahora la z OOB no se integra: se mantiene la anterior y
-                        // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
-                        // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
-                        float p_z_before = kalman_p_z;
-                        float z_input = selectKalmanZInput(z, z_clamped); // z retenida, no medida
-                        kalmanFilterPosition3D(x, y, z_input);
-                        if (z_clamped) floorFixRestorePz(p_z_before); // sigma_z no finje precision
-
-                        last_wlsq_time = millis();
-                        fix_ok = true;
-                        last_valid_position_3d[0] = kalman_x;
-                        last_valid_position_3d[1] = kalman_y;
-                        last_valid_position_3d[2] = kalman_z;
-                    }
-                } else {
-                    if (millis() - last_wlsq_time < 2000) {
-                        kalman_x = last_valid_position_3d[0];
-                        kalman_y = last_valid_position_3d[1];
-                        kalman_z = last_valid_position_3d[2];
-                    }
-                }
-
-                if (responding_anchors > 0) {
-                    lastActivityTime = currentMillis;
-                    if (lowPowerShouldExit(true) && lowPowerMode) {
-                        lowPowerMode = false;
-                        updateInterval = 12;
-                    }
-                }
-
-                // Send Data to Queue
-                TagDataPacket packet;
-                packet.x = kalman_x;
-                packet.y = kalman_y;
-                packet.z = kalman_z;
-                packet.timestamp = millis();
-                // x/y/z may be the last known position, not a new measurement:
-                // consumers must check fix_valid / fix_age_ms.
-                packet.fix_valid = fix_ok;
-                packet.z_clamped = z_clamped;
-                packet.seq = ++tx_seq;
-                {
-                    struct timeval tv;
-                    gettimeofday(&tv, nullptr);
-                    // Treat anything before 2023-11 as "not synced" (epoch default is 1970).
-                    bool synced = tv.tv_sec > 1700000000L;
-                    packet.utc_s = synced ? (uint32_t)tv.tv_sec : 0;
-                    packet.utc_ms = synced ? (uint16_t)(tv.tv_usec / 1000) : 0;
-                }
-                packet.sigma[0] = sqrtf(kalman_p_x);
-                packet.sigma[1] = sqrtf(kalman_p_y);
-                packet.sigma[2] = sqrtf(kalman_p_z);
-                packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
-                for(int i=0; i<NUM_ANCHORS; i++) {
-                    packet.anchor_dist[i] = local_anchor_distance[i];
-                    packet.anchor_rssi[i] = local_pot_sig[i];
-                    packet.anchor_fp[i] = local_anchor_fp[i];
-                    packet.anchor_resp[i] = local_anchor_responded[i];
-                    packet.anchor_nlos[i] = local_anchor_nlos[i];
+                            }
+                            consecutive_tx_fails = 0;
+                            tx = DW3000.readTXTimestamp();
+                            curr_stage = 1; timeoutStart = millis(); waitingForResponse = true;
+                            break;
+                        case 1: // Wait for Response
+                            if ((rx_status = DW3000.receivedFrameSucc())) {
+                                DW3000.clearSystemStatus();
+                                if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
+                                    curr_stage = 2; waitingForResponse = false;
+                                } else if (!foreign_grace_used) {
+                                    // Foreign frame received while waiting: our RESP may sit
+                                    // right behind it. Grant ONE extra timeout window instead
+                                    // of counting an anchor failure on someone else's traffic.
+                                    foreign_grace_used = true; timeoutStart = millis();
+                                }
+                                // Any other frame (the other tag's traffic,
+                                // an error frame, a wrong stage) is ignored
+                                // here: RESPONSE_TIMEOUT above handles the
+                                // failure. Before, a foreign frame counted
+                                // as an anchor failure AND triggered a
+                                // 300+ ms full radio re-init.
+                            }
+                            break;
+                        case 2: // Send Final
+                            rx = DW3000.readRXTimestamp();
+                            if (!DW3000.ds_sendFrame(3)) {
+                                // FINAL never left the chip: the anchor times
+                                // out on its side; drop the exchange now with
+                                // the same recovery as a failed POLL.
+                                txFailRecover(ii);
+                                fin_de_com = 1;
+                                break;
+                            }
+                            consecutive_tx_fails = 0;
+                            {
+                                long long tx_prev = tx;
+                                tx = DW3000.readTXTimestamp();
+                                if (!deltaTs40(rx, tx_prev, &t_roundA) || !deltaTs40(tx, rx, &t_replyA)) {
+                                    // 40-bit wrap or absurd delay: drop the
+                                    // exchange instead of feeding the
+                                    // ranging math garbage.
+                                    waitingForResponse = false;
+                                    fin_de_com = 1;
+                                    break;
+                                }
+                            }
+                            curr_stage = 3; timeoutStart = millis(); waitingForResponse = true;
+                            break;
+                        case 3: // Wait for Report
+                            if ((rx_status = DW3000.receivedFrameSucc())) {
+                                DW3000.clearSystemStatus();
+                                if (isExpectedReportFrame(rx_status, ID_PONG[ii])) {
+                                    clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
+                                } else if (!foreign_grace_used) {
+                                    foreign_grace_used = true; timeoutStart = millis();
+                                }
+                                // Same as stage 1: ignore foreign/late
+                                // frames, let RESPONSE_TIMEOUT fail the
+                                // exchange. The RT report carries
+                                // destination 0 by library design, so its
+                                // sender byte (the anchor ID set by
+                                // ds_sendRTInfo) is what rejects another
+                                // anchor's report; see isExpectedReportFrame.
+                            }
+                            break;
+                        case 4: // Calculate
+                            ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
+                            float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
+                            local_pot_sig[ii] = DW3000.getSignalStrength();
 #ifdef UWB_DIAG_RAW
-                    packet.anchor_raw_m[i] = local_raw_m[i]; packet.anchor_diag[i] = local_diag[i]; packet.anchor_diag_ok[i] = local_diag_ok[i];
+                            local_raw_m[ii] = distance_meters; DW3000.readRawDiag(&local_diag[ii]); local_diag_ok[ii] = true;
 #endif
+
+                            if (isPlausibleDistance(distance_meters)) {
+                                local_anchor_responded[ii] = true;
+                                anchor_is_active[ii] = true; anchor_fail_count[ii] = 0; anchor_backoff_ms[ii] = 0;
+                                consecutive_timeouts = 0;
+
+                                // NLOS quality for the solver + telemetry
+                                float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
+                                local_anchor_fp[ii] = fp_dbm;
+                                local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
+                                local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
+
+                                // 1. Apply Median Filter (Remove Glitches)
+                                float median_dist = calculateMedian(distance_meters, ii);
+
+                                // 2. Apply Kalman Filter (Smooth Noise)
+                                local_anchor_distance[ii] = kalmanFilterDistance(median_dist, ii);
+                            } else {
+                                // Garbage ranging: exclude it from the fix
+                                // (before it stayed 'responded' with d=0,
+                                // the maximum solver weight) and count it
+                                // as a failed exchange for skip logic.
+                                local_anchor_responded[ii] = false;
+                                local_anchor_distance[ii] = 0;
+                                registerAnchorFailure(ii);
+                            }
+                            fin_de_com = 1;
+                            break;
+                    }
                 }
-                
-                // Overwrite if full (we want latest data)
-                xQueueOverwrite(uwbQueue, &packet);
+            } // End Anchor Loop
+            int responding_anchors = 0;
+            int responded_idx[NUM_ANCHORS];
+            for(int k=0; k<NUM_ANCHORS; k++) {
+                if(local_anchor_responded[k]) responded_idx[responding_anchors++] = k;
             }
+
+            bool fix_ok = false;
+            bool z_clamped = false;
+            if (responding_anchors >= 4) {
+                float x, y, z;
+                // 1 damped Gauss-Newton iteration on the true range cost
+                // (measured best trade-off: 2 undamped iterations win more
+                // in motion but cost static z variance). GN failure => the
+                // fix is SKIPPED, we no longer keep the WLSQ point: a WLSQ
+                // point that GN cannot refine is itself suspect (fuzz T8:
+                // WLSQ (29,19,-32) kept on GN divergence, compressed by
+                // the soft limits to x=15.4 m and integrated into the
+                // Kalman; the |theta|>50 guard cannot see it, it passes at
+                // <50). [medido: fuzz T8 host 10 fixes fuera de cota -> 0]
+                if (calculateWLSQPosition(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality)
+                    && refineGaussNewton(responded_idx, responding_anchors, &x, &y, &z, local_anchor_distance, local_pot_sig, local_anchor_quality, 1)) {
+                    // Smooth Limits (derivados de anchorsPos; con la sala
+                    // actual identicos a los valores cableados originales)
+                    applySoftLimits(x, y, z);
+
+                    // Floor fix r4: una z fuera de [0, 2.5] nunca es fisica en
+                    // la sala (geometria z degradada). Antes se forzaba z=1.0
+                    // DESPUES de integrarla: la basura entraba al Kalman y la
+                    // publicacion saltaba a 1.0 m, ocultando una caida real el
+                    // 55% de los ciclos con picos [medido host test_floorfix].
+                    // Ahora la z OOB no se integra: se mantiene la anterior y
+                    // se marca z_clamped. RMSE tumbado 0.42 -> 0.17 m, caida
+                    // visible 45% -> 66% de los ciclos, 0 falsas caidas de pie.
+                    float p_z_before = kalman_p_z;
+                    float z_input = selectKalmanZInput(z, z_clamped); // z retenida, no medida
+                    kalmanFilterPosition3D(x, y, z_input);
+                    if (z_clamped) floorFixRestorePz(p_z_before); // sigma_z no finje precision
+
+                    last_wlsq_time = millis();
+                    fix_ok = true;
+                    last_valid_position_3d[0] = kalman_x;
+                    last_valid_position_3d[1] = kalman_y;
+                    last_valid_position_3d[2] = kalman_z;
+                }
+            } else {
+                if (millis() - last_wlsq_time < 2000) {
+                    kalman_x = last_valid_position_3d[0];
+                    kalman_y = last_valid_position_3d[1];
+                    kalman_z = last_valid_position_3d[2];
+                }
+            }
+
+            if (responding_anchors > 0) {
+                lastActivityTime = currentMillis;
+                if (lowPowerShouldExit(true) && lowPowerMode) {
+                    lowPowerMode = false;
+                }
+            }
+
+            // Send Data to Queue
+            TagDataPacket packet;
+            packet.x = kalman_x;
+            packet.y = kalman_y;
+            packet.z = kalman_z;
+            packet.timestamp = millis();
+            // x/y/z may be the last known position, not a new measurement:
+            // consumers must check fix_valid / fix_age_ms.
+            packet.fix_valid = fix_ok;
+            packet.z_clamped = z_clamped;
+            packet.seq = ++tx_seq;
+            {
+                struct timeval tv;
+                gettimeofday(&tv, nullptr);
+                // Treat anything before 2023-11 as "not synced" (epoch default is 1970).
+                bool synced = tv.tv_sec > 1700000000L;
+                packet.utc_s = synced ? (uint32_t)tv.tv_sec : 0;
+                packet.utc_ms = synced ? (uint16_t)(tv.tv_usec / 1000) : 0;
+            }
+            packet.sigma[0] = sqrtf(kalman_p_x);
+            packet.sigma[1] = sqrtf(kalman_p_y);
+            packet.sigma[2] = sqrtf(kalman_p_z);
+            packet.fix_age_ms = (last_wlsq_time == 0) ? 0xFFFFFFFFUL : (millis() - last_wlsq_time);
+            for(int i=0; i<NUM_ANCHORS; i++) {
+                packet.anchor_dist[i] = local_anchor_distance[i];
+                packet.anchor_rssi[i] = local_pot_sig[i];
+                packet.anchor_fp[i] = local_anchor_fp[i];
+                packet.anchor_resp[i] = local_anchor_responded[i];
+                packet.anchor_nlos[i] = local_anchor_nlos[i];
+#ifdef UWB_DIAG_RAW
+                packet.anchor_raw_m[i] = local_raw_m[i]; packet.anchor_diag[i] = local_diag[i]; packet.anchor_diag_ok[i] = local_diag_ok[i];
+#endif
+            }
+
+            // Overwrite if full (we want latest data)
+            xQueueOverwrite(uwbQueue, &packet);
         }
         vTaskDelay(1); // Yield
     }
@@ -1434,6 +1527,14 @@ void TaskComms(void *pvParameters) {
     server.begin();
 
     // MQTT Setup
+#if MQTT_USE_TLS
+    if (strlen(MQTT_CA_CERT) > 0) {
+        espClient.setCACert(MQTT_CA_CERT);
+        Serial.println("[MQTT] TLS enabled with configured CA");
+    } else {
+        Serial.println("[MQTT] TLS enabled but MQTT_CA_CERT is empty: refusing to connect (no setInsecure)");
+    }
+#endif
     client.setServer(mqtt_server, mqtt_port);
     snprintf(status_topic, sizeof(status_topic), "uwb/tag/%d/status", TAG_ID);
 #ifdef UWB_DIAG_RAW
@@ -1542,8 +1643,25 @@ void TaskComms(void *pvParameters) {
             if (millis() - lastMqttReconnect > 5000) {
                 lastMqttReconnect = millis();
                 String clientId = "ESP32-Tag-" + String(TAG_ID) + "-" + WiFi.macAddress();
-                if (client.connect(clientId.c_str())) {
-                    Serial.println("[MQTT] Connected");
+                bool tls_ready = true;
+#if MQTT_USE_TLS
+                tls_ready = strlen(MQTT_CA_CERT) > 0;  // fail closed without CA
+#endif
+                if (!tls_ready) {
+                    static bool ca_warned = false;
+                    if (!ca_warned) {
+                        ca_warned = true;
+                        Serial.println("[MQTT] no connect: TLS without CA");
+                    }
+                } else {
+                    // User/password are optional and only applied when set;
+                    // with the defaults this is byte-identical to connect(id).
+                    bool connected = strlen(MQTT_USER) > 0
+                        ? client.connect(clientId.c_str(), MQTT_USER, MQTT_PASS)
+                        : client.connect(clientId.c_str());
+                    if (connected) {
+                        Serial.println("[MQTT] Connected");
+                    }
                 }
             }
         }

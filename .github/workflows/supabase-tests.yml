@@ -1,0 +1,29 @@
+name: supabase-tests
+on:
+  push:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-tests.yml'
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/supabase-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql postgresql-contrib
+          echo "PG_BIN=$(pg_config --bindir)" >> "$GITHUB_ENV"
+          echo "PSQL_BIN=$(command -v psql)" >> "$GITHUB_ENV"
+      - name: Migraciones y tests RLS
+        run: bash supabase/tests/run_local_tests.sh

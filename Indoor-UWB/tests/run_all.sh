@@ -21,6 +21,7 @@ python3 host/test_extract_core.py
 bash host/test_bench_guards.sh
 python3 sim/test_calibrate_from_csv.py
 python3 sim/test_anchor_autocal.py
+python3 sim/test_wind_tunnel_audit.py
 python3 sim/test_court_frame.py
 
 echo "== 2/5 build host"
@@ -98,9 +99,14 @@ python3 host/test_capture_session.py
 python3 csi_sim/test_pkt_rate.py
 echo "--- Tests analyze_performance ---"
 python3 host/test_analyze_performance.py
-echo "--- Reglas ancianos: estancia/inmovilidad [SIMULADO] ---"
+echo "--- Reglas ancianos: estancia/inmovilidad y noche [SIMULADO] ---"
 python3 host/eldercare/test_eldercare_rules.py
+python3 host/eldercare/test_eldercare_night.py
 python3 csi_sim/test_csi_scenarios.py
+echo "--- Firmware MQTT auth/TLS (estatico, sin Arduino) + E3c/E4/E5 SIMULADOS ---"
+python3 host/test_firmware_mqtt_tls.py
+python3 ../tools/test_check_firmware_config.py
+python3 sim/test_e3c_e4e5_sim.py
 # Parametric diagnostics, not the firmware's deployed fall detector.
 python3 sim/sensor_fusion_value.py
 python3 sim/tag_comfort.py

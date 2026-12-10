@@ -1,2 +1,33 @@
 __pycache__/
 *.pyc
+
+# Artefactos de los tests host de lazarilloos/familia (javac/robolectric);
+# regenerables. Los PNG de apps/*/tests/out/ NO se ignoran: son goldens.
+apps/*/tests/build-tests/
+
+# Builds y material de firma de las apps: nunca al repo.
+apps/*/build/
+apps/*/keystore/
+apps/assets/
+*.jks
+*.apk
+*.idsig
+
+# Herramientas y dependencias locales.
+target/
+node_modules/
+
+# Entornos locales con credenciales; las plantillas de ejemplo sí se versionan.
+*.env
+!**/.env.example
+
+# Exportes 3D y capturas HIL generadas: no versionar STL ni datos personales.
+hardware/cad/exports/
+Indoor-UWB/hil/captures/
+
+# Sistema.
+.DS_Store
+
+# Credenciales locales (nube Supabase, usuario device, contraseña de firma).
+# NUNCA se suben (C5/R4, 9 dic).
+.env

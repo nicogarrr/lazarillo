@@ -1,0 +1,76 @@
+# NOTICE — atribuciones de terceros
+
+Este repositorio incluye o usa material de terceros. Cada componente conserva
+su licencia y sus avisos originales; los textos completos están en los ficheros
+indicados. Este NOTICE no sustituye a esas licencias.
+
+## RuView (MIT)
+
+- Copyright: © 2024 rUv.
+- Rutas: `Indoor-UWB/modules/csi/` (código y firmware del nodo CSI extraídos de
+  `ruvnet/RuView`, commit `3686bc770f77eb6161d5379861dcd09d7d9a1e4b`).
+- Licencia/aviso: `Indoor-UWB/modules/csi/LICENSE`,
+  `Indoor-UWB/modules/csi/NOTICE`,
+  `Indoor-UWB/modules/csi/provenance/RuView-LICENSE` y
+  `Indoor-UWB/modules/csi/provenance/RuView-NOTICE`.
+
+## three.js (MIT)
+
+- Copyright: © 2010-2025 three.js authors.
+- Ruta: `Indoor-UWB/tools/scan-room/vendor/`.
+- Licencia: `Indoor-UWB/tools/scan-room/vendor/LICENSE.three`.
+
+## Open3D (MIT)
+
+- Copyright: © 2018-2026 www.open3d.org.
+- Ruta: `Indoor-UWB/tools/scan-room/open3d/`.
+- Licencia: `Indoor-UWB/tools/scan-room/open3d/LICENSE.open3d`.
+
+## GTSAM (BSD-3-Clause)
+
+- Copyright: © 2010 Georgia Tech Research Corporation.
+- Ruta: `Indoor-UWB/modules/fusion_gtsam/`.
+- Licencia: `Indoor-UWB/modules/fusion_gtsam/LICENSE.gtsam`.
+
+## ESPHome y módulo esphome-uwb
+
+- ESPHome (el framework) se distribuye bajo GPLv3 por sus autores. En este
+  repositorio no se vendoriza ESPHome; se usa como herramienta opcional.
+- El módulo `Indoor-UWB/modules/esphome-uwb/` es una copia de
+  `realzoulou/esphome-uwb-dw3000` (commit `221aeb7`) bajo Apache-2.0;
+  incluye código DW3000 de Decawave (2013-2020) publicado bajo Apache-2.0.
+- Licencia/aviso: `Indoor-UWB/modules/esphome-uwb/LICENSE` y `NOTICE`.
+
+## DW3000_Arduino (GPLv3)
+
+- Copyright: © 2023 Philipp Hafkemeyer.
+- Ruta: `Indoor-UWB/DW3000/` (base upstream `Fhilb/DW3000_Arduino` commit
+  `cba0d0d`, con parches locales).
+- Licencia: `Indoor-UWB/DW3000/license.md`.
+- El firmware principal que enlaza este driver se distribuye bajo GPLv3; ver
+  `Indoor-UWB/firmware/NOTICE-GPLv3.md`.
+
+## ArduinoJson (MIT)
+
+- Copyright: © Benoit Blanchon y contribuidores.
+- Uso: dependencia de compilación del firmware ESP32; en CI y builds se fija la
+  versión 6.21.5 desde upstream. No se vendoriza en este repositorio.
+
+## cJSON (MIT)
+
+- Copyright: © Dave Gamble y contribuidores de cJSON.
+- Uso: dependencia de los tests host; en CI se fija v1.7.19 por commit
+  (`c859b25da02955fef659d658b8f324b5cde87be3`). No se vendoriza en este
+  repositorio.
+
+## wifi-densepose-vitals (MIT OR Apache-2.0)
+
+- Copyright: © 2024 rUv y WiFi-DensePose Contributors.
+- Ruta: `Indoor-UWB/modules/csi/vendor/vitals/` (versión 0.3.2).
+- Licencia: `Indoor-UWB/modules/csi/vendor/vitals/LICENSE` (opción MIT; el
+  upstream declara dual `MIT OR Apache-2.0`).
+
+## Apps originales (MIT)
+
+- `apps/lazarilloos`, `apps/familia-android` y `apps/familia-ios`:
+  © 2026 contribuidores originales de las apps; aviso de copyright y licencia MIT en `LICENSE.apps`.

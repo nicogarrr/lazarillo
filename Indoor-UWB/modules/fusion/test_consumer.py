@@ -4,22 +4,50 @@ from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, MAGIC, SIZE,
                       STRUCT_FORMAT, unpack_edge_vitals)
 class Test(unittest.TestCase):
  def setUp(self):
-  self.c=Consumer({'0':[0,0,0],'1':[4,0,0],'2':[0,4,0],'3':[0,0,3]},os.environ['LAZARILLO_SOLVER'],{'n1':'room'})
+  self.c=Consumer({'0':[0,0,0],'1':[4,0,0],'2':[0,4,0],'3':[0,0,3]},os.environ['LAZARILLO_SOLVER'],{'n1':'room'},frame_id='test-frame')
   self.d=dict(tag_id=7,boot_id=3,seq=1,units='m',fix_valid=True,fix_age_ms=20,z_clamped=False,position=dict(x=2,y=2,z=1))
  def test_firmware_schema_uwb_only(self):
   r=self.c.ingest('uwb/tag/7/status',self.d,100);self.assertFalse(r['refined']);self.assertEqual(r['csi'],{})
  def test_csi_separate_advisory_stale(self):
   self.c.ingest('lazarillo/csi/n1/activity',dict(boot_id=1,seq=1,active=True),90)
   r=self.c.ingest('uwb/tag/7/status',self.d,100);self.assertTrue(r['csi']['n1']['active']);self.assertEqual(r['csi_person_association'],'UNKNOWN')
-  self.d['seq']=2;r=self.c.ingest('uwb/tag/7/status',self.d,2000);self.assertEqual(r['csi'],{})
+  # CSI (~1 Hz) keeps its own 2 s window, independent from UWB max_age_ms.
+  self.d['seq']=2;r=self.c.ingest('uwb/tag/7/status',self.d,2000);self.assertIn('n1',r['csi'])
+  self.d['seq']=3;r=self.c.ingest('uwb/tag/7/status',self.d,2101);self.assertEqual(r['csi'],{})
  def test_actual_rust_ipc(self):
   import math
   self.d.update(evidence='SIMULATED',experiment_ranges=[dict(anchor_id=i,range_m=math.dist([2,2,1],a),uncertainty_m=.1,quality=1)for i,a in enumerate(self.c.anchors.values())])
   r=self.c.ingest('uwb/tag/7/status',self.d,100);self.assertTrue(r['refined']);self.assertEqual(r['position_m'],[2,2,1])
  def test_bad_inputs(self):
-  for k,v in [('units','cm'),('tag_id',8),('fix_valid',False),('fix_age_ms',1001),('z_clamped',True)]:
+  for k,v in [('units','cm'),('tag_id',8),('fix_valid',False),('fix_age_ms',1001),('z_clamped','yes')]:
    d=copy.deepcopy(self.d);d[k]=v
    with self.assertRaises(ValueError):self.c.ingest('uwb/tag/7/status',d,100)
+ def test_z_clamped_keeps_xy_marks_z_invalid(self):
+  # z retenida por el floor fix NO invalida x/y: se acepta el fix, se marca
+  # z_valid=false y jamas se usa esa z para altura/refinamiento.
+  self.d.update(z_clamped=True,position=dict(x=2,y=2,z=9.0))
+  r=self.c.ingest('uwb/tag/7/status',self.d,100)
+  self.assertEqual(r['position_m'],[2,2,None])
+  self.assertEqual(r['fix_valid'],True)
+  self.assertEqual(r['z_clamped'],True)
+  self.assertEqual(r['z_valid'],False)
+  self.assertFalse(r['refined'])
+  self.assertEqual(r['mode'],'UWB_ONLY_CSI_ADVISORY')
+ def test_z_clamped_with_null_z_keeps_xy(self):
+  self.d.update(z_clamped=True,position=dict(x=2,y=2,z=None))
+  r=self.c.ingest('uwb/tag/7/status',self.d,100)
+  self.assertEqual(r['position_m'],[2,2,None])
+  self.assertFalse(r['z_valid'])
+ def test_csi_uses_own_freshness_window(self):
+  # UWB max_age_ms=1000 (default) no debe fijar la frescura CSI (~1 Hz).
+  self.c.ingest('lazarillo/csi/n1/activity',dict(boot_id=1,seq=1,active=True),0)
+  self.d['seq']=1;r=self.c.ingest('uwb/tag/7/status',self.d,1500)
+  self.assertIn('n1',r['csi'])                 # 1.5 s < 2 s CSI
+  self.d['seq']=2;r=self.c.ingest('uwb/tag/7/status',self.d,2101)
+  self.assertEqual(r['csi'],{})                # 2.101 s > 2 s CSI
+ def test_uwb_freshness_stays_at_max_age(self):
+  self.d['fix_age_ms']=1001
+  with self.assertRaises(ValueError):self.c.ingest('uwb/tag/7/status',self.d,100)
  def test_reorder_nan_missing(self):
   self.c.ingest('uwb/tag/7/status',self.d,100)
   with self.assertRaises(ValueError):self.c.ingest('uwb/tag/7/status',self.d,101)

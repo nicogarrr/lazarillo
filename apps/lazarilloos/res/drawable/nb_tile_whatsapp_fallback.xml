@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bocadillo verde estilo WhatsApp para la ficha WHATSAPP cuando la app no
+     está instalada en este móvil (fallback; con la app instalada se usa su
+     icono real, que es la forma que el mayor ya conoce). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#25D366"
+        android:pathData="M54,10 C31,10 12,28.9 12,51.5 C12,60.3 15,68.6 20,75.2 L13.5,96 L34.6,89.7 C40.5,92.6 47,94 54,94 C77,94 96,75.1 96,51.5 C96,28.9 77,10 54,10 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,51.5 m-5.5,0 a5.5,5.5 0 1 1 11,0 a5.5,5.5 0 1 1 -11,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,51.5 m-5.5,0 a5.5,5.5 0 1 1 11,0 a5.5,5.5 0 1 1 -11,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M72,51.5 m-5.5,0 a5.5,5.5 0 1 1 11,0 a5.5,5.5 0 1 1 -11,0" />
+</vector>

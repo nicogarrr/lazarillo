@@ -75,22 +75,51 @@ class TestConfig(unittest.TestCase):
         for e in m.events:
             self.assertIn('SIMULADO', e['label'])
 
-    def test_centinela_unknown_comun(self):
-        self.assertEqual(rules.UNKNOWN_ZONE, 'UNKNOWN')
-        self.assertIn('UNKNOWN', rules.DEFAULT_RULES)
-        self.assertNotIn('_unknown', rules.DEFAULT_RULES)
+    def test_max_age_configurable(self):
+        # Default legacy 500 follows scan-room; Product passes the validated
+        # config value so the slow layer cannot silently reject a fix that
+        # Consumer already accepted (e.g. max_age_ms=1000).
+        m = rules.ElderMonitor(PLAN)
+        m.step(0, *SALON, age_ms=501)
+        self.assertIsNone(m.last_valid_t)
+        m = rules.ElderMonitor(PLAN, max_age_ms=1000)
+        m.step(0, *SALON, age_ms=800)
+        self.assertEqual(m.last_valid_t, 0)
+        with self.assertRaises(ValueError):
+            rules.ElderMonitor(PLAN, max_age_ms=0)
+        with self.assertRaises(ValueError):
+            rules.ElderMonitor(PLAN, max_age_ms=float('nan'))
 
-    def test_prioridad_no_rompe_unico(self):
-        # La geometría es la de mqtt/zones_plan.py en modo 'unique': un
-        # solape con priority NO desempata; sigue siendo UNKNOWN.
-        plan = {'version': 1, 'units': 'm', 'zones': [
-            dict(z) for z in PLAN['zones']]}
-        plan['zones'].append({'id': 'cama', 'priority': 5,
-                             'polygon': [[1, 1], [4, 1], [4, 3], [1, 3]]})
-        m = rules.ElderMonitor(plan, zone_confirm_s=10)
-        r = m.step(0, *SALON)
-        self.assertEqual(r['zone'], 'UNKNOWN')
-        self.assertEqual(r['rule_zone'], rules.UNKNOWN_ZONE)
+
+class TestBaseTiempo(unittest.TestCase):
+    """H7: la franja dia/noche usa epoch de pared (wall_t), NUNCA el reloj de
+    ordenacion (monotono en vivo). Epoch fijo, sin depender del dia real."""
+
+    NOCHE = 1767313800.0   # 2026-01-02 00:30:00 UTC (dentro de 22:00-08:00)
+    DIA = 1767268800.0     # 2026-01-01 12:00:00 UTC
+
+    def test_noche_no_usa_t_monotonico(self):
+        m = rules.ElderMonitor(PLAN)
+        # t de ordenacion cae a "mediodia" (12:00) si se usara como epoch;
+        # wall_t fijo cae de noche. El codigo viejo avisaba en dormitorio.
+        r, _ = feed_still(m, 12 * 3600, 4 * 60, DORM, wall_t=self.NOCHE)
+        self.assertTrue(r['night'])
+        self.assertEqual(r['state'], 'OK')
+        self.assertEqual(events_of(m, 'aviso'), [])
+
+    def test_dia_no_usa_t_monotonico(self):
+        m = rules.ElderMonitor(PLAN)
+        # t de ordenacion cae de noche (23:00) si se usara como epoch;
+        # wall_t fijo es mediodia: 3 h20 quieto en cama de dia SI avisa.
+        r, _ = feed_still(m, 23 * 3600, 200, DORM, wall_t=self.DIA)
+        self.assertFalse(r['night'])
+        self.assertEqual(r['state'], 'AVISO')
+        self.assertEqual(len(events_of(m, 'aviso')), 1)
+
+    def test_sin_wall_t_mantiene_modo_legacy(self):
+        m = rules.ElderMonitor(PLAN)
+        r, _ = feed_still(m, 23 * 3600, 60, DORM)  # sin wall_t: t=epoch legacy
+        self.assertTrue(r['night'])
 
 
 class TestSinFalsosPositivos(unittest.TestCase):
@@ -177,6 +206,26 @@ class TestAvisos(unittest.TestCase):
         m2 = rules.ElderMonitor(PLAN)
         r2, _ = feed_still(m2, 12 * 3600, 30, ASEO, csi_room_empty=False)
         self.assertEqual(r2['priority'], 'CONFIRMADA_PRESENCIA')
+
+    def test_csi_vacio_no_cierra_aviso(self):
+        m = rules.ElderMonitor(PLAN)
+        r, t = feed_still(m, 12 * 3600, 30, ASEO, csi_room_empty=True)
+        self.assertEqual(r['state'], 'AVISO')
+        r, _ = feed_still(m, t, 10, ASEO, csi_room_empty=True)
+        # estancia "vacia" segun CSI: el aviso SIGUE abierto (solo prioriza)
+        self.assertEqual(r['state'], 'AVISO')
+        self.assertTrue(r['csi_room_empty'])
+        self.assertEqual(r['priority'], 'POR_VERIFICAR')
+        self.assertEqual(events_of(m, 'resuelto'), [])
+        self.assertEqual(len(events_of(m, 'aviso')), 1)
+
+    def test_estado_refleja_hint_csi_y_lo_limpia(self):
+        m = rules.ElderMonitor(PLAN)
+        r, t = feed_still(m, 12 * 3600, 2, ASEO, csi_room_empty=False)
+        self.assertFalse(r['csi_room_empty'])
+        m.update_csi_hint(None)          # observacion caducada/sin dato
+        r = m.step(t + 60, *ASEO)
+        self.assertIsNone(r['csi_room_empty'])
 
     def test_cooldown_solo_vigilancia_nunca_aviso(self):
         m = rules.ElderMonitor(PLAN, cooldown_watch_s=1200)

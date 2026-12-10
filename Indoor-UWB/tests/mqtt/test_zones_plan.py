@@ -98,29 +98,6 @@ class Localizacion(unittest.TestCase):
         self.assertEqual(zone_at(p, 2, 2, 1.2), "a")   # de pie: habitación
         self.assertEqual(zone_at(p, 2, 2), "cama")     # sin z: no filtra
 
-    def test_politica_unique_ignora_prioridad(self):
-        """priority (default) y unique (estricto) son semánticas distintas."""
-        p = plan()
-        p["zones"].append({"id": "cama", "priority": 1,
-                           "polygon": [[1, 1], [3, 1], [3, 3], [1, 3]]})
-        validate_plan(p)
-        self.assertEqual(zone_at(p, 2, 2), "cama")                    # gana priority
-        self.assertEqual(zone_at(p, 2, 2, policy="priority"), "cama")
-        self.assertIsNone(zone_at(p, 2, 2, policy="unique"))          # 2 candidatas -> UNKNOWN
-        self.assertEqual(zone_at(p, 6, 2, policy="unique"), "b")      # única, sin solape
-
-    def test_politica_invalida(self):
-        with self.assertRaises(ValueError):
-            zone_at(plan(), 2, 2, policy="otra")
-
-    def test_borde_y_tangencia_no_cuentan(self):
-        p = validate_plan(plan())
-        self.assertIsNone(zone_at(p, 4, 2))          # borde compartido
-        self.assertIsNone(zone_at(p, 4, 2, policy="unique"))
-        p["zones"].append({"id": "tangente", "polygon": [[8, 0], [9, 0], [9, 1]]})
-        validate_plan(p)
-        self.assertIsNone(zone_at(p, 8, 2))          # fuera, tras la arista
-
 
 class EjemplosReales(unittest.TestCase):
     """Los 3 usos del repo cargan y localizan. [simulado]"""

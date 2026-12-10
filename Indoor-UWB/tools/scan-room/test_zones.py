@@ -1,10 +1,8 @@
 import json,unittest
-from pathlib import Path
-from zones import Monitor,validate,zone_at,inside,finite
+from zones import Monitor,validate
 class Tests(unittest.TestCase):
     def setUp(self):
-        fixture = Path(__file__).resolve().parent / 'fixtures' / 'home.json'
-        with fixture.open(encoding='utf-8') as f:self.plan=json.load(f)
+        with open('fixtures/home.json') as f:self.plan=json.load(f)
     def test_zone(self):self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'salon')
     def test_boundary(self):self.assertEqual(Monitor(self.plan).step(0,4,2)['zone'],'UNKNOWN')
     def test_outside(self):self.assertEqual(Monitor(self.plan).step(0,20,2)['zone'],'UNKNOWN')
@@ -23,18 +21,6 @@ class Tests(unittest.TestCase):
     def test_overlap_unknown(self):
         self.plan['zones'].append({'id':'overlap','polygon':[[1,1],[3,1],[3,3],[1,3]]})
         self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'UNKNOWN')
-
-    def test_adaptador_geometria_unica(self):
-        # zones.py ya no duplica point-in-polygon: re-exporta de zones_plan.
-        self.plan['zones'].append({'id':'cama','priority':1,
-                                   'polygon':[[1,1],[3,1],[3,3],[1,3]]})
-        validate(self.plan)
-        self.assertTrue(inside((2,2),self.plan['zones'][-1]['polygon']))
-        self.assertTrue(finite(2.5))
-        # Monitor sigue siendo estricto (unique): ignora priority.
-        self.assertEqual(Monitor(self.plan).step(0,2,2)['zone'],'UNKNOWN')
-        self.assertEqual(zone_at(self.plan,2,2,policy='unique'),None)
-        self.assertEqual(zone_at(self.plan,2,2,policy='priority'),'cama')
     def test_clock_reject(self):
         m=Monitor(self.plan);m.step(1,2,2)
         with self.assertRaises(ValueError):m.step(1,2,2)
@@ -45,6 +31,6 @@ class Tests(unittest.TestCase):
     def test_bad_limit(self):
         with self.assertRaises(ValueError):Monitor(self.plan,immobile_s=-1)
     def test_court(self):
-        with (Path(__file__).resolve().parent / 'fixtures' / 'court.json').open(encoding='utf-8') as f:p=json.load(f)
+        with open('fixtures/court.json') as f:p=json.load(f)
         self.assertTrue(Monitor(p).step(0,10,5)['sport_position_valid'])
 if __name__=='__main__':unittest.main()

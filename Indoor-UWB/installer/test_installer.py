@@ -62,10 +62,21 @@ class TestValidate(Base):
     def test_reject_header_contract(self):
         for key, bad in [('schema', 'otro'), ('units', 'cm'), ('network', 'ENABLED'),
                          ('imu_enabled', True), ('evidence', 'INSTALLED_AND_WORKING'),
-                         ('frame_id', ''), ('max_age_ms', 0)]:
+                         ('frame_id', ''), ('max_age_ms', 0),
+                         ('csi_max_age_ms', 0), ('solver_timeout_s', 0)]:
             ok, reasons, _, _ = self.validate(make_config(**{key: bad}))
             self.assertFalse(ok, key)
             self.assertTrue(any(key in r for r in reasons), (key, reasons))
+
+    def test_optional_csi_and_solver_timeout_defaults(self):
+        # Ausentes = defaults (CSI 2000 ms, solver 2 s); no rompen configs viejas.
+        cfg = make_config()
+        cfg.pop('csi_max_age_ms', None)
+        cfg.pop('solver_timeout_s', None)
+        ok, reasons, _, _ = self.validate(cfg)
+        self.assertTrue(ok, reasons)
+        self.assertTrue(self.validate(make_config(csi_max_age_ms=1500))[0])
+        self.assertTrue(self.validate(make_config(solver_timeout_s=0.5))[0])
 
     def test_reject_unknown_key(self):
         cfg = make_config(anchor_m={})  # errata típica

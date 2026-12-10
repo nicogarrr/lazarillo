@@ -1,17 +1,51 @@
 name: ci
-# Un solo runner para todo el repo fusionado (Indoor-UWB + modules/csi).
-# Mismo banco que en local: scripts/test_lazarillo.sh (quick/full/esp32).
+# Banco del repo fusionado (Indoor-UWB + modules/csi) y smoke de Windows.
 # Sin hardware: tests host, simulacion y compile/link Xtensa. Nada de lo que
 # pasa aqui es evidencia de comportamiento en placa.
+#
+# Los bancos de las apps viven en workflows separados para que cada PR pueda
+# ejecutar el suyo sin tocar este fichero:
+#   - .github/workflows/supabase-tests.yml (migraciones + RLS)
+#   - .github/workflows/android-tests.yml  (JUnit + Robolectric)
+#   - .github/workflows/ios-build.yml      (xcodebuild)
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - 'hardware/**'
+      - '**/*.md'
+      - 'LICENSE*'
+      - '.gitignore'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'hardware/**'
+      - '**/*.md'
+      - 'LICENSE*'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  ci:
+  secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4   # no hay submódulos: RuView se retiró tras extraer la selección
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Escaner anti-secretos (heuristico; allowlist con motivo)
+        run: python Indoor-UWB/security/secretos.py .
+
+      - name: Guarda de marca (sin el nombre anterior fuera de LICENSE.apps)
+        run: python scripts/check_branding.py .
 
       # Informativo: deja constancia del HEAD y del manifiesto que describen
       # estos docs, para que el estado documentado sea trazable. No cambia
@@ -28,15 +62,69 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Heuristic secret scan (not proof of absence)
-        run: python3 Indoor-UWB/security/secretos.py .
+      - name: Guarda del 112 (solo ACTION_DIAL manual)
+        run: python scripts/check_112_guard.py .
 
+      - name: Edge Function push-dispatch (fetch simulado)
+        run: node --experimental-strip-types supabase/functions/push-dispatch/test.mjs
+
+  indoor-uwb:
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Indoor-UWB/tests/requirements-tests.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache de Cargo (vitals + solver)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Indoor-UWB/modules/csi/vendor/vitals/target
+            Indoor-UWB/modules/csi/fusion/range-constraint/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Indoor-UWB/modules/csi/vendor/vitals/Cargo.lock', 'Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # cache:pip por requirements-tests.txt (versiones fijadas): el install
+      # media 23 s en CI (run 41148843488); con cache caliente son ~2-5 s.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: Indoor-UWB/tests/requirements-tests.txt
       - name: Dependencias Python del banco
-        run: python3 -m pip install --user -r Indoor-UWB/tests/requirements-tests.txt
+        run: python3 -m pip install -r Indoor-UWB/tests/requirements-tests.txt
+
+      # Rust sin cache: cada run recompila registry + crates (~60 s medidos
+      # en el run 41148843488: primer Compiling 00:12:41, ultimo Finished
+      # 00:13:40). Con target/ caliente cargo test/build tarda segundos.
+      - name: Cache cargo (registry + target)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            Indoor-UWB/modules/csi/vendor/vitals/target
+            Indoor-UWB/modules/csi/fusion/range-constraint/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
 
       - name: ArduinoJson 6.21.5 (misma version que la instalada en placa)
         run: git clone --depth 1 --branch v6.21.5 https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/arduinojson"
@@ -84,3 +172,28 @@ jobs:
 
       - name: toolchain fijo + compile firmware ESP32 (tag y ancla)
         run: bash scripts/test_lazarillo.sh esp32
+
+  windows-smoke:
+    needs: secret-scan
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Escaner anti-secretos (mismo comando que CI Linux)
+        run: python Indoor-UWB/security/secretos.py .
+
+      # La suite completa de Indoor-UWB/security asume permisos POSIX
+      # (chmod 0600/0644), symlinks y rutas con '/': en Windows falla por el
+      # entorno, no por el codigo. El job indoor-uwb (Linux) la ejecuta entera
+      # via scripts/test_lazarillo.sh quick. Aqui va el subconjunto estable.
+      - name: "Escaner: subconjunto estable en Windows"
+        working-directory: Indoor-UWB/security/tests
+        run: python -m unittest -v test_secretos.TestScanner
+
+      - name: Tests de instalador (stdlib, portables a Windows)
+        run: python -m unittest discover -s Indoor-UWB/installer -p "test_*.py" -v

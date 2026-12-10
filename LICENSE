@@ -1,0 +1,93 @@
+# Lazarillo — mapa de licencias
+
+Este fichero **no es una concesión global**: es un mapa. Cada parte del
+repositorio se rige por la licencia que se indica a continuación (o por la
+licencia propia que acompañe a los terceros incluidos). Si hay conflicto entre
+este mapa y un fichero `LICENSE`/`NOTICE`/`license.md` de una ruta concreta,
+prevalece el fichero específico de esa ruta.
+
+Titular del trabajo original del TFG: **© 2026 Nicolás Iglesias García.
+Todos los derechos reservados.** La decisión de licencia para ese código
+original está pendiente; hasta que se publique una decisión, no se concede
+permiso de uso, copia, modificación ni distribución salvo lo que permita la ley
+aplicable o una autorización escrita del titular.
+
+## 1. Código original del TFG (decisión pendiente)
+
+Salvo las rutas enumeradas en los apartados siguientes, el código y la
+documentación originales de este repositorio (por ejemplo `Indoor-UWB/firmware/`,
+`Indoor-UWB/tests/`, `Indoor-UWB/security/`, `contracts/`, `supabase/`, `docs/`
+y los scripts propios) son:
+
+> © 2026 Nicolás Iglesias García — todos los derechos reservados.
+
+No se concede aquí ninguna licencia sobre ese código. El titular decidirá más
+adelante si lo publica bajo una licencia libre; mientras tanto, contacta con el
+titular para cualquier uso distinto del previsto en el TFG.
+
+## 2. Apps Android/iOS (`apps/lazarilloos`, `apps/familia-android`, `apps/familia-ios`)
+
+Licencia **MIT** (contribuidores originales; aviso de copyright en el propio fichero), texto completo en
+[`LICENSE.apps`](LICENSE.apps).
+
+## 3. Driver DW3000 (`Indoor-UWB/DW3000/`)
+
+Licencia **GNU GPL v3** (© 2023 Philipp Hafkemeyer; upstream
+`Fhilb/DW3000_Arduino`, base `cba0d0d`, con parches locales documentados en
+`Indoor-UWB/DW3000/PROVENANCE.md`). Texto completo en
+[`Indoor-UWB/DW3000/license.md`](Indoor-UWB/DW3000/license.md).
+
+## 4. Firmware que enlaza DW3000 (`Indoor-UWB/firmware/`)
+
+El firmware principal (anclas, tag, single_board) compila y enlaza el driver
+DW3000 GPLv3 en un único binario. Por tanto **el firmware distribuido se rige
+por GPLv3 en su conjunto**. Los binarios requieren acompañarse de la oferta de
+código fuente correspondiente según GPLv3 §6. Detalles y checklist en
+[`Indoor-UWB/firmware/NOTICE-GPLv3.md`](Indoor-UWB/firmware/NOTICE-GPLv3.md).
+
+## 5. Rutas CSI y fusiones derivadas de RuView
+
+- `Indoor-UWB/modules/csi/` (excepto `vendor/vitals`): **MIT** (© 2024 rUv),
+  con los avisos de terceros en `Indoor-UWB/modules/csi/NOTICE`.
+- `Indoor-UWB/modules/csi/provenance/`: registro de procedencia y licencia
+  original de RuView (`RuView-LICENSE`).
+- `Indoor-UWB/modules/csi/vendor/vitals/`: **MIT OR Apache-2.0** (© 2024 rUv
+  y WiFi-DensePose Contributors), según el `Cargo.toml` de upstream; ver
+  `Indoor-UWB/modules/csi/vendor/vitals/LICENSE`.
+
+## 6. ESPHome UWB (`Indoor-UWB/modules/esphome-uwb/`)
+
+Copia vendored de `realzoulou/esphome-uwb-dw3000` (commit `221aeb7`),
+**Apache-2.0**, incluido el driver DW3000 de Decawave 2013-2020 publicado bajo
+Apache-2.0. Textos en `LICENSE` y `NOTICE` de esa carpeta. Es una ruta de
+firmware alternativa y separada del firmware principal.
+
+## 7. Kalman (`Indoor-UWB/LazarilloKalman/`)
+
+**MIT** (© 2019 Romain JL. FETICK). Texto en
+`Indoor-UWB/LazarilloKalman/license.md`.
+
+## 8. GTSAM (`Indoor-UWB/modules/fusion_gtsam/`)
+
+El material de GTSAM incluido/derivado se rige por **BSD-3-Clause**
+(© 2010 Georgia Tech Research Corporation). Texto en
+`Indoor-UWB/modules/fusion_gtsam/LICENSE.gtsam`.
+
+## 9. Herramientas de scan-room
+
+- `Indoor-UWB/tools/scan-room/vendor/`: **three.js, MIT**
+  (© 2010-2025 three.js authors), ver `LICENSE.three`.
+- `Indoor-UWB/tools/scan-room/open3d/`: **Open3D, MIT**
+  (© 2018-2026 www.open3d.org), ver `LICENSE.open3d`.
+
+## 10. Terceros no incluidos en el árbol
+
+Dependencias descargadas en build/test (ArduinoJson MIT, cJSON MIT, ESPHome
+GPLv3, etc.) conservan sus licencias. Atribuciones en [`NOTICE`](NOTICE).
+
+## 11. Nota
+
+Este mapa es un resumen técnico, no asesoramiento legal. Antes de distribuir
+binarios o publicar el repositorio, revisa las obligaciones de GPLv3 (en
+particular el firmware que enlaza DW3000) y decide formalmente la licencia del
+código original del TFG.

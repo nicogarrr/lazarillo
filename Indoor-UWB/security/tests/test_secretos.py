@@ -34,6 +34,7 @@ class TestLoadSecret(unittest.TestCase):
         self._fichero("mqtt_password")
         self.assertEqual(secretos.load_secret("mqtt_password", self.base), "secreto-x-123")
 
+    @unittest.skipIf(os.name == 'nt', 'Windows no aplica modos POSIX 0600')
     def test_permiso_abierto_rechazado(self):
         self._fichero("mqtt_password", mode=0o644)
         with self.assertRaises(secretos.SecretoError):

@@ -8,6 +8,10 @@ case "${1:-quick}" in
     python3 Indoor-UWB/alerts/tests/test_alerts_policy.py
     bash Indoor-UWB/security/tests/run_tests.sh
     python3 Indoor-UWB/capture/test_capture.py
+    python3 Indoor-UWB/hil/test_hil_validate.py
+    python3 scripts/test_export_stl.py
+    python3 Indoor-UWB/tests/host/eldercare/test_eldercare_rules.py
+    python3 Indoor-UWB/tests/host/eldercare/test_eldercare_night.py
     python3 Indoor-UWB/tests/imu/test_imu_contract.py
     python3 Indoor-UWB/tests/imu/test_imu_fusion.py
     bash Indoor-UWB/modules/cir-quality/tests/host/run_tests.sh
@@ -22,7 +26,11 @@ case "${1:-quick}" in
     (cd Indoor-UWB/tests && python3 host/tuning/test_tuning_bench.py)
     bash Indoor-UWB/product-ui/tests/run_tests.sh
     python3 -m unittest discover -s Indoor-UWB/product -p 'test_*.py'
+    python3 Indoor-UWB/tests/sim/houses/test_houses.py
+    python3 Indoor-UWB/tests/sim/test_wind_tunnel.py
+    python3 Indoor-UWB/tests/sim/test_wind_tunnel_bench.py
     python3 -m unittest discover -s Indoor-UWB/installer -p 'test_*.py'
+    python3 apps/lazarilloos/tools/test_qr_provisioning.py
     LAZARILLO_SOLVER="$PWD/Indoor-UWB/modules/csi/fusion/range-constraint/target/debug/lazarillo_refine" python3 -m unittest discover -s Indoor-UWB/modules/fusion -p 'test_*.py'
     ;;
   full)

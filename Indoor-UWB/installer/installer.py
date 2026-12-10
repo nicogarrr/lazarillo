@@ -24,8 +24,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Reutiliza el validador de plan compartido (mqtt/zones_plan.py), el mismo que
-# usa la entrada de producto. No se reimplementa aquí.
+# Reutiliza el validador de plan compartido (mqtt/zones_plan.py -> una sola
+# fuente, mqtt/zones_core.py), el mismo que usa la entrada de producto y
+# scan-room. No se reimplementa aquí.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mqtt'))
 # IDs de esquema y etiquetas de evidencia: unica fuente de verdad en contracts/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'contracts'))
@@ -43,7 +44,8 @@ EVIDENCE_SIM = EVIDENCE_SIMULATED_CONFIG
 EVIDENCE_MEASURED = EVIDENCE_MEASURED_GEOMETRY
 ALLOWED_EVIDENCE = (EVIDENCE_SIM, EVIDENCE_MEASURED)
 ALLOWED_KEYS = {'schema', 'evidence', 'frame_id', 'units', 'plan', 'anchors_m',
-                'zone_nodes', 'udp_sources', 'max_age_ms', 'imu_enabled',
+                'zone_nodes', 'udp_sources', 'max_age_ms', 'csi_max_age_ms',
+                'solver_timeout_s', 'imu_enabled',
                 'network', 'solver', 'provenance', 'alerts', 'service'}
 
 # Umbrales de contrato (heurísticos, SUPUESTO documentado; no miden precisión).
@@ -222,21 +224,28 @@ def _check_zone_nodes(cfg):
     return reasons
 
 
-def _check_solver(cfg, base):
+def _check_solver(cfg, base, require_solver_file=True):
     solver = cfg.get('solver')
     if not isinstance(solver, str) or not solver:
         return ['solver: ruta relativa requerida']
     p = Path(solver)
     if p.is_absolute():
         return ['solver: ruta absoluta no admitida (config portable)']
+    if not require_solver_file:
+        return []
     resolved = (base / p).resolve()
     if not resolved.is_file():
         return [f'solver: no existe {solver} (resuelto desde {base})']
     return []
 
 
-def validate_config(cfg, base):
-    """Devuelve (accepted, reasons, warnings, report). No lanza por contrato."""
+def validate_config(cfg, base, require_solver_file=True):
+    """Devuelve (accepted, reasons, warnings, report). No lanza por contrato.
+
+    ``require_solver_file=False`` is for callers that cannot resolve a base
+    directory (e.g. commissioning from an in-memory dict): every other check
+    is identical, so accept/reject parity is preserved with a base.
+    """
     reasons, warnings = [], []
     if not isinstance(cfg, dict):
         return False, ['config: objeto JSON requerido'], [], {}
@@ -264,6 +273,15 @@ def validate_config(cfg, base):
     age = cfg.get('max_age_ms')
     if not isinstance(age, int) or isinstance(age, bool) or not MAX_AGE_MS_RANGE[0] <= age <= MAX_AGE_MS_RANGE[1]:
         reasons.append(f'max_age_ms: entero {MAX_AGE_MS_RANGE[0]}..{MAX_AGE_MS_RANGE[1]} requerido')
+    # CSI edge-vitals run at ~1 Hz: optional, independent from UWB freshness.
+    csi_age = cfg.get('csi_max_age_ms', 2000)
+    if not isinstance(csi_age, int) or isinstance(csi_age, bool) or not MAX_AGE_MS_RANGE[0] <= csi_age <= MAX_AGE_MS_RANGE[1]:
+        reasons.append(f'csi_max_age_ms: entero {MAX_AGE_MS_RANGE[0]}..{MAX_AGE_MS_RANGE[1]} requerido (default 2000)')
+    # Optional solver IPC timeout (seconds).
+    solver_timeout = cfg.get('solver_timeout_s', 2.0)
+    if (not isinstance(solver_timeout, (int, float)) or isinstance(solver_timeout, bool)
+            or not math.isfinite(solver_timeout) or not 0 < solver_timeout <= 60):
+        reasons.append('solver_timeout_s: numero finito 0 < t <= 60 requerido (default 2)')
     anchors = cfg.get('anchors_m')
     r, _ = _check_anchors_value(anchors)
     reasons += r
@@ -277,7 +295,7 @@ def validate_config(cfg, base):
         reasons += _check_zone_nodes(cfg)
     else:
         reasons += ['zone_nodes/udp_sources: no verificables sin plan válido']
-    reasons += _check_solver(cfg, base)
+    reasons += _check_solver(cfg, base, require_solver_file)
     prov = cfg.get('provenance')
     if prov is None:
         if ev == EVIDENCE_MEASURED:

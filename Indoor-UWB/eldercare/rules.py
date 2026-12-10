@@ -27,28 +27,47 @@ Reglas duras heredadas de lo medido en el repo:
   TAG_NO_PUESTO_SOSPECHA. La supresion es opt-in y esta etiquetada como
   experimental en README.md y docs/ELDERCARE_REGLAS.md.
 
-Plano: formato v1 cuya UNICA geometria vive en mqtt/zones_plan.py. Se importa
-de forma normal (mqtt es directorio valido; tools/scan-room tiene guion y ya
-no se carga por importlib). La zona se resuelve con policy='unique', igual
-que el escanero: un marco/solape es UNKNOWN, no 'persona ausente'.
+Plano: UNA sola fuente de semantica, mqtt/zones_core.py (formato v1,
+metros, borde excluido, prioridad y franja z_min/z_max), importado por ruta
+porque este modulo se ejecuta como script sin paquete. tools/scan-room y
+mqtt/zones_plan.py delegan en el mismo nucleo; los tests de paridad lo
+comprueban. Si el nucleo se mueve, este modulo falla en voz alta.
+
+La z NUNCA se usa aqui: las reglas son 2D (las alturas del TFG no eran
+fiables). Por eso un fix con ``z_clamped=true`` puede seguir alimentando
+estancia/inmovilidad con x/y validos; product pasa solo x/y.
 """
 from __future__ import annotations
+import importlib.util
 import math
-import sys
 from pathlib import Path
-
-# Mismo patron que otros modulos del repo: mqtt al path sin depender del cwd.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'mqtt'))
-
-from zones_plan import validate_plan, zone_at as _zone_at, is_finite as _finite  # noqa: E402
-from lazarillo_topics import UNKNOWN_ZONE  # noqa: E402  ('UNKNOWN', centinela comun)
 
 LABEL = 'SIMULADO; NO es monitorizacion medica ni deteccion de caidas'
 
+UNKNOWN_ZONE = '_unknown'   # fixes validos fuera de toda zona (marcos, huecos)
 DEFAULT_RULE = '_default'
 
 OK, WATCH, ALERT = 'OK', 'VIGILANCIA', 'AVISO'
 NO_DATOS, TAG_NO_PUESTO = 'NO_DATOS', 'TAG_NO_PUESTO'
+
+
+def _load_zones():
+    p = Path(__file__).resolve().parent.parent / 'mqtt' / 'zones_core.py'
+    if not p.is_file():
+        raise ImportError('nucleo de zonas v1 no encontrado en %s' % p)
+    spec = importlib.util.spec_from_file_location('lazarillo_zones_core', p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_z = _load_zones()
+validate_plan = _z.validate_plan
+_zone_at = _z.zone_at
+
+
+def _finite(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 # [supuesto] hipotesis de partida, a calibrar por vivienda y persona; sin
@@ -66,7 +85,7 @@ DEFAULT_RULES = {
                    'night_watch_s': 2700, 'night_alert_s': 5400},
     'cocina':     {'watch_s': 3600, 'alert_s': 7200,
                    'night_watch_s': 1800, 'night_alert_s': 3600},
-    UNKNOWN_ZONE: {'watch_s': 1200, 'alert_s': 2700},  # 'UNKNOWN' (antes '_unknown')
+    UNKNOWN_ZONE: {'watch_s': 1200, 'alert_s': 2700},
     DEFAULT_RULE: {'watch_s': 5400, 'alert_s': 10800,
                    'night_watch_s': 2700, 'night_alert_s': 5400},
 }
@@ -75,16 +94,25 @@ DEFAULT_RULES = {
 class ElderMonitor:
     """Maquina de estados de estancia/inmovilidad para UN tag.
 
-    Entrada por muestra: t (s unix, estrictamente creciente), x, y (m),
-    fix_valid, age_ms (como publica el firmware), y opcionales
-    csi_room_empty (hint CSI, priorizador) y tag_worn (contrato IMU
-    simulado). Los avisos se evaluan por estancia y franja (dia/noche).
+    Entrada por muestra: t (reloj de ORDENACION, estrictamente creciente:
+    monotono en vivo, received_s en replay), wall_t (epoch de pared para la
+    franja dia/noche; separado del anterior), x, y (m), fix_valid, age_ms
+    (como publica el firmware), y opcionales csi_room_empty (hint CSI,
+    priorizador) y tag_worn (contrato IMU simulado). Los avisos se evaluan
+    por estancia y franja (dia/noche). Si wall_t no se da, se usa t (modo
+    legacy de tests); el servicio vivo SIEMPRE pasa wall_t epoch.
+
+    max_age_ms: frescura maxima del fix UWB que cuenta como evidencia
+    (default 500, el criterio legacy de scan-room). Product le pasa el
+    max_age_ms validado del config para que este piso no tenga un 500
+    cableado distinto del que acepta Consumer.
     """
 
     def __init__(self, plan, rules=None, night_windows=((22 * 60, 8 * 60),),
                  utc_offset_min=0, radius_m=0.25, max_gap_s=120,
                  no_data_s=900, unknown_grace_s=60, zone_confirm_s=10,
-                 cooldown_watch_s=0, tag_worn_suppresses=False):
+                 cooldown_watch_s=0, tag_worn_suppresses=False,
+                 max_age_ms=500):
         self.plan = validate_plan(plan)
         self.rules = {k: dict(v) for k, v in DEFAULT_RULES.items()}
         if rules:
@@ -109,6 +137,8 @@ class ElderMonitor:
                 raise ValueError('limites del monitor deben ser positivos y finitos')
         if not _finite(cooldown_watch_s) or cooldown_watch_s < 0:
             raise ValueError('cooldown_watch_s debe ser >= 0')
+        if not _finite(max_age_ms) or max_age_ms <= 0:
+            raise ValueError('max_age_ms debe ser positivo y finito')
         if not isinstance(utc_offset_min, int):
             raise ValueError('utc_offset_min entero (simplificacion: sin DST)')
         self.tag_worn_suppresses = bool(tag_worn_suppresses)
@@ -119,10 +149,12 @@ class ElderMonitor:
         self.unknown_grace = unknown_grace_s
         self.zone_confirm = zone_confirm_s
         self.cooldown_watch = cooldown_watch_s
+        self.max_age_ms = max_age_ms
         self.reset()
 
     def reset(self):
         self.last_t = None
+        self.wall_t = None         # epoch de pared (solo franja dia/noche)
         self.last_valid_t = None
         self.zone = None          # zona confirmada (histeresis)
         self.zone_enter = None
@@ -140,7 +172,10 @@ class ElderMonitor:
 
     # -- internos ---------------------------------------------------------
     def _is_night(self, t):
-        m = int(((t + self.utc_offset_min * 60) % 86400) // 60)
+        # Franja horaria SIEMPRE sobre epoch de pared. El reloj de ordenacion
+        # (monotono en vivo) no tiene hora del dia: usarlo aqui fue el bug H7.
+        wall = self.wall_t if self.wall_t is not None else t
+        m = int(((wall + self.utc_offset_min * 60) % 86400) // 60)
         for start, end in self.night_windows:
             if start <= end:
                 if start <= m < end:
@@ -150,9 +185,10 @@ class ElderMonitor:
         return False
 
     def _raw_zone(self, x, y):
-        # Geometria unica; politica estricta (historica del escanero), sin
-        # prioridades: borde/solape = None -> UNKNOWN, nunca 'ausente'.
-        return _zone_at(self.plan, x, y, policy='unique')
+        # Misma fuente que producto/scan-room: borde/solape sin prioridad =
+        # UNKNOWN; prioridad maxima desempata zonas anidadas. Sin z: las
+        # reglas son 2D y una z clamped no puede cambiar la estancia.
+        return _zone_at(self.plan, x, y)
 
     def _track_zone(self, t, raw):
         if raw is None:
@@ -190,12 +226,22 @@ class ElderMonitor:
         self.events.append(ev)
 
     # -- entrada ----------------------------------------------------------
+    def update_csi_hint(self, room_empty):
+        """Fija/limpia el hint CSI sin avanzar el reloj de la persona.
+
+        None = sin observacion fresca (se limpia el hint anterior). Solo
+        prioriza avisos: jamas cambia nivel, cierra ni suprime nada.
+        """
+        self.csi_empty = None if room_empty is None else bool(room_empty)
+
     def step(self, t, x=None, y=None, *, fix_valid=True, age_ms=0,
-             csi_room_empty=None, tag_worn=None):
+             csi_room_empty=None, tag_worn=None, wall_t=None):
         # reloj no finito o no creciente: muestra rechazada, nunca rompe el flujo
         if not _finite(t) or (self.last_t is not None and t <= self.last_t):
             self.rejected += 1
             return self._state(self.last_t if _finite(self.last_t) else 0.0)
+        # wall_t es el unico reloj valido para hora del dia; None = legacy.
+        self.wall_t = wall_t if _finite(wall_t) else None
         dt = t - self.last_t if self.last_t is not None else 0.0
         gap = self.last_t is not None and dt > self.max_gap
         self.last_t = t
@@ -209,7 +255,7 @@ class ElderMonitor:
         if csi_room_empty is not None:
             self.csi_empty = bool(csi_room_empty)
 
-        valid = (fix_valid is True and _finite(age_ms) and 0 <= age_ms <= 500
+        valid = (fix_valid is True and _finite(age_ms) and 0 <= age_ms <= self.max_age_ms
                  and _finite(x) and _finite(y))
         if valid:
             if self.last_valid_t is not None and t - self.last_valid_t > self.no_data:
@@ -283,6 +329,7 @@ class ElderMonitor:
             'dwell_s': t - self.zone_enter if self.zone_enter is not None else None,
             'still_s': round(self.still_s, 3),
             'night': night,
+            'csi_room_empty': self.csi_empty,
             'tag_worn': self.worn,
             'tag_worn_note': ('TAG_NO_PUESTO_SOSPECHA (experimento IMU; no suprime el baseline UWB)'
                               if self.worn is False and not self.tag_worn_suppresses else None),

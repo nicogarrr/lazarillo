@@ -48,13 +48,13 @@ audit before deploying in regulated contexts.
 | 08 Auto-arm security                     | ✅                  |
 
 The "⚠️" markers are the inferred-state-vs-raw-value distinction from
-[ADR-115 §3.12.3](../../docs/adr/ADR-115-home-assistant-integration.md#3123-why-these-specific-primitives):
+ADR-115 §3.12.3:
 the *state* (e.g. `binary_sensor.someone_sleeping`) crosses the wire
 even in privacy mode because it's derived server-side, but it's no
 longer accompanied by the raw biometric values.
 
 ## See also
 
-- [ADR-115](../../docs/adr/ADR-115-home-assistant-integration.md) — full design
+- ADR-115 — full design
 - [`docs/integrations/home-assistant.md`](../../docs/integrations/home-assistant.md) — operator guide
-- [`docs/integrations/semantic-primitives-metrics.md`](../../docs/integrations/semantic-primitives-metrics.md) — per-primitive F1
+- `docs/integrations/semantic-primitives-metrics.md` — per-primitive F1

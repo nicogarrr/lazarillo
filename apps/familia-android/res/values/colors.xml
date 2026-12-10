@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same palette as the iPhone family app (ios/Sources/Theme.swift). Java code uses Ui.* constants. -->
+<resources>
+    <color name="night">#0F172A</color>
+    <color name="page">#F2F2F7</color>
+    <color name="card">#FFFFFF</color>
+    <color name="call_green">#15803D</color>
+    <color name="photos_blue">#0369A1</color>
+    <color name="danger">#DC2626</color>
+    <color name="quiet">#7C3AED</color>
+</resources>
