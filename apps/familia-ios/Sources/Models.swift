@@ -107,10 +107,11 @@ struct ElderProfile: Identifiable, Codable, Equatable {
 
     var morningCheckinDone: Bool { morningCheckinDate == FamilyStore.todayString() }
     /// A2 (migración 021): true si el móvil declara modo exterior con telemetría
-    /// FRESCA (sincroniza cada ~1 min en exterior; 10 min de margen). Un dato
-    /// viejo no es evidencia de exterior.
+    /// FRESCA (publica cada ~1 min en exterior; 10 min de margen) y posición
+    /// publicada. Un dato viejo o un "sin_posicion" no son evidencia de exterior.
     var exteriorFresco: Bool {
-        guard positionMode == "exterior_gps", let t = telemetryUpdatedAt else { return false }
+        guard positionMode == "exterior_gps", hasLiveLocation == true,
+              let t = telemetryUpdatedAt else { return false }
         return Date().timeIntervalSince(t) <= 10 * 60
     }
     var doctorWindowOpen: Bool { (doctorWindowUntil ?? .distantPast) > Date() }

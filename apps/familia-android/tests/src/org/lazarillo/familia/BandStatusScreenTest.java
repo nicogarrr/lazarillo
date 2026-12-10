@@ -96,20 +96,27 @@ public class BandStatusScreenTest {
     }
 
     @Test
-    public void exteriorFrescoExigeTelemetriaReciente() {
+    public void exteriorFrescoExigeTelemetriaRecienteYPosicion() {
         // A2 (auditoría 10 dic 2026): un position_mode=exterior_gps con
-        // telemetría vencida NO es evidencia de exterior y no esconde la pulsera.
+        // telemetría vencida o sin posición publicada NO es evidencia de
+        // exterior y no esconde la pulsera.
         long now = 1_700_000_000_000L;
         Models.Elder e = new Models.Elder();
         e.positionMode = "exterior_gps";
+        e.hasLiveLocation = true;
         e.telemetryUpdatedAt = now - 60_000L; // 1 min: fresco
         assertTrue(e.exteriorFresco(now));
+        e.hasLiveLocation = false; // exterior declarado sin posición publicada
+        assertFalse(e.exteriorFresco(now));
+        e.hasLiveLocation = true;
         e.telemetryUpdatedAt = now - 31 * 60_000L; // 31 min: vencido
         assertFalse(e.exteriorFresco(now));
         e.telemetryUpdatedAt = 0; // nunca recibida
         assertFalse(e.exteriorFresco(now));
-        e.positionMode = "casa_uwb";
+        e.positionMode = "sin_posicion"; // exterior declarado sin GPS fresco
         e.telemetryUpdatedAt = now - 60_000L;
+        assertFalse(e.exteriorFresco(now));
+        e.positionMode = "casa_uwb";
         assertFalse(e.exteriorFresco(now));
     }
 

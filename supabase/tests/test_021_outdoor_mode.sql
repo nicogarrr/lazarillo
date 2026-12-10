@@ -33,6 +33,10 @@ end $$;
 update public.elder_telemetry set position_mode = 'casa_uwb'
 where elder_id = 'exterior-021-a';
 
+-- Exterior declarado sin posición fresca: 'sin_posicion' también es válido.
+update public.elder_telemetry set position_mode = 'sin_posicion'
+where elder_id = 'exterior-021-a';
+
 -- NULL permitido: apps anteriores a la 021 no envían la columna.
 update public.elder_telemetry set position_mode = null
 where elder_id = 'exterior-021-a';

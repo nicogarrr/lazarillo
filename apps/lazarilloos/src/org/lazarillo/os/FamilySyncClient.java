@@ -97,16 +97,21 @@ public final class FamilySyncClient {
                 tele.put("accuracy_m", JSONObject.NULL);
             }
             // A2 (migración 021): el móvil declara el modo de posición oficial.
+            // exterior_gps SOLO cuando este push lleva una posición fresca: sin
+            // ella se declara sin_posicion, para que la familia no rotule
+            // "Fuera de casa" ni esconda la pulsera sin posición exterior apta.
             // NOTA DE DESPLIEGUE: la 021 tiene que estar aplicada en la nube antes
             // de publicar esta app; sin la columna, PostgREST rechaza el push entero.
+            boolean exterior = LazarilloStore.outdoorExterior(c);
             tele.put("position_mode",
-                    LazarilloStore.outdoorExterior(c) ? "exterior_gps" : "casa_uwb");
+                    exterior ? (loc != null ? "exterior_gps" : "sin_posicion") : "casa_uwb");
             boolean teleOk = httpJson(base + "/rest/v1/elder_telemetry?on_conflict=elder_id", "POST", key,
                     tele.toString(), "resolution=merge-duplicates,return=minimal") != null;
 
             // A2: cachea el estado de pulsera que ve la nube (elder_band_state,
             // RLS 011: el móvil asignado lee el de su mayor). Lo usa OutdoorCore.
-            // Si la lectura falla se conserva el último valor conocido.
+            // Si la lectura falla la caché se VACÍA: conservar un valor viejo
+            // lo presentaría como pérdida/señal confirmada cuando no lo es.
             String bandRaw = httpJson(base + "/rest/v1/elder_band_state?elder_id=eq." + eid
                     + "&select=zone_state,updated_at", "GET", key, null, null);
             if (bandRaw != null) {
@@ -119,6 +124,8 @@ public final class FamilySyncClient {
                     // Sin pulsera registrada: no hay verdad indoor.
                     LazarilloStore.setBandCloudState(c, "", "");
                 }
+            } else {
+                LazarilloStore.setBandCloudState(c, "", "");
             }
 
             // 2. Upload what was created on the phone and the cloud has not accepted yet.

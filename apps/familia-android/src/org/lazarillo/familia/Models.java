@@ -219,12 +219,14 @@ final class Models {
         }
 
         /**
-         * A2: true si el móvil declara modo exterior con telemetría FRESCA.
-         * Una telemetría vieja (móvil apagado fuera, sync caído) no es
-         * evidencia de exterior y no esconde el estado de la pulsera.
+         * A2: true si el móvil declara modo exterior con telemetría FRESCA y
+         * posición publicada. Una telemetría vieja (móvil apagado fuera, sync
+         * caído) o un "sin_posicion" no son evidencia de exterior y no
+         * esconden el estado de la pulsera.
          */
         boolean exteriorFresco(long nowMs) {
             return "exterior_gps".equals(positionMode)
+                    && hasLiveLocation
                     && telemetryUpdatedAt > 0
                     && nowMs - telemetryUpdatedAt <= EXTERIOR_FRESCO_MS;
         }

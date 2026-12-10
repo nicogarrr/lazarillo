@@ -10,41 +10,46 @@ package org.lazarillo.os;
  * → exterior. La vuelta la declara la ENTRADA en la geocerca o la pulsera
  * volviendo a 'ok' (la verdad indoor de la UWB manda sobre el GPS).
  *
- * Matices de estado (auditoría 10 dic 2026):
+ * Evidencia exigida (auditoría 10 dic 2026, dos rondas):
  *
- * - El GPS que evalúa la geocerca de exterior tiene que ser FRESCO y con
- *   precisión apta (fixAptoParaExterior): la histéresis de 3 h del modo
- *   silencio NO vale aquí, porque el modo exterior cambia lo que ve la
- *   familia y el móvil deja de publicar posición a los 30 min sin fix.
- * - "Pulsera sin posición" y "sin datos de pulsera" son cosas distintas:
- *   solo un no_fix/offline CONFIRMADO (fresco) arranca el reloj; un dato
- *   desconocido, viejo o ausente jamás activa el exterior.
- * - "Fuera observado" exige además FUERA_MIN_MS (5 min) sostenidos: un
- *   arranque con punto fuera nunca declara exterior al instante. Política
- *   de reinicio: si antes del reinicio el estado persistido era "dentro"
- *   y el primer fix fresco es "fuera", eso cuenta como salida observada,
- *   pero la activación sigue exigiendo los dos temporizadores (fuera ≥ 5
- *   min Y pérdida de pulsera confirmada ≥ 5 min).
+ * - El GPS que alimenta la geocerca de exterior tiene que ser FRESCO
+ *   (≤ 30 min, la caducidad con que el móvil publica al mapa de familia),
+ *   con precisión apta (≤ 100 m) y NUEVO: un mismo fix releído cada tick no
+ *   cuenta como observación nueva, y los fixes inaptos no tocan el fence de
+ *   exterior (el servicio usa un FenceCore separado del de alertas).
+ * - "Fuera sostenido" exige al menos DOS observaciones aptas distintas y
+ *   FUERA_MIN_MS (5 min) desde la primera; un hueco sin observación apta
+ *   mayor que OBS_GAP_MAX_MS rompe la sostenibilidad y reinicia la cuenta.
+ * - La pérdida de pulsera tiene que estar CONFIRMADA DE FORMA CONTINUA y en
+ *   el propio tick de activación: TAG_DESCONOCIDA (sin pulsera, fetch
+ *   fallido o dato caducado) invalida el reloj, no lo pausa. Un hueco
+ *   desconocido jamás suma tiempo de pérdida.
  * - "Sin zona home configurada" apaga la función de verdad: si el exterior
- *   estaba activo y la familia borra la última zona home, el modo se
- *   desactiva (no se conserva indefinidamente). "Sin muestra GPS" sí
- *   conserva el modo (histéresis).
+ *   estaba activo y la familia borra la última zona home, se desactiva.
+ *   "Sin muestra apta" sí conserva el modo (histéresis).
+ * - Política de reinicio: si antes del reinicio el estado persistido era
+ *   "dentro" y la primera observación apta nueva es "fuera", eso cuenta
+ *   como salida observada; la activación sigue exigiendo las dos
+ *   observaciones y los dos temporizadores. Un arranque con punto fuera
+ *   nunca declara al instante.
  *
  * Núcleo puro, testable en host: nada de Android aquí. El servicio le da el
  * estado persistido con LazarilloStore y llama a evaluar() en cada tick.
  */
 public final class OutdoorCore {
 
-    /** Pulsera sin posición confirmada y mantenida antes de creer la salida. */
+    /** Pérdida de pulsera confirmada y continua antes de creer la salida. */
     public static final long TAG_LOST_MS = 5 * 60_000L;
-    /** Tiempo fuera observado y sostenido antes de declarar el exterior. */
+    /** Tiempo fuera (con observaciones aptas) antes de declarar el exterior. */
     public static final long FUERA_MIN_MS = 5 * 60_000L;
+    /** Hueco sin observación apta que rompe el "fuera sostenido". */
+    public static final long OBS_GAP_MAX_MS = 30 * 60_000L;
 
-    /** Geocerca de exterior sin muestra GPS usable este tick. */
+    /** Geocerca de exterior sin observación apta nueva este tick. */
     public static final int FENCE_SIN_MUESTRA = -1;
-    /** Geocerca de exterior: fuera de toda zona home. */
+    /** Geocerca de exterior: fuera de toda zona home (observación apta nueva). */
     public static final int FENCE_FUERA = 0;
-    /** Geocerca de exterior: dentro de alguna zona home. */
+    /** Geocerca de exterior: dentro de alguna zona home (observación apta nueva). */
     public static final int FENCE_DENTRO = 1;
     /** No hay zona home configurada: la función está apagada. */
     public static final int FENCE_SIN_ZONA = 2;
@@ -60,21 +65,43 @@ public final class OutdoorCore {
     public static final long FIX_MAX_AGE_MS = 30 * 60_000L;
     /** Precisión mínima exigida al fix que evalúa la geocerca de exterior. */
     public static final float FIX_MAX_ACCURACY_M = 100f;
+    /** Frescura del zone_state de la nube para contar como evidencia. */
+    public static final long BAND_CLOUD_MAX_AGE_MS = 10 * 60_000L;
 
     /**
      * True si un fix vale para la geocerca de exterior: fresco (≤ 30 min,
      * la misma caducidad con que el móvil publica posición a la familia) y
      * con precisión razonable. Un GPS de horas o un punto de red de
-     * kilómetros jamás declara una salida.
+     * kilómetros jamás alimenta la geocerca de exterior.
      */
     public static boolean fixAptoParaExterior(long ageMs, boolean hasAccuracy, float accuracyM) {
         return ageMs <= FIX_MAX_AGE_MS && hasAccuracy && accuracyM <= FIX_MAX_ACCURACY_M;
     }
 
+    /**
+     * Estado de la pulsera según la nube, en tres valores que NO se
+     * colapsan: pérdida CONFIRMADA (no_fix/offline fresco), señal viva (ok
+     * fresco) o DESCONOCIDA (sin pulsera, fetch fallido —la caché se vacía—
+     * o dato caducado). Solo la pérdida confirmada alimenta el reloj.
+     */
+    public static int estadoTagDesdeNube(String zoneState, long updatedAtMs, long nowMs) {
+        if (zoneState == null || zoneState.isEmpty()) return TAG_DESCONOCIDA;
+        if (updatedAtMs <= 0 || nowMs - updatedAtMs > BAND_CLOUD_MAX_AGE_MS) return TAG_DESCONOCIDA;
+        if ("ok".equals(zoneState)) return TAG_OK;
+        if ("no_fix".equals(zoneState) || "offline".equals(zoneState)) return TAG_PERDIDA;
+        return TAG_DESCONOCIDA;
+    }
+
     /** Estado de la geocerca de casa: -1 desconocido, 0 fuera, 1 dentro. */
     private int dentroCasa = -1;
-    /** Wall ms del primer fix fuera sostenido; -1 = no estamos fuera. */
+    /** Wall ms de la primera observación apta fuera del tramo actual; -1 = no fuera. */
     private long fueraDesdeMs = -1;
+    /** Observaciones aptas DISTINTAS fuera en el tramo actual. */
+    private int obsFuera = 0;
+    /** Timestamp del último fix ya evaluado (deduplicación de releídos). */
+    private long ultimoFixEvalMs = -1;
+    /** Timestamp de la última observación apta (detecta huecos). */
+    private long ultimaObsMs = -1;
     /** Wall ms en que la pulsera pasó a pérdida confirmada; -1 = no perdida. */
     private long tagPerdidaDesdeMs = -1;
     private boolean exterior;
@@ -98,71 +125,114 @@ public final class OutdoorCore {
         return fueraDesdeMs;
     }
 
+    public int obsFuera() {
+        return obsFuera;
+    }
+
     public long tagPerdidaDesdeMs() {
         return tagPerdidaDesdeMs;
     }
 
+    public long ultimoFixEvalMs() {
+        return ultimoFixEvalMs;
+    }
+
+    public long ultimaObsMs() {
+        return ultimaObsMs;
+    }
+
     /** Restaura el estado persistido (arranque del servicio). */
-    public void restaurar(int dentroCasa, long fueraDesdeMs, long tagPerdidaDesdeMs,
+    public void restaurar(int dentroCasa, long fueraDesdeMs, int obsFuera,
+                          long ultimoFixEvalMs, long ultimaObsMs, long tagPerdidaDesdeMs,
                           boolean exterior, long exteriorDesdeMs) {
         this.dentroCasa = dentroCasa;
         this.fueraDesdeMs = fueraDesdeMs;
+        this.obsFuera = obsFuera;
+        this.ultimoFixEvalMs = ultimoFixEvalMs;
+        this.ultimaObsMs = ultimaObsMs;
         this.tagPerdidaDesdeMs = tagPerdidaDesdeMs;
         this.exterior = exterior;
         this.exteriorDesdeMs = exterior ? exteriorDesdeMs : -1;
     }
 
+    private void limpiarEvidenciaFuera() {
+        fueraDesdeMs = -1;
+        obsFuera = 0;
+    }
+
     /**
      * Evalúa el modo con los datos del tick.
      *
-     * @param fence  FENCE_DENTRO / FENCE_FUERA con un fix apto
-     *               (fixAptoParaExterior); FENCE_SIN_MUESTRA si el fix es
-     *               viejo o impreciso (no se evalúa, el modo se conserva);
-     *               FENCE_SIN_ZONA si no hay zona home configurada (apaga el
-     *               modo, aunque estuviera activo).
-     * @param tag    TAG_OK / TAG_PERDIDA / TAG_DESCONOCIDA según el
-     *               zone_state fresco de la nube. Solo TAG_PERDIDA arranca
-     *               el reloj de pérdida.
-     * @param nowMs  wall clock ms del tick.
+     * @param fence     FENCE_DENTRO / FENCE_FUERA solo cuando el servicio
+     *                  tiene un fix apto (fixAptoParaExterior) alimentado a
+     *                  un FenceCore dedicado; FENCE_SIN_MUESTRA si el fix es
+     *                  viejo, impreciso o inexistente (no se evalúa, el modo
+     *                  se conserva); FENCE_SIN_ZONA si no hay zona home
+     *                  configurada (apaga el modo, aunque estuviera activo).
+     * @param tag       TAG_OK / TAG_PERDIDA / TAG_DESCONOCIDA según
+     *                  estadoTagDesdeNube. TAG_DESCONOCIDA invalida el reloj
+     *                  de pérdida: no suma huecos.
+     * @param fixTimeMs timestamp propio del fix evaluado (deduplicación: un
+     *                  mismo fix releído no es observación nueva). Se ignora
+     *                  con FENCE_SIN_MUESTRA/FENCE_SIN_ZONA.
+     * @param nowMs     wall clock ms del tick.
      * @return true si el modo cambió en esta evaluación.
      */
-    public boolean evaluar(int fence, int tag, long nowMs) {
+    public boolean evaluar(int fence, int tag, long fixTimeMs, long nowMs) {
         boolean antes = exterior;
 
-        if (tag == TAG_OK) {
+        // Pulsera: la pérdida tiene que estar confirmada de forma continua.
+        if (tag == TAG_PERDIDA) {
+            if (tagPerdidaDesdeMs < 0) tagPerdidaDesdeMs = nowMs;
+        } else {
             tagPerdidaDesdeMs = -1;
-            // La UWB ve al mayor en casa: manda sobre cualquier GPS.
-            exterior = false;
-            exteriorDesdeMs = -1;
-        } else if (tag == TAG_PERDIDA && tagPerdidaDesdeMs < 0) {
-            tagPerdidaDesdeMs = nowMs;
+            if (tag == TAG_OK) {
+                // La UWB ve al mayor en casa: manda sobre cualquier GPS.
+                exterior = false;
+                exteriorDesdeMs = -1;
+            }
         }
-        // TAG_DESCONOCIDA: ni arranca ni para el reloj; no es evidencia.
 
         switch (fence) {
             case FENCE_SIN_ZONA:
                 // La familia retiró la última zona home: función apagada.
                 dentroCasa = -1;
-                fueraDesdeMs = -1;
+                limpiarEvidenciaFuera();
                 exterior = false;
                 exteriorDesdeMs = -1;
                 break;
             case FENCE_DENTRO:
-                dentroCasa = 1;
-                fueraDesdeMs = -1;
-                exterior = false;
-                exteriorDesdeMs = -1;
-                break;
             case FENCE_FUERA:
-                if (dentroCasa != 0) {
-                    dentroCasa = 0;
-                    fueraDesdeMs = nowMs;
-                }
-                if (!exterior && tagPerdidaDesdeMs >= 0 && fueraDesdeMs >= 0
-                        && nowMs - tagPerdidaDesdeMs >= TAG_LOST_MS
-                        && nowMs - fueraDesdeMs >= FUERA_MIN_MS) {
-                    exterior = true;
-                    exteriorDesdeMs = nowMs;
+                if (fixTimeMs == ultimoFixEvalMs) break; // fix releído: no es muestra nueva
+                ultimoFixEvalMs = fixTimeMs;
+                if (fence == FENCE_DENTRO) {
+                    dentroCasa = 1;
+                    limpiarEvidenciaFuera();
+                    exterior = false;
+                    exteriorDesdeMs = -1;
+                } else {
+                    if (dentroCasa != 0) {
+                        dentroCasa = 0;
+                        fueraDesdeMs = nowMs;
+                        obsFuera = 0;
+                    } else if (ultimaObsMs >= 0 && fixTimeMs - ultimaObsMs > OBS_GAP_MAX_MS) {
+                        // Hueco largo sin observación apta: el "sostenido" se rompe.
+                        fueraDesdeMs = nowMs;
+                        obsFuera = 0;
+                    }
+                    obsFuera++;
+                    ultimaObsMs = fixTimeMs;
+                    // Activación: dos observaciones aptas distintas, fuera
+                    // sostenido ≥ FUERA_MIN_MS y pérdida CONFIRMADA en este
+                    // mismo tick (tagPerdidaDesdeMs >= 0 implica TAG_PERDIDA
+                    // ahora: cualquier otro estado lo invalida arriba).
+                    if (!exterior && obsFuera >= 2
+                            && tagPerdidaDesdeMs >= 0
+                            && nowMs - fueraDesdeMs >= FUERA_MIN_MS
+                            && nowMs - tagPerdidaDesdeMs >= TAG_LOST_MS) {
+                        exterior = true;
+                        exteriorDesdeMs = nowMs;
+                    }
                 }
                 break;
             default:

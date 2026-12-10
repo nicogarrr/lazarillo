@@ -6,144 +6,190 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.util.Collections;
+
 /**
- * Modo exterior (A2, 10 dic 2026): SALIDA de la geocerca 'home' + pérdida de
- * pulsera CONFIRMADA (no_fix/offline fresco) ≥ 5 min + fuera sostenido ≥ 5
- * min → GPS del móvil. La UWB en casa manda sobre el GPS; sin muestra GPS
- * apta nunca se declara nada; sin zona home la función está apagada.
+ * Modo exterior (A2, 10 dic 2026): SALIDA de la geocerca 'home' con fixes
+ * aptos + pérdida de pulsera CONFIRMADA (no_fix/offline fresco) continua ≥ 5
+ * min + fuera sostenido ≥ 5 min con ≥ 2 observaciones aptas distintas → GPS
+ * del móvil. La UWB en casa manda sobre el GPS; sin muestra apta nunca se
+ * declara nada; sin zona home la función está apagada.
  *
- * Incluye la cobertura pedida por la auditoría del 10 dic 2026: GPS de 31
- * min (vencido) y GPS impreciso no evalúan la geocerca de exterior
- * (fixAptoParaExterior), "desconocido" no es "pérdida confirmada", arranque
- * fuera no declara al instante, y retirar la zona home apaga el modo aunque
- * viniera restaurado como exterior.
+ * Cobertura pedida por la auditoría del 10 dic 2026 (dos rondas): fix de 31
+ * min y GPS impreciso no evalúan; pérdida FRESCA exigida en el tick de
+ * activación con huecos desconocidos que invalidan el reloj (dato caducado
+ * y fetch fallido); un fix releído no es observación nueva; los fixes
+ * inaptos no tocan el fence de exterior; retirada de home con exterior
+ * restaurado; exterior activo + sync reciente + GPS ausente no rotula
+ * exterior en familia (BandStatusScreenTest.exteriorFresco*).
  */
 public class OutdoorCoreTest {
 
     private static final long T0 = 1_700_000_000_000L;
     private static final long L = OutdoorCore.TAG_LOST_MS;
+    private static final int FS = OutdoorCore.FENCE_SIN_MUESTRA;
+    private static final int FF = OutdoorCore.FENCE_FUERA;
+    private static final int FD = OutdoorCore.FENCE_DENTRO;
+    private static final int FZ = OutdoorCore.FENCE_SIN_ZONA;
+    private static final int TD = OutdoorCore.TAG_DESCONOCIDA;
+    private static final int TO = OutdoorCore.TAG_OK;
+    private static final int TP = OutdoorCore.TAG_PERDIDA;
 
     @Test
     public void fixAptoExigeFrescuraYPrecision() {
-        // Fresco y preciso: vale.
         assertTrue(OutdoorCore.fixAptoParaExterior(5 * 60_000L, true, 12f));
         assertTrue(OutdoorCore.fixAptoParaExterior(OutdoorCore.FIX_MAX_AGE_MS, true, 100f));
-        // 31 min sin fix: vencido, no evalúa geocerca de exterior.
+        // 31 min sin fix: vencido, no alimenta la geocerca de exterior.
         assertFalse(OutdoorCore.fixAptoParaExterior(31 * 60_000L, true, 12f));
-        // GPS impreciso (red, kilómetros): no evalúa aunque sea fresco.
+        // GPS impreciso (red, kilómetros): tampoco.
         assertFalse(OutdoorCore.fixAptoParaExterior(60_000L, true, 1500f));
         assertFalse(OutdoorCore.fixAptoParaExterior(60_000L, false, 0f));
     }
 
     @Test
+    public void estadoTagDistinguePerdidaConfirmadaDeDesconocida() {
+        long now = T0;
+        assertEquals(TO, OutdoorCore.estadoTagDesdeNube("ok", now - 60_000L, now));
+        assertEquals(TP, OutdoorCore.estadoTagDesdeNube("no_fix", now - 60_000L, now));
+        assertEquals(TP, OutdoorCore.estadoTagDesdeNube("offline", now - 60_000L, now));
+        // Dato caducado (>10 min): desconocida, NO pérdida confirmada.
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("no_fix",
+                now - 31 * 60_000L, now));
+        // Fetch fallido (caché vaciada) o sin pulsera: desconocida.
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("", 0, now));
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("", now - 60_000L, now));
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("ok", 0, now));
+    }
+
+    @Test
     public void dentroDeCasaNuncaEsExterior() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_PERDIDA, T0));
-        assertFalse(o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_PERDIDA, T0 + 30 * 60_000L));
+        assertFalse(o.evaluar(FD, TP, T0, T0));
+        assertFalse(o.evaluar(FD, TP, T0 + 60_000L, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
     }
 
     @Test
-    public void fueraConPulseraVivaNoEsExterior() {
+    public void salidaConPerdidaConfirmadaYDosObservacionesDeclaraExterior() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_OK, T0);
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_OK, T0 + 10 * 60_000L));
+        o.evaluar(FD, TO, T0 - 60_000L, T0 - 60_000L);
+        // Sale: primera observación fuera + pulsera pasa a no_fix confirmado.
+        assertFalse(o.evaluar(FF, TP, T0, T0));
+        // El MISMO fix releído cada tick NO es observación nueva: 30 min
+        // después sigue sin activar por mucho que los temporizadores corran.
+        assertFalse(o.evaluar(FF, TP, T0, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
-    }
-
-    @Test
-    public void salidaConPerdidaConfirmadaDeclaraExterior() {
-        OutdoorCore o = new OutdoorCore();
-        // En casa con pulsera viva.
-        o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_OK, T0);
-        // Sale: el fix lo ve fuera y la pulsera pasa a no_fix confirmado.
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + 60_000L));
-        // A los 4 min aún no: faltan los dos temporizadores.
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + 5 * 60_000L));
-        // A los 5 min de fuera sostenido Y pérdida confirmada: exterior.
-        assertTrue(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + 60_000L + L));
+        // Una segunda observación distinta tras un hueco > 30 min rompe el
+        // tramo sostenido: tampoco activa (empieza tramo nuevo).
+        assertFalse(o.evaluar(FF, TP, T0 + 31 * 60_000L, T0 + 31 * 60_000L));
+        assertFalse(o.esExterior());
+        // Otra observación a los 5 min del nuevo tramo: dos observaciones,
+        // fuera sostenido 5 min y pérdida confirmada continua: activa.
+        assertTrue(o.evaluar(FF, TP, T0 + 36 * 60_000L, T0 + 36 * 60_000L));
         assertTrue(o.esExterior());
-        assertEquals(T0 + 60_000L + L, o.exteriorDesdeMs());
         // Estable en ticks siguientes.
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA,
-                T0 + 60_000L + L + 30_000L));
+        assertFalse(o.evaluar(FF, TP, T0 + 37 * 60_000L, T0 + 37 * 60_000L));
+        assertTrue(o.esExterior());
+    }
+
+    @Test
+    public void laPerdidaTieneQueEstarConfirmadaEnElTickDeActivacion() {
+        // Secuencia exacta de la auditoría: PERDIDA en t0, DESCONOCIDA a los
+        // 5 min (dato caducado o fetch fallido): NO activa, y el hueco no
+        // suma al reloj.
+        OutdoorCore o = new OutdoorCore();
+        assertFalse(o.evaluar(FF, TP, T0, T0));
+        assertFalse(o.evaluar(FF, TD, T0 + L, T0 + L));
+        assertFalse(o.esExterior());
+        // La pérdida vuelve confirmada: el reloj empieza de cero.
+        assertFalse(o.evaluar(FF, TP, T0 + L + 60_000L, T0 + L + 60_000L));
+        assertFalse(o.esExterior());
+        // 5 min de confirmación continua después: activa.
+        assertTrue(o.evaluar(FF, TP, T0 + 2 * L + 60_000L, T0 + 2 * L + 60_000L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void tagDesconocidaNuncaActivaExterior() {
-        // Sin pulsera, fetch fallido o dato caducado: NO es pérdida confirmada
-        // y el exterior jamás se activa por mucho tiempo que pase.
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_OK, T0);
+        o.evaluar(FD, TO, T0, T0);
         for (int i = 1; i <= 10; i++) {
-            assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_DESCONOCIDA,
-                    T0 + i * 10 * 60_000L));
+            long t = T0 + i * 10 * 60_000L;
+            assertFalse(o.evaluar(FF, TD, t, t));
         }
         assertFalse(o.esExterior());
     }
 
     @Test
-    public void arranqueFueraSinEntradaPreviaNoDeclaraAlInstante() {
-        // Estado inicial desconocido (arranque fuera): no es una salida
-        // observada. Aunque la pérdida de pulsera esté confirmada, hacen
-        // falta los 5 min de fuera sostenido.
+    public void arranqueFueraSinEntradaPreviaNecesitaDosObservacionesYTemporizadores() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0));
+        assertFalse(o.evaluar(FF, TP, T0, T0));
         assertFalse(o.esExterior());
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + 4 * 60_000L));
-        assertTrue(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + L));
+        // Segunda observación a los 4 min: fuera aún no sostenido 5 min.
+        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
+        // Tercera a los 5 min: activa.
+        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L));
+        assertTrue(o.esExterior());
+    }
+
+    @Test
+    public void huecoLargoSinObservacionRompeElFueraSostenido() {
+        OutdoorCore o = new OutdoorCore();
+        assertFalse(o.evaluar(FF, TP, T0, T0));
+        // 40 min sin observación apta (> OBS_GAP_MAX_MS): el tramo se rompe.
+        assertFalse(o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L));
+        assertFalse(o.esExterior());
+        // Otra observación a los 5 min del nuevo tramo: ahora sí.
+        assertTrue(o.evaluar(FF, TP, T0 + 45 * 60_000L, T0 + 45 * 60_000L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void politicaDeReinicioDentroPersistidoYLuegoFuera() {
-        // Antes del reinicio estábamos dentro (persistido); el primer fix
-        // fresco tras el reinicio es fuera: cuenta como salida observada,
-        // pero la activación sigue exigiendo los dos temporizadores.
+        // Antes del reinicio estábamos dentro (persistido); la primera
+        // observación apta nueva fuera cuenta como salida observada, pero la
+        // activación sigue exigiendo dos observaciones y los dos relojes.
         OutdoorCore o = new OutdoorCore();
-        o.restaurar(1, -1, -1, false, -1);
-        assertFalse(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0));
+        o.restaurar(1, -1, 0, -1, -1, -1, false, -1);
+        assertFalse(o.evaluar(FF, TP, T0, T0));
         assertFalse(o.esExterior());
-        assertTrue(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + L));
+        assertFalse(o.evaluar(FF, TP, T0 + 4 * 60_000L, T0 + 4 * 60_000L));
+        assertTrue(o.evaluar(FF, TP, T0 + L, T0 + L));
         assertTrue(o.esExterior());
     }
 
     @Test
     public void laVueltaACasaApagaElModo() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0);
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + L);
+        o.evaluar(FF, TP, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L);
         assertTrue(o.esExterior());
-        assertTrue(o.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_PERDIDA, T0 + L + 60_000L));
+        assertTrue(o.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L));
         assertFalse(o.esExterior());
     }
 
     @Test
     public void laPulseraRecuperadaApagaElModoAunqueElGpsDigaFuera() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0);
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + L);
+        o.evaluar(FF, TP, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L);
         assertTrue(o.esExterior());
         // GPS clavado fuera al volver: la UWB manda y apaga el modo.
-        assertTrue(o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_OK, T0 + L + 60_000L));
+        assertTrue(o.evaluar(FS, TO, T0 + 2 * L, T0 + 2 * L));
         assertFalse(o.esExterior());
     }
 
     @Test
     public void sinMuestraGpsNoSeDeclaraNada() {
         OutdoorCore o = new OutdoorCore();
-        assertFalse(o.evaluar(OutdoorCore.FENCE_SIN_MUESTRA, OutdoorCore.TAG_PERDIDA, T0));
-        assertFalse(o.evaluar(OutdoorCore.FENCE_SIN_MUESTRA, OutdoorCore.TAG_PERDIDA,
-                T0 + 30 * 60_000L));
+        assertFalse(o.evaluar(FS, TP, -1, T0));
+        assertFalse(o.evaluar(FS, TP, -1, T0 + 30 * 60_000L));
         assertFalse(o.esExterior());
         // Con el modo ya activo, perder el GPS lo conserva (histéresis).
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + 40 * 60_000L);
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA,
-                T0 + 40 * 60_000L + L);
+        o.evaluar(FF, TP, T0 + 40 * 60_000L, T0 + 40 * 60_000L);
+        o.evaluar(FF, TP, T0 + 40 * 60_000L + L, T0 + 40 * 60_000L + L);
         assertTrue(o.esExterior());
-        assertFalse(o.evaluar(OutdoorCore.FENCE_SIN_MUESTRA, OutdoorCore.TAG_PERDIDA,
-                T0 + 41 * 60_000L + L));
+        assertFalse(o.evaluar(FS, TP, -1, T0 + 41 * 60_000L + L));
         assertTrue(o.esExterior());
     }
 
@@ -152,10 +198,9 @@ public class OutdoorCoreTest {
         // Retirada de home con exterior restaurado (auditoría 10 dic): el
         // modo NO se conserva indefinidamente, se desactiva.
         OutdoorCore o = new OutdoorCore();
-        o.restaurar(0, T0, T0, true, T0 + L);
+        o.restaurar(0, T0, 2, T0, T0, T0, true, T0 + L);
         assertTrue(o.esExterior());
-        assertTrue(o.evaluar(OutdoorCore.FENCE_SIN_ZONA, OutdoorCore.TAG_PERDIDA,
-                T0 + 2 * L));
+        assertTrue(o.evaluar(FZ, TP, -1, T0 + 2 * L));
         assertFalse(o.esExterior());
         assertEquals(-1, o.dentroCasa());
     }
@@ -163,25 +208,52 @@ public class OutdoorCoreTest {
     @Test
     public void elEstadoPersistidoSobreviveAlReinicio() {
         OutdoorCore o = new OutdoorCore();
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0);
-        o.evaluar(OutdoorCore.FENCE_FUERA, OutdoorCore.TAG_PERDIDA, T0 + L);
+        o.evaluar(FF, TP, T0, T0);
+        o.evaluar(FF, TP, T0 + L, T0 + L);
         assertTrue(o.esExterior());
 
         OutdoorCore r = new OutdoorCore();
-        r.restaurar(o.dentroCasa(), o.fueraDesdeMs(), o.tagPerdidaDesdeMs(),
+        r.restaurar(o.dentroCasa(), o.fueraDesdeMs(), o.obsFuera(),
+                o.ultimoFixEvalMs(), o.ultimaObsMs(), o.tagPerdidaDesdeMs(),
                 o.esExterior(), o.exteriorDesdeMs());
         assertTrue(r.esExterior());
         assertEquals(o.exteriorDesdeMs(), r.exteriorDesdeMs());
-        assertTrue(r.evaluar(OutdoorCore.FENCE_DENTRO, OutdoorCore.TAG_PERDIDA,
-                T0 + L + 90_000L));
+        // El fix ya evaluado no se re-cuenta tras el reinicio.
+        assertFalse(r.evaluar(FF, TP, T0 + L, T0 + L + 60_000L));
+        assertTrue(r.esExterior());
+        assertTrue(r.evaluar(FD, TP, T0 + 2 * L, T0 + 2 * L));
         assertFalse(r.esExterior());
     }
 
     @Test
     public void restaurarModoCasaIgnoraLaMarcaDeExterior() {
         OutdoorCore r = new OutdoorCore();
-        r.restaurar(1, -1, -1, false, T0);
+        r.restaurar(1, -1, 0, -1, -1, -1, false, T0);
         assertFalse(r.esExterior());
         assertEquals(-1, r.exteriorDesdeMs());
+    }
+
+    @Test
+    public void composicionConElFenceDeExteriorRespetaLaAptitud() {
+        // Atraviesa el adaptador: un FenceCore dedicado alimentado SOLO con
+        // fixes aptos, como hace LazarilloCoreService. Un fix impreciso o
+        // vencido no toca el fence; un mismo fix releído no re-cuenta.
+        FenceCore fenceExterior = new FenceCore();
+        OutdoorCore o = new OutdoorCore();
+        float radio = 100f;
+
+        // Fix apto fuera (distancia 500): primera observación.
+        fenceExterior.muestra(Collections.singletonList(new FenceCore.Zona("casa", 500f, radio)));
+        assertFalse(o.evaluar(FF, TP, T0, T0));
+        // Fix IMPRECISO (1500 m) que daría "dentro" (distancia 50): el
+        // servicio NO lo alimenta al fence de exterior; solo llega SIN_MUESTRA.
+        assertFalse(o.evaluar(FS, TP, T0 + 60_000L, T0 + 60_000L));
+        assertFalse(o.esExterior());
+        // Fix apto dentro al llegar a casa: el fence dedicado declara y apaga.
+        fenceExterior.muestra(Collections.singletonList(new FenceCore.Zona("casa", 50f, radio)));
+        assertTrue(fenceExterior.estaDentro("casa"));
+        assertFalse(o.evaluar(FD, TP, T0 + 2 * 60_000L, T0 + 2 * 60_000L));
+        assertFalse(o.esExterior());
+        assertEquals(1, o.dentroCasa());
     }
 }

@@ -356,6 +356,9 @@ public final class LazarilloStore {
                 .putLong("outdoor_exterior_desde_ms", core.exteriorDesdeMs())
                 .putInt("outdoor_dentro_casa", core.dentroCasa())
                 .putLong("outdoor_fuera_desde_ms", core.fueraDesdeMs())
+                .putInt("outdoor_obs_fuera", core.obsFuera())
+                .putLong("outdoor_ultimo_fix_eval_ms", core.ultimoFixEvalMs())
+                .putLong("outdoor_ultima_obs_ms", core.ultimaObsMs())
                 .putLong("outdoor_tag_perdida_desde_ms", core.tagPerdidaDesdeMs())
                 .apply();
     }
@@ -365,6 +368,9 @@ public final class LazarilloStore {
         core.restaurar(
                 p.getInt("outdoor_dentro_casa", -1),
                 p.getLong("outdoor_fuera_desde_ms", -1L),
+                p.getInt("outdoor_obs_fuera", 0),
+                p.getLong("outdoor_ultimo_fix_eval_ms", -1L),
+                p.getLong("outdoor_ultima_obs_ms", -1L),
                 p.getLong("outdoor_tag_perdida_desde_ms", -1L),
                 p.getBoolean("outdoor_exterior", false),
                 p.getLong("outdoor_exterior_desde_ms", -1L));
