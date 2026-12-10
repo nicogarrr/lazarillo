@@ -25,7 +25,9 @@ export function parseOwnerDump(dump) {
   }
   if (profile) return 'other';
   if (owners.length > 1 || (owners.length === 0 && /\bDevice Owner\s*:/i.test(dump))) return 'unknown';
-  return owners[0] ?? 'none';
+  // Legacy dumps have no stable explicit absence marker. Never authorize a new
+  // installation based on their silence (including truncated outputs).
+  return owners[0] ?? 'unknown';
 }
 
 export function parseOwnerList(dump) {

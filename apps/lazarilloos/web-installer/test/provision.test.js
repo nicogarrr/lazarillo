@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { androidActions } from '../src/android-session.js';
 import { ADMIN, fetchVerifiedApk, hex } from '../src/release.js';
 import { onlySystemUser, parseOwnerDump, parseOwnerList, provision } from '../src/provision.js';
 
@@ -31,7 +32,8 @@ test('strict owner parsers distinguish launcher/admin/profile/foreign owner', ()
   assert.equal(parseOwnerDump(doc), 'lazarillo');
   assert.equal(parseOwnerDump(doc.replace('User ID: 0', 'User ID: 10')), 'other');
   assert.equal(parseOwnerDump(doc.replace('Device Owner:', 'Profile Owner (User 0):')), 'other');
-  assert.equal(parseOwnerDump(`${top}  Enabled Admins (User 0):\n    admin=ComponentInfo{${ADMIN}}`), 'none');
+  assert.equal(parseOwnerDump(`${top}  Enabled Admins (User 0):\n    admin=ComponentInfo{${ADMIN}}`), 'unknown');
+  assert.equal(parseOwnerDump(top), 'unknown');
   assert.equal(parseOwnerDump(`${top}  Device Owner:\n  Enabled Admins (User 0):\n    admin=ComponentInfo{${ADMIN}}`), 'unknown');
   assert.equal(parseOwnerDump('Permission denial'), 'unknown');
   assert.equal(parseOwnerList(OWNER), 'lazarillo');
@@ -84,4 +86,16 @@ test('install or command return is never enough to claim verification', async ()
   rejected.device.installOfficialApk = async () => { throw new Error('installation failed'); };
   await assert.rejects(go(rejected));
   assert.equal(rejected.calls.includes('setOwner'), false);
+});
+
+
+test('a socket that never opens cannot hold the installation flow or start later stages', async () => {
+  const controller = new AbortController();
+  const blocked = androidActions({ spawn: () => new Promise(() => {}) }, 34);
+  const test = scenario();
+  test.device.listUsers = blocked.listUsers;
+  const pending = go({ ...test, signal: controller.signal });
+  setImmediate(() => controller.abort(new Error('USB timeout')));
+  await assert.rejects(pending, /USB timeout/);
+  assert.deepEqual(test.calls, []);
 });

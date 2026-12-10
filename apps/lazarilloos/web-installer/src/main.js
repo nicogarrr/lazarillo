@@ -41,7 +41,7 @@ const installCopy = {
   owner: 'Activando y comprobando el modo dedicado…',
   'unsupported-users': 'No podemos confirmar que el móvil tenga un único usuario. Usa un Android dedicado y sin otros perfiles.',
   'other-owner': 'Este móvil ya tiene otro administrador o un perfil de trabajo. No lo modificaremos.',
-  'owners-unknown': 'Android no confirmó quién administra el móvil. No daremos por terminado el proceso.',
+  'owners-unknown': 'Android no confirmó quién administra el móvil. En Android 9, 10 y 11, la web no da de alta un móvil nuevo: usa el procedimiento con ordenador de la guía de soporte.',
   'apk-download': 'No se pudo descargar el APK oficial. No se ha enviado ningún APK al móvil.',
   'apk-verify': 'El archivo no coincide con la versión oficial. No se ha enviado al móvil.',
   'apk-install': 'Android no confirmó la instalación. Si hay una versión instalada con otra firma, no la borres sin hacer una copia y consultar con soporte.',
@@ -62,7 +62,7 @@ if (mode) {
 } else if (problem) support.textContent = copy[problem];
 
 function paint() {
-  connect.disabled = Boolean(problem || !consent.checked || pending || session);
+  connect.disabled = Boolean(problem || !consent.checked || pending || session || operation);
   consent.disabled = pending || Boolean(session);
   disconnect.hidden = !session;
   disconnect.disabled = pending || Boolean(operation);

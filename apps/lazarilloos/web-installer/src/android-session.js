@@ -1,6 +1,20 @@
 import { SetupError } from './device-info.js';
 import { ADMIN } from './release.js';
 
+// Abort the outer wait even if the transport never resolves createSocket.
+// The shell closes a socket that resolves late; the caller closes USB on rejection.
+export async function raceAbort(signal, work) {
+  signal.throwIfAborted();
+  let stop;
+  try {
+    const abort = new Promise((_, reject) => {
+      stop = () => reject(signal.reason);
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    return await Promise.race([abort, work()]);
+  } finally { signal.removeEventListener('abort', stop); }
+}
+
 const MAX_TEXT_BYTES = 1024 * 1024;
 async function readText(stream) {
   const reader = stream.getReader();
@@ -18,7 +32,11 @@ async function readText(stream) {
   } finally { reader.releaseLock(); }
 }
 
-async function run(shell, args, signal, input) {
+function run(shell, args, signal, input) {
+  return raceAbort(signal, () => runProcess(shell, args, signal, input));
+}
+
+async function runProcess(shell, args, signal, input) {
   signal.throwIfAborted();
   // Tango combines these arguments into a shell string. All callers below use
   // fixed tokens, except the byte count derived from the verified byte array.

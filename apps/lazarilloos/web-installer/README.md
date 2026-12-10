@@ -42,6 +42,11 @@ Alojar el contenido de `dist/` junto y por HTTPS; el APK debe estar en la misma
 carpeta que la página. Mantener el origen sin código de terceros e impedir
 marcos con la cabecera `Content-Security-Policy: frame-ancestors 'none'`.
 
+En Android 9, 10 y 11, la web no inicia un alta nueva: la salida del sistema no
+confirma la ausencia de administrador. En ese caso, sigue el respaldo manual.
+Puede continuar si el volcado reconoce inequívocamente a LazarilloOS como
+administrador existente.
+
 La instalación pide un consentimiento separado. No borra cuentas ni perfiles,
 no fuerza un restablecimiento y no sustituye a otro administrador. Si Android
 rechaza Device Owner, la app puede quedarse instalada y la web debe informar
