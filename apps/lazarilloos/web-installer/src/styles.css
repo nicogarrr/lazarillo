@@ -25,6 +25,8 @@ button.secondary { background: #fff; color: #075742; }
 button:disabled { border-color: #cbd8d2; background: #e1eae4; color: #415850; cursor: not-allowed; }
 :focus-visible { outline: 3px solid #2358a0; outline-offset: 3px; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-#status:not(:empty) { margin: .75rem 0; padding: .7rem .85rem; background: #e6f1ec; border-radius: .45rem; overflow-wrap: anywhere; }
+#status:not(:empty), #install-status:not(:empty) { margin: .75rem 0; padding: .7rem .85rem; background: #e6f1ec; border-radius: .45rem; overflow-wrap: anywhere; }
 #usb-safety { margin: .8rem 0 0; }
 [hidden] { display: none !important; }
+
+.install-actions { margin-top: .75rem; }
