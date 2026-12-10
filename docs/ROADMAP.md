@@ -254,3 +254,34 @@ En el working tree del 9-dic-2026, PIN, SMS, SOS, invitaciones/device, GDPR,
 sync, concurrencia y kiosk tienen corrección en código y tests host. Siguen sin
 probar en móvil real/OEM, Supabase real, iOS compilado o hardware; la CI
 externa sigue rota. El canal real de aviso (A-P0-1) sigue pendiente.
+
+## H. Norte de diseño (visión dictada por Nico, 10-dic-2026)
+
+Dirección de producto dictada por Nico en notas de voz (10-dic-2026). Es
+norte de diseño, no compromiso de plazo ni de implementación: cada punto
+aterriza en los P0/P1 y fases ya existentes, y ninguno cambia el estado de
+evidencia del repo. Mientras no haya evidencia ejecutada, todo lo que aquí se
+describe sigue siendo DISEÑO o SIMULADO según corresponda.
+
+- **Tag como pastilla intercambiable.** La misma electrónica (IMU y resto de
+  sensores) cabe en pulsera o en colgante y la persona cambia de formato sin
+  herramientas. Aterriza en la Fase 3, en H-P0/H-P1 (CAD, BOM, ajuste) y en
+  los formatos de `Indoor-UWB/docs/TAG_COMODIDAD.md`; la elección de formato
+  condiciona la detección de caídas (la z de pulsera no vale igual que la de
+  colgante) y debe quedar medida, no supuesta.
+- **LazarilloOS: claridad total, llamadas primero.** Capado anti-estafas
+  (bloqueos durante llamadas, SMS con enlaces), visor de fotos y 3 niveles de
+  uso según la autonomía del mayor (los perfiles Esencial/Medio/Avanzado ya
+  existen en código): cuanta menos autonomía, más tapado queda el móvil.
+- **App Familia: ver sin invadir.** Ubicación por habitación, alarmas y
+  avisos casi en tiempo real, gestión de contactos y fotos del mayor; SIN
+  acceso al contenido del móvil del mayor. La privacidad del mayor es un
+  requisito de diseño, no una opción.
+- **Casa abierta y montable sin conocimientos.** Anclas de instalación
+  sencilla, todo open source y sin cámaras. El aviso va en cadena: primero la
+  familia y después el 112 (fases 4-6 y sección F.4; el auto-112 sigue
+  apagado hasta la Fase 6).
+- **Rutinas de hábitos.** Horas por habitación y horas sin ir al baño como
+  señales de bienestar que avisan a la familia. Aterriza en T-P1-3 (estancia,
+  inactividad, baño y sueño) y S-P1-2 (bienestar, sin cámaras, textos no
+  diagnósticos); no se presenta como vigilancia médica.
