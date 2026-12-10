@@ -78,7 +78,12 @@ def r1_reset_total(tmp):
             saved_decl = decl_izq.replace(name, f"saved_{name}[1]", 1)
             ref = f"&{name}"
         saves.append(f"  static {saved_decl};")
-        saves.append(f"  std::memcpy(saved_{name}, {ref}, sizeof {name});")
+        if name == "anchorsPos":
+            # anchorsPos arranca como copia de anchorsPosDefault
+            # (loadAnchorConfig en el sketch): ese es su valor de boot.
+            saves.append(f"  std::memcpy(saved_{name}, anchorsPosDefault, sizeof {name});")
+        else:
+            saves.append(f"  std::memcpy(saved_{name}, {ref}, sizeof {name});")
         dirties.append(f"  std::memset({ref}, 0xAA, sizeof {name});")
         cmps.append(f'  if (std::memcmp(saved_{name}, {ref}, sizeof {name})) '
                     f'{{ printf("FAIL reset_state: {name}\\n"); n_fail++; }}')
@@ -116,10 +121,11 @@ SYNTH = """#define NUM_ANCHORS 6
 #define TAG_ID 1
 const unsigned long TDMA_SLOT_DURATION_MS = 100;
 const unsigned long TDMA_CYCLE_MS = 100;
-const float anchorsPos[NUM_ANCHORS][3] = {
+const float anchorsPosDefault[NUM_ANCHORS][3] = {
   {0.0, 0.0, 2.2}, {1.0, 0.0, 2.2}, {0.0, 1.0, 2.2},
   {1.0, 1.0, 2.2}, {2.0, 0.0, 2.2}, {0.0, 2.0, 2.2}
 };
+float anchorsPos[NUM_ANCHORS][3];
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
 float kalman_dist_q = 0.06;
 float kalman_dist_r = 0.06;

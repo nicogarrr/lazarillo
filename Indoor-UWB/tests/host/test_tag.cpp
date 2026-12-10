@@ -201,6 +201,47 @@ int main() {
     }
     CHECK(slots_coincide, "tdma: demo - with millis() basis + 33 ms boot offset, slots coincide 100%");
 
+    // ---- House anchor config (runtime, sin reflashear) ----
+    {
+        float ok_pos[NUM_ANCHORS][3] = {
+            {0.0f, 0.0f, 1.8f}, {0.0f, 6.35f, 0.8f}, {4.0f, 6.35f, 1.8f},
+            {10.6f, 6.35f, 0.8f}, {10.6f, 0.0f, 1.8f}, {5.5f, 0.0f, 0.8f}
+        };
+        CHECK(anchorConfigValid(ok_pos, NUM_ANCHORS), "cfg: la sala actual es valida");
+        CHECK(!anchorConfigValid(ok_pos, NUM_ANCHORS - 1), "cfg: cuenta incorrecta rechazada");
+        float bad[NUM_ANCHORS][3];
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[2][0] = NAN;
+        CHECK(!anchorConfigValid(bad, NUM_ANCHORS), "cfg: NaN rechazado");
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[0][1] = INFINITY;
+        CHECK(!anchorConfigValid(bad, NUM_ANCHORS), "cfg: inf rechazado");
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[4][0] = 50.1f;
+        CHECK(!anchorConfigValid(bad, NUM_ANCHORS), "cfg: |x|>50 rechazado");
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[1][2] = -1.1f;
+        CHECK(!anchorConfigValid(bad, NUM_ANCHORS), "cfg: z<-1 rechazada");
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[1][2] = 10.1f;
+        CHECK(!anchorConfigValid(bad, NUM_ANCHORS), "cfg: z>10 rechazada");
+        anchorConfigCopy(bad, ok_pos, NUM_ANCHORS);
+        bad[3][2] = -0.5f;  // sotano: dentro de [-1, 10]
+        CHECK(anchorConfigValid(bad, NUM_ANCHORS), "cfg: z de sotano aceptada");
+        float dst[NUM_ANCHORS][3] = {{0}};
+        anchorConfigCopy(dst, ok_pos, NUM_ANCHORS);
+        CHECK(fabsf(dst[5][0] - 5.5f) < 1e-6f && fabsf(dst[2][2] - 1.8f) < 1e-6f,
+              "cfg: copia exacta");
+        char src[24] = "app android\"rota{}";
+        anchorCfgSanitizeSource(src, sizeof(src));
+        CHECK(strchr(src, '"') == NULL && strchr(src, '{') == NULL,
+              "cfg: source sanitizado (sin romper /config)");
+        char trunc[8] = "abcdefg";  // llena el buffer: el saneo debe dejar '\0' al final
+        trunc[7] = 'X';             // sin terminador: el saneo lo fuerza
+        anchorCfgSanitizeSource(trunc, sizeof(trunc));
+        CHECK(trunc[7] == '\0', "cfg: source truncado dentro del buffer");
+    }
+
     printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

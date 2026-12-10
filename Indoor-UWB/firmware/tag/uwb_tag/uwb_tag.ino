@@ -8,6 +8,7 @@
 #include <cmath>  // For fabs, sqrt, etc.
 #include <cstring>  // strlen for optional MQTT auth/TLS macros
 #include <ArduinoJson.h>
+#include <Preferences.h>  // NVS: config de anclas de la casa, sobrevive reinicios
 #include "esp_wifi.h"
 #include "esp_bt.h"
 #include <sys/time.h>
@@ -86,6 +87,9 @@ char status_topic[30];
 // Geometria del despliegue para la web UI (se construye en setup() desde
 // anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
 static char CONFIG_JSON[512];
+// Version y origen de la config de anclas activa (0/default = la de fabrica).
+uint32_t anchorCfgVersion = 0;
+char anchorCfgSource[24] = "default";
 #if MQTT_USE_TLS
 WiFiClientSecure espClient;
 #else
@@ -206,7 +210,12 @@ int median_idx[NUM_ANCHORS] = {0};
 bool median_init[NUM_ANCHORS] = {false};
 
 // ===== GLOBAL ANCHOR POSITIONS (anchors 1-6) =====
-const float anchorsPos[NUM_ANCHORS][3] = {
+// anchorsPosDefault: geometria de fabrica (la sala del TFG), valor de arranque.
+// anchorsPos: la fuente unica EN RUNTIME (solver, soft limits y /config la
+// leen). Arranca como copia del default y loadAnchorConfig() la sobrescribe
+// con la config versionada de la casa guardada en NVS (POST /config/anchors),
+// SIN reflashear.
+const float anchorsPosDefault[NUM_ANCHORS][3] = {
   {0.0,  0.0,  1.8},   // Anchor 1
   {0.0,  6.35, 0.8},   // Anchor 2 (10cm from wall)
   {4.0,  6.35, 1.8},   // Anchor 3 (10cm from wall)
@@ -214,6 +223,49 @@ const float anchorsPos[NUM_ANCHORS][3] = {
   {10.6, 0.0,  1.8},   // Anchor 5
   {5.5,  0.0,  0.8}    // Anchor 6
 };
+float anchorsPos[NUM_ANCHORS][3];
+
+// ===== HOUSE ANCHOR CONFIG (runtime, versionada) =====
+// BEGIN HOST-TESTABLE
+// Limites de cordura: el solver rechaza |theta| > 50 m; una ancla a mas de
+// 50 m del origen es un error de captura, no un despliegue. z en [-1, 10]
+// cubre sotano y techo alto sin aceptar basura.
+constexpr float ANCHOR_CFG_MAX_XY = 50.0f;
+constexpr float ANCHOR_CFG_MIN_Z = -1.0f;
+constexpr float ANCHOR_CFG_MAX_Z = 10.0f;
+
+bool anchorConfigValid(const float pos[][3], int n) {
+  if (n != NUM_ANCHORS) return false;
+  for (int i = 0; i < n; i++) {
+    for (int k = 0; k < 3; k++) {
+      if (isnan(pos[i][k]) || isinf(pos[i][k])) return false;
+    }
+    if (fabs(pos[i][0]) > ANCHOR_CFG_MAX_XY || fabs(pos[i][1]) > ANCHOR_CFG_MAX_XY) return false;
+    if (pos[i][2] < ANCHOR_CFG_MIN_Z || pos[i][2] > ANCHOR_CFG_MAX_Z) return false;
+  }
+  return true;
+}
+
+void anchorConfigCopy(float dst[][3], const float src[][3], int n) {
+  for (int i = 0; i < n; i++) {
+    for (int k = 0; k < 3; k++) dst[i][k] = src[i][k];
+  }
+}
+
+// El campo "source" de la config viaja dentro del JSON de /config via %s:
+// cualquier caracter fuera de [A-Za-z0-9._-] romperia el documento. Se
+// sustituye por '_' (nunca se rechaza la config por una etiqueta fea).
+void anchorCfgSanitizeSource(char* s, size_t n) {
+  if (n == 0) return;
+  for (size_t i = 0; i < n && s[i] != '\0'; i++) {
+    char c = s[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+              || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+    if (!ok) s[i] = '_';
+  }
+  s[n - 1] = '\0';
+}
+// END HOST-TESTABLE
 
 // ===== SOFT POSITION LIMITS (config por despliegue) =====
 // BEGIN HOST-TESTABLE
@@ -1566,6 +1618,60 @@ void TaskComms(void *pvParameters) {
     server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
         req->send(200, "application/json", CONFIG_JSON);
     });
+    // POST /config/anchors {"version":N,"source":"app","anchors":[[x,y,z] x NUM_ANCHORS]}
+    // Config de anclas de la casa SIN reflashear: valida (anchorConfigValid),
+    // persiste en NVS y reconstruye /config. Fail-closed: cualquier campo
+    // invalido -> 4xx y se conserva la config anterior. Misma postura LAN
+    // sin auth que /data y /ws (documentada en la PR #5). Un ciclo del solver
+    // en vuelo puede mezclar coordenadas viejas y nuevas una unica vez
+    // (filtrado por plausibilidad + Kalman); se cambia la config con la casa
+    // quieta, durante la instalacion.
+    server.on("/config/anchors", HTTP_POST,
+        [](AsyncWebServerRequest *req){
+            req->send(400, "application/json", "{\"error\":\"body required\"}");
+        },
+        NULL,
+        [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
+            static char cfg_buf[1024];
+            if (total > sizeof(cfg_buf) - 1) {
+                if (index == 0) req->send(413, "application/json", "{\"error\":\"too large\"}");
+                return;
+            }
+            if (index == 0) memset(cfg_buf, 0, sizeof(cfg_buf));
+            memcpy(cfg_buf + index, data, len);
+            if (index + len < total) return;
+            cfg_buf[total] = '\0';
+            StaticJsonDocument<1024> doc;
+            if (deserializeJson(doc, cfg_buf)) {
+                req->send(400, "application/json", "{\"error\":\"bad json\"}");
+                return;
+            }
+            JsonArray arr = doc["anchors"].as<JsonArray>();
+            uint32_t version = doc["version"] | 0U;
+            if (arr.isNull() || arr.size() != NUM_ANCHORS || version == 0) {
+                req->send(400, "application/json", "{\"error\":\"need version>=1 and anchors[NUM_ANCHORS][3]\"}");
+                return;
+            }
+            float pos[NUM_ANCHORS][3];
+            for (int i = 0; i < NUM_ANCHORS; i++) {
+                for (int k = 0; k < 3; k++) pos[i][k] = arr[i][k] | NAN;
+            }
+            if (!anchorConfigValid(pos, NUM_ANCHORS)) {
+                req->send(400, "application/json", "{\"error\":\"invalid coordinates\"}");
+                return;
+            }
+            char source[24];
+            strncpy(source, doc["source"] | "app", sizeof(source) - 1);
+            source[sizeof(source) - 1] = '\0';
+            anchorCfgSanitizeSource(source, sizeof(source));
+            anchorConfigCopy(anchorsPos, pos, NUM_ANCHORS);
+            anchorCfgVersion = version;
+            strncpy(anchorCfgSource, source, sizeof(anchorCfgSource) - 1);
+            anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
+            saveAnchorConfig(pos, version, source);
+            buildConfigJson();
+            req->send(200, "application/json", CONFIG_JSON);
+        });
     ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
     server.begin();
@@ -1736,6 +1842,73 @@ void TaskComms(void *pvParameters) {
     }
 }
 
+// Reconstruye CONFIG_JSON desde anchorsPos (fuente unica en runtime). La
+// llama setup() tras loadAnchorConfig() y el POST /config/anchors tras
+// aplicar una config nueva.
+void buildConfigJson() {
+    // Limites suaves derivados de anchorsPos (misma regla que applySoftLimits):
+    // una sola fuente de verdad para la web.
+    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
+    for (int i = 1; i < NUM_ANCHORS; i++) {
+      if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
+      if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
+    }
+    lim_ymax += SOFT_LIMIT_MARGIN_Y;
+    size_t off = 0;
+    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+      off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
+                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
+    }
+    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
+                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\"}}",
+                    lim_xmax, lim_ymax, (unsigned long)anchorCfgVersion, anchorCfgSource);
+    if (off >= sizeof(CONFIG_JSON)) {
+      // Mas anclas de las que caben: servir JSON vacio antes que uno truncado
+      // (presupuesto medido en tests/host/test_json_sizes.cpp).
+      CONFIG_JSON[0] = '{'; CONFIG_JSON[1] = '}'; CONFIG_JSON[2] = '\0';
+    }
+}
+
+// Config de anclas de la casa persistida en NVS (namespace "anchorcfg").
+// loadAnchorConfig: arranca anchorsPos con el default de fabrica y aplica la
+// config guardada solo si es VALIDA (version > 0, longitud exacta y
+// coordenadas sanas); una NVS corrupta deja el default, nunca basura.
+void loadAnchorConfig() {
+  anchorConfigCopy(anchorsPos, anchorsPosDefault, NUM_ANCHORS);
+  Preferences prefs;
+  if (!prefs.begin("anchorcfg", true)) return; // NVS no disponible: default
+  uint32_t v = prefs.getUInt("version", 0);
+  float stored[NUM_ANCHORS][3];
+  size_t got = prefs.getBytes("pos", stored, sizeof(stored));
+  String src = prefs.getString("source", "");
+  prefs.end();
+  if (v == 0) return;
+  if (got != sizeof(stored) || !anchorConfigValid(stored, NUM_ANCHORS)) {
+    Serial.println("[CONFIG] NVS anchor config invalida: se conserva el default de fabrica");
+    return;
+  }
+  anchorConfigCopy(anchorsPos, stored, NUM_ANCHORS);
+  anchorCfgVersion = v;
+  if (src.length() > 0) {
+    strncpy(anchorCfgSource, src.c_str(), sizeof(anchorCfgSource) - 1);
+    anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
+    anchorCfgSanitizeSource(anchorCfgSource, sizeof(anchorCfgSource));
+  }
+  Serial.printf("[CONFIG] anclas de la casa aplicadas (v%lu, %s)\n",
+                (unsigned long)anchorCfgVersion, anchorCfgSource);
+}
+
+bool saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
+  Preferences prefs;
+  if (!prefs.begin("anchorcfg", false)) return false;
+  prefs.putUInt("version", version);
+  prefs.putBytes("pos", pos, sizeof(float) * NUM_ANCHORS * 3);
+  prefs.putString("source", source);
+  prefs.end();
+  return true;
+}
+
 void setup() {
   Serial.begin(115200);
   boot_id = esp_random();
@@ -1775,30 +1948,8 @@ void setup() {
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
 
-  {
-    // Limites suaves derivados de anchorsPos (misma regla que applySoftLimits):
-    // una sola fuente de verdad para la web. SMOOTH_LIMIT_X/Y no existian
-    // (main no compilaba); se calculan aqui.
-    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
-    for (int i = 1; i < NUM_ANCHORS; i++) {
-      if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
-      if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
-    }
-    lim_ymax += SOFT_LIMIT_MARGIN_Y;
-    size_t off = 0;
-    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
-    for (int i = 0; i < NUM_ANCHORS; i++) {
-      off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
-                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
-    }
-    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
-                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", lim_xmax, lim_ymax);
-    if (off >= sizeof(CONFIG_JSON)) {
-      // Mas anclas de las que caben: servir JSON vacio antes que uno truncado
-      // (presupuesto medido en tests/host/test_json_sizes.cpp).
-      CONFIG_JSON[0] = '{'; CONFIG_JSON[1] = '}'; CONFIG_JSON[2] = '\0';
-    }
-  }
+  loadAnchorConfig();  // anchorsPos: default de fabrica + NVS si es valida
+  buildConfigJson();
 
   // Create Tasks
   // Core 1: UWB (High Priority)

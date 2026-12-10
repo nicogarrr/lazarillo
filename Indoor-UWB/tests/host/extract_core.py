@@ -42,6 +42,7 @@ FUNCTIONS = [
 
 # Declaraciones de una linea extraidas verbatim (regex sobre el inicio de linea).
 DECL_LINES = [
+    r"float anchorsPos\[NUM_ANCHORS\]\[3\];",
     r"float kalman_dist\[NUM_ANCHORS\]\[2\].*;",
     r"float kalman_dist_q.*;",
     r"float kalman_dist_r.*;",
@@ -255,6 +256,11 @@ def gen_reset(decl_chunks):
         if is_const:
             continue
         n_reset += 1
+        if name == "anchorsPos":
+            # La geometria runtime arranca como copia del default de fabrica
+            # (loadAnchorConfig en el sketch): el reset reproduce ese boot.
+            lines.append("  std::memcpy(anchorsPos, anchorsPosDefault, sizeof anchorsPos);")
+            continue
         if dims:
             if init is not None:
                 decl_izq = chunk.split("=")[0].strip()
@@ -310,9 +316,23 @@ def main() -> None:
         m = re.search(r"^" + pat.replace(".*;", ".*;.*") + r"[ \t]*$", masked, re.MULTILINE)
         if m:
             chunks.append(src[m.start():m.end()].strip())
-    chunks.append(extract_block(src, masked, r"^const float anchorsPos\[NUM_ANCHORS\]\[3\]"))
+    if re.search(r"^const float anchorsPosDefault\[NUM_ANCHORS\]\[3\]", masked, re.MULTILINE):
+        chunks.append(extract_block(src, masked, r"^const float anchorsPosDefault\[NUM_ANCHORS\]\[3\]"))
+    else:
+        # Sketch antiguo (snapshot BEFORE pre-r3): la geometria era el array
+        # const anchorsPos. Se renombra a anchorsPosDefault para que el core
+        # generado sea uniforme (boot estatico + reset_state lo usan); el
+        # array runtime anchorsPos se sintetiza en el bucle de DECL_LINES.
+        block = extract_block(src, masked, r"^const float anchorsPos\[NUM_ANCHORS\]\[3\]")
+        chunks.append(block.replace("anchorsPos", "anchorsPosDefault"))
     for pat in DECL_LINES:
         m = re.search(r"^" + pat.replace(".*;", ".*;.*") + r"[ \t]*$", masked, re.MULTILINE)
+        if not m and pat.startswith(r"float anchorsPos\["):
+            # Sintetizado: sketch antiguo sin array runtime (ver arriba).
+            chunk = "float anchorsPos[NUM_ANCHORS][3];"
+            chunks.append(chunk)
+            decl_chunks.append(chunk)
+            continue
         if not m:
             sys.exit(f"ERROR: no se encontro la declaracion /{pat}/")
         chunk = src[m.start():m.end()].strip()
@@ -353,6 +373,20 @@ using std::isnan; using std::isinf;
     reset_body, n_reset = gen_reset(decl_chunks)
     reset = "\n" + reset_body + "\n}  // namespace tag\n"
     body = "\n\n".join(chunks)
+    # anchorsPos ya no es const (config runtime de la casa): en el sketch su
+    # valor de boot es el default de fabrica via loadAnchorConfig(). El core
+    # generado reproduce ese boot con un inicializador estatico, para que
+    # todo consumidor (pipeline, emulador, harness) vea la geometria real aun
+    # sin llamar a reset_state() antes.
+    boot = (
+        "\n// Boot de anchorsPos: copia del default de fabrica, como loadAnchorConfig()\n"
+        "// en el sketch cuando no hay config de casa valida en NVS.\n"
+        "struct AnchorsPosBoot {\n"
+        "  AnchorsPosBoot() { std::memcpy(anchorsPos, anchorsPosDefault, sizeof anchorsPos); }\n"
+        "};\n"
+        "static AnchorsPosBoot anchors_pos_boot;\n"
+    )
+    body = body + boot
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(header + "\n" + body + "\n" + reset)
     print(f"OK: {len(chunks)} fragmentos verbatim -> {out_path} "

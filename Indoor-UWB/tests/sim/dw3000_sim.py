@@ -124,11 +124,20 @@ class RangeSim:
 
 
 def load_anchors(sketch_path):
-    """Parsea anchorsPos del sketch (fuente unica de verdad de la geometria)."""
+    """Parsea la geometria de anclas del sketch (fuente unica de verdad).
+
+    El sketch declara el default de fabrica en anchorsPosDefault y lo copia al
+    array runtime anchorsPos en el boot (loadAnchorConfig). Sin config de casa
+    en NVS el valor efectivo es el default: se parsea el bloque inicializado,
+    sea anchorsPosDefault (sketch con config runtime) o anchorsPos (sketches
+    antiguos con el array const).
+    """
     import re
     src = open(sketch_path, encoding="utf-8").read()
-    m = re.search(r"anchorsPos\[NUM_ANCHORS\]\[3\]\s*=\s*\{(.*?)\};", src, re.S)
+    m = re.search(r"anchorsPosDefault\[NUM_ANCHORS\]\[3\]\s*=\s*\{(.*?)\};", src, re.S)
     if not m:
-        raise SystemExit("no se encontro anchorsPos en el sketch")
+        m = re.search(r"anchorsPos\[NUM_ANCHORS\]\[3\]\s*=\s*\{(.*?)\};", src, re.S)
+    if not m:
+        raise SystemExit("no se encontro anchorsPosDefault ni anchorsPos en el sketch")
     pts = re.findall(r"\{\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\}", m.group(1))
     return [(float(x), float(y), float(z)) for x, y, z in pts]

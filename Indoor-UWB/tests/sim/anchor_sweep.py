@@ -69,10 +69,12 @@ def patch_sketch(sketch_src, anchors, out_path):
     src = re.sub(r"int ID_PONG\[NUM_ANCHORS\] = \{[^}]*\};",
                  "int ID_PONG[NUM_ANCHORS] = {" + ", ".join(str(i+1) for i in range(n)) + "};",
                  sketch_src and src)
-    block = "const float anchorsPos[NUM_ANCHORS][3] = {\n"
+    block = "const float anchorsPosDefault[NUM_ANCHORS][3] = {\n"
     block += ",\n".join(f"  {{{a[0]:.2f}, {a[1]:.2f}, {a[2]:.2f}}}" for a in anchors)
     block += "\n};"
-    src = re.sub(r"const float anchorsPos\[NUM_ANCHORS\]\[3\] = \{.*?\};", block, src, flags=re.S)
+    # El sketch declara el default de fabrica en anchorsPosDefault y lo copia
+    # al array runtime anchorsPos en el boot; el barrido parchea el default.
+    src = re.sub(r"const float anchorsPosDefault\[NUM_ANCHORS\]\[3\] = \{.*?\};", block, src, flags=re.S)
     src = re.sub(r"bool anchor_is_active\[NUM_ANCHORS\] = \{[^}]*\};",
                  "bool anchor_is_active[NUM_ANCHORS] = {" + ", ".join(["true"]*n) + "};", src)
     open(out_path, "w").write(src)
