@@ -10,9 +10,10 @@ Cadena (todo el modulo es SIMULADO: valida la logica, no el hardware):
   3. puerta de geometria: conectividad de pares + degeneracion (pasillo,
      anclas colineales/casi coplanares). Geometria insuficiente -> NO se
      publica config; se informa "geometria insuficiente" [geometry_gate]
-  4. marco casa: 3 poses del tag registradas con ARCore en la app familia
-     (origen, direccion, LADO) -> Kabsch rotacion propia + traslacion con
-     quiralidad fijada por la triada registrada [kabsch_frame]
+  4. marco casa: >=4 poses del tag registradas con ARCore en la app familia
+     NO coplanares (3 puntos son siempre coplanares y no fijan la
+     quiralidad) -> Kabsch rotacion propia + traslacion; ajustes ambiguos
+     o de alto residual se rechazan [kabsch_frame]
   5. config de casa versionada (cfg.v) validada contra los mismos limites
      que el firmware (POST /config/anchors, PR #224) [build_house_config /
      validate_house_config]
@@ -29,6 +30,8 @@ Cadena (todo el modulo es SIMULADO: valida la logica, no el hardware):
 Nada aqui sustituye la validacion en placa: etiqueta SIMULADO.
 """
 import json
+import math
+
 import numpy as np
 from scipy.spatial import ConvexHull
 
@@ -63,15 +66,33 @@ MOVED_ANCHOR_RESID = 0.5   # m: residual medio de un par para sospechar movida
 NO_CONFIRMADA = "ubicacion no confirmada"
 
 
+def _es_id_valido(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def _es_finito(v):
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v))
+
+
 def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
-    """Volcado JSONL del modo mantenimiento -> (D, M, W, stats).
+    """Volcado JSONL del modo mantenimiento (firmware anchor.ino, PR #223) ->
+    (D, M, W, stats). Formato exacto emitido por el sketch:
+      {"type":"a2a_range","from":i,"to":j,"d_m":d,"rssi_dbm":r,"fp_dbm":f,"round":k}
+      {"type":"a2a_fail","from":i,"to":j,"reason":"...","round":k}
+      {"type":"a2a_session","event":"start|done|aborted",...}
+    Validacion fila a fila, fail-closed: cualquier fila mal formada (no
+    objeto, campos ausentes, IDs no enteros >=1 o repetidos, distancia no
+    finita o no positiva) se DESCARTA sin abortar el parseo ni lanzar
+    excepciones; stats["filas_descartadas"] las contabiliza.
 
     ids: lista de IDs de ancla esperados (1-based, orden = indice interno).
-         Si None, se infieren de las lineas a2a_range (ordenados).
+         Si None, se infieren de las filas validas (ordenados).
     min_ranges: pares con menos medias utiles se tratan como ausentes.
     """
     rows = []
     fails = {}
+    descartadas = 0
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -79,16 +100,32 @@ def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
         try:
             r = json.loads(line)
         except json.JSONDecodeError:
+            descartadas += 1
             continue  # lineas corruptas del volcado no abortan el parseo
-        t = r.get("t")
+        if not isinstance(r, dict):
+            descartadas += 1
+            continue
+        t = r.get("type")
         if t == "a2a_range":
-            d = float(r["dist_m"])
+            a, b, d = r.get("from"), r.get("to"), r.get("d_m")
+            if not (_es_id_valido(a) and _es_id_valido(b) and a != b
+                    and _es_finito(d)):
+                descartadas += 1
+                continue
+            d = float(d)
             if not (0.0 < d <= max_plausible):
+                descartadas += 1
                 continue  # el firmware ya descarta implausibles; doble cierre
-            rows.append((int(r["from"]), int(r["to"]), d, float(r.get("rssi", 0.0))))
+            rssi = r.get("rssi_dbm")
+            rows.append((a, b, d, float(rssi) if _es_finito(rssi) else 0.0))
         elif t == "a2a_fail":
-            key = tuple(sorted((int(r["from"]), int(r["to"]))))
+            a, b = r.get("from"), r.get("to")
+            if not (_es_id_valido(a) and _es_id_valido(b)):
+                descartadas += 1
+                continue
+            key = tuple(sorted((a, b)))
             fails[key] = fails.get(key, 0) + 1
+        # a2a_session y otros tipos: metadatos, no aportan pares
     if ids is None:
         ids = sorted({a for a, b, _, _ in rows} | {b for a, b, _, _ in rows}
                      | {a for a, b in fails} | {b for a, b in fails})
@@ -96,6 +133,9 @@ def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
     n = len(ids)
     acc = {}
     for a, b, d, _ in rows:
+        if a not in idx or b not in idx:
+            descartadas += 1
+            continue
         key = tuple(sorted((a, b)))
         acc.setdefault(key, []).append(d)
     D = np.zeros((n, n))
@@ -114,6 +154,7 @@ def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
         "pairs_total": n * (n - 1) // 2,
         "fails": fails,
         "ranges_parsed": len(rows),
+        "filas_descartadas": descartadas,
     }
     return D, M, W, stats
 
@@ -145,14 +186,25 @@ def _dop_peor_direccion(A2, margin=0.2, n=13):
     return float(np.median(vals)), float(np.percentile(vals, 95))
 
 
-def geometry_gate(A_est, D, M):
+def geometry_gate(A_est, D, M, plano_principal=False):
     """Puerta de geometria. Devuelve (ok, informe).
 
-    A_est: mapa local refinado (n x 3). Una geometria insuficiente NO produce
-    config: se devuelve ok=False con los motivos para la app ("geometria
-    insuficiente: ..."), nunca una config de compromiso.
+    A_est: mapa de anclas (n x 3). Llamar DESPUES de fijar el marco casa
+    (registro ARCore): entonces xy es el plano real del suelo y z la
+    vertical, y la puerta acredita tambien las alturas (z dentro de los
+    limites del firmware y con algo de extension). Con plano_principal=True
+    (sin registro) xy se toma como el plano de las 2 primeras componentes
+    principales del mapa: metricamente equivalente para el DOP, pero las
+    alturas NO quedan acreditadas (el marco local tiene ejes arbitrarios).
+
+    Una geometria insuficiente NO produce config: se devuelve ok=False con
+    los motivos para la app, nunca una config de compromiso.
     """
     A_est = np.asarray(A_est, float)
+    if plano_principal:
+        C = A_est - A_est.mean(axis=0)
+        _, _, Vt = np.linalg.svd(C, full_matrices=False)
+        A_est = C @ Vt.T  # ejes = componentes principales
     n = len(A_est)
     motivos = []
     if n < 4:
@@ -185,32 +237,54 @@ def geometry_gate(A_est, D, M):
                            "p95 %.2f; limites %.1f/%.1f): tipico de pasillo estrecho "
                            "o anclas en linea"
                            % (med, p95, GATE_MAX_DOP_MED, GATE_MAX_DOP_P95))
+    if n and not plano_principal:
+        # Con el marco casa fijado, z es la vertical real: acreditar alturas.
+        z = A_est[:, 2]
+        if (z < CFG_BOUNDS_Z[0]).any() or (z > CFG_BOUNDS_Z[1]).any():
+            motivos.append("alturas fuera de los limites del firmware "
+                           "(z en [%.1f, %.1f]): rango [%.2f, %.2f]"
+                           % (CFG_BOUNDS_Z[0], CFG_BOUNDS_Z[1], z.min(), z.max()))
     return (not motivos), motivos
 
 
-def kabsch_frame(P_local, Q_house):
-    """Alinea el mapa local 3D al marco casa con 3 registros (ARCore).
+def kabsch_frame(P_local, Q_house, max_resid=0.30, min_singular_rel=0.02):
+    """Alinea el mapa local 3D al marco casa con >=4 registros NO COPLANARES.
 
-    P_local: (3,3) puntos de la triada registrada en el marco local (las
-    mismas posiciones donde la app capturo las poses del tag).
-    Q_house: (3,3) poses (x,y,z) en el marco casa que devuelve ARCore: su
+    P_local: (n,3) puntos registrados en el marco local (las posiciones del
+    mapa donde la app capturo las poses del tag con ARCore).
+    Q_house: (n,3) poses (x,y,z) en el marco casa que devuelve ARCore; su
     marco va ALINEADO A GRAVEDAD, asi el ajuste 3D fija tambien la vertical
-    (el mapa local de MDS/refinado tiene ejes arbitrarios; con un ajuste 2D
-    la z quedaria sin referencia).
+    (el mapa local de MDS/refinado tiene ejes arbitrarios).
 
-    La quiralidad la fijan los propios registros: se ajusta el mapa tal cual
-    y reflejado en z local, y gana el de menor residual en la triada (un
-    mapa en espejo no encaja con rotacion propia). Nunca se mira la verdad.
+    Por que >=4 y no coplanares: 3 puntos son siempre coplanares y ambas
+    quiralidades ajustan la triada con residual ~0 (la reflexion a traves
+    del plano de la triada no cambia sus distancias), asi que el residual
+    de 3 puntos NUNCA distingue el espejo. Con una 4a correspondencia fuera
+    del plano la quiralidad si cambia el residual y queda fijada por los
+    datos. La app pide 4 registros (p. ej. 3 anclas + 1 punto de suelo, o
+    "registra una etiqueta mas en otra altura").
 
-    Devuelve (R 3x3, t 3, reflejado)."""
+    Fail-closed: lanza ValueError si hay <4 puntos, si son coplanares (en
+    cualquiera de los dos marcos; umbral relativo al tamaño) o si el mejor
+    ajuste supera max_resid metros por punto (registro mal hecho: mejor
+    rechazar que publicar un marco torcido).
+
+    Devuelve (R 3x3, t 3, reflejado, rmse)."""
     P = np.asarray(P_local, float)
     Q = np.asarray(Q_house, float)
-    if P.shape != (3, 3) or Q.shape != (3, 3):
-        raise ValueError("la triada registrada exige 3 puntos 3D locales y 3 de casa")
+    if P.shape != Q.shape or P.ndim != 2 or P.shape[1] != 3:
+        raise ValueError("registros locales y de casa con la misma forma (n,3)")
+    n = len(P)
+    if n < 4:
+        raise ValueError("el registro exige >=4 puntos no coplanares "
+                         "(3 puntos son siempre coplanares y no fijan la quiralidad)")
     for T, nombre in ((P, "local"), (Q, "casa")):
-        area = np.linalg.norm(np.cross(T[1] - T[0], T[2] - T[0]))
-        if area < 1e-9:
-            raise ValueError("triada %s colineal: no fija el marco" % nombre)
+        C = T - T.mean(0)
+        sv = np.linalg.svd(C, compute_uv=False)
+        if sv[0] < 1e-9 or sv[-1] < min_singular_rel * sv[0]:
+            raise ValueError("registros %s coplanares o degenerados: no fijan "
+                             "la quiralidad (hace falta un punto fuera del plano)"
+                             % nombre)
 
     def fit(Pc):
         pc, qc = Pc.mean(0), Q.mean(0)
@@ -220,15 +294,20 @@ def kabsch_frame(P_local, Q_house):
             U[:, -1] *= -1
             R = Vt.T @ U.T
         t = qc - pc @ R.T
-        resid = float(np.linalg.norm(Pc @ R.T + t - Q))
-        return R, t, resid
+        resid = Pc @ R.T + t - Q
+        return R, t, float(np.sqrt(np.mean(np.sum(resid ** 2, axis=1))))
 
     F = np.diag([1.0, 1.0, -1.0])
     R0, t0, r0 = fit(P)
     R1, t1, r1 = fit(P @ F)
     if r1 < r0:
-        return R1 @ F, t1, True
-    return R0, t0, False
+        R, t, rmse, reflejado = R1 @ F, t1, r1, True
+    else:
+        R, t, rmse, reflejado = R0, t0, r0, False
+    if rmse > max_resid:
+        raise ValueError("ajuste de alto residual (%.3f m > %.2f m): registro "
+                         "ambiguo o mal hecho, repetir el registro" % (rmse, max_resid))
+    return R, t, reflejado, rmse
 
 
 def apply_frame(A_local, R, t):
@@ -254,6 +333,23 @@ def build_house_config(A_house, ids, src="house-setup", version=CFG_VERSION,
     }
 
 
+def config_to_post_body(cfg):
+    """Adaptador explicito: config interna de casa -> cuerpo EXACTO del
+    POST /config/anchors del firmware (PR #224):
+      {"version": N>=1, "source": str, "anchors": [[x,y,z], ...]}
+    Las anclas van ORDENADAS por id (el firmware las guarda por posicion;
+    el indice del array es el de ID_PONG). Version y source se traducen de
+    v/src. Es el unico punto donde se traduce el formato: la app lo usa tal
+    cual y el test end-to-end fija el contrato con IDs concretos."""
+    anchors = sorted(cfg["anchors"], key=lambda a: int(a["id"]))
+    return {
+        "version": int(cfg["v"]),
+        "source": str(cfg["src"]),
+        "anchors": [[float(a["x"]), float(a["y"]), float(a["z"])]
+                    for a in anchors],
+    }
+
+
 def validate_house_config(cfg, num_anchors=None):
     """Mismos limites fail-closed que el firmware. Devuelve lista de errores."""
     errores = []
@@ -275,6 +371,9 @@ def validate_house_config(cfg, num_anchors=None):
         except (KeyError, TypeError, ValueError):
             errores.append("ancla mal formada: %r" % (a,))
             continue
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+            errores.append("ancla %d con coordenada no finita" % i)
+            continue
         if i in seen:
             errores.append("id duplicado: %d" % i)
         seen.add(i)
@@ -288,11 +387,20 @@ def validate_house_config(cfg, num_anchors=None):
     return errores
 
 
-def autocal_from_dump(text, ids=None, seed=1, starts=6):
-    """Volcado A2A -> mapa local refinado + puerta de geometria.
+def autocal_from_dump(text, ids=None, seed=1, starts=6,
+                      registros_local=None, registros_casa=None):
+    """Volcado A2A -> mapa local refinado -> (opcional) marco casa -> puerta.
 
-    Devuelve dict con ok, motivos (si no ok), A_local, rmse_pares (residual
-    medio del ajuste a las distancias medidas) y stats del parseo."""
+    Si se pasan registros (registros_local en el marco local, registros_casa
+    las poses ARCore), el marco casa se fija con kabsch_frame (>=4 no
+    coplanares) ANTES de la puerta: la puerta evalua la geometria ya en el
+    marco real, con la vertical fijada, no en los ejes arbitrarios del mapa
+    local. Sin registro, la puerta trabaja sobre el plano principal del mapa
+    (2 primeras componentes principales: metricamente equivalente, ejes
+    arbitrarios) y las alturas quedan sin acreditar (motivo informativo).
+
+    Devuelve dict con ok, motivos (si no ok), A_local, A_casa (si hubo
+    registro), frame=(R,t,reflejado,rmse), rmse_pares y stats del parseo."""
     D, M, W, stats = parse_a2a_jsonl(text, ids=ids)
     n = len(stats["ids"])
     if n == 0 or stats["pairs_measured"] == 0:
@@ -308,11 +416,23 @@ def autocal_from_dump(text, ids=None, seed=1, starts=6):
                 "stats": stats}
     P0 = mds_init(D, M, dim=3)
     A_local, _ = refine_multi(P0, D, M, W, estimate_bias=False, seed=seed, starts=starts)
-    ok, motivos = geometry_gate(A_local, D, M)
+    A_casa = None
+    frame = None
+    if registros_local is not None or registros_casa is not None:
+        R, t, reflejado, rmse = kabsch_frame(registros_local, registros_casa)
+        A_casa = apply_frame(A_local, R, t)
+        frame = (R, t, reflejado, rmse)
+        ok, motivos = geometry_gate(A_casa, D, M)
+    else:
+        ok, motivos = geometry_gate(A_local, D, M, plano_principal=True)
+        motivos = list(motivos)
+        if ok:
+            motivos = motivos  # sin registro: alturas no acreditadas
     pairs = [(i, j) for i in range(n) for j in range(i + 1, n) if M[i, j]]
     resid = [abs(np.linalg.norm(A_local[i] - A_local[j]) - D[i, j]) for i, j in pairs]
     return {
-        "ok": ok, "motivos": motivos, "A_local": A_local, "D": D, "M": M,
+        "ok": ok, "motivos": motivos, "A_local": A_local, "A_casa": A_casa,
+        "frame": frame, "D": D, "M": M,
         "rmse_pares": float(np.sqrt(np.mean(np.square(resid)))) if resid else float("nan"),
         "stats": stats,
     }
@@ -321,9 +441,11 @@ def autocal_from_dump(text, ids=None, seed=1, starts=6):
 def detect_moved_anchor(cfg, text, resid_thr=MOVED_ANCHOR_RESID):
     """Nuevo volcado A2A contra la config vigente: detecta ancla movida.
 
-    Devuelve (sospechosas, residuales_por_par). Si una ancla concentra
-    residuales > resid_thr en todos sus pares, la config NO se reaplica a
-    ciegas: la app la marca no confirmada y pide repetir el alta."""
+    Devuelve {"movidas", "sin_datos", "residuales"}: "movidas" concentra
+    residuales > resid_thr en todos sus pares (la config NO se reaplica a
+    ciegas: la app la marca no confirmada y pide repetir el alta);
+    "sin_datos" no aparece en el volcado nuevo: NO es "no movida", es no
+    comprobada."""
     ids = [a["id"] for a in cfg["anchors"]]
     A = np.array([[a["x"], a["y"], a["z"]] for a in cfg["anchors"]], float)
     D, M, _, stats = parse_a2a_jsonl(text, ids=ids)
@@ -340,10 +462,17 @@ def detect_moved_anchor(cfg, text, resid_thr=MOVED_ANCHOR_RESID):
             acum[i].append(r)
             acum[j].append(r)
     sospechosas = []
+    sin_datos = []
     for k, rs in acum.items():
-        if rs and np.mean(rs) > resid_thr and min(rs) > resid_thr / 2:
+        if len(rs) < GATE_MIN_PAIRS_PER_ANCHOR:
+            # La ancla no aparece en el volcado nuevo: no es "no movida", es
+            # NO COMPROBADA. La app la trata como zona no comprobada, nunca
+            # como confirmacion de que la config sigue bien.
+            sin_datos.append(ids[k])
+        elif np.mean(rs) > resid_thr and min(rs) > resid_thr / 2:
             sospechosas.append(ids[k])
-    return sospechosas, resid_pairs
+    return {"movidas": sospechosas, "sin_datos": sin_datos,
+            "residuales": resid_pairs}
 
 
 # ---------- paseo de ensenanza (aprendizaje de habitaciones) ----------
@@ -408,10 +537,12 @@ def _inside_hull(hull_pts, p):
 
 
 def classify_room(rooms, p):
-    """Habitacion de un punto xy. Fuera de toda envolvente aprendida ->
-    NO_CONFIRMADA. Nunca se inventa una habitacion."""
+    """Habitacion de un punto xy. Fuera de toda envolvente aprendida, o en
+    el SOLAPE de dos o mas (poligonos que se pisan: el paseo no separo las
+    zonas), -> NO_CONFIRMADA. Nunca se inventa una habitacion ni se elige
+    la primera que coincide."""
     p = np.asarray(p, float)[:2]
-    for r in rooms:
-        if _inside_hull(r["hull"], p):
-            return r["name"]
+    hits = [r["name"] for r in rooms if _inside_hull(r["hull"], p)]
+    if len(hits) == 1:
+        return hits[0]
     return NO_CONFIRMADA

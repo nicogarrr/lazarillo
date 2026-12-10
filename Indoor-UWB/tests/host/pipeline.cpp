@@ -200,11 +200,6 @@ int selftest() {
   std::mt19937 rng(42);
   std::uniform_real_distribution<double> ux(0.3, 10.3), uy(0.3, 6.0), uz(0.3, 2.3);
 
-  // El estado global arranca a cero en host (anchor_is_active=false, etc.):
-  // sin reset_state() las llamadas directas del selftest (T1/T2/T10) ven el
-  // firmware "apagado" y calculateWLSQPosition rechaza la solucion.
-  reset_state();
-
   // T1: WLSQ exacto con distancias exactas (sin filtros, llamada directa)
   {
     double worst = 0;
