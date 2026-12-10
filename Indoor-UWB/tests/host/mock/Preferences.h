@@ -5,6 +5,10 @@
 //   mock_pref_fail_getbytes - los proximos N getBytes devuelven 0 (no leido)
 //   mock_pref_fail_getuchar - los proximos N getUChar devuelven el default
 //   mock_pref_begin_ok      - si false, begin() falla (NVS no disponible)
+//   mock_pref_fail_put_at   - el N-esimo put (1-based desde el reset) devuelve 0 SIN escribir;
+//                             permite cortar en un put concreto (1=staging, 2=indice, 3=activacion)
+//   mock_pref_corrupt_put_at- el N-esimo put escribe con bytes cambiados (corte a mitad de
+//                             escritura: el tamaño cuadra, el contenido no)
 #pragma once
 #include <cstdint>
 #include <cstring>
@@ -16,6 +20,9 @@ static int mock_pref_fail_put = 0;
 static int mock_pref_fail_getbytes = 0;
 static int mock_pref_fail_getuchar = 0;
 static bool mock_pref_begin_ok = true;
+static int mock_pref_fail_put_at = 0;
+static int mock_pref_corrupt_put_at = 0;
+static int mock_pref_put_count = 0;
 
 inline std::map<std::string, std::vector<uint8_t>>& mock_pref_store() {
   static std::map<std::string, std::vector<uint8_t>> s;
@@ -25,6 +32,7 @@ inline void mock_pref_reset() {
   mock_pref_store().clear();
   mock_pref_fail_put = mock_pref_fail_getbytes = mock_pref_fail_getuchar = 0;
   mock_pref_begin_ok = true;
+  mock_pref_fail_put_at = mock_pref_corrupt_put_at = mock_pref_put_count = 0;
 }
 
 class Preferences {
@@ -38,9 +46,13 @@ public:
   }
   void end() {}
   size_t putBytes(const char* key, const void* value, size_t len) {
+    ++mock_pref_put_count;
     if (mock_pref_fail_put > 0) { mock_pref_fail_put--; return 0; }  // corte: nada escrito
-    mock_pref_store()[_ns + key] =
-        std::vector<uint8_t>((const uint8_t*)value, (const uint8_t*)value + len);
+    if (mock_pref_fail_put_at > 0 && mock_pref_put_count == mock_pref_fail_put_at) return 0;
+    std::vector<uint8_t> v((const uint8_t*)value, (const uint8_t*)value + len);
+    if (mock_pref_corrupt_put_at > 0 && mock_pref_put_count == mock_pref_corrupt_put_at && !v.empty())
+      v[v.size() / 2] ^= 0xFF;  // corte a mitad: tamaño OK, contenido no
+    mock_pref_store()[_ns + key] = std::move(v);
     return len;
   }
   size_t getBytes(const char* key, void* buf, size_t maxLen) {

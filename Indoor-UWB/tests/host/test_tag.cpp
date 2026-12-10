@@ -326,7 +326,7 @@ int main() {
 
         // Registro NVS indivisible: pack/verify, corrupcion detectada.
         AnchorCfgRecord rec;
-        anchorCfgPackRecord(rec, sala, 3, "app");
+        anchorCfgPackRecord(rec, sala, 3, "app", ANCHOR_CFG_ACTIVATED);
         CHECK(anchorCfgRecordOk(rec), "cfgv2: registro NVS integro aceptado");
         AnchorCfgRecord mal = rec;
         ((uint8_t*)&mal)[40] ^= 0xFF;   // un byte corrompido
@@ -541,6 +541,29 @@ int main() {
             CHECK(exitos == 1, "cfgv4: nonce de un solo uso bajo 8 hilos concurrentes");
         }
 
+        // Challenge idempotente mientras el nonce siga vigente (v5): un GET
+        // en bucle NO invalida la operacion legitima en curso.
+        {
+            char n1[33], n2[33], n3[33];
+            anchorCfgNonceIssue(9000, n1);
+            anchorCfgNonceIssue(9001, n2);
+            CHECK(strcmp(n1, n2) == 0, "cfgv5: challenge repetido dentro del TTL = mismo nonce");
+            anchorCfgNonceIssue(9001 + ANCHOR_CFG_NONCE_TTL_MS + 1, n3);
+            CHECK(strcmp(n1, n3) != 0, "cfgv5: nonce renueva al caducar");
+        }
+
+        // Una peticion SIN autenticar (nonce inventado) NO quema el nonce de
+        // la operacion legitima en curso (v5).
+        {
+            anchorCfgNonceIssue(9500, n);
+            CHECK(!anchorCfgAuthorize("install", "00000000000000000000000000000000",
+                                      mac, nullptr, 0, 9501),
+                  "cfgv5: nonce desconocido no autoriza");
+            firma("install", n, nullptr, 0, mac);
+            CHECK(anchorCfgAuthorize("install", n, mac, nullptr, 0, 9502),
+                  "cfgv5: el nonce legitimo sobrevive a intentos sin autenticar");
+        }
+
         // Carrera armar/desarmar/leer del estado de instalacion: la lock lo
         // mantiene consistente y el desarmado final siempre cierra.
         {
@@ -566,6 +589,16 @@ int main() {
             anchorCfgInstallDisarm();
         }
 
+        // Reinicio real: el estado de arranque se recrea SOLO desde lo
+        // persistido en NVS (version, fuente, slot en uso y respaldo).
+        auto rebootFromNvs = [&] {
+            anchorCfgVersion = 0;
+            strcpy(anchorCfgSource, "default");
+            anchorCfgRunningSlot = -1;
+            anchorCfgBootedFromBackup = false;
+            loadAnchorConfig();
+        };
+
         // NVS A/B: save/load, alternancia de slots, cortes por paso.
         mock_pref_reset();
         anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;  // arranque fresco
@@ -587,10 +620,11 @@ int main() {
         mock_pref_fail_getuchar = 2;  // lectura inicial + RELECTURA del indice fallan
         CHECK(saveAnchorConfig(casa3, 3, "app") == ANCHOR_CFG_SAVE_IDX_FAIL,
               "cfgv3: relectura del indice fallida -> IDX_FAIL (no se promete rollback)");
-        // el flip pudo escribirse: loadAnchorConfig debe cargar ALGO valido
+        // el flip pudo escribirse, pero el candidato queda STAGED: tras
+        // reiniciar se IGNORA y arranca la v2 confirmada, nunca la v3 (v5)
         loadAnchorConfig();
-        CHECK(anchorCfgVersion == 2 || anchorCfgVersion == 3,
-              "cfgv3: estado arrancable valido tras flip no confirmado");
+        CHECK(anchorCfgVersion == 2,
+              "cfgv5: candidato STAGED nunca arranca; boot = v2 confirmada");
 
         // slot activo corrupto (corte a mitad de escritura): cae al respaldo
         mock_pref_reset();
@@ -639,9 +673,9 @@ int main() {
               "cfgv4: primer guardado, activacion no confirmada -> IDX_FAIL");
         CHECK(anchorCfgRunningSlot == -1,
               "cfgv4: sin activacion confirmada el slot en uso no cambia");
-        loadAnchorConfig();
-        CHECK(anchorCfgVersion == 0 || anchorCfgVersion == 1,
-              "cfgv4: estado arrancable valido tras primer guardado interrumpido");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 0,
+              "cfgv5: primer guardado interrumpido -> defaults (STAGED no arranca)");
 
         // Fallo tras arrancar del respaldo: el staging NUNCA pisa el slot en
         // uso y el respaldo sobrevive al fallo.
@@ -671,11 +705,81 @@ int main() {
         CHECK(anchorCfgVersion == 3 && anchorCfgRunningSlot == 0 && !anchorCfgBootedFromBackup,
               "cfgv4: activacion confirmada en A; B queda de respaldo");
 
-        // El JSON declara el estado de persistencia (slot en uso / respaldo).
+        // ---- cfgv5: activacion confirmada vs candidato en staging ----
+        // Primer guardado, corte EN la escritura del indice (staging ya
+        // confirmado): IDX_FAIL y el candidato STAGED nunca arranca.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_fail_put_at = 2;  // 1=staging (ok), 2=flip del indice (corte)
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_IDX_FAIL,
+              "cfgv5: corte en la escritura del indice -> IDX_FAIL");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 0 && anchorCfgRunningSlot == -1,
+              "cfgv5: primer guardado cortado en el indice -> defaults de fabrica");
+
+        // Primer guardado, corte EN la activacion (indice ya apunta al
+        // candidato STAGED): ACT_FAIL; tras reiniciar el candidato se ignora.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_fail_put_at = 3;  // staging + indice ok, activacion no escribe
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_ACT_FAIL,
+              "cfgv5: corte en la activacion -> ACT_FAIL");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 0 && anchorCfgRunningSlot == -1,
+              "cfgv5: candidato STAGED con el indice apuntandole NO arranca");
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK,
+              "cfgv5: reintento tras ACT_FAIL confirma");
+        rebootFromNvs();
+        // El flip del intento cortado SI escribio el indice (apunta a B):
+        // el reintento escenifica y activa el otro slot, A.
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 0 && !anchorCfgBootedFromBackup,
+              "cfgv5: reintento activado y arrancable en slot A");
+
+        // Primer guardado, activacion escrita A MEDIAS (contenido corrupto):
+        // la relectura no confirma y el arranque lo ignora igual.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_corrupt_put_at = 3;
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_ACT_FAIL,
+              "cfgv5: activacion corrupta -> ACT_FAIL");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 0 && anchorCfgRunningSlot == -1,
+              "cfgv5: activacion corrupta no arranca -> defaults");
+
+        // Tras arrancar del respaldo: la matriz de cortes preserva el
+        // respaldo en uso y nunca arranca un candidato STAGED.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK, "cfgv5: save v1 (slot B)");
+        memcpy(casa5, sala, sizeof casa5); casa5[0][2] = 2.9f;
+        CHECK(saveAnchorConfig(casa5, 2, "app") == ANCHOR_CFG_SAVE_OK, "cfgv5: save v2 (slot A)");
+        mock_pref_store()["anchorcfg/cfgA"][40] ^= 0xFF;  // activo (A) corrupto
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1 && anchorCfgBootedFromBackup,
+              "cfgv5: arranque desde el respaldo B");
+        mock_pref_put_count = 0;
+        mock_pref_fail_put_at = 3;  // corte en la activacion del save a A
+        CHECK(saveAnchorConfig(casa5, 3, "app") == ANCHOR_CFG_SAVE_ACT_FAIL,
+              "cfgv5: tras arrancar del respaldo, activacion cortada -> ACT_FAIL");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1,
+              "cfgv5: el respaldo B sobrevive intacto; el STAGED de A no arranca");
+        CHECK(saveAnchorConfig(casa5, 3, "app") == ANCHOR_CFG_SAVE_OK,
+              "cfgv5: reintento activa A");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 3 && anchorCfgRunningSlot == 0,
+              "cfgv5: A activado tras reintento");
+        mock_pref_store()["anchorcfg/cfgA"][40] ^= 0xFF;  // A corrupto de nuevo
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1 && anchorCfgBootedFromBackup,
+              "cfgv5: B sigue siendo un respaldo valido tras activar A");
+
+        // El JSON declara el estado de persistencia (slot en uso / respaldo):
+        // tras la matriz, el arranque vigente es el respaldo B, declarado.
         buildConfigJson();
         char j3[512]; anchorCfgJsonSnapshot(j3, sizeof j3);
-        CHECK(strstr(j3, "\"slot\":\"A\"") != nullptr && strstr(j3, "\"backup\":false") != nullptr,
-              "cfgv4: /config declara slot en uso y respaldo");
+        CHECK(strstr(j3, "\"slot\":\"B\"") != nullptr && strstr(j3, "\"backup\":true") != nullptr,
+              "cfgv5: /config declara slot en uso (B) y arranque desde respaldo");
     }
 
     printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);

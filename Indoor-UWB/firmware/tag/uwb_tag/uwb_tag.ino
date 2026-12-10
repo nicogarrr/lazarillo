@@ -382,14 +382,24 @@ bool anchorCfgApplyMailbox() {
 }
 
 // ---- Registro NVS indivisible ----
-// Un solo blob con magic + version + crc + source + pos: escribir tres
-// claves por separado dejaba configs mezcladas version/datos tras un corte
-// a mitad. La escritura se verifica releyendo antes de confirmar al cliente.
-constexpr uint32_t ANCHOR_CFG_MAGIC = 0x4C5A4346UL;  // "LZCF"
+// Un solo blob con magic + version + crc + state + source + pos: escribir
+// tres claves por separado dejaba configs mezcladas version/datos tras un
+// corte a mitad. La escritura se verifica releyendo antes de confirmar al
+// cliente.
+// state distingue PERSISTENTEMENTE un candidato en staging de un registro
+// activado (auditoria v5): STAGED = escrito y verificado en el slot inactivo
+// pero con la activacion sin confirmar; ACTIVATED = indice releido tras el
+// flip. Tras un reinicio SOLO arranca un registro ACTIVATED: un candidato
+// STAGED se ignora aunque el indice apunte a el. Magic nuevo: los registros
+// sin state (v4, nunca desplegado) no son validos.
+constexpr uint32_t ANCHOR_CFG_MAGIC = 0x4C5A4347UL;  // "LZCG"
+constexpr uint8_t ANCHOR_CFG_STAGED = 1;
+constexpr uint8_t ANCHOR_CFG_ACTIVATED = 2;
 struct AnchorCfgRecord {
   uint32_t magic;
   uint32_t version;
   uint32_t crc;
+  uint8_t state;  // ANCHOR_CFG_STAGED / ANCHOR_CFG_ACTIVATED
   char source[24];
   float pos[NUM_ANCHORS][3];
 };
@@ -400,10 +410,12 @@ uint32_t anchorCfgCrc(const uint8_t* d, size_t n) {
   return c;
 }
 
-void anchorCfgPackRecord(AnchorCfgRecord& rec, const float pos[][3], uint32_t version, const char* source) {
+void anchorCfgPackRecord(AnchorCfgRecord& rec, const float pos[][3], uint32_t version,
+                         const char* source, uint8_t state) {
   memset(&rec, 0, sizeof(rec));
   rec.magic = ANCHOR_CFG_MAGIC;
   rec.version = version;
+  rec.state = state;
   strncpy(rec.source, source, sizeof(rec.source) - 1);
   anchorConfigCopy(rec.pos, pos, NUM_ANCHORS);
   rec.crc = 0;
@@ -589,21 +601,28 @@ bool anchorCfgNonceValid = false;
 
 // Emite un nonce bajo la seccion critica y entrega COPIA al caller: dos GET
 // /config/install/challenge concurrentes nunca leen un nonce a medio emitir
-// ni el del otro (auditoria v4).
+// ni el del otro (auditoria v4). MIENTRAS el nonce vigente no se use ni
+// caduque, el challenge devuelve EL MISMO (auditoria v5): un GET no
+// autenticado en bucle ya no puede invalidar el nonce de una operacion
+// legitima en curso.
 void anchorCfgNonceIssue(unsigned long now, char out[33]) {
   static uint32_t ctr = 0;
   portENTER_CRITICAL(&anchorCfgAuthMux);
-  uint8_t n[16];
-  for (int i = 0; i < 16; i += 4) {
-    uint32_t r = esp_random() ^ (++ctr * 0x9E3779B9UL);
-    memcpy(n + i, &r, 4);
+  bool vigente = anchorCfgNonceValid
+                 && (long)(now - anchorCfgNonceIssuedMs) <= (long)ANCHOR_CFG_NONCE_TTL_MS;
+  if (!vigente) {
+    uint8_t n[16];
+    for (int i = 0; i < 16; i += 4) {
+      uint32_t r = esp_random() ^ (++ctr * 0x9E3779B9UL);
+      memcpy(n + i, &r, 4);
+    }
+    anchorCfgHex(n, 16, anchorCfgNonceHex);
+    anchorCfgNonceIssuedMs = now;
+    anchorCfgNonceValid = true;
+    memset(n, 0, sizeof(n));
   }
-  anchorCfgHex(n, 16, anchorCfgNonceHex);
   memcpy(out, anchorCfgNonceHex, 33);
-  anchorCfgNonceIssuedMs = now;
-  anchorCfgNonceValid = true;
   portEXIT_CRITICAL(&anchorCfgAuthMux);
-  memset(n, 0, sizeof(n));
 }
 
 // Formato de la firma ANTES de leerla (auditoria v4): exactamente 64
@@ -626,13 +645,16 @@ bool anchorCfgAuthorize(const char* purpose, const char* nonceHex, const char* h
   if (strlen(nonceHex) != ANCHOR_CFG_NONCE_HEX_LEN) return false;
   // Comprobacion del estado y CONSUMO del nonce dentro de la seccion
   // critica: dos peticiones concurrentes con el mismo nonce no pueden pasar
-  // las dos (auditoria v4). Se consume SIEMPRE que se intenta: un intento
-  // fallido quema el nonce y obliga a pedir otro challenge.
+  // las dos (auditoria v4). El nonce solo se consume cuando COINCIDE con el
+  // vigente (un solo uso real) o cuando caduca: una peticion sin autenticar
+  // con un nonce cualquiera NO quema el de una operacion legitima en curso
+  // (auditoria v5).
   portENTER_CRITICAL(&anchorCfgAuthMux);
-  bool ok = anchorCfgInstallKeyOk && anchorCfgNonceValid
-            && (long)(now - anchorCfgNonceIssuedMs) <= (long)ANCHOR_CFG_NONCE_TTL_MS
+  bool expired = anchorCfgNonceValid
+                 && (long)(now - anchorCfgNonceIssuedMs) > (long)ANCHOR_CFG_NONCE_TTL_MS;
+  bool ok = anchorCfgInstallKeyOk && anchorCfgNonceValid && !expired
             && strcmp(nonceHex, anchorCfgNonceHex) == 0;
-  anchorCfgNonceValid = false;  // un solo uso
+  if (ok || expired) anchorCfgNonceValid = false;  // un solo uso / caducado
   portEXIT_CRITICAL(&anchorCfgAuthMux);
   if (!ok) return false;
   // HMAC fuera de la lock: buffers locales y clave de solo lectura.
@@ -740,14 +762,15 @@ enum AnchorCfgSaveResult {
   ANCHOR_CFG_SAVE_OK = 0,
   ANCHOR_CFG_SAVE_UNAVAILABLE = 1,  // NVS no abre
   ANCHOR_CFG_SAVE_SLOT_FAIL = 2,    // staging no confirmado: config en uso intacta
-  ANCHOR_CFG_SAVE_IDX_FAIL = 3      // activacion no confirmada: estado desconocido
+  ANCHOR_CFG_SAVE_IDX_FAIL = 3,     // flip del indice no confirmado: estado desconocido
+  ANCHOR_CFG_SAVE_ACT_FAIL = 4      // activacion no confirmada: queda candidato STAGED
 };
 
 const char* anchorCfgSlotKey(int i) { return i ? "cfgB" : "cfgA"; }
 
 int saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
   AnchorCfgRecord rec;
-  anchorCfgPackRecord(rec, pos, version, source);
+  anchorCfgPackRecord(rec, pos, version, source, ANCHOR_CFG_STAGED);
   Preferences prefs;
   if (!prefs.begin("anchorcfg", false)) return ANCHOR_CFG_SAVE_UNAVAILABLE;
   uint8_t idx = prefs.getUChar("cfgIdx", 0);
@@ -767,13 +790,30 @@ int saveAnchorConfig(const float pos[][3], uint32_t version, const char* source)
     // sigue confirmada intacta.
     return ANCHOR_CFG_SAVE_SLOT_FAIL;
   }
-  // 2. flip del indice + verificacion por relectura = ACTIVACION
+  // 2. flip del indice + verificacion por relectura
   size_t w2 = prefs.putUChar("cfgIdx", (uint8_t)target);
   uint8_t back2 = prefs.getUChar("cfgIdx", 0xFF);
+  if (w2 == 0 || back2 != (uint8_t)target) {
+    prefs.end();
+    // Flip NO confirmado: el registro queda STAGED, nunca arranca (v5); NO
+    // prometemos que se conserva la config anterior (el caller responde 500
+    // con "estado no confirmado" y no aplica nada en runtime).
+    return ANCHOR_CFG_SAVE_IDX_FAIL;
+  }
+  // 3. ACTIVACION: el registro pasa de STAGED a ACTIVATED y se verifica por
+  // relectura. Un corte aqui deja el slot STAGED o corrupto y el indice
+  // apuntandole: el arranque lo IGNORA y cae al otro slot (ultimo
+  // ACTIVATED), estado arrancable conocido.
+  anchorCfgPackRecord(rec, pos, version, source, ANCHOR_CFG_ACTIVATED);
+  size_t w3 = prefs.putBytes(anchorCfgSlotKey(target), &rec, sizeof(rec));
+  memset(&back, 0, sizeof(back));
+  size_t got3 = prefs.getBytes(anchorCfgSlotKey(target), &back, sizeof(back));
   prefs.end();
-  if (w2 == 0 || back2 != (uint8_t)target) return ANCHOR_CFG_SAVE_IDX_FAIL;
-  // Activacion CONFIRMADA (staging verificado + indice releido): el slot
-  // nuevo pasa a ser el en uso y el anterior queda de respaldo intacto.
+  if (w3 != sizeof(rec) || got3 != sizeof(rec) || memcmp(&rec, &back, sizeof(rec)) != 0) {
+    return ANCHOR_CFG_SAVE_ACT_FAIL;  // activacion no confirmada: candidato STAGED
+  }
+  // Activacion CONFIRMADA (staging + indice + activacion, todo releido): el
+  // slot nuevo pasa a ser el en uso y el anterior queda de respaldo intacto.
   anchorCfgRunningSlot = target;
   anchorCfgBootedFromBackup = false;
   return ANCHOR_CFG_SAVE_OK;
@@ -797,6 +837,11 @@ void loadAnchorConfig() {
     memset(&rec, 0, sizeof(rec));
     size_t got = prefs.getBytes(anchorCfgSlotKey(slot), &rec, sizeof(rec));
     ok = (got == sizeof(rec)) && anchorCfgRecordOk(rec);
+    if (ok && rec.state != ANCHOR_CFG_ACTIVATED) {
+      // Candidato en staging (activacion interrumpida): NUNCA arranca (v5).
+      Serial.println("[CONFIG] slot con candidato no activado: se ignora");
+      ok = false;
+    }
     if (ok) loadedSlot = slot;
     if (!ok && t == 0 && got != 0) {
       Serial.println("[CONFIG] slot activo NVS invalido: probando respaldo");
@@ -2125,7 +2170,9 @@ void TaskComms(void *pvParameters) {
     // POST /config/install {"enable":bool,"nonce":"...","hmac":"..."}: arma el
     // modo instalacion SOLO con autorizacion real (HMAC-SHA256 de la clave
     // unica del tag sobre "install:" nonce). Sin clave provisionada el modo
-    // NUNCA arma. Desarmar no muta calibracion: queda libre.
+    // NUNCA arma. Armar y desarmar exigen la misma autorizacion (v5): un
+    // POST sin autenticar no puede desarmar una operacion legitima. Desarmar
+    // no muta calibracion.
     server.on("/config/install", HTTP_POST,
         [](AsyncWebServerRequest *req){
             req->send(400, "application/json", "{\"error\":\"body required\"}");
@@ -2137,15 +2184,18 @@ void TaskComms(void *pvParameters) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
                 return;
             }
-            if (!(doc["enable"] | false)) {
-                anchorCfgInstallDisarm();
-                req->send(200, "application/json", "{\"install_mode\":\"disarmed\"}");
-                return;
-            }
+            // ARMAR y DESARMAR exigen autorizacion (auditoria v5): un POST
+            // sin autenticar ya no puede desarmar el modo e invalidar una
+            // operacion legitima en curso.
             const char* nonce = doc["nonce"] | "";
             const char* hmac = doc["hmac"] | "";
             if (!anchorCfgAuthorize("install", nonce, hmac, nullptr, 0, millis())) {
                 req->send(403, "application/json", "{\"error\":\"install authorization failed\"}");
+                return;
+            }
+            if (!(doc["enable"] | false)) {
+                anchorCfgInstallDisarm();
+                req->send(200, "application/json", "{\"install_mode\":\"disarmed\"}");
                 return;
             }
             anchorCfgInstallArm(millis());
@@ -2230,10 +2280,18 @@ void TaskComms(void *pvParameters) {
                 req->send(500, "application/json", "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}");
                 return;
             }
+            if (sr == ANCHOR_CFG_SAVE_ACT_FAIL) {
+                // La ACTIVACION no se confirmo: el registro queda STAGED y
+                // el indice puede apuntarle, pero tras reiniciar ese
+                // candidato se IGNORA y arranca el ultimo ACTIVATED (la
+                // config previa). Runtime intacto.
+                req->send(500, "application/json", "{\"error\":\"activation not confirmed; staged candidate ignored at boot, previous config remains, runtime not updated\"}");
+                return;
+            }
             if (sr != ANCHOR_CFG_SAVE_OK) {
                 // El flip del indice no se pudo confirmar: NO prometemos
-                // rollback. Runtime intacto; al arrancar cargara el ultimo
-                // slot confirmado (ver loadAnchorConfig).
+                // rollback. Runtime intacto; al arrancar, el candidato
+                // STAGED se ignora y carga el ultimo slot ACTIVATED.
                 req->send(500, "application/json", "{\"error\":\"nvs index flip unconfirmed; boot config unknown, runtime not updated\"}");
                 return;
             }
