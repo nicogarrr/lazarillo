@@ -467,9 +467,23 @@ int maintCurrentRound() {
 // ronda no colisiona en la siguiente; las demas rondas rellenan los huecos.
 // 8 valores x 25 ms = 0..175 ms; peor turno = 175 + 5 blancos x 8 ms = 215
 // ms < 250 ms de slot.
+//
+// Las secuencias por ancla NO son rotaciones entre si: una forma lineal
+// (id*K1 + round*K2) mod 8 hace que 37 == 13 (mod 8), asi la ancla 1 en la
+// ronda r y la 2 en la ronda r-1 tenian el MISMO offset en las 8 rondas y
+// colisionaban para siempre (contraejemplo de auditoria). Aqui cada
+// (id, round) pasa por una mezcla multiplicativa de 32 bits (Fibonacci
+// hashing) con xorshift: la diferencia de turnos de cualquier par de
+// anclas 1..6 es no constante en la ronda para CUALQUIER desfase de ronda
+// 0..63 (propiedad verificada exhaustivamente en test_anchor.cpp, M11, y
+// por la simulacion de fases independientes M11b).
 #define MAINT_JITTER_STEPS 8
 int maintJitterMs(int id, int round) {
-  return ((id * 37 + round * 13) % MAINT_JITTER_STEPS) * 25;
+  uint32_t x = (uint32_t)id * 0x9E3779B1u + (uint32_t)round * 0x9E3779B9u;
+  x ^= x >> 16;
+  x *= 0x85EBCA6Bu;
+  x ^= x >> 13;
+  return (int)(x % (uint32_t)MAINT_JITTER_STEPS) * 25;
 }
 
 bool maintIsMySlot() {
@@ -546,7 +560,10 @@ void maintStep() {
     maintSetStage(0);
     Serial.printf("{\"type\":\"a2a_session\",\"event\":\"done\",\"rounds\":%d,\"ok\":%d,\"fail\":%d,\"abort\":%d}\n",
                   maint_rounds, maint_ok, maint_fail, maint_abort);
-    resetToStage0();
+    // La radio se cede intacta: si el RESPONDEDOR tiene una transaccion en
+    // vuelo (curr_stage != 0), el cierre de sesion NO la toca; su propio
+    // timeout de etapa lo recupera. Solo rearmamos desde reposo.
+    if (curr_stage == 0) resetToStage0();
     return;
   }
   bool my_slot = maintIsMySlot();
@@ -694,7 +711,8 @@ void maintStopSession() {
   maintSetStage(0);
   Serial.printf("{\"type\":\"a2a_session\",\"event\":\"aborted\",\"round\":%d,\"ok\":%d,\"fail\":%d}\n",
                 maintCurrentRound(), maint_ok, maint_fail);
-  resetToStage0();
+  // Igual que al agotar rondas: no resetear al respondedor en vuelo.
+  if (curr_stage == 0) resetToStage0();
 }
 
 void handleMaintCommand(char* cmd) {

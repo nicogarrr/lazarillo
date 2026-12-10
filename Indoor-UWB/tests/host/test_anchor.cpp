@@ -479,24 +479,59 @@ int main() {
         CHECK(maint_stage == 1, "m10: exchange still owns the radio");
     }
 
-    // ---- Case M11: jitter por ronda = recuperacion de colision definida ----
+    // ---- Case M11: secuencias de jitter NO rotacionales ----
     {
         bool en_rango = true;
-        for (int r = 0; r < 40; r++) {
+        for (int r = 0; r < 200; r++) {
             int j = maintJitterMs(ID_PONG, r);
             if (j < 0 || j > (MAINT_JITTER_STEPS - 1) * 25) en_rango = false;
         }
         CHECK(en_rango, "m11: jitter within the slot budget");
         CHECK(maintJitterMs(5, 3) == maintJitterMs(5, 3), "m11: deterministic");
-        // Dos anclas con fases solapadas: la DIFERENCIA de sus turnos cambia
-        // por ronda (una colision en una ronda no se repite en todas).
-        int diffs = 0, prev = 0;
-        for (int r = 0; r < MAINT_JITTER_STEPS; r++) {
-            int d = maintJitterMs(5, r) - maintJitterMs(1, r);
-            if (r && d != prev) diffs++;
-            prev = d;
+        // Propiedad del auditor, exhaustiva: para TODO par de anclas a != b
+        // en 1..6 y TODO desfase de ronda d en 0..63, la diferencia de turno
+        // j(a,r) - j(b,r-d) NO es constante en r (64 rondas): ninguna
+        // combinacion de fases colisiona en todas las rondas. El caso
+        // concreto del auditor era a=1, b=2, d=1 con la forma lineal vieja.
+        bool persistente = false;
+        for (int a = 1; a <= 6 && !persistente; a++)
+            for (int b = 1; b <= 6 && !persistente; b++) {
+                if (a == b) continue;
+                for (int d = 0; d < 64 && !persistente; d++) {
+                    int d0 = maintJitterMs(a, d) - maintJitterMs(b, 0);
+                    bool constante = true;
+                    for (int r = d + 1; r < d + 64; r++)
+                        if (maintJitterMs(a, r) - maintJitterMs(b, r - d) != d0) {
+                            constante = false;
+                            break;
+                        }
+                    if (constante) persistente = true;
+                }
+            }
+        CHECK(!persistente, "m11: no anchor pair/phase collides every round");
+    }
+
+    // ---- Case M11b: simulacion con fases y rondas independientes ----
+    {
+        // Dos anclas con epocas INDEPENDIENTES: rejillas de turnos desfasadas
+        // E ms (barrido de +-2 ciclos en pasos de 25 ms). Cada una emite su
+        // poll en t = r*ciclo + slot*250 + E + jitter(id, r); colision = dos
+        // polls a <20 ms. Para TODO E, la fraccion de rondas con colision
+        // debe ser baja (mezcla ~1/8, nunca el 100% de la forma lineal).
+        const int CICLO = MAINT_NUM_IDS * MAINT_SLOT_MS;
+        int peor = 0, E_peor = 0;
+        for (int E = -2 * CICLO; E <= 2 * CICLO; E += 25) {
+            int colisiones = 0, rondas = 64;
+            for (int r = 0; r < rondas; r++) {
+                long ta = (long)r * CICLO + 0 * MAINT_SLOT_MS + maintJitterMs(1, r);
+                long tb = (long)r * CICLO + 1 * MAINT_SLOT_MS + E + maintJitterMs(2, r);
+                if (labs(ta - tb) < 20) colisiones++;
+            }
+            if (colisiones > peor) { peor = colisiones; E_peor = E; }
         }
-        CHECK(diffs > 0, "m11: overlapping phases decouple across rounds");
+        CHECK(peor * 100 <= 30 * 64, "m11b: worst epoch offset collides <=30% of rounds");
+        if (peor * 100 > 30 * 64)
+            printf("    [m11b] peor E=%d ms con %d/64 colisiones\n", E_peor, peor);
     }
 
     // ---- Case M12: abortos de fin de turno contabilizados ----
@@ -519,6 +554,18 @@ int main() {
         loop();
         CHECK(maint_abort == 2, "m12: mid-exchange slot overrun counted as abort");
         CHECK(maint_stage == 0, "m12: radio back to listening");
+    }
+
+    // ---- Case M13: al vencer la sesion el respondedor en vuelo queda intacto ----
+    fresh(1000);
+    maintStartSession(1);
+    {
+        mock_millis += 2 * MAINT_NUM_IDS * MAINT_SLOT_MS;  // rondas agotadas
+        setStage(2);                          // respondedor a mitad de intercambio (sin timeout)
+        loop();
+        CHECK(!maint_active, "m13: session closed");
+        CHECK(curr_stage == 2, "m13: responder exchange untouched at session end");
+        CHECK(!ESP.restarted, "m13: no restart at session end");
     }
 
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);
