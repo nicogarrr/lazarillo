@@ -84,6 +84,7 @@ const int mqtt_port = MQTT_PORT;
 #include <WiFiClientSecure.h>
 #endif
 char status_topic[30];
+void buildConfigJson();  // definida tras setup(); TaskUWB la usa al aplicar config
 // Geometria del despliegue para la web UI (se construye en setup() desde
 // anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
 static char CONFIG_JSON[512];
@@ -264,6 +265,119 @@ void anchorCfgSanitizeSource(char* s, size_t n) {
     if (!ok) s[i] = '_';
   }
   s[n - 1] = '\0';
+}
+
+// ---- Modo instalacion: la ESCRITURA de la calibracion no tiene el mismo
+// riesgo que la telemetria (GET /data, /config, /ws). POST /config/anchors
+// exige el modo armado explicitamente (POST /config/install {"enable":true});
+// el modo caduca solo (TTL) y se desarma tras cada aplicacion (un solo uso).
+constexpr unsigned long ANCHOR_CFG_INSTALL_TTL_MS = 10UL * 60UL * 1000UL;
+unsigned long anchorCfgInstallUntilMs = 0;
+
+void anchorCfgInstallArm(unsigned long now) { anchorCfgInstallUntilMs = now + ANCHOR_CFG_INSTALL_TTL_MS; }
+void anchorCfgInstallDisarm() { anchorCfgInstallUntilMs = 0; }
+bool anchorCfgInstallActive(unsigned long now) {
+  return anchorCfgInstallUntilMs != 0 && (long)(anchorCfgInstallUntilMs - now) > 0;
+}
+
+// ---- Aplicacion atomica en el limite de ciclo ----
+// El POST (nucleo 0, AsyncTCP) NUNCA muta anchorsPos: TaskUWB (nucleo 1) la
+// lee durante el solver y una mezcla de marcos no es acotable ni corregible
+// con Kalman. El handler solo valida y persiste en NVS y deja la geometria
+// en estas variables; TaskUWB la publica al inicio de su ciclo y reinicia
+// el estado que depende del marco. anchorCfgPending se escribe la ultima
+// (release) y se lee la primera (acquire).
+float anchorsPosPending[NUM_ANCHORS][3];
+uint32_t anchorCfgPendingVersion = 0;
+char anchorCfgPendingSource[24] = "default";
+volatile bool anchorCfgPending = false;
+
+void anchorCfgResetFrameState() {
+  for (int i = 0; i < NUM_ANCHORS; i++) {
+    median_init[i] = false;        // las medianas del marco viejo no contaminan
+    anchor_is_active[i] = true;    // fallos/backoff miden el marco nuevo
+    anchor_fail_count[i] = 0;
+    anchor_backoff_ms[i] = 0;
+    anchor_inactive_ts[i] = 0;
+  }
+  last_wlsq_time = 0;              // el ultimo fix era de OTRO marco: no servirlo
+  last_valid_position_3d[0] = 0.0f;
+  last_valid_position_3d[1] = 0.0f;
+  last_valid_position_3d[2] = 0.0f;
+}
+
+void applyPendingAnchorConfig() {
+  if (!anchorCfgPending) return;
+  anchorConfigCopy(anchorsPos, anchorsPosPending, NUM_ANCHORS);
+  anchorCfgVersion = anchorCfgPendingVersion;
+  strncpy(anchorCfgSource, anchorCfgPendingSource, sizeof(anchorCfgSource) - 1);
+  anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
+  anchorCfgResetFrameState();
+  anchorCfgPending = false;
+}
+
+// ---- Registro NVS indivisible ----
+// Un solo blob con magic + version + crc + source + pos: escribir tres
+// claves por separado dejaba configs mezcladas version/datos tras un corte
+// a mitad. La escritura se verifica releyendo antes de confirmar al cliente.
+constexpr uint32_t ANCHOR_CFG_MAGIC = 0x4C5A4346UL;  // "LZCF"
+struct AnchorCfgRecord {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t crc;
+  char source[24];
+  float pos[NUM_ANCHORS][3];
+};
+
+uint32_t anchorCfgCrc(const uint8_t* d, size_t n) {
+  uint32_t c = 2166136261UL;  // FNV-1a
+  for (size_t i = 0; i < n; i++) { c ^= d[i]; c *= 16777619UL; }
+  return c;
+}
+
+void anchorCfgPackRecord(AnchorCfgRecord& rec, const float pos[][3], uint32_t version, const char* source) {
+  memset(&rec, 0, sizeof(rec));
+  rec.magic = ANCHOR_CFG_MAGIC;
+  rec.version = version;
+  strncpy(rec.source, source, sizeof(rec.source) - 1);
+  anchorConfigCopy(rec.pos, pos, NUM_ANCHORS);
+  rec.crc = 0;
+  rec.crc = anchorCfgCrc((const uint8_t*)&rec, sizeof(rec));
+}
+
+bool anchorCfgRecordOk(const AnchorCfgRecord& rec) {
+  if (rec.magic != ANCHOR_CFG_MAGIC || rec.version == 0) return false;
+  AnchorCfgRecord tmp = rec;
+  uint32_t expect = tmp.crc;
+  tmp.crc = 0;
+  if (anchorCfgCrc((const uint8_t*)&tmp, sizeof(tmp)) != expect) return false;
+  return anchorConfigValid(rec.pos, NUM_ANCHORS);
+}
+
+// ---- Ensamblado del cuerpo por peticion ----
+// El buffer estatico compartido mezclaba peticiones concurrentes: cada
+// peticion lleva su propio estado en el heap (req->_tempObject en el
+// handler), acotado a ANCHOR_CFG_MAX_BODY.
+constexpr size_t ANCHOR_CFG_MAX_BODY = 1024;
+struct AnchorCfgUpload {
+  size_t total;
+  bool overflow;
+  char buf[ANCHOR_CFG_MAX_BODY + 1];
+};
+
+bool anchorCfgUploadBegin(AnchorCfgUpload& up, size_t total) {
+  if (total == 0 || total > ANCHOR_CFG_MAX_BODY) return false;
+  up.total = total;
+  up.overflow = false;
+  memset(up.buf, 0, sizeof(up.buf));
+  return true;
+}
+
+bool anchorCfgUploadAppend(AnchorCfgUpload& up, const uint8_t* data, size_t len, size_t index) {
+  if (up.overflow || index + len > up.total) { up.overflow = true; return false; }
+  memcpy(up.buf + index, data, len);
+  up.buf[up.total] = '\0';
+  return true;
 }
 // END HOST-TESTABLE
 
@@ -1282,6 +1396,14 @@ void TaskUWB(void *pvParameters) {
         unsigned long currentMillis = millis();
         esp_task_wdt_reset();
 
+        // Config de anclas pendiente (POST /config/anchors): se publica AQUI,
+        // en el limite del ciclo del solver, nunca a media lectura; se
+        // reinicia el estado dependiente del marco y se reconstruye /config.
+        if (anchorCfgPending) {
+            applyPendingAnchorConfig();
+            buildConfigJson();
+        }
+
         // Low Power Logic: activity means an anchor actually answered.
         if (!lowPowerMode && lowPowerShouldEnter(currentMillis - lastActivityTime)) {
             lowPowerMode = true;
@@ -1618,31 +1740,72 @@ void TaskComms(void *pvParameters) {
     server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
         req->send(200, "application/json", CONFIG_JSON);
     });
+    // POST /config/install {"enable":true|false}: arma/desarma el modo
+    // instalacion (TTL 10 min, un solo uso). La escritura de la calibracion
+    // no tiene el mismo riesgo que la telemetria: exige activacion explicita.
+    server.on("/config/install", HTTP_POST,
+        [](AsyncWebServerRequest *req){
+            req->send(400, "application/json", "{\"error\":\"body required\"}");
+        },
+        NULL,
+        [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
+            StaticJsonDocument<128> doc;
+            if (index != 0 || len != total || deserializeJson(doc, data, len)) {
+                req->send(400, "application/json", "{\"error\":\"bad json\"}");
+                return;
+            }
+            if (doc["enable"] | false) {
+                anchorCfgInstallArm(millis());
+                req->send(200, "application/json", "{\"install_mode\":\"armed\",\"ttl_s\":600}");
+            } else {
+                anchorCfgInstallDisarm();
+                req->send(200, "application/json", "{\"install_mode\":\"disarmed\"}");
+            }
+        });
     // POST /config/anchors {"version":N,"source":"app","anchors":[[x,y,z] x NUM_ANCHORS]}
-    // Config de anclas de la casa SIN reflashear: valida (anchorConfigValid),
-    // persiste en NVS y reconstruye /config. Fail-closed: cualquier campo
-    // invalido -> 4xx y se conserva la config anterior. Misma postura LAN
-    // sin auth que /data y /ws (documentada en la PR #5). Un ciclo del solver
-    // en vuelo puede mezclar coordenadas viejas y nuevas una unica vez
-    // (filtrado por plausibilidad + Kalman); se cambia la config con la casa
-    // quieta, durante la instalacion.
+    // Config de anclas de la casa SIN reflashear. Flujo fail-closed:
+    //   1. exige el modo instalacion armado (403 sin el);
+    //   2. cuerpo ensamblado en un buffer POR PETICION (nada compartido);
+    //   3. valida coordenadas (anchorConfigValid), 4xx ante entrada invalida;
+    //   4. persiste en NVS como registro indivisible y VERIFICA la relectura:
+    //      si falla, 500 y la config previa queda intacta;
+    //   5. NO muta anchorsPos: la deja pendiente y TaskUWB la publica en el
+    //      limite de su ciclo reiniciando el estado dependiente del marco
+    //      (202 = aceptada, aplicada en el siguiente ciclo del solver).
     server.on("/config/anchors", HTTP_POST,
         [](AsyncWebServerRequest *req){
             req->send(400, "application/json", "{\"error\":\"body required\"}");
         },
         NULL,
         [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
-            static char cfg_buf[1024];
-            if (total > sizeof(cfg_buf) - 1) {
-                if (index == 0) req->send(413, "application/json", "{\"error\":\"too large\"}");
+            if (index == 0) {
+                auto* up = new AnchorCfgUpload();
+                if (!anchorCfgUploadBegin(*up, total)) {
+                    delete up;
+                    req->send(413, "application/json", "{\"error\":\"too large\"}");
+                    return;
+                }
+                req->_tempObject = up;
+            }
+            auto* up = (AnchorCfgUpload*)req->_tempObject;
+            if (!up) return;
+            if (!anchorCfgUploadAppend(*up, data, len, index)) {
+                delete up;
+                req->_tempObject = nullptr;
+                req->send(413, "application/json", "{\"error\":\"too large\"}");
                 return;
             }
-            if (index == 0) memset(cfg_buf, 0, sizeof(cfg_buf));
-            memcpy(cfg_buf + index, data, len);
             if (index + len < total) return;
-            cfg_buf[total] = '\0';
+            AnchorCfgUpload done = *up;
+            delete up;
+            req->_tempObject = nullptr;
+            if (!anchorCfgInstallActive(millis())) {
+                req->send(403, "application/json",
+                          "{\"error\":\"install mode required: POST /config/install {\\\"enable\\\":true}\"}");
+                return;
+            }
             StaticJsonDocument<1024> doc;
-            if (deserializeJson(doc, cfg_buf)) {
+            if (deserializeJson(doc, done.buf)) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
                 return;
             }
@@ -1664,13 +1827,19 @@ void TaskComms(void *pvParameters) {
             strncpy(source, doc["source"] | "app", sizeof(source) - 1);
             source[sizeof(source) - 1] = '\0';
             anchorCfgSanitizeSource(source, sizeof(source));
-            anchorConfigCopy(anchorsPos, pos, NUM_ANCHORS);
-            anchorCfgVersion = version;
-            strncpy(anchorCfgSource, source, sizeof(anchorCfgSource) - 1);
-            anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
-            saveAnchorConfig(pos, version, source);
-            buildConfigJson();
-            req->send(200, "application/json", CONFIG_JSON);
+            if (!saveAnchorConfig(pos, version, source)) {
+                // NVS no confirmo la escritura: la config previa sigue
+                // intacta; no se encola ningun cambio.
+                req->send(500, "application/json", "{\"error\":\"nvs write not verified; previous config kept\"}");
+                return;
+            }
+            anchorConfigCopy(anchorsPosPending, pos, NUM_ANCHORS);
+            anchorCfgPendingVersion = version;
+            strncpy(anchorCfgPendingSource, source, sizeof(anchorCfgPendingSource) - 1);
+            anchorCfgPendingSource[sizeof(anchorCfgPendingSource) - 1] = '\0';
+            anchorCfgPending = true;  // release: TaskUWB la ve completa
+            anchorCfgInstallDisarm(); // un solo uso por armado
+            req->send(202, "application/json", "{\"status\":\"queued; applied at next solver cycle\"}");
         });
     ws.onEvent([](AsyncWebSocket *s, AsyncWebSocketClient *c, AwsEventType t, void*, uint8_t*, size_t){});
     server.addHandler(&ws);
@@ -1878,35 +2047,38 @@ void loadAnchorConfig() {
   anchorConfigCopy(anchorsPos, anchorsPosDefault, NUM_ANCHORS);
   Preferences prefs;
   if (!prefs.begin("anchorcfg", true)) return; // NVS no disponible: default
-  uint32_t v = prefs.getUInt("version", 0);
-  float stored[NUM_ANCHORS][3];
-  size_t got = prefs.getBytes("pos", stored, sizeof(stored));
-  String src = prefs.getString("source", "");
+  AnchorCfgRecord rec;
+  size_t got = prefs.getBytes("cfg", &rec, sizeof(rec));
   prefs.end();
-  if (v == 0) return;
-  if (got != sizeof(stored) || !anchorConfigValid(stored, NUM_ANCHORS)) {
+  if (got != sizeof(rec)) return;  // sin config de casa (o formato antiguo): default
+  if (!anchorCfgRecordOk(rec)) {
     Serial.println("[CONFIG] NVS anchor config invalida: se conserva el default de fabrica");
     return;
   }
-  anchorConfigCopy(anchorsPos, stored, NUM_ANCHORS);
-  anchorCfgVersion = v;
-  if (src.length() > 0) {
-    strncpy(anchorCfgSource, src.c_str(), sizeof(anchorCfgSource) - 1);
-    anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
-    anchorCfgSanitizeSource(anchorCfgSource, sizeof(anchorCfgSource));
-  }
+  anchorConfigCopy(anchorsPos, rec.pos, NUM_ANCHORS);
+  anchorCfgVersion = rec.version;
+  strncpy(anchorCfgSource, rec.source, sizeof(anchorCfgSource) - 1);
+  anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
+  anchorCfgSanitizeSource(anchorCfgSource, sizeof(anchorCfgSource));
   Serial.printf("[CONFIG] anclas de la casa aplicadas (v%lu, %s)\n",
                 (unsigned long)anchorCfgVersion, anchorCfgSource);
 }
 
+// saveAnchorConfig: registro indivisible + verificacion por relectura. Si la
+// escritura o la verificacion fallan devuelve false y la config previa en
+// NVS queda como estaba (el caller responde 5xx y NO aplica nada).
 bool saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
+  AnchorCfgRecord rec;
+  anchorCfgPackRecord(rec, pos, version, source);
   Preferences prefs;
   if (!prefs.begin("anchorcfg", false)) return false;
-  prefs.putUInt("version", version);
-  prefs.putBytes("pos", pos, sizeof(float) * NUM_ANCHORS * 3);
-  prefs.putString("source", source);
+  size_t wrote = prefs.putBytes("cfg", &rec, sizeof(rec));
+  AnchorCfgRecord back;
+  memset(&back, 0, sizeof(back));
+  size_t got = prefs.getBytes("cfg", &back, sizeof(back));
   prefs.end();
-  return true;
+  return wrote == sizeof(rec) && got == sizeof(rec)
+         && memcmp(&rec, &back, sizeof(rec)) == 0;
 }
 
 void setup() {

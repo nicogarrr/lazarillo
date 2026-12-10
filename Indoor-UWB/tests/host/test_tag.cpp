@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <sys/time.h>
 #include "DW3000.h" // mock
 
@@ -10,7 +11,7 @@
 #define NUM_ANCHORS 6
 // Sala actual (10.6 x 6.35 m): los limites derivados deben reproducir los
 // valores cableados originales. Si la sala cambia, actualizar este fixture.
-const float anchorsPos[NUM_ANCHORS][3] = {
+float anchorsPos[NUM_ANCHORS][3] = {
   {0.0,  0.0,  1.8},
   {0.0,  6.35, 0.8},
   {4.0,  6.35, 1.8},
@@ -18,6 +19,17 @@ const float anchorsPos[NUM_ANCHORS][3] = {
   {10.6, 0.0,  1.8},
   {5.5,  0.0,  0.8}
 };
+// Estado que el bloque extraido (config runtime v2) referencia; en el sketch
+// es global. Version/origen activos los declara el propio bloque.
+bool median_init[NUM_ANCHORS] = {false};
+bool anchor_is_active[NUM_ANCHORS] = {true};
+int anchor_fail_count[NUM_ANCHORS] = {0};
+unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
+unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};
+unsigned long last_wlsq_time = 0;
+float last_valid_position_3d[3] = {0.0f, 0.0f, 0.0f};
+uint32_t anchorCfgVersion = 0;
+char anchorCfgSource[24] = "default";
 #define TDMA_NUM_TAGS 2
 static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
 const unsigned long TDMA_SLOT_DURATION_MS = 33;
@@ -240,6 +252,85 @@ int main() {
         trunc[7] = 'X';             // sin terminador: el saneo lo fuerza
         anchorCfgSanitizeSource(trunc, sizeof(trunc));
         CHECK(trunc[7] == '\0', "cfg: source truncado dentro del buffer");
+    }
+
+    // ---- Config v2: modo instalacion, aplicacion en limite de ciclo, NVS, upload ----
+    {
+        // Modo instalacion: cerrado por defecto, armado con TTL, un solo uso.
+        anchorCfgInstallDisarm();
+        CHECK(!anchorCfgInstallActive(1000), "cfgv2: sin armar, escritura cerrada");
+        anchorCfgInstallArm(1000);
+        CHECK(anchorCfgInstallActive(1001), "cfgv2: armado abre la ventana");
+        CHECK(!anchorCfgInstallActive(1001 + ANCHOR_CFG_INSTALL_TTL_MS),
+              "cfgv2: la ventana caduca sola (TTL)");
+        anchorCfgInstallDisarm();
+        CHECK(!anchorCfgInstallActive(2000), "cfgv2: desarmado explicito cierra");
+
+        // Aplicacion en el limite de ciclo: anchorsPos NO cambia hasta apply.
+        float casa[NUM_ANCHORS][3] = {
+            {0.0f, 0.0f, 2.2f}, {0.0f, 4.0f, 2.2f}, {3.0f, 4.0f, 0.4f},
+            {3.0f, 0.0f, 1.4f}, {6.0f, 4.0f, 2.2f}, {6.0f, 0.0f, 0.4f}
+        };
+        anchorConfigCopy(anchorsPosPending, casa, NUM_ANCHORS);
+        anchorCfgPendingVersion = 7;
+        strncpy(anchorCfgPendingSource, "test", sizeof(anchorCfgPendingSource) - 1);
+        anchorCfgPending = true;
+        median_init[2] = true;           // estado del marco viejo
+        anchor_fail_count[1] = 3;
+        last_wlsq_time = 12345;
+        last_valid_position_3d[0] = 9.9f;
+        float antes = anchorsPos[0][2];
+        CHECK(fabsf(anchorsPos[0][2] - antes) < 1e-6f && fabsf(anchorsPos[0][2] - 1.8f) < 1e-6f,
+              "cfgv2: pendiente no muta la geometria activa (limite de ciclo)");
+        applyPendingAnchorConfig();
+        CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f && anchorCfgVersion == 7
+              && strcmp(anchorCfgSource, "test") == 0,
+              "cfgv2: apply publica geometria + version + origen");
+        CHECK(!median_init[2] && anchor_fail_count[1] == 0 && last_wlsq_time == 0
+              && fabsf(last_valid_position_3d[0]) < 1e-6f,
+              "cfgv2: apply reinicia el estado dependiente del marco");
+        CHECK(!anchorCfgPending, "cfgv2: apply consume la pendiente");
+        applyPendingAnchorConfig();  // sin pendiente: no-op
+        CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f, "cfgv2: apply sin pendiente es no-op");
+        // restaurar la sala para los tests que siguen
+        float sala[NUM_ANCHORS][3] = {
+            {0.0f, 0.0f, 1.8f}, {0.0f, 6.35f, 0.8f}, {4.0f, 6.35f, 1.8f},
+            {10.6f, 6.35f, 0.8f}, {10.6f, 0.0f, 1.8f}, {5.5f, 0.0f, 0.8f}
+        };
+        anchorConfigCopy(anchorsPos, sala, NUM_ANCHORS);
+
+        // Registro NVS indivisible: pack/verify, corrupcion detectada.
+        AnchorCfgRecord rec;
+        anchorCfgPackRecord(rec, sala, 3, "app");
+        CHECK(anchorCfgRecordOk(rec), "cfgv2: registro NVS integro aceptado");
+        AnchorCfgRecord mal = rec;
+        ((uint8_t*)&mal)[40] ^= 0xFF;   // un byte corrompido
+        CHECK(!anchorCfgRecordOk(mal), "cfgv2: registro NVS corrupto rechazado (crc)");
+        mal = rec; mal.version = 0;
+        mal.crc = 0; mal.crc = anchorCfgCrc((const uint8_t*)&mal, sizeof(mal));
+        CHECK(!anchorCfgRecordOk(mal), "cfgv2: version 0 rechazada");
+        mal = rec; mal.pos[0][0] = 99.0f;
+        mal.crc = 0; mal.crc = anchorCfgCrc((const uint8_t*)&mal, sizeof(mal));
+        CHECK(!anchorCfgRecordOk(mal), "cfgv2: coordenadas fuera de bounds rechazadas");
+
+        // Ensamblado por peticion: fragmentado, concurrente, oversize.
+        AnchorCfgUpload u1;
+        CHECK(anchorCfgUploadBegin(u1, 64), "cfgv2: upload begin ok");
+        const char* body = "{\"version\":7,\"source\":\"app\",\"anchors\":[[0,0,0]]}";
+        size_t blen = strlen(body);
+        AnchorCfgUpload u2;
+        CHECK(anchorCfgUploadBegin(u2, blen), "cfgv2: segundo upload independiente");
+        // interleavado de dos peticiones: cada una con su buffer
+        CHECK(anchorCfgUploadAppend(u2, (const uint8_t*)body, 10, 0), "cfgv2: frag 1 peticion B");
+        CHECK(anchorCfgUploadAppend(u1, (const uint8_t*)"0123456789", 10, 0), "cfgv2: frag 1 peticion A");
+        CHECK(anchorCfgUploadAppend(u2, (const uint8_t*)body + 10, blen - 10, 10),
+              "cfgv2: frag 2 peticion B completa");
+        CHECK(memcmp(u2.buf, body, blen) == 0, "cfgv2: cuerpo fragmentado reensamblado exacto");
+        CHECK(u1.buf[0] == '0' && u1.buf[9] == '9' && u1.buf[10] == '\0',
+              "cfgv2: peticion A intacta (sin mezcla)");
+        AnchorCfgUpload u3;
+        CHECK(!anchorCfgUploadBegin(u3, ANCHOR_CFG_MAX_BODY + 1), "cfgv2: oversize rechazado en begin");
+        CHECK(!anchorCfgUploadAppend(u2, (const uint8_t*)body, 1, blen), "cfgv2: append fuera de total rechazado");
     }
 
     printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);
