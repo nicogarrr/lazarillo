@@ -18,7 +18,7 @@ case "${1:-quick}" in
     bash Indoor-UWB/modules/anchor-matrix/tests/host/run_tests.sh
     bash Indoor-UWB/LazarilloKalman/tests/run_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/vendor/vitals/Cargo.toml
-    (cd Indoor-UWB/tools/scan-room && python3 test_geometry.py && python3 test_zones.py && node test_registration.mjs && node test_ply_header.mjs)
+    (cd Indoor-UWB/tools/scan-room && python3 test_geometry.py && python3 test_zones.py && node test_registration.mjs && node test_ply_header.mjs && node test_casa_tipo.mjs)
     bash Indoor-UWB/tests/mqtt/run_mqtt_tests.sh
     cargo test --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml
     cargo build --manifest-path Indoor-UWB/modules/csi/fusion/range-constraint/Cargo.toml --bin lazarillo_refine
