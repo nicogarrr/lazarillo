@@ -23,6 +23,7 @@ python3 sim/test_calibrate_from_csv.py
 python3 sim/test_anchor_autocal.py
 python3 sim/test_wind_tunnel_audit.py
 python3 sim/test_court_frame.py
+python3 sim/test_house_setup.py
 
 echo "== 2/5 build host"
 g++ -O2 -std=c++17 -Igenerated host/pipeline.cpp -o "$BIN"
