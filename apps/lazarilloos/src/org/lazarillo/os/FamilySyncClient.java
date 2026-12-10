@@ -102,6 +102,7 @@ public final class FamilySyncClient {
             // 2. Upload what was created on the phone and the cloud has not accepted yet.
             uploadPendingContacts(c);
             uploadPendingReminders(c);
+            uploadExpiredNotices(c);
             int alertsSent = uploadAlertMessages(c);
             // Acuses/resoluciones de la familia: dejan de escalar en el móvil.
             int acksApplied = pullAlertAcks(c);
@@ -572,6 +573,55 @@ public final class FamilySyncClient {
             }
         }
         for (String id : pending) if (!ids.contains(id)) LazarilloStore.setPendingUpload(c, "elder_reminders", id, false);
+    }
+
+    // ---- Avisos caducados: historial de 7 días para la familia (migración 019) -----------------
+
+    private static final String EXPIRED_NOTICES_PATH = "/rest/v1/elder_expired_notices?on_conflict=elder_id,id";
+
+    /**
+     * Sube los avisos que salieron de sus pantallas en los últimos 7 días (D27), cada uno una
+     * sola vez. Privacidad: el nombre y el número solo viajan si el remitente sigue en sus
+     * contactos; el texto del mensaje, nunca (la clave de la familia lee estas filas).
+     */
+    private static void uploadExpiredNotices(Context c) {
+        String base = LazarilloStore.supabaseUrl(c);
+        String key = LazarilloStore.supabaseAnonKey(c);
+        String elderId = LazarilloStore.elderId(c);
+        if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) return;
+        List<NoticeCenter.NoticeItem> history = NoticeCenter.expiredHistory(c);
+        if (history.isEmpty()) return;
+        Set<String> sent = NoticeCenter.noticesUploaded(c);
+        Set<String> current = new HashSet<>();
+        for (NoticeCenter.NoticeItem it : history) current.add(it.id);
+        sent.retainAll(current); // olvida ids que ya no están en el historial local
+        for (NoticeCenter.NoticeItem it : history) {
+            if (sent.contains(it.id) || it.expiredAtMs <= 0) continue;
+            try {
+                boolean known = it.known
+                        && LazarilloStore.findContactByNumber(c, it.phone) != null;
+                JSONObject o = new JSONObject();
+                o.put("elder_id", elderId);
+                o.put("id", it.id);
+                o.put("kind", it.isMissedCall() ? "call" : "sms");
+                o.put("sender", known ? NoticeCenter.senderLabel(c, it) : "número desconocido");
+                o.put("phone", known ? it.phone : "");
+                o.put("known", known);
+                o.put("call_count", Math.max(1, Math.min(99, it.count)));
+                o.put("happened_at", Instant.ofEpochMilli(
+                        Math.min(it.timestampMs, it.expiredAtMs)).toString());
+                o.put("seen_at", it.seenAtMs > 0
+                        ? Instant.ofEpochMilli(it.seenAtMs).toString() : JSONObject.NULL);
+                o.put("expired_at", Instant.ofEpochMilli(it.expiredAtMs).toString());
+                if (httpJson(base + EXPIRED_NOTICES_PATH, "POST", key, o.toString(),
+                        "resolution=merge-duplicates,return=minimal") != null) {
+                    sent.add(it.id);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "aviso caducado no subido, se reintenta: " + e.getMessage());
+            }
+        }
+        NoticeCenter.setNoticesUploaded(c, sent);
     }
 
     /** Puts a contact added on the phone after the family's own list instead of at sort_order 0. */

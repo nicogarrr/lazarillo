@@ -6,6 +6,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.CallLog;
 import android.util.Log;
 
@@ -16,22 +20,59 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Answering-machine style temporary notice store (Zero Scroll, Zero Notification Shade):
- * - Invisible when empty (zero clutter on Home screen).
- * - Shows 1 temporary tactile card below the clock when a missed call or legitimate SMS arrives.
- * - Automatically blocks smishing SMS containing web links from unknown senders.
- * - Collapses repeated missed calls from the same person into 1 card and auto-clears when called back.
+ * Answering-machine style notice store (zero scroll, no notification shade):
+ * - Nothing shows when there is no notice; a missed call or a legitimate SMS becomes one card.
+ * - SMS with web links from unknown senders are dropped silently (smishing shield).
+ * - Repeated missed calls from one person collapse into one card, cleared when she calls back.
+ * - Notices expire (D13): a missed call from a contact after 24 h, an SMS after 48 h, anything
+ *   from an unknown number after 12 h, and any notice 2 h after she has opened it. Expired
+ *   notices leave her screens but stay in a 7-day history for the family (D27).
+ * - On arrival: a soft chime, the screen wakes and the voice says who it is (held during a call).
  */
 public final class NoticeCenter {
     private static final String TAG = "LazarilloNotices";
     private static final String PREFS = "lazarillo_notices_v1";
+    private static final String KEY_ITEMS = "items_json";
+    private static final String KEY_HISTORY = "history_json";
+    private static final String KEY_WATERMARK = "call_log_watermark_ms";
     private static final int MAX_NOTICES = 15;
+    private static final int MAX_HISTORY = 60;
+
+    private static final long HOUR_MS = 3_600_000L;
+    /** D13 lifetimes. */
+    public static final long KNOWN_CALL_LIFETIME_MS = 24 * HOUR_MS;
+    public static final long KNOWN_SMS_LIFETIME_MS = 48 * HOUR_MS;
+    public static final long UNKNOWN_LIFETIME_MS = 12 * HOUR_MS;
+    public static final long SEEN_LIFETIME_MS = 2 * HOUR_MS;
+    /** D27: expired notices are kept this long after they expired. */
+    public static final long HISTORY_KEEP_MS = 7 * 24 * HOUR_MS;
+
+    /** A repeated disconnect of the same missed call within this window is not a new call. */
+    private static final long SAME_CALL_WINDOW_MS = 20_000L;
+    /** The CallLog row of a call already recorded live is written a moment later: skip it. */
+    private static final long CALL_LOG_SKEW_MS = 3_000L;
+    private static final long FIRST_SYNC_LOOKBACK_MS = 5 * 60_000L;
+    /** The screen stays lit this long after a notice arrives. */
+    private static final long WAKE_MS = 10_000L;
+    /** Expiry is re-checked at the next expiry, and at least this often while notices are pending. */
+    private static final long EXPIRY_CHECK_MAX_MS = 30 * 60_000L;
+    private static final long EXPIRY_CHECK_MIN_MS = 1_000L;
+    private static final int MIN_CALLABLE_DIGITS = 3;
+    private static final int MIN_SMS_NUMBER_DIGITS = 6;
+    /**
+     * Stored as senderName when there is no number or sender, for readers of the raw field (the old
+     * home banner, the assistant). The screens use senderLabel, which turns them into «NÚMERO OCULTO».
+     */
+    static final String HIDDEN_NAME = "Número oculto";
+    static final String NO_SENDER_NAME = "Aviso";
 
     public static final String ACTION_NOTICES_CHANGED = "org.lazarillo.os.NOTICES_CHANGED";
 
@@ -42,50 +83,147 @@ public final class NoticeCenter {
     private static final Pattern SUSPICIOUS_URL = Pattern.compile(
             "(?i)(https?://|www\\.|[a-z0-9-]+\\.(com|es|net|org|info|xyz|top|ly|me|io|click|link|online|site)(/|\\b))");
 
+    /** Created on first use, so the pure rules (expiryOf, pruneHistory) also load on a plain JVM. */
+    private static Handler main;
+    private static Context expiryContext;
+    private static final Runnable EXPIRY_CHECK = () -> {
+        Context c = expiryContext;
+        if (c != null) pendingNotices(c);
+    };
+
     public static final class NoticeItem {
         public final String id;
         public final int kind;
+        /** Name of the contact, or the number / sender text as it arrived. Prefer NoticeCenter.senderLabel. */
         public final String senderName;
         public final String phone;
         public final String body;
+        /** When the call or message happened (network time): shown and spoken. */
         public final long timestampMs;
+        /**
+         * When this phone received it (or the last new call of a merged card). The D13 lifetime
+         * counts from here, so a message delayed by the network does not expire on arrival.
+         */
+        public final long arrivedAtMs;
         public final int count;
+        /** The sender was one of her contacts when the notice arrived. */
+        public final boolean known;
+        /** When she first saw it in NoticeActivity (0 = never). */
+        public final long seenAtMs;
+        /** When it expired (history entries only, 0 otherwise). */
+        public final long expiredAtMs;
 
-        public NoticeItem(String id, int kind, String senderName, String phone,
-                          String body, long timestampMs, int count) {
-            this.id = id;
+        /** Arrival time = timestampMs (items stored before arrivedAtMs existed). */
+        public NoticeItem(String id, int kind, String senderName, String phone, String body,
+                          long timestampMs, int count, boolean known, long seenAtMs, long expiredAtMs) {
+            this(id, kind, senderName, phone, body, timestampMs, timestampMs, count, known, seenAtMs, expiredAtMs);
+        }
+
+        public NoticeItem(String id, int kind, String senderName, String phone, String body, long timestampMs,
+                          long arrivedAtMs, int count, boolean known, long seenAtMs, long expiredAtMs) {
+            this.id = id == null ? "" : id;
             this.kind = kind;
             this.senderName = senderName == null ? "" : senderName;
             this.phone = phone == null ? "" : phone;
             this.body = body == null ? "" : body;
             this.timestampMs = timestampMs;
+            this.arrivedAtMs = Math.max(timestampMs, arrivedAtMs);
             this.count = Math.max(1, count);
+            this.known = known;
+            this.seenAtMs = Math.max(0L, seenAtMs);
+            this.expiredAtMs = Math.max(0L, expiredAtMs);
         }
 
         public boolean isMissedCall() {
             return kind == KIND_MISSED_CALL;
         }
 
+        /** The stored number has enough digits to be dialled (whether she may be offered it is canCallBack). */
         public boolean isCallable() {
-            String digits = phone.replaceAll("[^0-9]", "");
-            return digits.length() >= 3;
+            return digitCount(phone) >= MIN_CALLABLE_DIGITS;
+        }
+
+        /** Only her contacts get a call-back key; unknown numbers never do (anti-wangiri). */
+        public boolean canCallBack() {
+            return known && isCallable();
+        }
+
+        public long expiresAtMs() {
+            return expiryOf(kind, known, arrivedAtMs, seenAtMs);
         }
 
         public String timeHm() {
             return new SimpleDateFormat("HH:mm", new Locale("es", "ES")).format(new Date(timestampMs));
         }
+
+        NoticeItem withSeen(long seenAt) {
+            return new NoticeItem(id, kind, senderName, phone, body, timestampMs, arrivedAtMs, count, known,
+                    seenAt, expiredAtMs);
+        }
+
+        NoticeItem withExpired(long expiredAt) {
+            return new NoticeItem(id, kind, senderName, phone, body, timestampMs, arrivedAtMs, count, known,
+                    seenAtMs, expiredAt);
+        }
     }
 
     private NoticeCenter() {}
+
+    /**
+     * D13 in one place (pure, no Context): the lifetime from when the phone received it, by kind
+     * and sender, cut to SEEN_LIFETIME_MS after she first saw it.
+     */
+    static long expiryOf(int kind, boolean known, long arrivedAtMs, long seenAtMs) {
+        long lifetime = !known ? UNKNOWN_LIFETIME_MS
+                : (kind == KIND_MISSED_CALL ? KNOWN_CALL_LIFETIME_MS : KNOWN_SMS_LIFETIME_MS);
+        long expires = arrivedAtMs + lifetime;
+        if (seenAtMs > 0L) expires = Math.min(expires, seenAtMs + SEEN_LIFETIME_MS);
+        return expires;
+    }
 
     private static SharedPreferences prefs(Context c) {
         Context storage = c.isDeviceProtectedStorage() ? c : c.createDeviceProtectedStorageContext();
         return storage.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // --- reading --------------------------------------------------------------------------------
+
+    /** The notices she should see now, newest first. Expired ones move to the history here. */
     public static List<NoticeItem> pendingNotices(Context c) {
         syncFromCallLog(c);
-        return loadRawList(c);
+        boolean changed;
+        List<NoticeItem> live = new ArrayList<>();
+        synchronized (NoticeCenter.class) {
+            long now = System.currentTimeMillis();
+            List<NoticeItem> expired = new ArrayList<>();
+            for (NoticeItem it : loadList(c, KEY_ITEMS)) {
+                if (now >= it.expiresAtMs()) {
+                    expired.add(it.withExpired(now));
+                } else {
+                    live.add(it);
+                }
+            }
+            changed = !expired.isEmpty();
+            if (changed) {
+                saveList(c, KEY_ITEMS, live);
+                addToHistory(c, expired, now);
+                Log.i(TAG, expired.size() + " notice(s) expired");
+            }
+        }
+        scheduleExpiryCheck(c, live);
+        if (changed) notifyChanged(c);
+        return live;
+    }
+
+    /** Expired (and overflowed) notices from the last 7 days, newest first, for the family (D27). */
+    public static List<NoticeItem> expiredHistory(Context c) {
+        synchronized (NoticeCenter.class) {
+            long now = System.currentTimeMillis();
+            List<NoticeItem> all = loadList(c, KEY_HISTORY);
+            List<NoticeItem> kept = pruneHistory(all, now);
+            if (kept.size() != all.size()) saveList(c, KEY_HISTORY, kept);
+            return kept;
+        }
     }
 
     public static String summaryKey(Context c) {
@@ -98,6 +236,32 @@ public final class NoticeCenter {
         return sb.toString();
     }
 
+    /** What the screens show as the sender: the contact's first name, the number 3-3-3, or the SMS sender text. */
+    public static String senderLabel(Context c, NoticeItem item) {
+        LazarilloStore.ContactItem contact = LazarilloStore.findContactByNumber(c, item.phone);
+        if (contact != null) return titleCase(shortFamilyName(contact.name));
+        return labelWithoutContact(item);
+    }
+
+    /**
+     * The label when no contact matches (pure): the stored name of a former contact, the number
+     * 3-3-3, or the sender as it came (a short code «22123», «CentroSalud»); "" for a hidden number.
+     */
+    static String labelWithoutContact(NoticeItem item) {
+        String stored = item.senderName.trim();
+        if (item.known && !stored.isEmpty()) return titleCase(stored);
+        if (item.isCallable()) return PhoneFormat.display(item.phone);
+        if (stored.isEmpty() || stored.equals(HIDDEN_NAME) || stored.equals(NO_SENDER_NAME)) return "";
+        return stored;
+    }
+
+    /** True when the sender is not one of her contacts now (a contact added later counts as known). */
+    public static boolean isUnknownSender(Context c, NoticeItem item) {
+        return LazarilloStore.findContactByNumber(c, item.phone) == null && !item.known;
+    }
+
+    // --- writing --------------------------------------------------------------------------------
+
     /** Ingests any new missed calls from Android's CallLog once, advancing a persistent watermark. */
     public static void syncFromCallLog(Context c) {
         if (c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
@@ -105,10 +269,10 @@ public final class NoticeCenter {
         }
         SharedPreferences p = prefs(c);
         long now = System.currentTimeMillis();
-        long watermark = p.getLong("call_log_watermark_ms", -1L);
+        long watermark = p.getLong(KEY_WATERMARK, -1L);
         if (watermark < 0L) {
-            watermark = now - 5 * 60_000L;
-            p.edit().putLong("call_log_watermark_ms", watermark).apply();
+            watermark = now - FIRST_SYNC_LOOKBACK_MS;
+            p.edit().putLong(KEY_WATERMARK, watermark).apply();
         }
 
         long newestSeen = watermark;
@@ -135,66 +299,83 @@ public final class NoticeCenter {
         }
 
         if (newestSeen > watermark) {
-            p.edit().putLong("call_log_watermark_ms", newestSeen).apply();
+            p.edit().putLong(KEY_WATERMARK, newestSeen).apply();
+            boolean stored = false;
             for (int i = 0; i < numbers.size(); i++) {
-                recordMissedCallInternal(c, numbers.get(i), dates.get(i), false);
+                stored |= recordMissedCallInternal(c, numbers.get(i), dates.get(i), false);
+            }
+            // Calls found only in the CallLog (every hidden number) must still reach Home and the bars.
+            if (stored) {
+                notifyChanged(c);
+                chimeForCallLog(c);
             }
         }
     }
 
+    /** A call she did not answer, reported live by the in-call service: stored and announced. */
     public static void recordMissedCall(Context c, String rawPhone, long whenMs) {
-        // Advance watermark slightly so the same call written to CallLog 1s later is not double-counted
+        // Advance the watermark so the same call written to the CallLog a moment later is not counted twice
         SharedPreferences p = prefs(c);
-        long prev = p.getLong("call_log_watermark_ms", 0L);
-        if (whenMs + 3000L > prev) {
-            p.edit().putLong("call_log_watermark_ms", whenMs + 3000L).apply();
+        long prev = p.getLong(KEY_WATERMARK, 0L);
+        if (whenMs + CALL_LOG_SKEW_MS > prev) {
+            p.edit().putLong(KEY_WATERMARK, whenMs + CALL_LOG_SKEW_MS).apply();
         }
         recordMissedCallInternal(c, rawPhone, whenMs, true);
     }
 
-    private static void recordMissedCallInternal(Context c, String rawPhone, long whenMs, boolean notify) {
+    /** Stores (or merges) a missed call; false when it was not stored (unknown caller, firewall on). */
+    private static boolean recordMissedCallInternal(Context c, String rawPhone, long whenMs, boolean live) {
         String cleanPhone = rawPhone == null ? "" : rawPhone.trim();
         LazarilloStore.ContactItem contact = LazarilloStore.findContactByNumber(c, cleanPhone);
 
         // If the family enabled unknown-caller blocking, never display 1-ring unknown spam missed calls
         if (contact == null && LazarilloStore.blockUnknownCallers(c)) {
             Log.i(TAG, "Ignored missed call from unknown number while firewall active");
-            return;
+            return false;
         }
-
-        String displayName = contact != null ? shortFamilyName(contact.name) : formatPhoneForDisplay(cleanPhone);
-        if (displayName.isEmpty()) displayName = "Número oculto";
-
-        List<NoticeItem> list = loadRawList(c);
+        boolean known = contact != null;
+        String name = known ? shortFamilyName(contact.name) : PhoneFormat.display(cleanPhone);
+        if (name.isEmpty()) name = HIDDEN_NAME;
+        long when = clampToNow(whenMs);
+        long arrived = System.currentTimeMillis();
         String norm = normalize9(cleanPhone);
 
-        // Collapse multiple missed calls from the same caller into one single card
-        int existingIdx = -1;
-        for (int i = 0; i < list.size(); i++) {
-            NoticeItem it = list.get(i);
-            if (it.kind == KIND_MISSED_CALL) {
+        NoticeItem stored;
+        boolean isNew;
+        synchronized (NoticeCenter.class) {
+            List<NoticeItem> list = loadList(c, KEY_ITEMS);
+            // Collapse multiple missed calls from the same caller into one single card
+            int existingIdx = -1;
+            for (int i = 0; i < list.size(); i++) {
+                NoticeItem it = list.get(i);
+                if (it.kind != KIND_MISSED_CALL) continue;
                 boolean samePhone = !norm.isEmpty() && norm.equals(normalize9(it.phone));
-                boolean sameName = norm.isEmpty() && displayName.equalsIgnoreCase(it.senderName);
-                if (samePhone || sameName) {
+                boolean hiddenAgain = norm.isEmpty() && it.phone.isEmpty();
+                if (samePhone || hiddenAgain) {
                     existingIdx = i;
                     break;
                 }
             }
+            if (existingIdx >= 0) {
+                NoticeItem old = list.remove(existingIdx);
+                isNew = Math.abs(when - old.timestampMs) >= SAME_CALL_WINDOW_MS;
+                // A new call is news: the count grows and the 2 h "seen" clock starts again.
+                stored = new NoticeItem(old.id, KIND_MISSED_CALL, name,
+                        cleanPhone.isEmpty() ? old.phone : cleanPhone, "", Math.max(when, old.timestampMs),
+                        isNew ? arrived : old.arrivedAtMs, isNew ? old.count + 1 : old.count, known,
+                        isNew ? 0L : old.seenAtMs, 0L);
+            } else {
+                isNew = true;
+                stored = new NoticeItem("call_" + UUID.randomUUID(), KIND_MISSED_CALL, name, cleanPhone,
+                        "", when, arrived, 1, known, 0L, 0L);
+            }
+            list.add(0, stored);
+            trimAndSave(c, list);
         }
-
-        if (existingIdx >= 0) {
-            NoticeItem old = list.remove(existingIdx);
-            // Ignore duplicate callback within 20s of the exact same call disconnect
-            int nextCount = (Math.abs(whenMs - old.timestampMs) < 20_000L) ? old.count : (old.count + 1);
-            list.add(0, new NoticeItem(old.id, KIND_MISSED_CALL, displayName,
-                    cleanPhone.isEmpty() ? old.phone : cleanPhone, "", Math.max(whenMs, old.timestampMs), nextCount));
-        } else {
-            list.add(0, new NoticeItem("call_" + UUID.randomUUID().toString(),
-                    KIND_MISSED_CALL, displayName, cleanPhone, "", whenMs, 1));
-        }
-
-        trimAndSave(c, list);
-        if (notify) notifyChanged(c);
+        if (!live) return true;
+        notifyChanged(c);
+        if (isNew) announceArrival(c, stored);
+        return true;
     }
 
     /**
@@ -209,8 +390,8 @@ public final class NoticeCenter {
         String sender = rawSender == null ? "" : rawSender.trim();
         String body = rawBody.trim();
 
-        boolean callable = sender.replaceAll("[^0-9]", "").length() >= 6;
-        LazarilloStore.ContactItem contact = callable ? LazarilloStore.findContactByNumber(c, sender) : null;
+        boolean isNumber = digitCount(sender) >= MIN_SMS_NUMBER_DIGITS && !hasLetters(sender);
+        LazarilloStore.ContactItem contact = isNumber ? LazarilloStore.findContactByNumber(c, sender) : null;
 
         // Anti-Smishing Shield: unknown sender + any link = dropped silently before the elder ever sees it
         if (contact == null && SUSPICIOUS_URL.matcher(body).find()) {
@@ -221,77 +402,189 @@ public final class NoticeCenter {
             return true;
         }
 
-        // Strip raw URLs even from known contacts so TTS never spells out "https://..."
+        // Strip raw URLs even from known contacts so the voice never spells out "https://..."
         String safeBody = SUSPICIOUS_URL.matcher(body).replaceAll("").replaceAll("\\s{2,}", " ").trim();
         if (safeBody.isEmpty()) return false;
 
-        String displayName;
-        String callablePhone = "";
-        if (contact != null) {
-            displayName = shortFamilyName(contact.name);
-            callablePhone = contact.phone;
-        } else if (callable) {
-            displayName = formatPhoneForDisplay(sender);
-            callablePhone = sender;
+        boolean known = contact != null;
+        String name;
+        String phone = "";
+        if (known) {
+            name = shortFamilyName(contact.name);
+            phone = contact.phone;
+        } else if (isNumber) {
+            name = PhoneFormat.display(sender);
+            phone = sender;
         } else {
-            displayName = sender.isEmpty() ? "Aviso" : sender;
+            name = sender.isEmpty() ? NO_SENDER_NAME : sender;
         }
 
-        List<NoticeItem> list = loadRawList(c);
-        list.add(0, new NoticeItem("sms_" + UUID.randomUUID().toString(),
-                KIND_SMS, displayName, callablePhone, safeBody, whenMs, 1));
-        trimAndSave(c, list);
+        // Shown with the network time; the lifetime counts from now (a delayed SMS must not expire on arrival).
+        NoticeItem stored = new NoticeItem("sms_" + UUID.randomUUID(), KIND_SMS, name, phone, safeBody,
+                clampToNow(whenMs), System.currentTimeMillis(), 1, known, 0L, 0L);
+        synchronized (NoticeCenter.class) {
+            List<NoticeItem> list = loadList(c, KEY_ITEMS);
+            list.add(0, stored);
+            trimAndSave(c, list);
+        }
         notifyChanged(c);
+        announceArrival(c, stored);
         return false;
+    }
+
+    /** She has seen this notice on the Aviso screen: from now on it expires within SEEN_LIFETIME_MS. */
+    public static void markSeen(Context c, String id) {
+        if (id == null || id.isEmpty()) return;
+        List<NoticeItem> live;
+        synchronized (NoticeCenter.class) {
+            List<NoticeItem> list = loadList(c, KEY_ITEMS);
+            boolean changed = false;
+            for (int i = 0; i < list.size(); i++) {
+                NoticeItem it = list.get(i);
+                if (id.equals(it.id) && it.seenAtMs == 0L) {
+                    list.set(i, it.withSeen(System.currentTimeMillis()));
+                    changed = true;
+                }
+            }
+            if (changed) saveList(c, KEY_ITEMS, list);
+            live = list;
+        }
+        scheduleExpiryCheck(c, live);
     }
 
     /** Automatically clears missed-call notices when the elder calls that person back or talks to them. */
     public static void clearMissedCallsForNumber(Context c, String rawPhone) {
         String norm = normalize9(rawPhone);
         if (norm.isEmpty()) return;
-        List<NoticeItem> list = loadRawList(c);
-        boolean removed = list.removeIf(it -> it.kind == KIND_MISSED_CALL && norm.equals(normalize9(it.phone)));
-        if (removed) {
-            trimAndSave(c, list);
-            notifyChanged(c);
+        boolean removed;
+        synchronized (NoticeCenter.class) {
+            List<NoticeItem> list = loadList(c, KEY_ITEMS);
+            removed = list.removeIf(it -> it.kind == KIND_MISSED_CALL && norm.equals(normalize9(it.phone)));
+            if (removed) saveList(c, KEY_ITEMS, list);
         }
+        if (removed) notifyChanged(c);
     }
 
     public static void dismissNotice(Context c, String id) {
         if (id == null || id.isEmpty()) return;
-        List<NoticeItem> list = loadRawList(c);
-        if (list.removeIf(it -> id.equals(it.id))) {
-            trimAndSave(c, list);
-            notifyChanged(c);
+        boolean removed;
+        synchronized (NoticeCenter.class) {
+            List<NoticeItem> list = loadList(c, KEY_ITEMS);
+            removed = list.removeIf(it -> id.equals(it.id));
+            if (removed) saveList(c, KEY_ITEMS, list);
+        }
+        if (removed) notifyChanged(c);
+    }
+
+    // --- arrival: chime, wake, voice --------------------------------------------------------------
+
+    /**
+     * A new notice: the screen wakes, a soft chime, and «Tienes un mensaje de Pilar. Toca la tarjeta
+     * amarilla.» The voice waits for the end of a call (speakAmbient) and the chime is skipped during
+     * one. With the ringer silenced (church, doctor, the 1 h silence) nothing is heard. On the Aviso
+     * screen itself only the chime plays: the voice may be reading the notice she has open.
+     */
+    private static void announceArrival(Context c, NoticeItem item) {
+        Context app = c.getApplicationContext();
+        boolean inCall = LazarilloInCallService.currentCall() != null;
+        wakeScreen(app);
+        if (!ringerAllowsSound(app)) return;
+        if (!inCall) Ui.softChime(app);
+        if (NoticeActivity.isShowing()) return;
+        VoiceSpeaker.speakAmbient(app, arrivalSentence(app, item));
+    }
+
+    /**
+     * Calls found only in the CallLog (hidden numbers, or the app was stopped) get one soft chime
+     * per sync, never a sentence: the TitleBar swap no longer chimes for NOTICE.
+     */
+    private static void chimeForCallLog(Context c) {
+        Context app = c.getApplicationContext();
+        if (LazarilloInCallService.currentCall() != null || !ringerAllowsSound(app)) return;
+        Ui.softChime(app);
+    }
+
+    static String arrivalSentence(Context c, NoticeItem item) {
+        if (isUnknownSender(c, item)) return c.getString(R.string.notice_arrival_unknown);
+        String who = senderLabel(c, item);
+        return item.isMissedCall()
+                ? c.getString(R.string.notice_arrival_call, who)
+                : c.getString(R.string.notice_arrival_sms, who);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void wakeScreen(Context app) {
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            if (pm == null || pm.isInteractive()) return;
+            PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | PowerManager.ACQUIRE_CAUSES_WAKEUP, "lazarillo:notice");
+            wl.acquire(WAKE_MS);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "could not wake the screen for a notice", e);
         }
     }
 
-    private static List<NoticeItem> loadRawList(Context c) {
-        String raw = prefs(c).getString("items_json", "");
+    private static boolean ringerAllowsSound(Context app) {
+        AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        return am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL;
+    }
+
+    // --- expiry timer -----------------------------------------------------------------------------
+
+    /** Re-reads the list when the next notice expires, so Home and the title bars drop it in time. */
+    private static void scheduleExpiryCheck(Context c, List<NoticeItem> live) {
+        Handler h = mainHandler();
+        h.removeCallbacks(EXPIRY_CHECK);
+        if (live.isEmpty()) return;
+        long next = Long.MAX_VALUE;
+        for (NoticeItem it : live) next = Math.min(next, it.expiresAtMs());
+        long delay = next - System.currentTimeMillis() + EXPIRY_CHECK_MIN_MS;
+        delay = Math.max(EXPIRY_CHECK_MIN_MS, Math.min(delay, EXPIRY_CHECK_MAX_MS));
+        expiryContext = c.getApplicationContext();
+        h.postDelayed(EXPIRY_CHECK, delay);
+    }
+
+    private static synchronized Handler mainHandler() {
+        if (main == null) main = new Handler(Looper.getMainLooper());
+        return main;
+    }
+
+    // --- storage ----------------------------------------------------------------------------------
+
+    private static List<NoticeItem> loadList(Context c, String key) {
+        String raw = prefs(c).getString(key, "");
         List<NoticeItem> out = new ArrayList<>();
         if (raw.isEmpty()) return out;
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
+                String phone = o.optString("phone", "");
+                // Notices stored before the "known" flag existed: a contact's number is known.
+                boolean known = o.has("known") ? o.optBoolean("known", false)
+                        : LazarilloStore.findContactByNumber(c, phone) != null;
+                long timestamp = o.optLong("timestampMs", 0L);
                 out.add(new NoticeItem(
                         o.optString("id", ""),
                         o.optInt("kind", KIND_MISSED_CALL),
-                        o.optString("senderName", "Familia"),
-                        o.optString("phone", ""),
+                        o.optString("senderName", ""),
+                        phone,
                         o.optString("body", ""),
-                        o.optLong("timestampMs", 0L),
-                        o.optInt("count", 1)
-                ));
+                        timestamp,
+                        o.optLong("arrivedAtMs", timestamp),
+                        o.optInt("count", 1),
+                        known,
+                        o.optLong("seenAtMs", 0L),
+                        o.optLong("expiredAtMs", 0L)));
             }
-        } catch (JSONException ignored) {}
+        } catch (JSONException e) {
+            Log.w(TAG, "notice list unreadable, starting empty", e);
+        }
         return out;
     }
 
-    private static void trimAndSave(Context c, List<NoticeItem> list) {
-        while (list.size() > MAX_NOTICES) {
-            list.remove(list.size() - 1);
-        }
+    private static void saveList(Context c, String key, List<NoticeItem> list) {
         JSONArray arr = new JSONArray();
         for (NoticeItem it : list) {
             try {
@@ -302,15 +595,95 @@ public final class NoticeCenter {
                 o.put("phone", it.phone);
                 o.put("body", it.body);
                 o.put("timestampMs", it.timestampMs);
+                o.put("arrivedAtMs", it.arrivedAtMs);
                 o.put("count", it.count);
+                o.put("known", it.known);
+                o.put("seenAtMs", it.seenAtMs);
+                o.put("expiredAtMs", it.expiredAtMs);
                 arr.put(o);
-            } catch (JSONException ignored) {}
+            } catch (JSONException e) {
+                Log.w(TAG, "notice not saved", e);
+            }
         }
-        prefs(c).edit().putString("items_json", arr.toString()).apply();
+        prefs(c).edit().putString(key, arr.toString()).apply();
+    }
+
+    /** Keeps the newest MAX_NOTICES; any older one goes to the history instead of being lost. */
+    private static void trimAndSave(Context c, List<NoticeItem> list) {
+        List<NoticeItem> kept = new ArrayList<>(list.subList(0, Math.min(list.size(), MAX_NOTICES)));
+        if (list.size() > MAX_NOTICES) {
+            long now = System.currentTimeMillis();
+            List<NoticeItem> overflow = new ArrayList<>();
+            for (NoticeItem it : list.subList(MAX_NOTICES, list.size())) overflow.add(it.withExpired(now));
+            addToHistory(c, overflow, now);
+        }
+        saveList(c, KEY_ITEMS, kept);
+    }
+
+    private static void addToHistory(Context c, List<NoticeItem> expired, long now) {
+        List<NoticeItem> history = new ArrayList<>(expired);
+        history.addAll(loadList(c, KEY_HISTORY));
+        saveList(c, KEY_HISTORY, pruneHistory(history, now));
+    }
+
+    /** Drops entries that expired more than HISTORY_KEEP_MS ago and keeps at most MAX_HISTORY. */
+    static List<NoticeItem> pruneHistory(List<NoticeItem> history, long now) {
+        List<NoticeItem> kept = new ArrayList<>();
+        for (NoticeItem it : history) {
+            if (now - it.expiredAtMs <= HISTORY_KEEP_MS && kept.size() < MAX_HISTORY) kept.add(it);
+        }
+        return kept;
+    }
+
+    // ---- Seguimiento de subida a la nube (historial de la familia) ------------------------------
+
+    private static final String KEY_UPLOADED = "uploaded_ids_csv";
+
+    /** Ids de avisos caducados ya subidos a elder_expired_notices. */
+    public static Set<String> noticesUploaded(Context c) {
+        String csv = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_UPLOADED, "");
+        Set<String> out = new HashSet<>();
+        for (String id : csv.split(",")) if (!id.isEmpty()) out.add(id);
+        return out;
+    }
+
+    public static void setNoticesUploaded(Context c, Set<String> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (String id : ids) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(id);
+        }
+        c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_UPLOADED, sb.toString()).apply();
     }
 
     private static void notifyChanged(Context c) {
         c.sendBroadcast(new Intent(ACTION_NOTICES_CHANGED).setPackage(c.getPackageName()));
+    }
+
+    // --- text helpers -----------------------------------------------------------------------------
+
+    private static long clampToNow(long whenMs) {
+        long now = System.currentTimeMillis();
+        return whenMs <= 0L || whenMs > now ? now : whenMs;
+    }
+
+    private static int digitCount(String s) {
+        if (s == null) return 0;
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isDigit(s.charAt(i))) n++;
+        }
+        return n;
+    }
+
+    static boolean hasLetters(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isLetter(s.charAt(i))) return true;
+        }
+        return false;
     }
 
     static String normalize9(String raw) {
@@ -325,12 +698,22 @@ public final class NoticeCenter {
         return full.trim().replaceFirst("(?i)^(hija|hijo|nieto|nieta|mayor|mayora|tío|tía)\\s+", "");
     }
 
-    static String formatPhoneForDisplay(String raw) {
-        if (raw == null) return "";
-        String d = normalize9(raw);
-        if (d.length() == 9) {
-            return d.substring(0, 3) + " " + d.substring(3, 6) + " " + d.substring(6);
+    /** «PACO» or «paco» → «Paco» (people's names are shown in Title case). */
+    static String titleCase(String s) {
+        if (s == null) return "";
+        Locale es = new Locale("es", "ES");
+        StringBuilder out = new StringBuilder(s.length());
+        boolean start = true;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (Character.isLetter(ch)) {
+                out.append(start ? String.valueOf(ch).toUpperCase(es) : String.valueOf(ch).toLowerCase(es));
+                start = false;
+            } else {
+                out.append(ch);
+                start = Character.isWhitespace(ch) || ch == '-';
+            }
         }
-        return raw.trim();
+        return out.toString().trim();
     }
 }
