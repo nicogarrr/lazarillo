@@ -109,7 +109,7 @@ public class TagClientTest {
         FakeTag tag = new FakeTag();
         TagClient.Resultado r = TagClient.subirConfiguracion(
                 tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
-        assertEquals(TagClient.EstadoSubida.APLICADA, r.estado);
+        assertEquals(TagClient.EstadoSubida.ENCOLADA, r.estado);
         // 202 = ENCOLADA, no aplicada: no declaramos versión vigente nueva.
         assertTrue(r.mensaje, r.mensaje.contains("encolada"));
         assertFalse(r.mensaje, r.mensaje.contains("guardada y aplicada"));

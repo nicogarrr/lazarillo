@@ -209,16 +209,19 @@ final class HouseSetupCore {
      * nueva. Nunca tratar un 500 genérico como cancelación segura.
      */
     enum ResultadoEscritura {
-        APLICADA,            // 202: aceptada y aplicada en el siguiente ciclo del solver
+        ENCOLADA,            // 202: aceptada y encolada; se aplica en el siguiente ciclo
         RECHAZADA,           // 4xx: entrada o autorización inválida; nada persistido
         PREVIA_CONSERVADA,   // 500 staging no verificado: la config previa quedó intacta
-        ESTADO_DESCONOCIDO   // 500 índice/activación no confirmados: tras reiniciar puede
+        ESTADO_DESCONOCIDO   // 500 índice/activación no confirmados, o 2xx que NO es el
+                             // acuse 202 esperado: no consta aplicada; tras reiniciar puede
                              // arrancar la versión NUEVA; NO es una cancelación segura
     }
 
     /** Clasifica la respuesta del tag a una escritura de configuración. */
     static ResultadoEscritura clasificarRespuestaEscritura(int httpStatus, String errorBody) {
-        if (httpStatus >= 200 && httpStatus < 300) return ResultadoEscritura.APLICADA;
+        // Solo el acuse EXACTO 202 del contrato cuenta como aceptada; cualquier
+        // otro 2xx no confirma nada y cae en ESTADO_DESCONOCIDO (auditoría v5).
+        if (httpStatus == 202) return ResultadoEscritura.ENCOLADA;
         if (httpStatus >= 400 && httpStatus < 500) return ResultadoEscritura.RECHAZADA;
         String e = errorBody == null ? "" : errorBody;
         if (e.contains("slot write not verified")) return ResultadoEscritura.PREVIA_CONSERVADA;
@@ -230,9 +233,10 @@ final class HouseSetupCore {
     /** Mensaje honesto (voz de la app) para cada resultado de escritura. */
     static String mensajeResultadoEscritura(ResultadoEscritura r) {
         switch (r) {
-            case APLICADA:
+            case ENCOLADA:
                 // 202 = encolada, no aplicada: el solver la aplica en su ciclo.
-                return "Configuración aceptada: se aplica en el siguiente ciclo del solver";
+                return "Configuración aceptada: queda encolada y se aplica en el "
+                        + "siguiente ciclo del solver";
             case RECHAZADA:
                 return "El tag rechazó la configuración: no se guardó nada";
             case PREVIA_CONSERVADA:

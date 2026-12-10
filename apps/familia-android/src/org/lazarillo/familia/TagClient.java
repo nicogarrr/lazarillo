@@ -47,7 +47,7 @@ final class TagClient {
     }
 
     enum EstadoSubida {
-        APLICADA,            // 202: guardada y aplicada en el siguiente ciclo del solver
+        ENCOLADA,            // 202: aceptada y encolada; se aplica en el siguiente ciclo
         RECHAZADA,           // 4xx: entrada o autorización inválida; nada persistido
         PREVIA_CONSERVADA,   // 500 staging: la config previa quedó intacta (cancelación segura)
         ESTADO_DESCONOCIDO,  // 500 índice/activación: al reiniciar puede arrancar la NUEVA
@@ -101,11 +101,12 @@ final class TagClient {
             HouseSetupCore.ResultadoEscritura rw =
                     HouseSetupCore.clasificarRespuestaEscritura(w.status, w.cuerpo);
             switch (rw) {
-                case APLICADA:
+                case ENCOLADA:
                     // 202 = ENCOLADA, no aplicada: el solver la aplica en su
                     // siguiente ciclo; GET /config aún declara la versión
-                    // anterior en runtime.
-                    return new Resultado(EstadoSubida.APLICADA,
+                    // anterior en runtime. APLICADA quedaría reservada a una
+                    // confirmación independiente que el firmware no ofrece hoy.
+                    return new Resultado(EstadoSubida.ENCOLADA,
                             "Configuración aceptada por el tag (versión " + version
                                     + "): queda encolada y se aplica en el siguiente ciclo del solver",
                             null);

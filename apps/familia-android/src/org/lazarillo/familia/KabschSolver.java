@@ -30,12 +30,13 @@ final class KabschSolver {
      */
     static final double MIN_REL_SPREAD = 1e-3;
     /**
-     * Grosor mínimo (m) en la dirección fina para que una alineación se
-     * distinga de su REFLEJO dada la incertidumbre del registro (pose ARCore
-     * ~cm, autolocalización UWB ~dm). Por debajo, la quiralidad es
-     * indistinguible y alinear afirmaría algo que los datos no sostienen.
+     * Separación mínima de quiralidad (auditoría v5): se acepta solo si el
+     * ajuste REFLEJADO queda claramente peor que el propio — al menos el
+     * doble de RMS y 0,10 m por encima. Si el reflejo gana o empata, los
+     * datos no distinguen la alineación de su espejo y se rechaza.
      */
-    static final float MIN_GROSOR_QUIRALIDAD_M = 0.30f;
+    static final float SEPARACION_QUIRALIDAD_M = 0.10f;
+    static final float SEPARACION_QUIRALIDAD_FACTOR = 2.0f;
 
     /** Transformación rígida: R rotación propia 3x3 (det +1), t traslación. */
     static final class Transform {
@@ -66,17 +67,6 @@ final class KabschSolver {
                     "hacen falta al menos " + MIN_PUNTOS + " correspondencias");
         validarFinitud(desde);
         validarFinitud(hasta);
-        // Quiralidad distinguible: si la nube es más fina que la
-        // incertidumbre del registro, una alineación y su reflejo encajan
-        // igual y NO se pueden distinguir (auditoría v4). En ambos marcos.
-        double grosorDesde = 2.0 * Math.sqrt(Math.max(0.0, dispersionMinima(desde)));
-        double grosorHasta = 2.0 * Math.sqrt(Math.max(0.0, dispersionMinima(hasta)));
-        if (grosorDesde < MIN_GROSOR_QUIRALIDAD_M || grosorHasta < MIN_GROSOR_QUIRALIDAD_M)
-            throw new IllegalArgumentException(String.format(
-                    "nube casi plana (grosor %.2f m): con la incertidumbre del registro "
-                    + "no se distingue la alineación de su reflejo; registra una etiqueta "
-                    + "más en otra altura",
-                    Math.min(grosorDesde, grosorHasta)));
         // Condición relativa de degeneración en ambos marcos: una nube muy
         // grande puede ser "plana para su tamaño" aunque supere umbrales
         // absolutos de volumen.
@@ -84,6 +74,49 @@ final class KabschSolver {
             throw new IllegalArgumentException(
                     "geometría degenerada: la nube es casi plana para su tamaño");
 
+        // Quiralidad por COMPARACIÓN (auditoría v5): se ajusta la rotación
+        // propia y, aparte, el mejor ajuste REFLEJADO (rotación propia contra
+        // el destino reflejado: cualquier transformación impropia se escribe
+        // así). Se rechaza si el reflejo gana o si no hay separación fiable.
+        Transform propia = ajustePropio(desde, hasta);
+        Transform reflejada = ajustePropio(desde, reflejar(hasta));
+        if (reflejada.rms < propia.rms * 0.8f)
+            throw new IllegalArgumentException(String.format(
+                    "las correspondencias encajan mejor con un REFLEJO (RMS %.2f m) que "
+                    + "con una rotación (RMS %.2f m): solución espejo rechazada; revisa "
+                    + "que las etiquetas no estén intercambiadas",
+                    reflejada.rms, propia.rms));
+        if (reflejada.rms < Math.max(SEPARACION_QUIRALIDAD_FACTOR * propia.rms,
+                propia.rms + SEPARACION_QUIRALIDAD_M))
+            throw new IllegalArgumentException(String.format(
+                    "quiralidad no distinguible: la rotación (RMS %.2f m) y su reflejo "
+                    + "(RMS %.2f m) encajan igual de bien; con la incertidumbre del "
+                    + "registro no se puede saber cuál es la buena. Registra las anclas "
+                    + "a alturas más separadas",
+                    propia.rms, reflejada.rms));
+
+        if (propia.rms > MAX_RMS_M)
+            throw new IllegalArgumentException(String.format(
+                    "correspondencias no fiables: residual RMS %.2f m (máx %.2f m); "
+                    + "revisa que cada etiqueta se registró junto a SU ancla",
+                    propia.rms, MAX_RMS_M));
+        return propia;
+    }
+
+    /** Copia reflejada en z: cualquier impropia = propia ∘ este reflejo. */
+    private static float[][] reflejar(float[][] pts) {
+        float[][] out = new float[pts.length][3];
+        for (int i = 0; i < pts.length; i++) {
+            out[i][0] = pts[i][0];
+            out[i][1] = pts[i][1];
+            out[i][2] = -pts[i][2];
+        }
+        return out;
+    }
+
+    /** Ajuste de rotación PROPIA (Horn) + traslación, con su residual RMS. */
+    private static Transform ajustePropio(float[][] desde, float[][] hasta) {
+        int n = desde.length;
         double[] cp = centroide(desde);
         double[] cq = centroide(hasta);
 
@@ -96,8 +129,6 @@ final class KabschSolver {
                     h[r][c] += (p[r] - cp[r]) * (q[c] - cq[c]);
         }
 
-        // Matriz simétrica 4x4 de Horn (1987); su autovector principal es el
-        // cuaternión de la rotación óptima PROPIA (det +1 por construcción).
         double tr = h[0][0] + h[1][1] + h[2][2];
         double[][] nn = {
                 {tr, h[1][2] - h[2][1], h[2][0] - h[0][2], h[0][1] - h[1][0]},
@@ -127,11 +158,6 @@ final class KabschSolver {
             }
         }
         float rms = (float) Math.sqrt(se / (3.0 * n));
-        if (rms > MAX_RMS_M)
-            throw new IllegalArgumentException(String.format(
-                    "correspondencias no fiables: residual RMS %.2f m (máx %.2f m); "
-                    + "revisa que cada etiqueta se registró junto a SU ancla",
-                    rms, MAX_RMS_M));
         return new Transform(r, t, rms, n);
     }
 
@@ -175,14 +201,6 @@ final class KabschSolver {
         for (int r = 0; r < 3; r++)
             for (int q = 0; q < 3; q++) cov[r][q] /= pts.length;
         return jacobiAutovalores(cov);
-    }
-
-    /** Dispersión (varianza) mínima de la nube: lo fina que es. */
-    private static double dispersionMinima(float[][] pts) {
-        double[] ev = autovaloresCovarianza(pts);
-        double mn = ev[0];
-        for (double e : ev) if (e < mn) mn = e;
-        return mn;
     }
 
     /** Condición relativa: autovalor mínimo / máximo de la covarianza. */

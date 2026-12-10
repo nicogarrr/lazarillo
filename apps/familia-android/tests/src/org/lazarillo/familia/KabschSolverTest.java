@@ -117,9 +117,9 @@ public class KabschSolverTest {
 
     @Test
     public void rechazaNubeCasiPlanaYSuReflejo() {
-        // 5 m de huella con solo 5 cm de altura: con la incertidumbre del
-        // registro la alineación y su REFLEJO encajan igual, así que ambos
-        // casos se rechazan (auditoría v4); afirmar sería inventar quiralidad.
+        // 5 m de huella con solo 5 cm de altura: plana para su tamaño
+        // (condición relativa) y con quiralidad indistinguible; la identidad
+        // y su reflejo se rechazan (auditoría v4/v5).
         float[][] plana = {
                 {0, 0, 0.00f}, {5, 0, 0.05f}, {5, 5, 0.02f},
                 {0, 5, 0.04f}, {2.5f, 2.5f, 0.01f}, {1, 3, 0.03f}};
@@ -127,7 +127,7 @@ public class KabschSolverTest {
             KabschSolver.alinear(plana, plana);
             fail("nube casi plana debe rechazarse aunque el ajuste sea perfecto");
         } catch (IllegalArgumentException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("reflejo"));
+            assertTrue(e.getMessage(), e.getMessage().contains("plana"));
         }
         float[][] reflejo = new float[plana.length][3];
         for (int i = 0; i < plana.length; i++) {
@@ -139,8 +139,36 @@ public class KabschSolverTest {
             KabschSolver.alinear(plana, reflejo);
             fail("el reflejo de una nube casi plana debe rechazarse");
         } catch (IllegalArgumentException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("reflejo"));
+            assertTrue(e.getMessage(), e.getMessage().contains("plana"));
         }
+    }
+
+    @Test
+    public void rechazaDestinoReflejadoConAltura() {
+        // Regresión de la auditoría v5: nube de 5×5 m con la cuarta pose a
+        // +0,5 m y el destino reflejado a -0,5 m. La nube NO es plana para
+        // su tamaño, pero el mejor ajuste es impropio: debe rechazarse
+        // porque el REFLEJO gana a la rotación.
+        float[][] fuente = {
+                {0, 0, 0}, {5, 0, 0}, {5, 5, 0}, {0, 5, 0.5f}};
+        float[][] destinoReflejado = {
+                {0, 0, 0}, {5, 0, 0}, {5, 5, 0}, {0, 5, -0.5f}};
+        try {
+            KabschSolver.alinear(fuente, destinoReflejado);
+            fail("un destino reflejado debe rechazarse aunque la nube tenga altura");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("REFLEJO"));
+        }
+    }
+
+    @Test
+    public void aceptaRegistroGiradoConSeparacion() {
+        // La misma nube con altura, destino = fuente girada 90° (rotación
+        // propia real): encaja con RMS ~0 y su reflejo claramente peor.
+        float[][] fuente = {
+                {0, 0, 0}, {5, 0, 0}, {5, 5, 0}, {0, 5, 0.5f}};
+        KabschSolver.Transform tr = KabschSolver.alinear(fuente, girada(fuente));
+        assertTrue(tr.rms < 0.01f);
     }
 
     @Test
@@ -190,7 +218,11 @@ public class KabschSolverTest {
             KabschSolver.alinear(base(), perm);
             fail("correspondencias cruzadas deben rechazarse");
         } catch (IllegalArgumentException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("residual RMS"));
+            // Rechazadas: o no se distinguen de su reflejo (v5) o el residual
+            // supera el máximo; ambos mensajes son un rechazo honesto.
+            assertTrue(e.getMessage(),
+                    e.getMessage().contains("residual RMS")
+                            || e.getMessage().contains("no distinguible"));
         }
     }
 }

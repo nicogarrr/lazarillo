@@ -136,8 +136,14 @@ public class HouseSetupCoreTest {
 
     @Test
     public void clasificaLaRespuestaDelTag() {
-        assertEquals(HouseSetupCore.ResultadoEscritura.APLICADA,
+        // Solo el acuse EXACTO 202 cuenta: aceptada y ENCOLADA (no aplicada).
+        assertEquals(HouseSetupCore.ResultadoEscritura.ENCOLADA,
                 HouseSetupCore.clasificarRespuestaEscritura(202, ""));
+        // Otro 2xx NO es éxito (auditoría v5): no confirma nada.
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(200, "{}"));
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(204, ""));
         assertEquals(HouseSetupCore.ResultadoEscritura.RECHAZADA,
                 HouseSetupCore.clasificarRespuestaEscritura(403,
                         "{\"error\":\"install authorization failed\"}"));
@@ -164,6 +170,8 @@ public class HouseSetupCoreTest {
                 HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO);
         assertTrue(m.contains("NUEVA"));
         assertFalse(m.contains("sigue intacta"));  // no promete la anterior
+        assertTrue(HouseSetupCore.mensajeResultadoEscritura(
+                HouseSetupCore.ResultadoEscritura.ENCOLADA).contains("encolada"));
         assertTrue(HouseSetupCore.mensajeResultadoEscritura(
                 HouseSetupCore.ResultadoEscritura.PREVIA_CONSERVADA).contains("sigue intacta"));
     }
