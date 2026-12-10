@@ -3,6 +3,7 @@ import {scaleFromBaseline,anchor,checkedAnchors,quality} from './registration.mj
 import {parsePlyHeader} from './ply_header.mjs';
 import {PLYLoader} from './vendor/PLYLoader.js';
 import {CASA} from './casa_tipo.mjs';
+import {buildWallPoints,buildSegments} from './casa_geo.mjs';
 import {OrbitControls} from './vendor/OrbitControls.js';
 const el=document.getElementById('view'), status=document.getElementById('status');
 const scene=new T.Scene();scene.background=new T.Color('#101820');
@@ -28,56 +29,42 @@ function demo(){casaGroup.visible=false;demoMarkers.visible=true;raw=[];for(let 
 // geometría del plano (muros, puertas, zonas) viene del layout del repo;
 // las anclas son la colocación de DISEÑO del túnel, no posiciones medidas;
 // no hay ninguna medición real detrás de esta escena.
-function distMuro(w,at){const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],len=Math.hypot(dx,dy)||1;return ((at[0]-w.a[0])*dx+(at[1]-w.a[1])*dy)/len;}
-function casaTipo(){
-  raw=[];
-  for(const w of CASA.walls){
-    const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],len=Math.hypot(dx,dy);
-    if(!len)continue;
-    const doors=CASA.doors.filter(d=>d.wall===w.id);
-    for(let s=0;s<=len;s+=.12){
-      const x=w.a[0]+dx*s/len,y=w.a[1]+dy*s/len;
-      for(let h=0;h<=w.h;h+=.12){
-        if(doors.some(d=>Math.abs(s-distMuro(w,d.at))<d.w/2&&h<d.h))continue;
-        raw.push([x,h,y]);
-      }
-    }
-  }
-  for(const f of CASA.furniture){
-    const p=f.polygon;
-    for(let i=0;i<p.length;i++){
-      const a=p[i],b=p[(i+1)%p.length],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
-      for(let s=0;s<=len;s+=.12)for(let h=0;h<=f.h;h+=.12)
-        raw.push([a[0]+(b[0]-a[0])*s/len,h,a[1]+(b[1]-a[1])*s/len]);
-    }
-  }
-  source=`TIPOLOGÍA CC0 ${CASA.id} (${CASA.area_m2} m²): piso español del túnel, NO una vivienda real · ${CASA.anchors.length} anclas de DISEÑO · mediciones simuladas`;
-  document.getElementById('up').value='Y';document.getElementById('scale').value=1;document.getElementById('floor').value=0;document.getElementById('clip').value=3;
-  apply();
-  segments=CASA.walls.map(w=>[w.a,w.b]);
+// Capas de la casa tipo (zonas, anclas de diseño, tag) con la MISMA
+// transformación que la nube (escala s y cota de suelo floor, eje Y vertical):
+// así siguen alineadas si se edita escala/ejes (auditoría PR #232).
+function renderCasaLayers(s,floor){
   for(const c of [...casaGroup.children]){casaGroup.remove(c);c.geometry?.dispose();c.material?.dispose();}
   const colores={living:0x2e6f9e,bedroom:0x3a7a5e,kitchen:0x9e7a2e,bathroom:0x7a3a8e,hall:0x5d6d75};
   for(const z of CASA.zones){
-    const shape=new T.Shape(z.polygon.map(p=>new T.Vector2(p[0],p[1])));
+    const shape=new T.Shape(z.polygon.map(p=>new T.Vector2(p[0]*s,p[1]*s)));
     const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:colores[z.kind]||0x556066,transparent:true,opacity:.22,side:T.DoubleSide,depthWrite:false}));
-    m.rotation.x=Math.PI/2;m.position.y=.015;casaGroup.add(m);
+    m.rotation.x=Math.PI/2;m.position.y=(0.015-floor)*s;casaGroup.add(m);
   }
   for(const a of CASA.anchors){
     const m=new T.Mesh(new T.SphereGeometry(.14),new T.MeshBasicMaterial({color:0x65baff}));
-    m.position.set(a.pos[0],a.pos[2],a.pos[1]);casaGroup.add(m);
+    m.position.set(a.pos[0]*s,(a.pos[2]-floor)*s,a.pos[1]*s);casaGroup.add(m);
   }
   const entrada=CASA.doors.find(d=>d.id==='entrance')||CASA.doors[0];
   const t=new T.Mesh(new T.SphereGeometry(.13),new T.MeshBasicMaterial({color:0xffcf64}));
-  t.position.set(entrada.at[0],.25,entrada.at[1]);casaGroup.add(t);
+  t.position.set(entrada.at[0]*s,(0.25-floor)*s,entrada.at[1]*s);casaGroup.add(t);
+}
+function casaTipo(){
+  raw=buildWallPoints(CASA);
+  source=`TIPOLOGÍA CC0 ${CASA.id} (${CASA.area_m2} m²): piso español del túnel, NO una vivienda real · ${CASA.anchors.length} anclas de DISEÑO · mediciones simuladas`;
+  document.getElementById('up').value='Y';document.getElementById('scale').value=1;document.getElementById('floor').value=0;document.getElementById('clip').value=3;
+  apply();
+  segments=buildSegments(CASA);  // planta con huecos de puerta recortados
+  renderCasaLayers(1,0);
   demoMarkers.visible=false;casaGroup.visible=true;
   draw();
 }
+window.__casaVisible=()=>casaGroup.visible;
 document.getElementById('casa').onclick=casaTipo;
 document.getElementById('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>30*1024*1024)throw Error('Máximo 30 MB');
 const info=parsePlyHeader(await f.slice(0,65536).text());if(info.vertices>500000)throw Error(`Demasiados vértices (${info.vertices}); máximo 500000`);
 let g;try{g=new PLYLoader().parse(await f.arrayBuffer());}catch(err){throw Error('PLY no legible por el visor ('+info.format+'): '+err.message);}
-const p=g.getAttribute('position');if(!p||!p.count||p.count>500000)throw Error('Requiere 1..500000 puntos');raw=[];for(let i=0;i<p.count;i++){const v=[p.getX(i),p.getY(i),p.getZ(i)];if(!v.every(Number.isFinite))throw Error('Coordenada no finita');raw.push(v);}g.dispose();source='ARCHIVO LOCAL: '+f.name+' ('+info.format+')';apply();}catch(e){status.textContent='ERROR: '+e.message;}};
-document.getElementById('apply').onclick=()=>{try{apply();}catch(e){status.textContent='ERROR: '+e.message;}};
+const p=g.getAttribute('position');if(!p||!p.count||p.count>500000)throw Error('Requiere 1..500000 puntos');raw=[];for(let i=0;i<p.count;i++){const v=[p.getX(i),p.getY(i),p.getZ(i)];if(!v.every(Number.isFinite))throw Error('Coordenada no finita');raw.push(v);}g.dispose();source='ARCHIVO LOCAL: '+f.name+' ('+info.format+')';casaGroup.visible=false;demoMarkers.visible=true;apply();}catch(e){status.textContent='ERROR: '+e.message;}};
+document.getElementById('apply').onclick=()=>{try{if(casaGroup.visible){document.getElementById('up').value='Y';apply();renderCasaLayers(Number(document.getElementById('scale').value),Number(document.getElementById('floor').value));}else apply();}catch(e){status.textContent='ERROR: '+e.message;}};
 document.getElementById('demo').onclick=demo;
 document.getElementById('walls').onclick=()=>{mode='wall';marking=!marking;controls.enableRotate=!marking;pending=null;draw();};
 document.getElementById('undo').onclick=()=>{pending=null;segments.pop();draw();};
@@ -90,9 +77,9 @@ function pick(e){const r=renderer.domElement.getBoundingClientRect(),ray=new T.R
 if(mode==='baseline'){if(!baselinePoint){baselinePoint=a;status.textContent='Referencia: marca el segundo punto.';}else{try{const newScale=scaleFromBaseline(baselinePoint,a,Number(document.getElementById('known').value),Number(document.getElementById('scale').value));document.getElementById('scale').value=newScale;baselinePoint=null;apply();status.textContent='Escala ajustada con distancia declarada. Anclas/paredes previas borradas. Contrasta otra distancia independiente.';}catch(err){status.textContent=err.message;}}return;}
 if(pending){if(Math.hypot(a[0]-pending[0],a[1]-pending[1])<.05)return;segments.push([pending,a]);pending=null;draw();}else{pending=a;status.textContent='Primer extremo marcado; elige el segundo.';}}
 function download(name,data){const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
-function wallRole(){return source.includes('pista rectangular')?'COURT_BOUNDARY_NOT_RF_WALL':'MANUAL_SEGMENT_UNCONFIRMED';}
+function wallRole(){if(casaGroup.visible)return 'SYNTHETIC_LAYOUT_NOT_RF_WALL';return source.includes('pista rectangular')?'COURT_BOUNDARY_NOT_RF_WALL':'MANUAL_SEGMENT_UNCONFIRMED';}
 function transformState(){return {up:document.getElementById('up').value,meters_per_unit:Number(document.getElementById('scale').value),floor_input:Number(document.getElementById('floor').value),visible_height:Number(document.getElementById('clip').value)};}
-document.getElementById('export').onclick=()=>{download('room-walls.json',{version:1,units:'m',geometry_role:wallRole(),frame:'viewer X,Z -> simulator x,y; vertical Y',label:'SIMULADO/SUPUESTO: paredes manuales; no material RF',source,transform:transformState(),walls:segments,anchors_demo:anchors,tag_demo:tag});};
+document.getElementById('export').onclick=()=>{if(casaGroup.visible){download('casa-tipo-walls.json',{version:1,units:'m',geometry_role:wallRole(),frame:'viewer X,Z -> simulator x,y; vertical Y',label:`SINTÉTICA: tipología CC0 ${CASA.id} del túnel de viento; NO una vivienda real; solo visual, no material RF`,source,transform:transformState(),walls:segments,anchors_design:CASA.anchors.map(a=>({id:a.id,pos:a.pos,mount:a.mount,role:'DESIGN_NOT_MEASURED'}))});status.textContent='Exportada como SINTÉTICA (tipología CC0, no vivienda real). Anclas de diseño en clave aparte (anchors_design), no medidas.';return;}download('room-walls.json',{version:1,units:'m',geometry_role:wallRole(),frame:'viewer X,Z -> simulator x,y; vertical Y',label:'SIMULADO/SUPUESTO: paredes manuales; no material RF',source,transform:transformState(),walls:segments,anchors_demo:anchors,tag_demo:tag});};
 // Exportación de revisión: un solo JSON con todo lo marcado, su procedencia y la
 // lista de verificaciones pendientes. SOLO revisión humana; no alimenta firmware.
 document.getElementById('review').onclick=()=>{try{const now=new Date();const stamp=now.toISOString().replace(/[:T]/g,'-').slice(0,16);download('scan-review-'+stamp+'.json',{version:1,kind:'scan-room-review',generated_at:now.toISOString(),label:'SOLO REVISION HUMANA: prototipo local, entradas MANUALES/SIMULADAS. No es levantamiento topográfico, no valida RF, no alimenta firmware ni MQTT.',tool:'lazarillo Indoor-UWB/tools/scan-room (prototipo local sin backend)',source,transform:transformState(),points_loaded:raw?.length||0,walls:{role:wallRole(),segments},anchors:registered.length?{evidence:'MANUAL_INPUT_UNVERIFIED',points:[...registered].sort((a,b)=>a.id-b.id)}:'PENDIENTE: sin anclas registradas',geometry_quality:registered.length===6?quality(registered):'PENDIENTE: requiere 6 anclas registradas',pending_verifications:['Confirmar la escala con una distancia conocida independiente','Validar el registro con un punto de control independiente','Medir físicamente las alturas de centro de antena','Escanear el espacio real para validar ejes, escala, huecos y deriva','Nada de este JSON entra en firmware, simulador ni MQTT sin revisión']});status.textContent='Revisión exportada (JSON local). Para revisión humana; no cambia firmware.';}catch(e){status.textContent=e.message;};};
@@ -105,5 +92,5 @@ document.getElementById('baseline').onclick=()=>selectMode('baseline');
 document.getElementById('exportanchors').onclick=()=>{try{const points=checkedAnchors(registered);const payload={version:1,units:'m',label:'MANUAL REGISTRATION, NOT SURVEYED/NOT FIRMWARE READY',frame:'x=viewerX,y=viewerZ,z=height above declared floor',source,transform:transformState(),anchors:points,geometry_quality:quality(points),review_only_anchorsPos:points.map(a=>[a.x,a.y,a.z])};download('anchors-review-only.json',payload);status.textContent='Exportado para revisión. No se ha cambiado firmware ni configuración.';}catch(err){status.textContent=err.message;}};
 
 document.getElementById('quality').onclick=()=>{try{const q=quality(registered);status.textContent=`Control heurístico, no precisión: separación mínima ${q.min_pair_m.toFixed(2)} m; mayor triánguloXY ${q.max_xy_triangle_m2.toFixed(2)} m²; alturas ${q.height_span_m.toFixed(2)} m.\n`+(q.warnings.join('\n')||'Sin avisos de estos controles. No certifica instalación.');}catch(e){status.textContent=e.message;}};
-document.getElementById('top').onclick=()=>{topView=!topView;const b=cloud?.geometry.boundingSphere;const center=b?b.center:new T.Vector3(3,0,2);controls.target.set(center.x,0,center.z);if(topView){camera.position.set(center.x,Math.max(8,(b?.radius||5)*2.3),center.z+.0001);camera.up.set(0,0,-1);controls.enableRotate=false;}else{camera.up.set(0,1,0);camera.position.copy(center).add(new T.Vector3(10,10,10));controls.enableRotate=!marking;}camera.lookAt(controls.target);status.textContent=topView?'Plano cenital interactivo: marcar paredes/anclas sobre suelo. Perspectiva, no ortofoto métrica validada.':'Vista 3D';};
-document.getElementById('court').onclick=()=>{try{const l=Number(document.getElementById('courtL').value),w=Number(document.getElementById('courtW').value);if(![l,w].every(v=>Number.isFinite(v)&&v>1&&v<200))throw Error('Dimensiones1..200m requeridas');source='SUPUESTO: pista rectangular por dimensiones declaradas, no escaneo';raw=[[0,0,0],[l,0,0],[l,0,w],[0,0,w]];document.getElementById('up').value='Y';document.getElementById('floor').value=0;document.getElementById('scale').value=1;apply();segments=[[[0,0],[l,0]],[[l,0],[l,w]],[[l,w],[0,w]],[[0,w],[0,0]]];draw();status.textContent+='\nLíneas de terreno, NO paredes RF. Anclas requieren registro manual.';}catch(e){status.textContent=e.message;}};
+document.getElementById('top').onclick=()=>{topView=!topView;const b=cloud?.geometry.boundingSphere;const center=b?b.center:new T.Vector3(3,0,2);controls.target.set(center.x,0,center.z);if(topView){camera.position.set(center.x,Math.max(8,(b?.radius||5)*2.3),center.z+.0001);camera.up.set(0,0,-1);controls.enableRotate=false;}else{camera.up.set(0,1,0);camera.position.copy(center).add(new T.Vector3(10,10,10));controls.enableRotate=!marking;}camera.lookAt(controls.target);draw();status.textContent+=topView?'\nPlano cenital interactivo: marcar paredes/anclas sobre suelo. Perspectiva, no ortofoto métrica validada.':'\nVista 3D';};
+document.getElementById('court').onclick=()=>{try{const l=Number(document.getElementById('courtL').value),w=Number(document.getElementById('courtW').value);if(![l,w].every(v=>Number.isFinite(v)&&v>1&&v<200))throw Error('Dimensiones1..200m requeridas');source='SUPUESTO: pista rectangular por dimensiones declaradas, no escaneo';raw=[[0,0,0],[l,0,0],[l,0,w],[0,0,w]];document.getElementById('up').value='Y';document.getElementById('floor').value=0;document.getElementById('scale').value=1;apply();segments=[[[0,0],[l,0]],[[l,0],[l,w]],[[l,w],[0,w]],[[0,w],[0,0]]];draw();status.textContent+='\nLíneas de terreno, NO paredes RF. Anclas requieren registro manual.';casaGroup.visible=false;demoMarkers.visible=true;}catch(e){status.textContent=e.message;}};
