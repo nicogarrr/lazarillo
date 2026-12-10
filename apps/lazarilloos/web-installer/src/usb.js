@@ -1,5 +1,6 @@
 import { Adb, AdbDaemonTransport } from '@yume-chan/adb';
 import { AdbDaemonWebUsbDevice, AdbDaemonWebUsbDeviceManager } from '@yume-chan/adb-daemon-webusb';
+import { androidActions } from './android-session.js';
 import { readDeviceInfo, SetupError } from './device-info.js';
 
 // The ADB protocol needs an exportable RSA key. Keep it only in this attempt's memory.
@@ -72,6 +73,7 @@ export async function connectUsb(onAuthorize) {
     const info = await withDeadline(readDeviceInfo(run), 12_000, 'metadata');
     return {
       info,
+      ...androidActions(shell, info.sdk),
       disconnected: transport.disconnected,
       close: cleanup,
     };
