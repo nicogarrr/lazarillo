@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LazarilloOS Familia</string>
+
+    <!-- Su móvil > Al bloquear la pantalla -->
+    <string name="lock_section">Al bloquear la pantalla</string>
+    <string name="return_home_title">Volver al inicio al bloquear</string>
+    <string name="return_home_off">No</string>
+    <string name="return_home_immediate">Al momento</string>
+    <string name="return_home_delayed">Tras unos minutos</string>
+    <string name="return_home_minutes">Minutos con la pantalla apagada</string>
+    <string name="return_home_minutes_value">%1$d min</string>
+    <string name="whatsapp_open_title">Al abrir WhatsApp</string>
+    <string name="whatsapp_open_resume">Seguir donde lo dejó</string>
+    <string name="whatsapp_open_home">Empezar siempre en la lista de chats</string>
+    <string name="lock_footer">Al encender la pantalla verá su pantalla de inicio, no la última aplicación que usó. Nunca pasa durante una llamada, ni de teléfono ni de WhatsApp.</string>
+    <string name="lock_needs_migration">Tu nube aún no tiene estos ajustes: falta aplicar la migración 017.</string>
 </resources>

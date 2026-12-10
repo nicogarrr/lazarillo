@@ -487,7 +487,14 @@ public class HomeActivity extends Activity {
         }
         lastLaunchAt = now;
         if (tile.internalActivity == null) {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            if ("whatsapp".equals(tile.key) && "home".equals(LazarilloStore.whatsappOpenMode(this))
+                    && !ReturnHome.isCallAudioOn(this)) {
+                // Always start on the chat list, never inside the chat or settings left open.
+                // Not during a WhatsApp call: clearing the task would end it, so it just resumes.
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            } else {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            }
         }
         try {
             startActivity(i);

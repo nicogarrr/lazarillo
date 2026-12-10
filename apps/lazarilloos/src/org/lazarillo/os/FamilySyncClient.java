@@ -152,6 +152,11 @@ public final class FamilySyncClient {
                 LazarilloStore.setTileEnabled(c, "whatsapp", e.optBoolean("show_whatsapp_tile", true));
             }
             LazarilloStore.setAutoSpeakerOnCall(c, e.optBoolean("auto_speakerphone", true));
+            // Si el backend no tiene la migración 017: the defaults keep the phone working.
+            LazarilloStore.setReturnHomeSettings(c,
+                    e.optString("return_home_mode", LazarilloStore.RETURN_HOME_IMMEDIATE),
+                    e.optInt("return_home_delay_min", 5),
+                    e.optString("whatsapp_open_mode", "resume"));
             LazarilloStore.setCallFirewall(c,
                     e.optBoolean("block_unknown_callers", false),
                     parseTimestampMs(e.isNull("doctor_window_until") ? "" : e.optString("doctor_window_until", "")));

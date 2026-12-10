@@ -18,6 +18,29 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var blockUnknownCallers: Bool
     var doctorWindowUntil: Date?
 
+    // Volver al inicio al apagar la pantalla y cómo abre WhatsApp (migración 017).
+    // Opcionales para que los datos guardados por una versión anterior sigan
+    // decodificando; los accesores *Value dan los mismos defaults que la nube.
+    /// "off" | "immediate" | "delayed"
+    var returnHomeMode: String?
+    /// Minutos con la pantalla apagada para "delayed" (1...60).
+    var returnHomeDelayMin: Int?
+    /// "resume" (donde lo dejó) | "home" (siempre la lista de chats)
+    var whatsappOpenMode: String?
+
+    var returnHomeModeValue: String {
+        get { returnHomeMode ?? "immediate" }
+        set { returnHomeMode = newValue }
+    }
+    var returnHomeDelayMinValue: Int {
+        get { returnHomeDelayMin ?? 5 }
+        set { returnHomeDelayMin = newValue }
+    }
+    var whatsappOpenModeValue: String {
+        get { whatsappOpenMode ?? "resume" }
+        set { whatsappOpenMode = newValue }
+    }
+
     // Perfil de simplificación (diseño v2.5, migración 007). Opcionales para que
     // los datos guardados antes de los perfiles sigan decodificando.
     var profile: String?
@@ -320,6 +343,8 @@ final class FamilyStore: ObservableObject {
     @Published private(set) var authPassword: String
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastElderSync: SyncOutcome?
+    /// Columnas que la nube tiene de verdad en `elders` (se aprende en cada refresco).
+    @Published private(set) var cloudElderColumns: Set<String>?
 
     private var saveTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -419,6 +444,14 @@ final class FamilyStore: ObservableObject {
     /// A binding to one setting of the selected grandparent. Writes go straight into
     /// `elders` and only `column` is sent to the cloud, after a short pause.
     /// `column == nil` means the setting lives only on this iPhone.
+    /// False solo cuando se sabe que la nube no tiene esta columna de `elders`
+    /// (migración sin aplicar): el ajuste no se ofrece, porque enviarlo haría que
+    /// la nube rechazara también el resto de ajustes que van con él.
+    func cloudHasElderColumn(_ column: String) -> Bool {
+        guard isCloudConfigured, let columns = cloudElderColumns else { return true }
+        return columns.contains(column)
+    }
+
     func binding<T>(_ keyPath: WritableKeyPath<ElderProfile, T>, column: String?) -> Binding<T> {
         Binding(
             get: { self.currentElder[keyPath: keyPath] },
@@ -773,6 +806,7 @@ final class FamilyStore: ObservableObject {
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = password.trimmingCharacters(in: .whitespacesAndNewlines)
         let loginChanged = trimmed != supabaseUrl || e != authEmail || p != authPassword
+        cloudElderColumns = nil // puede ser otra nube: se reaprende en el próximo refresco
         supabaseUrl = trimmed
         supabaseKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         authEmail = e
@@ -873,6 +907,7 @@ final class FamilyStore: ObservableObject {
             return
         }
 
+        if let first = Self.rows(elderData).first { cloudElderColumns = Set(first.keys) }
         let previous = Dictionary(elders.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         var discovered: [ElderProfile] = []
         for row in Self.rows(elderData) {
@@ -1013,6 +1048,10 @@ final class FamilyStore: ObservableObject {
         take("show_whatsapp_tile", \.showWhatsappTile)
         take("auto_speakerphone", \.autoSpeakerphone)
         take("block_unknown_callers", \.blockUnknownCallers)
+        // Si la nube no tiene la migración 017 estas columnas no llegan y quedan los defaults.
+        take("return_home_mode", \.returnHomeModeValue)
+        take("return_home_delay_min", \.returnHomeDelayMinValue)
+        take("whatsapp_open_mode", \.whatsappOpenModeValue)
         if pending["doctor_window_until"] == nil {
             elder.doctorWindowUntil = (row["doctor_window_until"] as? String).flatMap(Self.parseDate)
         }

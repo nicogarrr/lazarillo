@@ -71,6 +71,12 @@ final class Models {
         boolean blockUnknownCallers = true;
         /** Epoch ms until which unknown callers are let through; 0 = closed. */
         long doctorWindowUntil;
+        /** Back to the home screen when the screen turns off: "off", "immediate" or "delayed". */
+        String returnHomeMode = "immediate";
+        /** Minutes with the screen off for "delayed" (1..60). */
+        int returnHomeDelayMin = 5;
+        /** WhatsApp button: "resume" (where she left it) or "home" (always the chat list). */
+        String whatsappOpenMode = "resume";
 
         // ---- Perfil de simplificación (diseño v2.5, migración 007) ----
         /** esencial | medio | avanzado. Lo elige la familia una vez, en el alta. */
@@ -140,6 +146,9 @@ final class Models {
             o.put("profile_overrides", profileOverrides);
             o.put("profile_version", profileVersion);
             o.put("profile_chosen_at", profileChosenAt);
+            o.put("return_home_mode", returnHomeMode);
+            o.put("return_home_delay_min", returnHomeDelayMin);
+            o.put("whatsapp_open_mode", whatsappOpenMode);
             o.put("battery_percent", batteryPercent);
             o.put("is_charging", isCharging);
             o.put("in_quiet_mode", inQuietMode);
@@ -174,6 +183,9 @@ final class Models {
             e.profileOverrides = po != null ? po : new JSONObject();
             e.profileVersion = o.optInt("profile_version", 1);
             e.profileChosenAt = o.optLong("profile_chosen_at", 0);
+            e.returnHomeMode = o.optString("return_home_mode", "immediate");
+            e.returnHomeDelayMin = o.optInt("return_home_delay_min", 5);
+            e.whatsappOpenMode = o.optString("whatsapp_open_mode", "resume");
             e.batteryPercent = o.optInt("battery_percent", 100);
             e.isCharging = o.optBoolean("is_charging", false);
             e.inQuietMode = o.optBoolean("in_quiet_mode", false);
