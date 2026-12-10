@@ -115,9 +115,14 @@ def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
             continue
         try:
             r = json.loads(line)
-        except json.JSONDecodeError:
+        except ValueError:
+            # JSONDecodeError (subclase de ValueError): linea corrupta del
+            # volcado. ValueError generico: un entero decimal que supera el
+            # limite de digitos de CPython (sys.get_int_max_str_digits)
+            # aborta la conversion ANTES de _es_finito. Ambos: se descarta
+            # la fila, nunca se propaga (garantia fail-closed por fila).
             descartadas += 1
-            continue  # lineas corruptas del volcado no abortan el parseo
+            continue
         if not isinstance(r, dict):
             descartadas += 1
             continue
@@ -364,7 +369,13 @@ def config_to_post_body(cfg, perfil=TAG_ID_PONG):
     usa tal cual y el test end-to-end fija el contrato con IDs concretos."""
     por_id = {}
     for a in cfg["anchors"]:
-        i = int(a["id"])
+        # El ID se valida en su valor ORIGINAL: int(5.9) == 5 convertiria la
+        # terna de una ancla inexistente en la del 5 (caso de auditoria).
+        # Solo enteros JSON reales, sin bool ni coercion.
+        v = a.get("id") if isinstance(a, dict) else None
+        if not isinstance(v, int) or isinstance(v, bool):
+            raise ValueError("id de ancla no entero: %r" % (v,))
+        i = v
         if i in por_id:
             raise ValueError("id de ancla duplicado: %d" % i)
         por_id[i] = a
@@ -399,7 +410,11 @@ def validate_house_config(cfg, num_anchors=None, perfil=None):
     seen = set()
     for a in anchors:
         try:
-            i, x, y, z = int(a["id"]), float(a["x"]), float(a["y"]), float(a["z"])
+            if not isinstance(a["id"], int) or isinstance(a["id"], bool):
+                # sin coercion: 5.9 o "5" no son el ancla 5 (auditoria)
+                errores.append("id de ancla no entero: %r" % (a.get("id"),))
+                continue
+            i, x, y, z = a["id"], float(a["x"]), float(a["y"]), float(a["z"])
         except (KeyError, TypeError, ValueError, OverflowError):
             # OverflowError: entero JSON enorme no convertible a float
             errores.append("ancla mal formada: %r" % (a,))

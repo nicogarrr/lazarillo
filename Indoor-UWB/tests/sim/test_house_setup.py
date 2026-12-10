@@ -294,6 +294,37 @@ class TestParseoVolcado(unittest.TestCase):
         mal["anchors"][0]["x"] = 10 ** 400
         self.assertTrue(hs.validate_house_config(mal, perfil=hs.TAG_ID_PONG))
 
+    def test_h7d_id_sin_coercion(self):
+        # Caso de auditoria: [1,2,3,4,5.9,6] pasaba el perfil estricto por
+        # int(5.9) == 5 y la terna de la ancla fantasma 5.9 iba al ancla 5.
+        A = np.array(ROOM6, float)
+        mal = hs.build_house_config(A, list(range(1, 7)), src="house-setup/test")
+        mal["anchors"][4]["id"] = 5.9
+        self.assertTrue(hs.validate_house_config(mal, perfil=hs.TAG_ID_PONG))
+        with self.assertRaises(ValueError):
+            hs.config_to_post_body(mal)
+        # ni string ni bool valen como ID
+        mal2 = hs.build_house_config(A, list(range(1, 7)), src="house-setup/test")
+        mal2["anchors"][0]["id"] = "1"
+        with self.assertRaises(ValueError):
+            hs.config_to_post_body(mal2)
+        mal3 = hs.build_house_config(A, list(range(1, 7)), src="house-setup/test")
+        mal3["anchors"][0]["id"] = True
+        with self.assertRaises(ValueError):
+            hs.config_to_post_body(mal3)
+
+    def test_entero_de_miles_de_digitos_no_aborta(self):
+        # Un entero decimal de 5000 digitos supera el limite de CPython
+        # (int_max_str_digits, ~4300): json.loads lanza ValueError antes de
+        # _es_finito. La fila se descarta, no aborta la lectura.
+        enorme = "9" * 5000
+        txt = ('{"type":"a2a_range","from":1,"to":2,"d_m":3.00,"rssi_dbm":-71.0,"round":0}\n'
+               '{"type":"a2a_range","from":1,"to":2,"d_m":' + enorme + ',"round":1}\n')
+        D, M, W, stats = hs.parse_a2a_jsonl(txt, min_ranges=1)
+        self.assertEqual(stats["ranges_parsed"], 1)
+        self.assertEqual(stats["filas_descartadas"], 1)
+        self.assertAlmostEqual(D[0, 1], 3.00, places=3)
+
     def test_fixture_formato_firmware(self):
         D, M, W, stats = hs.parse_a2a_jsonl(FIXTURE_VUELCO)
         self.assertEqual(stats["ids"], [1, 2])
