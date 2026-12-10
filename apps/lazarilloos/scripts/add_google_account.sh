@@ -38,11 +38,10 @@ echo "==> Comprobando conexión USB..."
 adb wait-for-device
 
 echo "==> Comprobando que LazarilloOS es Device Owner..."
-# Misma comprobación que en provision_phone.sh: solo la sección «Device Owner»
-# del volcado cuenta; $PKG aparece en otras partes y daba un falso positivo.
-# Sin grep -q en la tubería (pipefail + SIGPIPE se leería como fallo).
-DPM_DUMP="$(adb shell dumpsys device_policy 2>/dev/null || true)"
-if ! grep -A3 "Device Owner" <<<"$DPM_DUMP" | grep "admin=ComponentInfo{$PKG/" >/dev/null; then
+# La comprobación vive en device_owner_check.sh (solo la sección «Device Owner»
+# cuenta; ver allí el porqué).
+source "$(cd "$(dirname "$0")" && pwd)/device_owner_check.sh"
+if ! device_owner_activo "$PKG"; then
   echo "    ✗ LazarilloOS no es Device Owner todavía: ejecuta primero scripts/provision_phone.sh"
   exit 1
 fi

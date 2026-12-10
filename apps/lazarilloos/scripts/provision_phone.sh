@@ -95,14 +95,10 @@ if [ -f "$EXTRA_APPS_TSV" ]; then
 fi
 
 echo "==> 3. Activando modo Device Owner oficial (conservando Bootloader cerrado y Play Integrity)..."
-# Solo cuenta la sección «Device Owner» del volcado: $PKG también aparece en
-# otras partes (p. ej. como app con permisos especiales) y un grep sobre todo el
-# volcado da un falso positivo que se salta el set-device-owner y deja el quiosco
-# sin activar.
-DPM_DUMP="$(adb shell dumpsys device_policy 2>/dev/null || true)"
-# Sin grep -q: sale en la primera coincidencia y, con pipefail, el SIGPIPE del
-# primer grep se leería como "no es owner".
-if grep -A3 "Device Owner" <<<"$DPM_DUMP" | grep "admin=ComponentInfo{$PKG/" >/dev/null; then
+# La comprobación vive en device_owner_check.sh (solo la sección «Device Owner»
+# cuenta; ver allí el porqué).
+source "$(cd "$(dirname "$0")" && pwd)/device_owner_check.sh"
+if device_owner_activo "$PKG"; then
   echo "    Device Owner ya estaba activo para $PKG ✓"
 else
   adb shell dpm set-device-owner "$ADMIN"
