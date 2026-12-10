@@ -26,9 +26,11 @@ public final class MedicationAlarmReceiver extends BroadcastReceiver {
             return;
         }
         ReminderScheduler.onAlarmFired(context, r);
-        if (r.isAlarm() && isCallInProgress(context)) {
-            // Está al teléfono (o en WhatsApp): está despierta. La alarma no tapa
-            // ni suena por encima de la llamada; la de hoy se salta y suena mañana.
+        if (r.isAlarm() && (isCallInProgress(context)
+                || LazarilloStore.isMaintenanceModeActive(context))) {
+            // Está al teléfono (o en WhatsApp): está despierta. Y con el modo
+            // mantenimiento activo el técnico está usando el móvil: la alarma no
+            // debe taparle la pantalla. La de hoy se salta y suena mañana.
             return;
         }
         Intent ui = new Intent(context, ReminderActivity.class)
