@@ -19,6 +19,10 @@ import java.util.List;
  *   in Spanish over the speaker, with "ESCUCHAR OTRA VEZ" and "ENTENDIDO · QUITAR AVISO".
  */
 public final class NoticeActivity extends Activity {
+    private static volatile boolean showing;
+
+    static boolean isShowing() { return showing; }
+
     private LinearLayout root;
     private String lastSpokenId = "";
 
@@ -36,7 +40,14 @@ public final class NoticeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showing = true;
         renderCurrentNotice();
+    }
+
+    @Override
+    protected void onPause() {
+        showing = false;
+        super.onPause();
     }
 
     private void renderCurrentNotice() {
@@ -47,6 +58,8 @@ public final class NoticeActivity extends Activity {
         }
         NoticeCenter.NoticeItem item = list.get(0);
         int total = list.size();
+        // Lo ha visto en esta pantalla: desde ahora caduca a las SEEN_LIFETIME_MS.
+        NoticeCenter.markSeen(this, item.id);
 
         root.removeAllViews();
 
@@ -88,7 +101,7 @@ public final class NoticeActivity extends Activity {
         avatar.setImageDrawable(Ui.avatarDrawableForName(this, item.senderName, photoPath, initials, colorHex, 118));
         card.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(this, 118), Ui.dp(this, 118)));
 
-        TextView who = Ui.text(this, item.senderName.toUpperCase(), 34, R.color.ink, Ui.WEIGHT_HEAVY);
+        TextView who = Ui.text(this, NoticeCenter.senderLabel(this, item).toUpperCase(), 34, R.color.ink, Ui.WEIGHT_HEAVY);
         who.setGravity(Gravity.CENTER);
         who.setMaxLines(2);
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
@@ -112,7 +125,7 @@ public final class NoticeActivity extends Activity {
         clp.bottomMargin = Ui.dp(this, 12);
         root.addView(card, clp);
 
-        String spoken = "Tienes una llamada perdida de " + item.senderName + ", a las " + item.timeHm() + ".";
+        String spoken = "Tienes una llamada perdida de " + NoticeCenter.senderLabel(this, item) + ", a las " + item.timeHm() + ".";
         speakOncePerNotice(item.id, spoken);
 
         if (item.isCallable()) {
@@ -140,7 +153,7 @@ public final class NoticeActivity extends Activity {
         int pad = Ui.dp(this, 20);
         card.setPadding(pad, pad, pad, pad);
 
-        TextView from = Ui.text(this, "DE: " + item.senderName.toUpperCase() + "  ·  " + item.timeHm(),
+        TextView from = Ui.text(this, "DE: " + NoticeCenter.senderLabel(this, item).toUpperCase() + "  ·  " + item.timeHm(),
                 21, R.color.photos_blue, Ui.WEIGHT_HEAVY);
         from.setMaxLines(1);
         from.setEllipsize(TextUtils.TruncateAt.END);
@@ -164,7 +177,7 @@ public final class NoticeActivity extends Activity {
         clp.bottomMargin = Ui.dp(this, 12);
         root.addView(card, clp);
 
-        String spoken = "Mensaje de " + item.senderName + ": " + item.body;
+        String spoken = "Mensaje de " + NoticeCenter.senderLabel(this, item) + ": " + item.body;
         speakOncePerNotice(item.id, spoken);
 
         TextView listenBtn = Ui.text(this, "🔊  VOLVER A ESCUCHAR", 24, R.color.on_green, Ui.WEIGHT_HEAVY);
@@ -178,7 +191,7 @@ public final class NoticeActivity extends Activity {
         root.addView(listenBtn, llp);
 
         if (item.isCallable()) {
-            TextView callBtn = Ui.text(this, "📞  LLAMAR A " + item.senderName.toUpperCase(),
+            TextView callBtn = Ui.text(this, "📞  LLAMAR A " + NoticeCenter.senderLabel(this, item).toUpperCase(),
                     22, R.color.on_green, Ui.WEIGHT_HEAVY);
             callBtn.setGravity(Gravity.CENTER);
             callBtn.setMinHeight(Ui.dp(this, 74));

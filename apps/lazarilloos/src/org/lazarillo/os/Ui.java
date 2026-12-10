@@ -16,6 +16,9 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.media.AudioManager;
+import android.media.ToneGenerator;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -89,6 +92,17 @@ public final class Ui {
     }
 
     /** Standard white 3D tactile card. */
+    /** Un aviso corto y suave para la llegada de avisos. */
+    public static void softChime(Context c) {
+        try {
+            ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 35);
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, 120);
+            new Handler(Looper.getMainLooper()).postDelayed(tone::release, 400L);
+        } catch (RuntimeException ignored) {
+            // Sin sonido disponible: el aviso sigue llegando en pantalla.
+        }
+    }
+
     public static void styleCard(View.OnClickListener l, View v, float radiusDp) {
         stylePhysicalKey(v, v.getContext().getColor(R.color.card),
                 v.getContext().getColor(R.color.card_border), radiusDp, () -> {

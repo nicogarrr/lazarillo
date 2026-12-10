@@ -189,6 +189,7 @@ public final class LazarilloStore {
     }
 
     public static void setElderProfile(Context c, String elderId, String name, String secretWord) {
+        if (!elderId(c).equals(elderId)) NoticeCenter.resetForIdentityChange(c);
         prefs(c).edit()
                 .putString("elder_id", elderId)
                 .putString("elder_name", name)
@@ -427,6 +428,7 @@ public final class LazarilloStore {
     public static void setSupabaseConfig(Context c, String url, String anonKey) {
         String u = url == null ? "" : url.trim();
         while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        if (!supabaseUrl(c).equals(u)) NoticeCenter.resetForIdentityChange(c);
         prefs(c).edit()
                 .putString("supabase_url", u)
                 .putString("supabase_anon_key", anonKey == null ? "" : anonKey.trim())
@@ -507,7 +509,9 @@ public final class LazarilloStore {
 
     /** Which row of public.elders this phone is. Written by CloudConfigReceiver (ADB). */
     public static void setElderId(Context c, String elderId) {
-        prefs(c).edit().putString("elder_id", elderId == null ? "" : elderId.trim()).apply();
+        String id = elderId == null ? "" : elderId.trim();
+        if (!elderId(c).equals(id)) NoticeCenter.resetForIdentityChange(c);
+        prefs(c).edit().putString("elder_id", id).apply();
     }
 
     // ---- Rows created on the phone that the cloud has not accepted yet ----

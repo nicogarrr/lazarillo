@@ -21,6 +21,11 @@ struct StatusTab: View {
                              demo: !store.isCloudConfigured && elder.telemetryIsSample,
                              cloudAnswering: store.hasLiveData)
                 CallCard(elder: elder)
+                if store.isCloudConfigured {
+                    ExpiredNoticesCard(notices: store.expiredNotices.filter {
+                        $0.elderId == elder.id && $0.isRecent(at: Date())
+                    }, status: store.expiredNoticesStatus)
+                }
                 QuietPlacesCard(elder: elder, zones: store.geofences(for: elder.id), adding: $addingPlace)
             }
             .padding(16)
@@ -29,6 +34,45 @@ struct StatusTab: View {
         .background(Color(.systemGroupedBackground))
         .refreshable { await store.refresh() }
         .sheet(isPresented: $addingPlace) { AddPlaceSheet(elder: elder) }
+        }
+    }
+}
+
+private struct ExpiredNoticesCard: View {
+    let notices: [ExpiredNotice]
+    let status: String
+
+    var body: some View {
+        Card {
+            CardHeader(title: "Avisos que ya no ve",
+                       subtitle: "Llamadas perdidas y mensajes de los últimos 7 días. No se muestra el texto del mensaje.",
+                       systemImage: "bell", tint: .orange)
+            switch status {
+            case "loaded" where !notices.isEmpty:
+                ForEach(notices) { notice in
+                    Divider()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(notice.title).font(.subheadline.weight(.semibold))
+                        HStack {
+                            Text(notice.happenedAt, format: .dateTime.day().month().hour().minute().locale(Locale(identifier: "es_ES")))
+                            Text(notice.seen ? "· Lo abrió" : "· No lo abrió")
+                        }
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            default:
+                Text(statusMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var statusMessage: String {
+        switch status {
+        case "loaded": return "Ningún aviso caducado en los últimos 7 días."
+        case "unavailable": return "El historial aún no está disponible en esta nube."
+        case "error": return "No se pudo cargar. Desliza hacia abajo para actualizar."
+        default: return "Esperando la sincronización."
         }
     }
 }

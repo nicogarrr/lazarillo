@@ -417,13 +417,13 @@ public class HomeActivity extends Activity {
 
         if (top.isMissedCall()) {
             String countTag = top.count > 1 ? (" (" + top.count + ")") : (" (" + top.timeHm() + ")");
-            noticeTitle.setText("📞 LLAMADA PERDIDA: " + top.senderName.toUpperCase() + countTag);
+            noticeTitle.setText("📞 LLAMADA PERDIDA: " + NoticeCenter.senderLabel(this, top).toUpperCase() + countTag);
             noticeAction.setText("TOCA AQUÍ PARA LLAMAR O QUITAR" + more);
             noticeAction.setTextColor(getColor(R.color.danger_dark));
             Ui.styleColoredCard(noticeBanner, R.color.danger_bg, R.color.danger, 18f,
                     () -> startActivity(new Intent(this, NoticeActivity.class)));
         } else {
-            noticeTitle.setText("✉️ MENSAJE DE: " + top.senderName.toUpperCase() + " (" + top.timeHm() + ")");
+            noticeTitle.setText("✉️ MENSAJE DE: " + NoticeCenter.senderLabel(this, top).toUpperCase() + " (" + top.timeHm() + ")");
             noticeAction.setText("TOCA AQUÍ PARA ESCUCHARLO" + more);
             noticeAction.setTextColor(getColor(R.color.photos_blue_dark));
             Ui.styleColoredCard(noticeBanner, R.color.warn_bg, R.color.photos_blue, 18f,

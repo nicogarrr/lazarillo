@@ -93,6 +93,9 @@ final class FamilyStore {
     private ToastSink toastSink;
 
     private final List<Models.Elder> elders = new ArrayList<>();
+    private final List<ExpiredNotice> expiredNotices = new ArrayList<>();
+    private String expiredNoticesStatus = "";
+    private int cloudIdentityGeneration;
     private final List<Models.BandState> bandStates = new ArrayList<>();
     private final List<AlertsCore.AlertMsg> alertMessages = new ArrayList<>();
     private final List<Models.Contact> contacts = new ArrayList<>();
@@ -325,6 +328,23 @@ final class FamilyStore {
     Models.Reminder reminder(String id) {
         for (Models.Reminder r : reminders) if (r.id.equals(id)) return r;
         return null;
+    }
+
+    String expiredNoticesStatus() { return expiredNoticesStatus; }
+
+    List<ExpiredNotice> expiredNoticesFor(String elderId) {
+        List<ExpiredNotice> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (ExpiredNotice n : expiredNotices) {
+            if (n.elderId.equals(elderId) && n.recent(now)) out.add(n);
+        }
+        return out;
+    }
+
+    private void clearExpiredNotices() {
+        expiredNotices.clear();
+        expiredNoticesStatus = "";
+        cloudIdentityGeneration++;
     }
 
     boolean isCloudConfigured() {
@@ -1177,8 +1197,10 @@ final class FamilyStore {
         String e = email == null ? "" : email.trim();
         String p = password == null ? "" : password.trim();
         boolean loginChanged = !u.equals(supabaseUrl) || !e.equals(authEmail) || !p.equals(authPassword);
+        String newKey = key == null ? "" : key.trim();
+        if (loginChanged || !newKey.equals(supabaseKey)) clearExpiredNotices();
         supabaseUrl = u;
-        supabaseKey = key == null ? "" : key.trim();
+        supabaseKey = newKey;
         cloudElderColumns = null; // puede ser otra nube: se reaprende en el próximo refresco
         authEmail = e;
         authPassword = p;
@@ -1210,6 +1232,7 @@ final class FamilyStore {
 
     /** Forgets the cloud address and key. The data shown stays as it is. */
     void disconnectCloud() {
+        clearExpiredNotices();
         supabaseUrl = "";
         supabaseKey = "";
         authEmail = "";
@@ -1403,6 +1426,7 @@ final class FamilyStore {
         }
 
         String url = supabaseUrl, key = supabaseKey;
+        int identity = cloudIdentityGeneration;
         String before = fingerprint();
         List<String> deletes = new ArrayList<>(pendingDeletes);
         Map<String, String> upserts = new java.util.LinkedHashMap<>();
@@ -1419,7 +1443,7 @@ final class FamilyStore {
 
         background(() -> fetchAll(url, key, deletes, upserts), res -> {
             refreshing = false;
-            if (url.equals(supabaseUrl) && key.equals(supabaseKey)) {
+            if (identity == cloudIdentityGeneration && url.equals(supabaseUrl) && key.equals(supabaseKey)) {
                 if (res != null) applyRefresh(res);
                 else setFailed("error inesperado.");
             }
@@ -1447,7 +1471,7 @@ final class FamilyStore {
     private String fingerprint() {
         return Models.toArray(elders).toString() + Models.toArray(contacts) + Models.toArray(reminders)
                 + Models.toArray(geofences) + Models.toArray(bandStates) + alertsFingerprint()
-                + pendingDeletes + pendingUpserts + selectedElderId;
+                + expiredNotices + expiredNoticesStatus + pendingDeletes + pendingUpserts + selectedElderId;
     }
 
     private String alertsFingerprint() {
@@ -1477,7 +1501,7 @@ final class FamilyStore {
         final Set<String> deletesDone = new HashSet<>();
         final Set<String> upsertsDone = new HashSet<>();
         String error;
-        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts;
+        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts, expiredNotices;
         boolean bandTableMissing;
         boolean alertsTableMissing;
         final List<String> ids = new ArrayList<>();
@@ -1543,6 +1567,9 @@ final class FamilyStore {
         res.alerts = CloudClient.request(url, key, "GET",
                 "elder_alert_messages?elder_id=" + ids + "&order=occurred_at.desc&limit=50", null, null);
         res.alertsTableMissing = res.alerts != null && res.alerts.status == 404;
+        res.expiredNotices = CloudClient.request(url, key, "GET",
+                "elder_expired_notices?elder_id=" + ids + "&select=" + ExpiredNotice.COLUMNS
+                + "&order=expired_at.desc,id.asc", null, null);
         if (!res.telemetry.ok()) res.error = "HTTP " + res.telemetry.status + " al leer el estado.";
         else if (!res.reminders.ok()) res.error = listError(res.reminders, "las medicinas");
         else if (!res.contacts.ok()) res.error = listError(res.contacts, "los contactos");
@@ -1563,6 +1590,18 @@ final class FamilyStore {
     private void applyRefresh(RefreshResult res) {
         pendingDeletes.removeAll(res.deletesDone);
         pendingUpserts.removeAll(res.upsertsDone);
+        expiredNotices.clear();
+        CloudClient.Response history = res.expiredNotices;
+        if (history != null && history.ok()) {
+            expiredNoticesStatus = "loaded";
+            JSONArray rows = history.rows();
+            for (int i = 0; i < rows.length(); i++) {
+                ExpiredNotice item = ExpiredNotice.fromRow(CloudClient.Response.row(rows, i));
+                if (item != null && res.ids.contains(item.elderId)) expiredNotices.add(item);
+            }
+        } else {
+            expiredNoticesStatus = history != null && history.status == 404 ? "unavailable" : "error";
+        }
         if (res.elders == null || !res.elders.ok() || res.ids.isEmpty()) {
             setFailed(res.error != null ? res.error : "error inesperado.");
             return;
@@ -2047,6 +2086,7 @@ final class FamilyStore {
     }
 
     private void resetToSampleNow() {
+        clearExpiredNotices();
         for (Runnable r : elderPushTasks.values()) main.removeCallbacks(r);
         elderPushTasks.clear();
         pendingElderFields.clear();
