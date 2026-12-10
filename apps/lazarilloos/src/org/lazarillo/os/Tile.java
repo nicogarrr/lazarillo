@@ -71,6 +71,12 @@ final class Tile {
             list.add(new Tile("bus", R.string.tile_bus, R.drawable.nb_tile_bus,
                     R.color.bus_amber, R.color.bus_amber_dark, BusActivity.class, "BUS", 0));
         }
+        // Sus alarmas de despertar: la familia puede ocultar la ficha (las
+        // alarmas ya puestas siguen sonando). Delante de AYUDA, sin desplazarla.
+        if (LazarilloStore.allowElderAlarms(c)) {
+            list.add(new Tile("alarm", R.string.tile_alarm, R.drawable.nb_tile_alarm,
+                    R.color.alarm_amber, R.color.alarm_amber_dark, AlarmSetupActivity.class, null, 0));
+        }
         // AYUDA is never conditional on the profile or the number of tiles: the elder must
         // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
         // siempre visible pero sin dominar la pantalla. Ningún perfil puede quitarla.

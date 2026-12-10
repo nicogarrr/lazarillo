@@ -12,7 +12,7 @@ struct RemindersTab: View {
         } else {
         let elder = store.currentElder
         let live = store.isLive(elder)
-        let list = store.reminders(for: elder.id)
+        let list = store.medications(for: elder.id)
         let taken = list.filter { $0.status == .taken }.count
 
         List {
@@ -71,6 +71,8 @@ struct RemindersTab: View {
             } footer: {
                 if !list.isEmpty { Text("Toca un aviso para cambiarlo. Desliza a la izquierda para quitarlo.") }
             }
+
+            AlarmsSection(elder: elder, live: live, editing: $editing)
         }
         .safeAreaInset(edge: .bottom) {
             AddButton(title: "Añadir medicina") {
@@ -79,7 +81,11 @@ struct RemindersTab: View {
             }
         }
         .sheet(item: $editing) { r in
-            ReminderEditor(reminder: r, isNew: !store.reminders.contains(where: { $0.id == r.id }))
+            if r.isAlarm {
+                AlarmEditor(reminder: r, isNew: !store.reminders.contains(where: { $0.id == r.id }))
+            } else {
+                ReminderEditor(reminder: r, isNew: !store.reminders.contains(where: { $0.id == r.id }))
+            }
         }
         }
     }
@@ -264,6 +270,159 @@ struct ReminderEditor: View {
                        let img = UIImage(data: data) {
                         boxImage = img
                     }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Wake-up alarms
+
+/// Alarms ring every day at their time, full screen, and wish her good morning. Kept apart
+/// from the medicines; the ones she set herself from her phone say so.
+struct AlarmsSection: View {
+    @EnvironmentObject var store: FamilyStore
+    let elder: ElderProfile
+    let live: Bool
+    @Binding var editing: ElderReminder?
+
+    var body: some View {
+        let alarms = store.alarms(for: elder.id)
+        let ready = store.cloudHasElderColumn("allow_elder_alarms")
+        Section {
+            if alarms.isEmpty {
+                Text("Sin despertadores. Suenan todos los días a su hora, a pantalla completa, y le dan los buenos días.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(alarms) { r in
+                Button { editing = r } label: {
+                    AlarmRow(reminder: r, live: live && !r.isSample)
+                }
+                .buttonStyle(.plain)
+            }
+            .onDelete { offsets in
+                store.deleteReminders(offsets.map { alarms[$0].id })
+            }
+            Button {
+                editing = ElderReminder(elderId: elder.id, timeHm: "08:00", title: "Despertador",
+                                        isFastingAlert: false, hasVoiceNote: false, hasBoxPhoto: false,
+                                        kind: "alarm", createdBy: "family")
+            } label: {
+                Label("Añadir despertador", systemImage: "plus")
+            }
+            .disabled(!ready)
+        } header: {
+            Text("Despertadores de \(elder.name)")
+        } footer: {
+            Text(ready
+                 ? "Toca un despertador para cambiarlo. Desliza a la izquierda para quitarlo."
+                 : "Tu nube aún no tiene despertadores: falta aplicar la migración 018.")
+        }
+    }
+}
+
+struct AlarmRow: View {
+    let reminder: ElderReminder
+    let live: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(reminder.timeHm)
+                .font(.title3.weight(.bold).monospacedDigit())
+                .frame(width: 62, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(reminder.title.isEmpty ? "Despertador" : reminder.title).font(.body.weight(.semibold))
+                HStack(spacing: 6) {
+                    if reminder.isSetByElder {
+                        Pill(text: "Puesta por ella", systemImage: "person.fill", tint: .orange)
+                    }
+                    if live { statusPill }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var statusPill: some View {
+        if let at = reminder.stoppedTodayAt {
+            Pill(text: at.isEmpty ? "Apagada hoy" : "Apagada hoy a las \(at)", systemImage: "checkmark", tint: Brand.callGreen)
+        } else if reminder.status == .late {
+            Pill(text: "Sin apagar hoy", systemImage: "bell", tint: .secondary)
+        }
+    }
+}
+
+/// Time and delete only: an alarm has no box photo, fasting or text to say.
+struct AlarmEditor: View {
+    @EnvironmentObject var store: FamilyStore
+    @Environment(\.dismiss) private var dismiss
+    let reminder: ElderReminder
+    let isNew: Bool
+
+    @State private var time: Date
+    @State private var confirmDelete = false
+
+    init(reminder: ElderReminder, isNew: Bool) {
+        self.reminder = reminder
+        self.isNew = isNew
+        let parts = reminder.timeHm.split(separator: ":").compactMap { Int($0) }
+        let date = Calendar.current.date(bySettingHour: parts.first ?? 8, minute: parts.count > 1 ? parts[1] : 0,
+                                         second: 0, of: Date()) ?? Date()
+        _time = State(initialValue: date)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Hora", selection: $time, displayedComponents: .hourAndMinute)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                } footer: {
+                    Text("Suena todos los días a esta hora. Le dice «Buenos días» y la fecha, y deja de sonar cuando pulsa «¡YA ME HE LEVANTADO!» o a los 10 minutos.")
+                }
+
+                if reminder.isSetByElder {
+                    Section {
+                        Label("Puesta por ella desde su móvil", systemImage: "person.fill")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                if !isNew {
+                    Section {
+                        Button("Quitar este despertador", role: .destructive) { confirmDelete = true }
+                    }
+                }
+            }
+            .navigationTitle(isNew ? "Nuevo despertador" : "Cambiar despertador")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        var r = reminder
+                        r.timeHm = Fmt.hourMinute(time)
+                        r.kind = "alarm"
+                        if r.createdBy == nil { r.createdBy = "family" }
+                        if r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { r.title = "Despertador" }
+                        store.saveReminder(r, boxPhoto: nil, voiceFile: nil)
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog("¿Quitar el despertador de las \(reminder.timeHm)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Quitar", role: .destructive) {
+                    store.deleteReminders([reminder.id])
+                    dismiss()
                 }
             }
         }

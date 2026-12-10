@@ -16,6 +16,11 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var showWhatsappTile: Bool
     var autoSpeakerphone: Bool
     var blockUnknownCallers: Bool
+    /// Alarms she sets herself from the DESPERTADOR button (migración 018). Optional so data
+    /// saved by an older version still decodes; the *Value accessors give the cloud defaults.
+    var allowElderAlarms: Bool?
+    /// How many of her own alarms she may have at once (1...5).
+    var maxElderAlarms: Int?
     var doctorWindowUntil: Date?
 
     // Volver al inicio al apagar la pantalla y cómo abre WhatsApp (migración 017).
@@ -74,6 +79,15 @@ struct ElderProfile: Identifiable, Codable, Equatable {
         }
     }
 
+    var allowElderAlarmsValue: Bool {
+        get { allowElderAlarms ?? true }
+        set { allowElderAlarms = newValue }
+    }
+    var maxElderAlarmsValue: Int {
+        get { maxElderAlarms ?? 2 }
+        set { maxElderAlarms = newValue }
+    }
+
     // Live telemetry written by the phone (elder_telemetry)
     var batteryPercent: Int
     var isCharging: Bool
@@ -116,9 +130,28 @@ struct ElderReminder: Identifiable, Codable, Equatable {
     var hasVoiceNote: Bool
     var hasBoxPhoto: Bool
     var confirmedDate: String = ""
+    /// "medication" | "alarm" (migración 018); nil in data saved before it means a medicine.
+    var kind: String?
+    /// "family" | "elder": who set it. nil means the family.
+    var createdBy: String?
+    /// When she pressed «¡YA ME HE LEVANTADO!» (alarms only).
+    var confirmedAt: Date?
     var isSample: Bool = false
 
     enum Status { case taken, late, upcoming }
+
+    var isAlarm: Bool { kind == "alarm" }
+    var isSetByElder: Bool { createdBy == "elder" }
+
+    /// nil if she has not stopped this alarm today; "" if she did at an unknown time; else "8:31".
+    var stoppedTodayAt: String? {
+        guard confirmedDate == FamilyStore.todayString() else { return nil }
+        guard let confirmedAt, Calendar.current.isDateInToday(confirmedAt) else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "H:mm"
+        return f.string(from: confirmedAt)
+    }
 
     var status: Status {
         if confirmedDate == FamilyStore.todayString() { return .taken }
@@ -435,15 +468,22 @@ final class FamilyStore: ObservableObject {
         reminders.filter { $0.elderId == elderId }.sorted { $0.timeHm < $1.timeHm }
     }
 
+    /// Medicine reminders only (no wake-up alarms).
+    func medications(for elderId: String) -> [ElderReminder] {
+        reminders(for: elderId).filter { !$0.isAlarm }
+    }
+
+    /// Wake-up alarms only.
+    func alarms(for elderId: String) -> [ElderReminder] {
+        reminders(for: elderId).filter(\.isAlarm)
+    }
+
     func geofences(for elderId: String) -> [QuietGeofence] {
         geofences.filter { $0.elderId == elderId }
     }
 
     // MARK: Elder settings (debounced, only the changed columns)
 
-    /// A binding to one setting of the selected grandparent. Writes go straight into
-    /// `elders` and only `column` is sent to the cloud, after a short pause.
-    /// `column == nil` means the setting lives only on this iPhone.
     /// False solo cuando se sabe que la nube no tiene esta columna de `elders`
     /// (migración sin aplicar): el ajuste no se ofrece, porque enviarlo haría que
     /// la nube rechazara también el resto de ajustes que van con él.
@@ -452,6 +492,9 @@ final class FamilyStore: ObservableObject {
         return columns.contains(column)
     }
 
+    /// A binding to one setting of the selected grandparent. Writes go straight into
+    /// `elders` and only `column` is sent to the cloud, after a short pause.
+    /// `column == nil` means the setting lives only on this iPhone.
     func binding<T>(_ keyPath: WritableKeyPath<ElderProfile, T>, column: String?) -> Binding<T> {
         Binding(
             get: { self.currentElder[keyPath: keyPath] },
@@ -648,12 +691,21 @@ final class FamilyStore: ObservableObject {
         }
         let elderName = name(of: r.elderId)
         Task {
-            let outcome = await upsert("elder_reminders", [
-                "id": r.id, "elder_id": r.elderId, "time_hm": r.timeHm,
-                "title": r.title, "is_fasting_alert": r.isFastingAlert, "active": true
-            ])
-            report(outcome, what: "Aviso de las \(r.timeHm) guardado", elder: elderName)
+            let outcome = await upsert("elder_reminders", Self.payload(r))
+            report(outcome, what: "\(r.isAlarm ? "Despertador" : "Aviso") de las \(r.timeHm) guardado", elder: elderName)
         }
+    }
+
+    /// `kind` and `created_by` go only for alarms, so medicines still save on a cloud
+    /// sin la migración 018.
+    private static func payload(_ r: ElderReminder) -> [String: Any] {
+        var body: [String: Any] = ["id": r.id, "elder_id": r.elderId, "time_hm": r.timeHm,
+                                   "title": r.title, "is_fasting_alert": r.isFastingAlert, "active": true]
+        if r.isAlarm {
+            body["kind"] = "alarm"
+            body["created_by"] = r.createdBy ?? "family"
+        }
+        return body
     }
 
     func deleteReminders(_ ids: [String]) {
@@ -664,9 +716,13 @@ final class FamilyStore: ObservableObject {
             removeImage(key: "box-\(r.id)")
             try? FileManager.default.removeItem(at: Self.fileURL("voice-\(r.id).m4a"))
         }
-        let lastOne = reminders(for: elderId).isEmpty
+        let alarms = removed[0].isAlarm
+        // The warning is about medicines; the last alarm going away needs none.
+        let lastOne = !alarms && medications(for: elderId).isEmpty
         deleteRemote("elder_reminders", rows: removed.filter { !$0.isSample }.map(\.id),
-                     what: removed.count == 1 ? "Aviso de las \(removed[0].timeHm) quitado" : "Avisos quitados",
+                     what: removed.count == 1
+                        ? "\(alarms ? "Despertador" : "Aviso") de las \(removed[0].timeHm) quitado"
+                        : (alarms ? "Despertadores quitados" : "Avisos quitados"),
                      elder: name(of: elderId),
                      lastOneWarning: lastOne ? "Ojo: su móvil seguirá avisando hasta que añadas otra medicina." : nil)
     }
@@ -806,9 +862,9 @@ final class FamilyStore: ObservableObject {
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = password.trimmingCharacters(in: .whitespacesAndNewlines)
         let loginChanged = trimmed != supabaseUrl || e != authEmail || p != authPassword
-        cloudElderColumns = nil // puede ser otra nube: se reaprende en el próximo refresco
         supabaseUrl = trimmed
         supabaseKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        cloudElderColumns = nil // puede ser otra nube: se reaprende en el próximo refresco
         authEmail = e
         authPassword = p
         UserDefaults.standard.set(supabaseUrl, forKey: "supabase_url")
@@ -849,10 +905,7 @@ final class FamilyStore: ObservableObject {
         var failures = 0
         for c in contacts { if case .failed = await upsert("elder_contacts", Self.payload(c)) { failures += 1 } }
         for r in reminders {
-            if case .failed = await upsert("elder_reminders", [
-                "id": r.id, "elder_id": r.elderId, "time_hm": r.timeHm,
-                "title": r.title, "is_fasting_alert": r.isFastingAlert, "active": true
-            ]) { failures += 1 }
+            if case .failed = await upsert("elder_reminders", Self.payload(r)) { failures += 1 }
         }
         for z in geofences { if case .failed = await upsert("elder_geofences", Self.payload(z)) { failures += 1 } }
         await retryPendingDeletes()
@@ -971,17 +1024,30 @@ final class FamilyStore: ObservableObject {
             "GET", "elder_reminders?elder_id=in.(\(ids))&active=eq.true", body: nil)
         for row in Self.rows(remData) {
             guard let rid = row["id"] as? String, !isPendingDelete("elder_reminders", rid) else { continue }
+            // Missing antes de la migración 018: every row is then a medicine set by the family.
+            let confirmedAt = (row["confirmed_at"] as? String).flatMap(Self.parseDate)
             if let i = reminders.firstIndex(where: { $0.id == rid }) {
                 reminders[i].confirmedDate = row["confirmed_date"] as? String ?? ""
+                reminders[i].confirmedAt = confirmedAt
+                if let v = row["kind"] as? String { reminders[i].kind = v }
+                if let v = row["created_by"] as? String { reminders[i].createdBy = v }
             } else if let eid = row["elder_id"] as? String {
+                let kind = row["kind"] as? String
                 reminders.append(ElderReminder(
                     id: rid, elderId: eid,
                     timeHm: row["time_hm"] as? String ?? "--:--",
-                    title: row["title"] as? String ?? "Medicina",
+                    title: row["title"] as? String ?? (kind == "alarm" ? "Despertador" : "Medicina"),
                     isFastingAlert: row["is_fasting_alert"] as? Bool ?? false,
                     hasVoiceNote: false, hasBoxPhoto: false,
-                    confirmedDate: row["confirmed_date"] as? String ?? ""))
+                    confirmedDate: row["confirmed_date"] as? String ?? "",
+                    kind: kind, createdBy: row["created_by"] as? String, confirmedAt: confirmedAt))
             }
+        }
+        // Alarms she removed on her phone are switched off in the cloud: drop them here too.
+        // Only on a good answer, so a failed request never empties the list.
+        if remError == nil, (200..<300).contains(remStatus) {
+            let active = Set(Self.rows(remData).compactMap { $0["id"] as? String })
+            reminders.removeAll { $0.isAlarm && $0.isSetByElder && !active.contains($0.id) }
         }
 
         let (conData, _, _) = await rawRequest(
@@ -1046,6 +1112,9 @@ final class FamilyStore: ObservableObject {
         take("show_radio_tile", \.showRadioTile)
         take("show_bank_tile", \.showBankTile)
         take("show_whatsapp_tile", \.showWhatsappTile)
+        // Si la nube no tiene la migración 018 estas columnas no llegan y quedan los defaults.
+        take("allow_elder_alarms", \.allowElderAlarmsValue)
+        take("max_elder_alarms", \.maxElderAlarmsValue)
         take("auto_speakerphone", \.autoSpeakerphone)
         take("block_unknown_callers", \.blockUnknownCallers)
         // Si la nube no tiene la migración 017 estas columnas no llegan y quedan los defaults.

@@ -69,6 +69,10 @@ final class Models {
         boolean showWhatsappTile = true;
         boolean autoSpeakerphone = true;
         boolean blockUnknownCallers = true;
+        /** Shows the DESPERTADOR button so she sets her own wake-up alarms (migración 018). */
+        boolean allowElderAlarms = true;
+        /** How many alarms she may set herself (1..5). */
+        int maxElderAlarms = 2;
         /** Epoch ms until which unknown callers are let through; 0 = closed. */
         long doctorWindowUntil;
         /** Back to the home screen when the screen turns off: "off", "immediate" or "delayed". */
@@ -141,6 +145,8 @@ final class Models {
             o.put("show_whatsapp_tile", showWhatsappTile);
             o.put("auto_speakerphone", autoSpeakerphone);
             o.put("block_unknown_callers", blockUnknownCallers);
+            o.put("allow_elder_alarms", allowElderAlarms);
+            o.put("max_elder_alarms", maxElderAlarms);
             o.put("doctor_window_until", doctorWindowUntil);
             o.put("profile", profile);
             o.put("profile_overrides", profileOverrides);
@@ -177,6 +183,8 @@ final class Models {
             e.showWhatsappTile = o.optBoolean("show_whatsapp_tile", true);
             e.autoSpeakerphone = o.optBoolean("auto_speakerphone", true);
             e.blockUnknownCallers = o.optBoolean("block_unknown_callers", true);
+            e.allowElderAlarms = o.optBoolean("allow_elder_alarms", true);
+            e.maxElderAlarms = o.optInt("max_elder_alarms", 2);
             e.doctorWindowUntil = o.optLong("doctor_window_until", 0);
             e.profile = o.optString("profile", "esencial");
             JSONObject po = o.optJSONObject("profile_overrides");
@@ -271,7 +279,10 @@ final class Models {
     }
 
     // ------------------------------------------------------------------------------------------
-    // Medicine reminder (elder_reminders)
+    // Medicine reminder or wake-up alarm (elder_reminders)
+
+    static final String KIND_MEDICATION = "medication";
+    static final String KIND_ALARM = "alarm";
 
     static final int STATUS_TAKEN = 0;
     static final int STATUS_LATE = 1;
@@ -289,6 +300,33 @@ final class Models {
         /** "yyyy-MM-dd" of the last time the grandparent tapped SÍ on the phone. */
         String confirmedDate = "";
         boolean isSample;
+        /** KIND_MEDICATION or KIND_ALARM (alarma de despertar, migración 018). */
+        String kind = KIND_MEDICATION;
+        /** "family" (set here) or "elder" (she set it on her phone). */
+        String createdBy = "family";
+        /** Epoch ms when she switched the alarm off (confirmed_at); 0 = unknown. */
+        long confirmedAt;
+
+        boolean isAlarm() {
+            return KIND_ALARM.equals(kind);
+        }
+
+        boolean isSetByElder() {
+            return "elder".equals(createdBy);
+        }
+
+        /**
+         * For an alarm she switched off today: the time she did ("8:31"), or "" when unknown.
+         * null when she has not switched it off today.
+         */
+        String stoppedTodayAt() {
+            if (!todayString().equals(confirmedDate)) return null;
+            if (confirmedAt > 0 && todayString().equals(
+                    new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(confirmedAt)))) {
+                return new SimpleDateFormat("H:mm", Locale.US).format(new Date(confirmedAt));
+            }
+            return "";
+        }
 
         /** STATUS_TAKEN (confirmed today), STATUS_LATE (time passed, not confirmed) or STATUS_UPCOMING. */
         int status() {
@@ -302,6 +340,7 @@ final class Models {
             r.id = id; r.elderId = elderId; r.timeHm = timeHm; r.title = title;
             r.isFastingAlert = isFastingAlert; r.hasBoxPhoto = hasBoxPhoto;
             r.confirmedDate = confirmedDate; r.isSample = isSample;
+            r.kind = kind; r.createdBy = createdBy; r.confirmedAt = confirmedAt;
             return r;
         }
 
@@ -314,6 +353,11 @@ final class Models {
             o.put("title", title);
             o.put("is_fasting_alert", isFastingAlert);
             o.put("active", true);
+            // Only alarms send the 005 columns, so medicines still save on an older backend.
+            if (isAlarm()) {
+                o.put("kind", kind);
+                o.put("created_by", createdBy);
+            }
             return o;
         }
 
@@ -323,6 +367,9 @@ final class Models {
             o.put("has_box_photo", hasBoxPhoto);
             o.put("confirmed_date", confirmedDate);
             o.put("is_sample", isSample);
+            o.put("kind", kind);
+            o.put("created_by", createdBy);
+            o.put("confirmed_at", confirmedAt);
             return o;
         }
 
@@ -336,6 +383,9 @@ final class Models {
             r.hasBoxPhoto = o.optBoolean("has_box_photo", false);
             r.confirmedDate = o.isNull("confirmed_date") ? "" : o.optString("confirmed_date", "");
             r.isSample = o.optBoolean("is_sample", false);
+            r.kind = o.optString("kind", KIND_MEDICATION);
+            r.createdBy = o.optString("created_by", "family");
+            r.confirmedAt = o.optLong("confirmed_at", 0);
             return r;
         }
     }
@@ -603,6 +653,11 @@ final class Models {
                 default:
                     break;
             }
+        }
+        // DESPERTADOR: igual que en el móvil (Tile.homeTiles), solo si la familia
+        // lo permite; va delante de AYUDA sin desplazarla.
+        if (e.allowElderAlarms) {
+            list.add(new HomeTile("alarm", "DESPERTADOR", 0, R.drawable.ic_clock, Ui.ORANGE));
         }
         // AYUDA es siempre la última ficha, en los tres perfiles (regla fija del diseño).
         list.add(new HomeTile("sos", "AYUDA", R.drawable.art_tile_sos, R.drawable.ic_clinic, Ui.DANGER));

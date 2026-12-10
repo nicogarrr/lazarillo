@@ -63,7 +63,7 @@ final class RemindersScreen {
             return Ui.scroll(a, empty);
         }
         boolean live = store.isLive(e);
-        List<Models.Reminder> list = store.remindersFor(e.id);
+        List<Models.Reminder> list = store.medicationsFor(e.id);
         int taken = 0;
         for (Models.Reminder r : list) if (r.status() == Models.STATUS_TAKEN) taken++;
 
@@ -113,6 +113,9 @@ final class RemindersScreen {
             flp.bottomMargin = Ui.dp(a, 12);
             page.addView(foot, flp);
         }
+
+        // 3. Wake-up alarms, apart from the medicines
+        addAlarmsSection(a, page, e, live);
 
         ScrollView scroll = Ui.scroll(a, page);
         return Ui.withFloatingButton(a, scroll, "Añadir medicina", v -> {
@@ -199,6 +202,152 @@ final class RemindersScreen {
         row.setContentDescription(r.timeHm + ", " + r.title + (r.isFastingAlert ? ", en ayunas" : ""));
         row.setLayoutParams(Ui.matchWrap());
         return row;
+    }
+
+    // ---- Wake-up alarms ----------------------------------------------------------------------
+
+    private static void addAlarmsSection(MainActivity a, LinearLayout page, Models.Elder e, boolean live) {
+        FamilyStore store = a.store();
+        boolean ready = store.cloudHasElderColumn("allow_elder_alarms");
+        List<Models.Reminder> alarms = store.alarmsFor(e.id);
+        page.addView(Ui.sectionHeader(a, a.getString(R.string.alarms_section, e.name)));
+        LinearLayout card = Ui.card(a, 0);
+        if (alarms.isEmpty()) {
+            TextView empty = Ui.caption(a, a.getString(R.string.alarms_empty));
+            empty.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 4));
+            card.addView(empty, Ui.matchWrap());
+        }
+        for (int i = 0; i < alarms.size(); i++) {
+            if (i > 0) card.addView(Ui.divider(a, 90));
+            card.addView(alarmRow(a, alarms.get(i), live && !alarms.get(i).isSample));
+        }
+        if (!alarms.isEmpty()) card.addView(Ui.divider(a, 16));
+        LinearLayout add = Ui.linkButton(a, R.drawable.ic_add, a.getString(R.string.alarm_add), Ui.ACCENT, v -> {
+            Models.Reminder r = new Models.Reminder();
+            r.elderId = e.id;
+            r.timeHm = "08:00";
+            r.title = a.getString(R.string.alarm_title_default);
+            r.kind = Models.KIND_ALARM;
+            r.createdBy = "family";
+            openAlarmEditor(a, r, true);
+        });
+        add.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
+        Ui.setEnabled(add, ready);
+        card.addView(add, Ui.matchWrap());
+        LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) card.getLayoutParams();
+        clp.bottomMargin = 0;
+        page.addView(card, clp);
+        TextView foot = Ui.footer(a, a.getString(!ready ? R.string.alarms_needs_migration : R.string.alarms_footer));
+        LinearLayout.LayoutParams flp = Ui.matchWrap();
+        flp.bottomMargin = Ui.dp(a, 80); // room above the floating "Añadir medicina" button
+        page.addView(foot, flp);
+    }
+
+    private static View alarmRow(MainActivity a, Models.Reminder r, boolean showStatus) {
+        LinearLayout row = Ui.row(a);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
+        row.setMinimumHeight(Ui.dp(a, 56));
+
+        TextView time = Ui.text(a, r.timeHm, 20, Ui.TEXT, true);
+        time.setTypeface(Typeface.DEFAULT_BOLD);
+        time.setFontFeatureSettings("tnum");
+        row.addView(time, new LinearLayout.LayoutParams(Ui.dp(a, 74), LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout col = Ui.vertical(a);
+        col.addView(Ui.text(a, r.title.isEmpty() ? a.getString(R.string.alarm_title_default) : r.title, 16, Ui.TEXT, true));
+        LinearLayout pills = Ui.row(a);
+        int count = 0;
+        if (r.isSetByElder()) {
+            addPill(a, pills, Ui.pill(a, R.drawable.ic_person, a.getString(R.string.alarm_by_elder), Ui.ORANGE), count++);
+        }
+        if (showStatus) {
+            String at = r.stoppedTodayAt();
+            if (at != null) {
+                String label = at.isEmpty() ? a.getString(R.string.alarm_stopped) : a.getString(R.string.alarm_stopped_at, at);
+                addPill(a, pills, Ui.pill(a, R.drawable.ic_check, label, Ui.CALL_GREEN), count++);
+            } else if (r.status() == Models.STATUS_LATE) {
+                addPill(a, pills, Ui.pill(a, R.drawable.ic_bell, a.getString(R.string.alarm_not_stopped), Ui.TEXT_SECONDARY), count++);
+            }
+        }
+        if (count > 0) {
+            LinearLayout.LayoutParams plp = Ui.matchWrap();
+            plp.topMargin = Ui.dp(a, 6);
+            col.addView(pills, plp);
+        }
+        row.addView(col, Ui.weight1());
+
+        final String id = r.id;
+        final String timeHm = r.timeHm;
+        Ui.makePressable(row, v -> {
+            Models.Reminder current = a.store().reminder(id);
+            if (current != null) openAlarmEditor(a, current.copy(), false);
+        });
+        row.setOnLongClickListener(v -> {
+            Ui.confirm(a, a.getString(R.string.alarm_remove_confirm, timeHm), null, "Quitar",
+                    () -> a.store().deleteReminders(Collections.singletonList(id)));
+            return true;
+        });
+        row.setContentDescription(r.timeHm + ", " + r.title
+                + (r.isSetByElder() ? ", " + a.getString(R.string.alarm_by_elder) : ""));
+        row.setLayoutParams(Ui.matchWrap());
+        return row;
+    }
+
+    /** Time and delete only: an alarm has no box photo, fasting or text to say. */
+    private static void openAlarmEditor(MainActivity a, Models.Reminder r, boolean isNew) {
+        if (openSheet != null && openSheet.dialog.isShowing()) return;
+        FamilyStore store = a.store();
+        final String originalTime = r.timeHm;
+        r.timeHm = normalizedTime(r.timeHm);
+
+        Ui.Sheet sheet = new Ui.Sheet(a, a.getString(isNew ? R.string.alarm_new : R.string.alarm_edit), "Guardar");
+        openSheet = sheet;
+        sheet.dialog.setOnDismissListener(d -> { if (openSheet == sheet) openSheet = null; });
+        LinearLayout body = sheet.body();
+
+        LinearLayout timeCard = Ui.card(a);
+        timeCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView timeLabel = Ui.caption(a, a.getString(R.string.alarm_time));
+        timeLabel.setGravity(Gravity.CENTER);
+        timeCard.addView(timeLabel, Ui.matchWrap());
+        TextView timeView = Ui.text(a, r.timeHm, 44, Ui.TEXT, true);
+        timeView.setTypeface(Typeface.DEFAULT_BOLD);
+        timeView.setFontFeatureSettings("tnum");
+        timeView.setGravity(Gravity.CENTER);
+        timeView.setPadding(Ui.dp(a, 16), Ui.dp(a, 4), Ui.dp(a, 16), Ui.dp(a, 4));
+        View.OnClickListener pickTime = v -> {
+            int[] hm = parseTime(r.timeHm);
+            new TimePickerDialog(a, (picker, h, m) -> {
+                r.timeHm = String.format(java.util.Locale.ROOT, "%02d:%02d", h, m);
+                timeView.setText(r.timeHm);
+            }, hm[0], hm[1], true).show();
+        };
+        Ui.makePressable(timeView, pickTime);
+        timeCard.addView(timeView, Ui.wrap());
+        LinearLayout.LayoutParams blp = Ui.wrap();
+        blp.topMargin = Ui.dp(a, 6);
+        timeCard.addView(Ui.secondaryButton(a, a.getString(R.string.alarm_change_time), Ui.ACCENT, pickTime), blp);
+        LinearLayout.LayoutParams tclp = Ui.matchWrap();
+        tclp.bottomMargin = 0;
+        body.addView(timeCard, tclp);
+        body.addView(footerWithGap(a, a.getString(R.string.alarm_editor_footer)));
+
+        if (!isNew) {
+            body.addView(Ui.destructiveRow(a, a.getString(R.string.alarm_remove), v ->
+                    Ui.confirm(a, a.getString(R.string.alarm_remove_confirm, originalTime), null, "Quitar", () -> {
+                        store.deleteReminders(Collections.singletonList(r.id));
+                        sheet.dismiss();
+                    })));
+        }
+
+        sheet.setOnConfirm(() -> {
+            r.timeHm = normalizedTime(r.timeHm);
+            if (r.title.trim().isEmpty()) r.title = a.getString(R.string.alarm_title_default);
+            store.saveReminder(r, null);
+            sheet.dismiss();
+        });
+        sheet.show();
     }
 
     private static void addPill(Context c, LinearLayout pills, View pill, int index) {

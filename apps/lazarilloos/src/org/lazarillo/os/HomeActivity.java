@@ -266,6 +266,7 @@ public class HomeActivity extends Activity {
     private void rebuildContent() {
         shownContentKey = contentKey();
         dynamicArea.removeAllViews();
+        header.refreshClock(); // the next wake-up alarm may have changed
         refreshFastingBanner();
         refreshNoticeBanner();
 

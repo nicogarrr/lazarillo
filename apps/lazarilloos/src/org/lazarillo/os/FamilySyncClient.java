@@ -105,6 +105,7 @@ public final class FamilySyncClient {
             int alertsSent = uploadAlertMessages(c);
             // Acuses/resoluciones de la familia: dejan de escalar en el móvil.
             int acksApplied = pullAlertAcks(c);
+            switchOffRemovedReminders(c);
 
             // 3. Pull elder profile, modular screen flags and call firewall
             String elderRaw = httpJson(base + "/rest/v1/elders?id=eq." + eid + "&select=*",
@@ -160,6 +161,10 @@ public final class FamilySyncClient {
             LazarilloStore.setCallFirewall(c,
                     e.optBoolean("block_unknown_callers", false),
                     parseTimestampMs(e.isNull("doctor_window_until") ? "" : e.optString("doctor_window_until", "")));
+            // Si el backend no tiene la migración 018 los defaults dejan el móvil funcionando.
+            LazarilloStore.setElderAlarmSettings(c,
+                    e.optBoolean("allow_elder_alarms", true),
+                    e.optInt("max_elder_alarms", 2));
 
             // 4. Pull remote contacts. An empty answer keeps the phone's list while the cloud has
             //    never had any (a brand-new cloud must not wipe her phonebook); once it has, an
@@ -219,9 +224,12 @@ public final class FamilySyncClient {
                 for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(c)) local.put(r.id, r);
                 List<LazarilloStore.ReminderItem> list = new ArrayList<>();
                 Set<String> seen = new HashSet<>();
+                // Removed on the phone, but not yet switched off in the cloud: it must not come back.
+                Set<String> removedHere = LazarilloStore.pendingUploads(c, LazarilloStore.PENDING_REMINDER_OFF);
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.getJSONObject(i);
                     String id = o.optString("id");
+                    if (removedHere.contains(id)) continue;
                     seen.add(id);
                     String timeHm = o.optString("time_hm", "15:00");
                     boolean fasting = o.optBoolean("is_fasting_alert", false);
@@ -235,7 +243,11 @@ public final class FamilySyncClient {
                             mine != null ? mine.boxPhotoPath : "",
                             mine != null ? mine.voicePath : "",
                             fasting, confirmed,
-                            fasting ? fastingDay(o, timeHm) : ""
+                            fasting ? fastingDay(o, timeHm) : "",
+                            // kind / created_by faltan antes de la migración 018: medication, family.
+                            o.isNull("kind") ? LazarilloStore.KIND_MEDICATION : o.optString("kind", LazarilloStore.KIND_MEDICATION),
+                            o.isNull("created_by") ? "family" : o.optString("created_by", "family"),
+                            o.isNull("family_voice_audio_url") ? "" : o.optString("family_voice_audio_url", "")
                     ));
                 }
                 Set<String> pending = LazarilloStore.pendingUploads(c, "elder_reminders");
@@ -295,7 +307,8 @@ public final class FamilySyncClient {
                     + " alerts=" + alertsSent
                     + " acks=" + acksApplied
                     + " pendingUploads=" + (LazarilloStore.pendingUploads(c, "elder_contacts").size()
-                    + LazarilloStore.pendingUploads(c, "elder_reminders").size());
+                    + LazarilloStore.pendingUploads(c, "elder_reminders").size()
+                    + LazarilloStore.pendingUploads(c, LazarilloStore.PENDING_REMINDER_OFF).size());
         } catch (Exception e) {
             return "sync failed: " + e.getClass().getSimpleName() + ": " + e.getMessage();
         }
@@ -455,6 +468,42 @@ public final class FamilySyncClient {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Tells the family she switched a wake-up alarm off: confirmed_date like any reminder, then
+     * confirmed_at (migración 018) para "Apagada hoy a las 8:31". Sin esa columna la segunda
+     * PATCH fails alone and the first one still counts.
+     */
+    public static void reportAlarmStopped(Context c, String reminderId) {
+        reportReminderConfirmed(c, reminderId);
+        String base = LazarilloStore.supabaseUrl(c);
+        String key = LazarilloStore.supabaseAnonKey(c);
+        if (base.isEmpty() || key.isEmpty() || reminderId == null) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("confirmed_at", nowIsoUtc());
+            httpJson(base + "/rest/v1/elder_reminders?id=eq." + enc(reminderId), "PATCH", key,
+                    body.toString(), "return=minimal");
+        } catch (Exception ignored) {}
+    }
+
+    /** Switches off (active=false) in the cloud the reminders she removed on the phone. */
+    private static void switchOffRemovedReminders(Context c) {
+        String base = LazarilloStore.supabaseUrl(c);
+        String key = LazarilloStore.supabaseAnonKey(c);
+        Set<String> pending = LazarilloStore.pendingUploads(c, LazarilloStore.PENDING_REMINDER_OFF);
+        if (base.isEmpty() || key.isEmpty() || pending.isEmpty()) return;
+        for (String id : pending) {
+            try {
+                if (httpJson(base + "/rest/v1/elder_reminders?id=eq." + enc(id), "PATCH", key,
+                        "{\"active\":false}", "return=minimal") != null) {
+                    LazarilloStore.setPendingUpload(c, LazarilloStore.PENDING_REMINDER_OFF, id, false);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "reminder switch-off failed, will retry: " + e.getMessage());
+            }
+        }
+    }
+
     private static void uploadPendingContacts(Context c) {
         String base = LazarilloStore.supabaseUrl(c);
         String key = LazarilloStore.supabaseAnonKey(c);
@@ -508,6 +557,12 @@ public final class FamilySyncClient {
                 body.put("confirmed_date", r.confirmedDate);
                 body.put("active", true);
                 if (r.isOneDayOnly()) body.put("fasting_date", r.dateIso);
+                // Only alarms send the 005 columns, so medicines still upload to an older backend.
+                // An alarm waits here (and rings anyway) until the cloud has them.
+                if (r.isAlarm()) {
+                    body.put("kind", r.kind);
+                    body.put("created_by", r.createdBy);
+                }
                 if (httpJson(base + "/rest/v1/elder_reminders?on_conflict=id", "POST", key, body.toString(),
                         "resolution=merge-duplicates,return=minimal") != null) {
                     LazarilloStore.setPendingUpload(c, "elder_reminders", r.id, false);

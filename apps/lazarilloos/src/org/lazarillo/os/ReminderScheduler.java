@@ -30,6 +30,7 @@ public final class ReminderScheduler {
         int nowMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
 
         for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(c)) {
+            if (r.isAlarm()) continue; // wake-up alarms only ring at their time
             if (today.equals(r.confirmedDate)) continue;
             if (r.isOneDayOnly() && !today.equals(r.dateIso)) continue; // fasting alert for another day
             int targetMins = parseHmToMinutes(r.timeHm);
@@ -90,7 +91,8 @@ public final class ReminderScheduler {
         cal.set(Calendar.SECOND, 0);
         cal.set(Calendar.MILLISECOND, 0);
         // Add +20 min grace window so contextual post-call/screen-on hook gets first chance gently!
-        cal.add(Calendar.MINUTE, 20);
+        // Wake-up alarms have no such hook: they ring at their exact time.
+        if (!r.isAlarm()) cal.add(Calendar.MINUTE, 20);
         if (r.isOneDayOnly()) {
             if (r.dateIso.equals(r.confirmedDate) || cal.getTimeInMillis() <= System.currentTimeMillis()) {
                 cancel(c, r.id); // its day is over or already acknowledged
@@ -100,6 +102,29 @@ public final class ReminderScheduler {
             cal.add(Calendar.DAY_OF_YEAR, 1);
         }
         scheduleAtMillis(c, r.id, cal.getTimeInMillis());
+    }
+
+    /**
+     * When the next wake-up alarm rings (epoch ms), or 0 when there is none. An alarm already
+     * switched off today, or whose time has passed, rings tomorrow.
+     */
+    public static long nextAlarmAtMillis(Context c) {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        long now = System.currentTimeMillis();
+        long best = 0L;
+        for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(c)) {
+            if (!r.isAlarm()) continue;
+            int mins = parseHmToMinutes(r.timeHm);
+            if (mins < 0) continue;
+            Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, mins / 60);
+            cal.set(Calendar.MINUTE, mins % 60);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+            if (today.equals(r.confirmedDate) || cal.getTimeInMillis() <= now) cal.add(Calendar.DAY_OF_YEAR, 1);
+            if (best == 0L || cal.getTimeInMillis() < best) best = cal.getTimeInMillis();
+        }
+        return best;
     }
 
     public static void snoozeMinutes(Context c, String reminderId, int minutes) {
@@ -154,7 +179,7 @@ public final class ReminderScheduler {
         }
     }
 
-    private static int parseHmToMinutes(String hm) {
+    static int parseHmToMinutes(String hm) {
         if (hm == null || !hm.contains(":")) return -1;
         try {
             String[] p = hm.trim().split(":");

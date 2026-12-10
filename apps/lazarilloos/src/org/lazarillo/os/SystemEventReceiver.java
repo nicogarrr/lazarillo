@@ -3,6 +3,8 @@ package org.lazarillo.os;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
+import android.telecom.TelecomManager;
 
 import java.util.Calendar;
 
@@ -40,5 +42,20 @@ public final class SystemEventReceiver extends BroadcastReceiver {
                 } catch (RuntimeException ignored) {}
             }
         }
+    }
+
+    /** A phone call (Telecom) or any app holding call audio, such as a WhatsApp call. */
+    @SuppressWarnings("MissingPermission")
+    private static boolean isCallInProgress(Context c) {
+        if (LazarilloInCallService.currentCall() != null) return true;
+        try {
+            TelecomManager tm = c.getSystemService(TelecomManager.class);
+            if (tm != null && tm.isInCall()) return true;
+        } catch (RuntimeException ignored) {}
+        AudioManager am = c.getSystemService(AudioManager.class);
+        if (am == null) return false;
+        int mode = am.getMode();
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+                || mode == AudioManager.MODE_RINGTONE;
     }
 }

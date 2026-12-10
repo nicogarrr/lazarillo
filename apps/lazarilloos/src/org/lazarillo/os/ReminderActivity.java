@@ -11,6 +11,8 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -28,6 +30,8 @@ import java.util.Locale;
  * - Shows real photo of the pharmacy pillbox (if uploaded by family)
  * - Plays real audio recorded by daughter/grandson (or warm spoken voice)
  * - Only 2 unmistakable giant buttons: "SÍ, YA ME LA TOMÉ" / "AVÍSAME EN 15 MIN".
+ * Wake-up alarms (kind = alarm) get their own screen instead: good morning with today's date,
+ * the alarm sound and a single "¡YA ME HE LEVANTADO!" (see showWakeUpAlarm).
  */
 public final class ReminderActivity extends Activity {
     public static final String EXTRA_POST_CALL = "post_call";
@@ -35,6 +39,18 @@ public final class ReminderActivity extends Activity {
 
     private MediaPlayer voicePlayer;
     private Ringtone chime;
+
+    /** A wake-up alarm stops ringing by itself after this long. */
+    private static final long ALARM_RING_MS = 10 * 60_000L;
+    /** Alarm cycle: the alarm sound for a while, then a pause with the spoken greeting. */
+    private static final long ALARM_SOUND_MS = 20_000L;
+    private static final long ALARM_VOICE_MS = 9_000L;
+    /** Time the greeting takes before the family recording starts. */
+    private static final long GREETING_MS = 6_500L;
+    private static final Locale SPANISH = new Locale("es", "ES");
+    private final Handler alarmHandler = new Handler(Looper.getMainLooper());
+    private boolean alarmRinging;
+    private boolean familyVoicePlayed;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +68,10 @@ public final class ReminderActivity extends Activity {
         LazarilloStore.ReminderItem item = findById(id);
         if (item == null) {
             item = new LazarilloStore.ReminderItem("demo", "15:00", "Medicina de hoy", "", "", false, "");
+        }
+        if (item.isAlarm()) {
+            showWakeUpAlarm(item, loud);
+            return;
         }
 
         if (loud) {
@@ -148,8 +168,137 @@ public final class ReminderActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        alarmRinging = false;
+        alarmHandler.removeCallbacksAndMessages(null);
         stopAudio();
         super.onDestroy();
+    }
+
+    // ---- Wake-up alarm -----------------------------------------------------------------------
+
+    /**
+     * "Buenos días, Carmen. Hoy es martes, 8 de diciembre": the alarm sound and the greeting take
+     * turns (then the family recording, if the alarm has one) until she taps the only button, or
+     * for 10 minutes at most. Tapping it fills confirmed_date so the family sees she switched it off.
+     */
+    private void showWakeUpAlarm(LazarilloStore.ReminderItem item, boolean loud) {
+        String day = new SimpleDateFormat("EEEE, d 'de' MMMM", SPANISH).format(new Date());
+        String greeting = getString(R.string.alarm_greeting, LazarilloStore.elderName(this), day);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(getColor(R.color.amber_bg));
+        Ui.applySafeInsets(root, 20, 14, 16);
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER);
+        TextView sun = Ui.text(this, "☀️", 96, R.color.ink, Ui.WEIGHT_BOLD);
+        sun.setGravity(Gravity.CENTER);
+        center.addView(sun);
+        TextView text = Ui.text(this, greeting, 34, R.color.amber_ink, Ui.WEIGHT_HEAVY);
+        text.setGravity(Gravity.CENTER);
+        text.setPadding(0, Ui.dp(this, 18), 0, 0);
+        center.addView(text);
+        root.addView(center, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView upBtn = Ui.text(this, getString(R.string.alarm_stop), 30, R.color.on_green, Ui.WEIGHT_HEAVY);
+        upBtn.setGravity(Gravity.CENTER);
+        upBtn.setMinHeight(Ui.dp(this, 132));
+        Ui.styleColoredCard(upBtn, R.color.call_green, R.color.call_green_dark, 28f, () -> {
+            stopWakeUpAlarm();
+            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+            LazarilloStore.markReminderConfirmed(this, item.id, today);
+            ReminderScheduler.scheduleNext(this, item.withConfirmedDate(today), true);
+            new Thread(() -> FamilySyncClient.reportAlarmStopped(getApplicationContext(), item.id),
+                    "alarm-stopped").start();
+            finish();
+        });
+        root.addView(upBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+        Ui.darkSystemBarIcons(this);
+
+        if (!loud) { // opened by hand, not by the alarm: just the greeting
+            VoiceSpeaker.speak(this, greeting);
+            return;
+        }
+        LazarilloCoreService.enforceSafeState(this, "wake_up_alarm");
+        alarmRinging = true;
+        alarmSoundPhase(greeting, item.voiceUrl);
+        alarmHandler.postDelayed(() -> {
+            // Ten minutes without an answer: silence. The screen stays so she can still tap it,
+            // but may turn off again; the family sees the alarm was not switched off.
+            stopWakeUpAlarm();
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }, ALARM_RING_MS);
+    }
+
+    private void alarmSoundPhase(String greeting, String voiceUrl) {
+        if (!alarmRinging) return;
+        playLoopingAlarm();
+        alarmHandler.postDelayed(() -> alarmVoicePhase(greeting, voiceUrl), ALARM_SOUND_MS);
+    }
+
+    private void alarmVoicePhase(String greeting, String voiceUrl) {
+        if (!alarmRinging) return;
+        stopAudio();
+        VoiceSpeaker.speak(this, greeting);
+        Runnable next = () -> alarmSoundPhase(greeting, voiceUrl);
+        if (!familyVoicePlayed && voiceUrl != null && !voiceUrl.isEmpty()) {
+            familyVoicePlayed = true; // once: a recording on every cycle would be too much
+            alarmHandler.postDelayed(() -> playFamilyRecording(voiceUrl, next), GREETING_MS);
+        } else {
+            alarmHandler.postDelayed(next, ALARM_VOICE_MS);
+        }
+    }
+
+    /** family_voice_audio_url, streamed (needs internet; without it the cycle just goes on). */
+    private void playFamilyRecording(String url, Runnable then) {
+        if (!alarmRinging) return;
+        Runnable fallback = () -> {
+            if (alarmRinging) then.run();
+        };
+        alarmHandler.postDelayed(fallback, 45_000L); // a recording that never loads or ends
+        try {
+            voicePlayer = new MediaPlayer();
+            voicePlayer.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            voicePlayer.setDataSource(url);
+            voicePlayer.setOnPreparedListener(MediaPlayer::start);
+            MediaPlayer.OnCompletionListener done = mp -> {
+                alarmHandler.removeCallbacks(fallback);
+                alarmHandler.postDelayed(fallback, 2_000L);
+            };
+            voicePlayer.setOnCompletionListener(done);
+            voicePlayer.setOnErrorListener((mp, what, extra) -> {
+                done.onCompletion(mp);
+                return true;
+            });
+            voicePlayer.prepareAsync();
+        } catch (IOException | RuntimeException e) {
+            alarmHandler.removeCallbacks(fallback);
+            alarmHandler.post(fallback);
+        }
+    }
+
+    /** The same alarm sound as the medicine alarms, repeating until it is stopped. */
+    private void playLoopingAlarm() {
+        playGentleChime();
+        try {
+            if (chime != null) chime.setLooping(true);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void stopWakeUpAlarm() {
+        alarmRinging = false;
+        alarmHandler.removeCallbacksAndMessages(null);
+        stopAudio();
+        VoiceSpeaker.stop();
     }
 
     private LazarilloStore.ReminderItem findById(String id) {

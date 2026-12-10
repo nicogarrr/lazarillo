@@ -60,6 +60,12 @@ public final class LazarilloStore {
         public final String confirmedDate; // "2026-12-07" if already confirmed today
         /** "" = every day; "YYYY-MM-DD" = only that day (fasting lab alerts). */
         public final String dateIso;
+        /** KIND_MEDICATION (medicine / fasting reminder) or KIND_ALARM (wake-up alarm). */
+        public final String kind;
+        /** "family" (LazarilloOS Familia) or "elder" (set by her on this phone). */
+        public final String createdBy;
+        /** family_voice_audio_url: a recording played after the alarm greeting ("" = none). */
+        public final String voiceUrl;
 
         public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
                             String voicePath, boolean fastingAlert, String confirmedDate) {
@@ -69,6 +75,13 @@ public final class LazarilloStore {
         public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
                             String voicePath, boolean fastingAlert, String confirmedDate,
                             String dateIso) {
+            this(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, confirmedDate, dateIso,
+                    KIND_MEDICATION, "family", "");
+        }
+
+        public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
+                            String voicePath, boolean fastingAlert, String confirmedDate,
+                            String dateIso, String kind, String createdBy, String voiceUrl) {
             this.id = id;
             this.timeHm = timeHm;
             this.title = title;
@@ -77,16 +90,31 @@ public final class LazarilloStore {
             this.fastingAlert = fastingAlert;
             this.confirmedDate = confirmedDate;
             this.dateIso = dateIso == null ? "" : dateIso;
+            this.kind = KIND_ALARM.equals(kind) ? KIND_ALARM : KIND_MEDICATION;
+            this.createdBy = "elder".equals(createdBy) ? "elder" : "family";
+            this.voiceUrl = voiceUrl == null ? "" : voiceUrl;
         }
 
         public boolean isOneDayOnly() {
             return !dateIso.isEmpty();
         }
 
+        public boolean isAlarm() {
+            return KIND_ALARM.equals(kind);
+        }
+
+        public boolean isSetByElder() {
+            return "elder".equals(createdBy);
+        }
+
         ReminderItem withConfirmedDate(String date) {
-            return new ReminderItem(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, date, dateIso);
+            return new ReminderItem(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, date, dateIso,
+                    kind, createdBy, voiceUrl);
         }
     }
+
+    public static final String KIND_MEDICATION = "medication";
+    public static final String KIND_ALARM = "alarm";
 
     public static final class GeofenceZone {
         public final String name;
@@ -716,7 +744,10 @@ public final class LazarilloStore {
                             o.optString("voicePath", ""),
                             o.optBoolean("fastingAlert", false),
                             o.optString("confirmedDate", ""),
-                            o.optString("dateIso", "")
+                            o.optString("dateIso", ""),
+                            o.optString("kind", KIND_MEDICATION),
+                            o.optString("createdBy", "family"),
+                            o.optString("voiceUrl", "")
                     ));
                 }
             } catch (JSONException ignored) {}
@@ -746,6 +777,9 @@ public final class LazarilloStore {
                 o.put("fastingAlert", it.fastingAlert);
                 o.put("confirmedDate", it.confirmedDate);
                 o.put("dateIso", it.dateIso);
+                o.put("kind", it.kind);
+                o.put("createdBy", it.createdBy);
+                o.put("voiceUrl", it.voiceUrl);
                 arr.put(o);
             } catch (JSONException ignored) {}
         }
@@ -769,6 +803,65 @@ public final class LazarilloStore {
         setPendingUpload(c, "elder_reminders", item.id, true);
         return item;
     }
+
+    // ---- Wake-up alarms she sets herself (elders.allow_elder_alarms / max_elder_alarms) ----
+
+    /** Whether the DESPERTADOR button shows on her home screen (default true, like the column). */
+    public static boolean allowElderAlarms(Context c) {
+        return prefs(c).getBoolean("allow_elder_alarms", true);
+    }
+
+    /** How many alarms she may set herself (1..5, default 2). */
+    public static int maxElderAlarms(Context c) {
+        return prefs(c).getInt("max_elder_alarms", 2);
+    }
+
+    public static void setElderAlarmSettings(Context c, boolean allow, int max) {
+        prefs(c).edit()
+                .putBoolean("allow_elder_alarms", allow)
+                .putInt("max_elder_alarms", Math.max(1, Math.min(5, max)))
+                .apply();
+    }
+
+    /** Wake-up alarms she set herself on this phone, by time. */
+    public static List<ReminderItem> elderAlarms(Context c) {
+        List<ReminderItem> list = new ArrayList<>();
+        for (ReminderItem r : reminders(c)) if (r.isAlarm() && r.isSetByElder()) list.add(r);
+        list.sort((a, b) -> a.timeHm.compareTo(b.timeHm));
+        return list;
+    }
+
+    /**
+     * Adds a daily wake-up alarm she set herself. Like addReminder, it waits as a pending upload
+     * (kind = alarm, created_by = elder) until the cloud accepts it; it rings in any case.
+     */
+    public static ReminderItem addElderAlarm(Context c, String timeHm, String title) {
+        List<ReminderItem> list = new ArrayList<>(reminders(c));
+        ReminderItem item = new ReminderItem(java.util.UUID.randomUUID().toString(),
+                timeHm, title, "", "", false, "", "", KIND_ALARM, "elder", "");
+        list.add(item);
+        saveReminders(c, list);
+        setPendingUpload(c, "elder_reminders", item.id, true);
+        return item;
+    }
+
+    /**
+     * Removes a reminder from this phone. If the cloud already has it, it is switched off there
+     * (active=false) on the next sync; until then a pull must not bring it back.
+     */
+    public static void removeReminder(Context c, String reminderId) {
+        List<ReminderItem> list = new ArrayList<>(reminders(c));
+        list.removeIf(r -> r.id.equals(reminderId));
+        saveReminders(c, list);
+        if (pendingUploads(c, "elder_reminders").contains(reminderId)) {
+            setPendingUpload(c, "elder_reminders", reminderId, false); // never reached the cloud
+        } else {
+            setPendingUpload(c, PENDING_REMINDER_OFF, reminderId, true);
+        }
+    }
+
+    /** Pending-upload "table" of reminders removed on the phone and still active in the cloud. */
+    public static final String PENDING_REMINDER_OFF = "elder_reminders_off";
 
     public static void markReminderConfirmed(Context c, String reminderId, String todayIso) {
         List<ReminderItem> list = reminders(c);

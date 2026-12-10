@@ -42,6 +42,9 @@
     <color name="more_apps_gray">#64748B</color>
     <color name="more_apps_gray_dark">#475569</color>
 
+    <color name="alarm_amber">#B45309</color>
+    <color name="alarm_amber_dark">#78350F</color>
+
     <color name="warn_bg">#FEF08A</color>
     <color name="warn_border">#CA8A04</color>
     <color name="warn_ink">#422006</color>

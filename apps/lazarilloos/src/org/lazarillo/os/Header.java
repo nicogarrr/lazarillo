@@ -8,6 +8,7 @@ import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -27,6 +28,7 @@ final class Header {
     private final TextView clock;
     private final TextView dayAndDate;
     private final TextView battery;
+    private final TextView nextAlarm;
     private final Context c;
     private int baseVertPad;
 
@@ -51,6 +53,9 @@ final class Header {
         battery = oneLine(Ui.text(c, "", 20, R.color.band_ok, Ui.WEIGHT_BOLD), 20);
         right.addView(dayAndDate, line(c, 28, 0));
         right.addView(battery, line(c, 30, 4));
+        nextAlarm = oneLine(Ui.text(c, "", 19, R.color.band_accent, Ui.WEIGHT_BOLD), 19);
+        nextAlarm.setVisibility(View.GONE);
+        right.addView(nextAlarm, line(c, 26, 2));
 
         // Hidden 4-second hold on right side of header for family technicians only
         right.setOnTouchListener((v, e) -> {
@@ -80,6 +85,21 @@ final class Header {
         clock.setText(new SimpleDateFormat(pattern, SPANISH).format(now));
         String day = new SimpleDateFormat("EEEE, d MMM", SPANISH).format(now);
         dayAndDate.setText(day.substring(0, 1).toUpperCase(SPANISH) + day.substring(1));
+        refreshNextAlarm(pattern, now);
+    }
+
+    /** "⏰ Mañana 8:30" under the battery while she has a wake-up alarm; hidden otherwise. */
+    private void refreshNextAlarm(String pattern, Date now) {
+        long at = ReminderScheduler.nextAlarmAtMillis(c);
+        if (at <= 0L) {
+            nextAlarm.setVisibility(View.GONE);
+            return;
+        }
+        SimpleDateFormat dayKey = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        boolean today = dayKey.format(now).equals(dayKey.format(new Date(at)));
+        String hm = new SimpleDateFormat(pattern, SPANISH).format(new Date(at));
+        nextAlarm.setText(c.getString(today ? R.string.next_alarm_today : R.string.next_alarm_tomorrow, hm));
+        nextAlarm.setVisibility(View.VISIBLE);
     }
 
     void refreshBattery(Intent status) {

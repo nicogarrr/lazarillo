@@ -158,6 +158,13 @@
             android:excludeFromRecents="true"
             android:screenOrientation="portrait" />
 
+        <!-- 4b. DESPERTADOR: she sets her own wake-up alarms (+ / − keys, no system pickers) -->
+        <activity
+            android:name=".AlarmSetupActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait" />
         <!-- 5. TV-Style Family & WhatsApp-Ghost Photo Viewer (Zero Scroll: Prev / Next) -->
         <activity
             android:name=".PhotosActivity"

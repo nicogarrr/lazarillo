@@ -102,6 +102,23 @@ final class PhoneScreen {
                 + " siempre la última. El perfil decide el resto; estos interruptores lo personalizan"
                 + " sin cambiar de perfil.");
 
+        // 2b. Alarm clock she sets herself -------------------------------------------------------
+        boolean alarmsReady = store.cloudHasElderColumn("allow_elder_alarms");
+        LinearLayout alarms = Ui.card(a, 0);
+        alarms.addView(Ui.switchRow(a, R.drawable.ic_clock, Ui.ORANGE, a.getString(R.string.alarms_allow), null,
+                e.allowElderAlarms, (b, on) -> toggle(a, elderId, "allow_elder_alarms", on, previewHolder)));
+        alarms.addView(Ui.divider(a, 16));
+        LinearLayout maxBox = Ui.vertical(a);
+        maxBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12));
+        fillMaxAlarms(a, elderId, maxBox, alarmsReady);
+        alarms.addView(maxBox, Ui.matchWrap());
+        if (!alarmsReady) {
+            alarms.setAlpha(0.4f);
+            setEnabledDeep(alarms, false);
+        }
+        section(a, page, a.getString(R.string.alarms_settings_section), alarms,
+                a.getString(alarmsReady ? R.string.alarms_settings_footer : R.string.alarms_needs_migration));
+
         // 3. Calls ---------------------------------------------------------------------------
         LinearLayout calls = Ui.card(a, 0);
         EditText phone = Ui.textField(a, "+34 600 000 000", e.phone, InputType.TYPE_CLASS_PHONE);
@@ -237,6 +254,32 @@ final class PhoneScreen {
         LinearLayout.LayoutParams flp = Ui.matchWrap();
         flp.bottomMargin = Ui.dp(c, 20);
         page.addView(f, flp);
+    }
+
+    /** "Máximo de alarmas": chips 1 to 5, redrawn in place when one is picked. */
+    private static void fillMaxAlarms(MainActivity a, String elderId, LinearLayout box, boolean enabled) {
+        box.removeAllViews();
+        Models.Elder e = a.store().elder(elderId);
+        if (e == null) return;
+        box.addView(Ui.text(a, a.getString(R.string.alarms_max), 16, Ui.TEXT, false));
+        View chips = Ui.chipRow(a, java.util.Arrays.asList("1", "2", "3", "4", "5"),
+                String.valueOf(e.maxElderAlarms), s -> {
+                    if (!enabled) return;
+                    a.store().setElderField(elderId, "max_elder_alarms", Integer.parseInt(s));
+                    fillMaxAlarms(a, elderId, box, true);
+                });
+        LinearLayout.LayoutParams lp = Ui.matchWrap();
+        lp.topMargin = Ui.dp(a, 8);
+        box.addView(chips, lp);
+    }
+
+    /** Greys out a settings card the cloud cannot store yet (switches included). */
+    private static void setEnabledDeep(View v, boolean enabled) {
+        v.setEnabled(enabled);
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) setEnabledDeep(g.getChildAt(i), enabled);
+        }
     }
 
     /** Puts a leading view into the switch row just added to the card (switchRow only takes icons). */
