@@ -54,6 +54,10 @@ public final class LazarilloCoreService extends Service {
      *  poner el modo RINGTONE). */
     public static final long LLAMADA_ALARMA_MARGEN_MS = 45_000L;
     private static final long SYNC_INTERVAL_MS = 180_000L; // 3 min
+    /** A2: en modo exterior la familia sigue la posición GPS; sync más frecuente. */
+    private static final long SYNC_INTERVAL_OUTDOOR_MS = 60_000L; // 1 min
+    /** A2: un zone_state 'ok' de pulsera más viejo que esto no cuenta como señal viva. */
+    private static final long BAND_CLOUD_MAX_AGE_MS = 10 * 60_000L;
 
     private static final int[] LOUD_STREAMS = {
             AudioManager.STREAM_RING,
@@ -227,6 +231,9 @@ public final class LazarilloCoreService extends Service {
     private volatile FallDetectorCore fallDetector;
     /** B: dentro/fuera de cada geocerca con histéresis; declara al motor. */
     private final FenceCore fenceCore = new FenceCore();
+    /** A2: modo exterior (geocerca de salida 'home' + pulsera sin posición ≥ 5 min). */
+    private final OutdoorCore outdoorCore = new OutdoorCore();
+    private boolean outdoorStateLoaded;
     private final SensorEventListener fallListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent e) {
@@ -470,6 +477,9 @@ public final class LazarilloCoreService extends Service {
     private void checkGeofencesAndSync() {
         Location last = bestLastLocation();
         long lastAge = last == null ? Long.MAX_VALUE : fixAgeMs(last);
+        // A2: null = sin muestra GPS usable o sin zona 'home' (no se evalúa la
+        // geocerca de salida y el modo exterior se conserva, nunca se inventa).
+        Boolean dentroCasaAhora = null;
         if (last != null && lastAge <= QUIET_FIX_MAX_AGE_MS) {
             List<LazarilloStore.GeofenceZone> zones = LazarilloStore.geofences(this);
             boolean insideQuietZone = false;
@@ -517,6 +527,19 @@ public final class LazarilloCoreService extends Service {
                     Log.w(TAG, "evento de fence no procesado", ex);
                 }
             }
+            // A2: la geocerca de salida son las zonas kind='home'. Dentro si
+            // alguna declara dentro; fuera si hay zona home y ninguna dentro.
+            boolean hayZonaHome = false;
+            boolean dentroDeAlgunaHome = false;
+            for (LazarilloStore.GeofenceZone z : zones) {
+                if (!"home".equals(z.kind)) continue;
+                hayZonaHome = true;
+                if (fenceCore.estaDentro(z.name)) {
+                    dentroDeAlgunaHome = true;
+                    break;
+                }
+            }
+            if (hayZonaHome) dentroCasaAhora = dentroDeAlgunaHome;
         } else {
             // No usable position (location off, no permission, or hours without a fix):
             // never leave the phone stuck on vibrate because of an old church/clinic fix.
@@ -524,13 +547,33 @@ public final class LazarilloCoreService extends Service {
         }
 
         long now = System.currentTimeMillis();
-        if (now - lastCloudSyncAt >= SYNC_INTERVAL_MS) {
+
+        // A2: modo exterior. La vuelta la declara la entrada en la geocerca o
+        // la pulsera volviendo a 'ok' (la UWB en casa manda sobre el GPS).
+        if (!outdoorStateLoaded) {
+            LazarilloStore.loadOutdoorState(this, outdoorCore);
+            outdoorStateLoaded = true;
+        }
+        if (outdoorCore.evaluar(dentroCasaAhora, bandCloudOk(now), now)) {
+            Log.i(TAG, "modo exterior: " + (outdoorCore.esExterior() ? "activado" : "desactivado"));
+        }
+        LazarilloStore.setOutdoorState(this, outdoorCore);
+
+        long syncInterval = outdoorCore.esExterior() ? SYNC_INTERVAL_OUTDOOR_MS : SYNC_INTERVAL_MS;
+        if (now - lastCloudSyncAt >= syncInterval) {
             lastCloudSyncAt = now;
             // Only recent positions reach the family map; otherwise the sync clears it.
             final Location locSnapshot = lastAge <= MAP_FIX_MAX_AGE_MS ? last : null;
             new Thread(() -> FamilySyncClient.syncAll(getApplicationContext(), locSnapshot),
                     "lazarillo-sync").start();
         }
+    }
+
+    /** A2: pulsera con señal viva según la nube (zone_state 'ok' reciente). */
+    private boolean bandCloudOk(long nowMs) {
+        if (!"ok".equals(LazarilloStore.bandCloudZoneState(this))) return false;
+        long upd = FamilySyncClient.parseTimestampMs(LazarilloStore.bandCloudUpdatedAt(this));
+        return upd > 0 && nowMs - upd <= BAND_CLOUD_MAX_AGE_MS;
     }
 
     @SuppressLint("MissingPermission")

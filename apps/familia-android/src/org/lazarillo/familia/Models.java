@@ -103,6 +103,9 @@ final class Models {
         long telemetryUpdatedAt;
         /** True once the phone has sent a real position (false = it has none from the last 30 min). */
         boolean hasLiveLocation;
+        /** A2 (migración 021): modo de posición declarado por el móvil del mayor
+         *  ("casa_uwb"/"exterior_gps"); "" = app anterior a la 021, se trata como casa. */
+        String positionMode = "";
         /** True until real telemetry from the phone has been received. */
         boolean telemetryIsSample = true;
         /** Part of the built-in example family; dropped when the cloud lists the real grandparents. */
@@ -164,6 +167,7 @@ final class Models {
             o.put("longitude", longitude);
             o.put("telemetry_updated_at", telemetryUpdatedAt);
             o.put("has_live_location", hasLiveLocation);
+            o.put("position_mode", positionMode);
             o.put("telemetry_is_sample", telemetryIsSample);
             o.put("is_sample", isSample);
             o.put("extras", extras);
@@ -203,6 +207,7 @@ final class Models {
             e.longitude = o.optDouble("longitude", 0);
             e.telemetryUpdatedAt = o.optLong("telemetry_updated_at", 0);
             e.hasLiveLocation = o.optBoolean("has_live_location", false);
+            e.positionMode = o.optString("position_mode", "");
             e.telemetryIsSample = o.optBoolean("telemetry_is_sample", true);
             e.isSample = o.optBoolean("is_sample", false);
             JSONObject x = o.optJSONObject("extras");

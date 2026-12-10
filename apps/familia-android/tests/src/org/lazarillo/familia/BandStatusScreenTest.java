@@ -83,6 +83,19 @@ public class BandStatusScreenTest {
     }
 
     @Test
+    public void elderJsonKeepsPositionMode() throws Exception {
+        // A2 (migración 021): el modo de posición declarado por el móvil se
+        // conserva en la copia local; ausente en JSON viejo = "" (modo casa).
+        Models.Elder e = new Models.Elder();
+        assertEquals("", e.positionMode);
+        e.positionMode = "exterior_gps";
+        org.json.JSONObject o = e.toJson();
+        assertEquals("exterior_gps", o.getString("position_mode"));
+        assertEquals("exterior_gps", Models.Elder.fromJson(o).positionMode);
+        assertEquals("", Models.Elder.fromJson(new org.json.JSONObject()).positionMode);
+    }
+
+    @Test
     public void statusTabShowsBandCardWithRoomAndBattery() throws Exception {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         // La pestaña por defecto es "Estado" y el mayor de ejemplo seleccionado es Manolo.

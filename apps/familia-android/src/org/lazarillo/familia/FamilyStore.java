@@ -1773,10 +1773,14 @@ final class FamilyStore {
         if (!row.isNull("is_charging")) e.isCharging = row.optBoolean("is_charging", e.isCharging);
         if (!row.isNull("in_quiet_mode")) e.inQuietMode = row.optBoolean("in_quiet_mode", e.inQuietMode);
         e.morningCheckinDate = str(row, "morning_checkin_date", "");
+        // A2 (migración 021): modo de posición declarado por el móvil; NULL (app
+        // anterior) se trata como 'casa_uwb', es decir, comportamiento de siempre.
+        e.positionMode = str(row, "position_mode", "");
         if (!row.isNull("latitude") && !row.isNull("longitude") && row.has("latitude") && row.has("longitude")) {
             e.latitude = row.optDouble("latitude", e.latitude);
             e.longitude = row.optDouble("longitude", e.longitude);
-            e.locationName = "Última posición de su móvil";
+            e.locationName = "exterior_gps".equals(e.positionMode)
+                    ? "Fuera de casa · GPS del móvil" : "Última posición de su móvil";
             e.hasLiveLocation = true;
         } else {
             // The phone clears its position when it has none from the last 30 minutes.

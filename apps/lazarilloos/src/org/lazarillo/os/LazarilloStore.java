@@ -347,6 +347,48 @@ public final class LazarilloStore {
                 .apply();
     }
 
+    // ---- Modo exterior (A2, 10 dic 2026, migración 021) ----
+    // Estado persistido de OutdoorCore: sobrevive al reinicio del servicio.
+
+    public static void setOutdoorState(Context c, OutdoorCore core) {
+        prefs(c).edit()
+                .putBoolean("outdoor_exterior", core.esExterior())
+                .putLong("outdoor_exterior_desde_ms", core.exteriorDesdeMs())
+                .putInt("outdoor_dentro_casa", core.dentroCasa())
+                .putLong("outdoor_tag_not_ok_desde_ms", core.tagNotOkDesdeMs())
+                .apply();
+    }
+
+    public static void loadOutdoorState(Context c, OutdoorCore core) {
+        android.content.SharedPreferences p = prefs(c);
+        core.restaurar(
+                p.getInt("outdoor_dentro_casa", -1),
+                p.getLong("outdoor_tag_not_ok_desde_ms", -1L),
+                p.getBoolean("outdoor_exterior", false),
+                p.getLong("outdoor_exterior_desde_ms", -1L));
+    }
+
+    /** True mientras el móvil declara posición oficial = GPS del móvil (el mayor está fuera). */
+    public static boolean outdoorExterior(Context c) {
+        return prefs(c).getBoolean("outdoor_exterior", false);
+    }
+
+    /** Último estado de pulsera leído de la nube (elder_band_state), cacheado en cada sync. */
+    public static void setBandCloudState(Context c, String zoneState, String updatedAtIso) {
+        prefs(c).edit()
+                .putString("band_cloud_zone_state", zoneState == null ? "" : zoneState)
+                .putString("band_cloud_updated_at", updatedAtIso == null ? "" : updatedAtIso)
+                .apply();
+    }
+
+    public static String bandCloudZoneState(Context c) {
+        return prefs(c).getString("band_cloud_zone_state", "");
+    }
+
+    public static String bandCloudUpdatedAt(Context c) {
+        return prefs(c).getString("band_cloud_updated_at", "");
+    }
+
     // ---- Perfil de simplificación (Esencial/Medio/Avanzado, diseño v2.5, migración 007) ----
 
     /** Perfil elegido por la familia (una sola vez, en el alta). Desconocido/vacío = esencial. */

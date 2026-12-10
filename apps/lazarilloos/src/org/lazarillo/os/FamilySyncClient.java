@@ -96,8 +96,30 @@ public final class FamilySyncClient {
                 tele.put("longitude", JSONObject.NULL);
                 tele.put("accuracy_m", JSONObject.NULL);
             }
+            // A2 (migración 021): el móvil declara el modo de posición oficial.
+            // NOTA DE DESPLIEGUE: la 021 tiene que estar aplicada en la nube antes
+            // de publicar esta app; sin la columna, PostgREST rechaza el push entero.
+            tele.put("position_mode",
+                    LazarilloStore.outdoorExterior(c) ? "exterior_gps" : "casa_uwb");
             boolean teleOk = httpJson(base + "/rest/v1/elder_telemetry?on_conflict=elder_id", "POST", key,
                     tele.toString(), "resolution=merge-duplicates,return=minimal") != null;
+
+            // A2: cachea el estado de pulsera que ve la nube (elder_band_state,
+            // RLS 011: el móvil asignado lee el de su mayor). Lo usa OutdoorCore.
+            // Si la lectura falla se conserva el último valor conocido.
+            String bandRaw = httpJson(base + "/rest/v1/elder_band_state?elder_id=eq." + eid
+                    + "&select=zone_state,updated_at", "GET", key, null, null);
+            if (bandRaw != null) {
+                JSONArray band = new JSONArray(bandRaw);
+                if (band.length() > 0) {
+                    JSONObject b = band.getJSONObject(0);
+                    LazarilloStore.setBandCloudState(c,
+                            b.optString("zone_state", ""), b.optString("updated_at", ""));
+                } else {
+                    // Sin pulsera registrada: no hay verdad indoor.
+                    LazarilloStore.setBandCloudState(c, "", "");
+                }
+            }
 
             // 2. Upload what was created on the phone and the cloud has not accepted yet.
             uploadPendingContacts(c);

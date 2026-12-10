@@ -99,6 +99,9 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var telemetryUpdatedAt: Date?
     /// True once the phone has sent a real position (optional so older saved data still decodes).
     var hasLiveLocation: Bool?
+    /// A2 (migración 021): modo de posición declarado por el móvil del mayor
+    /// ("casa_uwb"/"exterior_gps"); nil = app anterior a la 021, se trata como casa.
+    var positionMode: String? = nil
     /// True until real telemetry from the phone has been received.
     var telemetryIsSample: Bool
 
@@ -1022,10 +1025,12 @@ final class FamilyStore: ObservableObject {
             if let v = row["is_charging"] as? Bool { elders[i].isCharging = v }
             if let v = row["in_quiet_mode"] as? Bool { elders[i].inQuietMode = v }
             elders[i].morningCheckinDate = row["morning_checkin_date"] as? String ?? ""
+            elders[i].positionMode = row["position_mode"] as? String
             if let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double {
                 elders[i].latitude = lat
                 elders[i].longitude = lon
-                elders[i].locationName = "Última posición de su móvil"
+                elders[i].locationName = elders[i].positionMode == "exterior_gps"
+                    ? "Fuera de casa · GPS del móvil" : "Última posición de su móvil"
                 elders[i].hasLiveLocation = true
             } else {
                 // The phone clears its position when it has none from the last 30 minutes.
