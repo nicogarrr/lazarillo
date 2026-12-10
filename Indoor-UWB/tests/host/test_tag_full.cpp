@@ -76,9 +76,18 @@ static bool recent_fix_valid(int n) {
 }
 
 int main() {
+    const float TX = 3.0f, TY = 2.0f, TZ = 1.0f;
+    WiFi.connected = false; // boot with the router DOWN: bounded wait + health retry
+    int boot_begin0 = -1;
+
+    setup();
+
     // Scripted room: anchors at their anchorsPos coordinates, tag truly at
     // TRUE_POS; each anchor answers with the exact euclidean distance.
-    const float TX = 3.0f, TY = 2.0f, TZ = 1.0f;
+    // OJO (cfg runtime): anchorsPos arranca en CEROS y toma la geometria en
+    // setup() (loadAnchorConfig: default de fabrica + NVS). Scriptar antes
+    // de setup() programaba las 6 anclas en el origen (distancias todas
+    // iguales a |truth|, regresion silenciosa del harness).
     DW3000.tag_mode = true;
     for (int i = 0; i < NUM_ANCHORS; i++) {
         float dx = TX - anchorsPos[i][0], dy = TY - anchorsPos[i][1], dz = TZ - anchorsPos[i][2];
@@ -87,15 +96,13 @@ int main() {
         a.distance_m = sqrtf(dx*dx + dy*dy + dz*dz);
         a.rssi = -60.0f; a.fp = -63.0f; // LOS: small total-vs-firstpath margin
     }
-    WiFi.connected = false; // boot with the router DOWN: bounded wait + health retry
-    int boot_begin0 = -1;
 
-    setup();
-
-    // /config built in setup() from anchorsPos
+    // /config built in setup() from anchorsPos (v3: instantanea por doble
+    // buffer, ya no hay macro CONFIG_JSON)
+    auto cfgNow = [] { static char b[512]; anchorCfgJsonSnapshot(b, sizeof b); return std::string(b); };
     {
         StaticJsonDocument<1024> cfg;
-        CHECK(deserializeJson(cfg, CONFIG_JSON) == DeserializationError::Ok, "setup: /config parses");
+        CHECK(deserializeJson(cfg, cfgNow().c_str()) == DeserializationError::Ok, "setup: /config parses");
         CHECK(cfg["anchors_xy"].size() == 6, "setup: /config has 6 anchors");
         CHECK(fabs((float)cfg["limits"]["x"] - 10.6f) < 0.01f, "setup: /config limit x");
         CHECK(fabs((float)cfg["limits"]["y"] - 6.40f) < 0.01f, "setup: /config limit y (6.35+0.05)");
@@ -186,7 +193,7 @@ int main() {
         AsyncWebServerRequest req;
         bool found = false;
         for (auto& h : server.handlers) if (h.path == "/config") { h.fn(&req); found = true; }
-        CHECK(found && req.code == 200 && req.body == CONFIG_JSON, "http: /config served verbatim");
+        CHECK(found && req.code == 200 && req.body == cfgNow(), "http: /config served verbatim");
     }
 
     // ---- WS policy: one send per new fix while a client is attached ----

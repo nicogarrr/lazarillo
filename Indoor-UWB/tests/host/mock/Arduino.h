@@ -60,3 +60,18 @@ inline void configTime(long, long, const char*, const char* = nullptr) {}
 
 using std::isnan;
 using std::isinf;
+
+// GPIO mock: setup() lee BOOT (GPIO0) para la ceremonia de aprovisionamiento.
+// Sin pulsar (con pull-up) la linea lee HIGH; mockDigitalWrite baja el nivel
+// para ejercitar la ceremonia.
+#include <map>
+#define INPUT_PULLUP 0x2
+#define LOW 0
+#define HIGH 1
+static std::map<int, int> mock_pin_levels;
+inline void pinMode(int, int) {}
+inline int digitalRead(int pin) {
+    auto it = mock_pin_levels.find(pin);
+    return it == mock_pin_levels.end() ? HIGH : it->second;
+}
+inline void mockDigitalWrite(int pin, int level) { mock_pin_levels[pin] = level; }

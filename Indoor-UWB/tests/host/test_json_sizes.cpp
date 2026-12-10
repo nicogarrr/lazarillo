@@ -49,7 +49,8 @@ int main() {
                 off += snprintf(buf + off, sizeof buf - off, "%s[%.2f,%.2f]",
                                 i ? "," : "", -10.60, 99.99); // peor ancho con %.2f
             off += snprintf(buf + off, sizeof buf - off,
-                            "],\"limits\":{\"x\":%.2f,\"y\":%.2f}}", 10.60, 6.40);
+                            "],\"limits\":{\"x\":%.2f,\"y\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\"}}",
+                            10.60, 6.40, 4294967295UL, "autocal-app-android.12"); // peor ancho: v max + src 23 chars
             printf("/config con %2d anclas: %zu bytes (buffer 512)\n", n_anchors, off);
             if (n_anchors <= 12 && off >= sizeof buf) {
                 printf("FAIL: /config no cabe con %d anclas\n", n_anchors); return 1;

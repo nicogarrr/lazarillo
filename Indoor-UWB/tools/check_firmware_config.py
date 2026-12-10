@@ -111,7 +111,12 @@ def parse_sketch(path):
     if len(set(ids)) != len(ids):
         raise ValueError("ID_PONG contiene IDs duplicados: %r" % (ids,))
 
-    pos_dims, pos_body = _array(text, "anchorsPos")
+    # El default de fabrica vive en anchorsPosDefault (sketch con config de
+    # casa en runtime); sketches antiguos lo tienen como anchorsPos const.
+    try:
+        pos_dims, pos_body = _array(text, "anchorsPosDefault")
+    except ValueError:
+        pos_dims, pos_body = _array(text, "anchorsPos")
     if [d for d in pos_dims] != ["NUM_ANCHORS", "3"]:
         raise ValueError("anchorsPos debe declararse [NUM_ANCHORS][3], recibido %r"
                          % (pos_dims,))

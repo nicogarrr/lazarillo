@@ -24,7 +24,7 @@ awk '/BEGIN HOST-TESTABLE/,/END HOST-TESTABLE/' "$TAG_SKETCH" > tag_helpers.inc
 [ -s tag_helpers.inc ] || { echo "no HOST-TESTABLE blocks found in $TAG_SKETCH"; exit 1; }
 
 g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.cpp -o "$BUILDDIR/test_anchor"
-g++ -std=c++17 -Wall -Wextra -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
+g++ -std=c++17 -Wall -Wextra -pthread -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o "$BUILDDIR/test_rtinfo"
 g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
 awk '/static bool deltaTs40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc

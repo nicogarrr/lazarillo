@@ -16,6 +16,7 @@ public:
     std::mutex published_mtx;
     void setServer(const char*, int) {}
     bool connect(const char*) { connect_calls++; return connected_flag; }
+    bool connect(const char*, const char*, const char*) { connect_calls++; return connected_flag; }
     bool connected() { return connected_flag && WiFi.connected; }
     void loop() {}
     bool publish(const char* t, const char* p, unsigned int n) {

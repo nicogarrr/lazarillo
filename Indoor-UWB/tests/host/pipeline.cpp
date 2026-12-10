@@ -199,6 +199,10 @@ static void exact_ranges(double px, double py, double pz, const std::vector<int>
 int selftest() {
   std::mt19937 rng(42);
   std::uniform_real_distribution<double> ux(0.3, 10.3), uy(0.3, 6.0), uz(0.3, 2.3);
+  // anchorsPos ya no es const (config runtime de la casa): su valor de boot
+  // es el default de fabrica via loadAnchorConfig() en el sketch; aqui lo
+  // reproduce reset_state(). Sin esto T1/T2/T10 resuelven contra ceros.
+  reset_state();
 
   // T1: WLSQ exacto con distancias exactas (sin filtros, llamada directa)
   {

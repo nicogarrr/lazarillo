@@ -33,7 +33,7 @@ python3 -c "import serial" 2>/dev/null || { echo "ERROR: falta pyserial (python3
 
 B=$(mktemp -d); trap 'rm -rf "$B"' EXIT
 mkdir -p "$B/uwb_tag" "$B/anchor"
-cp firmware/tag/uwb_tag/uwb_tag.ino firmware/tag/uwb_tag/secrets.example.h "$B/uwb_tag/"
+cp firmware/tag/uwb_tag/uwb_tag.ino firmware/tag/uwb_tag/secrets.example.h firmware/tag/uwb_tag/sketch_fwd.h "$B/uwb_tag/"
 cp firmware/tag/uwb_tag/secrets.example.h "$B/uwb_tag/secrets.h"   # valores de mentira
 cp firmware/anchors/anchor/anchor.ino "$B/anchor/"
 # arduino-cli no resuelve <ArduinoJson.h> en esta combinacion de libs (verificado
