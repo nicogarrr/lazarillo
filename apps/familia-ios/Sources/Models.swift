@@ -108,11 +108,14 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var morningCheckinDone: Bool { morningCheckinDate == FamilyStore.todayString() }
     /// A2 (migración 021): true si el móvil declara modo exterior con telemetría
     /// FRESCA (publica cada ~1 min en exterior; 10 min de margen) y posición
-    /// publicada. Un dato viejo o un "sin_posicion" no son evidencia de exterior.
+    /// publicada. Un dato viejo, un "sin_posicion" o una fecha FUTURA (reloj
+    /// desviado más allá de 2 min de desfase) no son evidencia de exterior
+    /// (auditoría 10 dic 2026).
     var exteriorFresco: Bool {
         guard positionMode == "exterior_gps", hasLiveLocation == true,
               let t = telemetryUpdatedAt else { return false }
-        return Date().timeIntervalSince(t) <= 10 * 60
+        let delta = Date().timeIntervalSince(t)
+        return delta <= 10 * 60 && delta >= -120
     }
     var doctorWindowOpen: Bool { (doctorWindowUntil ?? .distantPast) > Date() }
     var tint: Color { Brand.tint(for: id) }

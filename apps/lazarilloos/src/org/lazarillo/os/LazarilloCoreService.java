@@ -172,7 +172,11 @@ public final class LazarilloCoreService extends Service {
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not start service for sync, running it here", e);
             final Context app = c.getApplicationContext();
-            new Thread(() -> FamilySyncClient.syncAll(app, null), "lazarillo-sync-now").start();
+            // Sin fix que emparejar: exterior solo puede declararse sin_posicion.
+            final String modo = OutdoorCore.modoPosicionSync(
+                    LazarilloStore.outdoorExterior(app), false);
+            new Thread(() -> FamilySyncClient.syncAll(app, null, modo),
+                    "lazarillo-sync-now").start();
         }
     }
 
@@ -234,8 +238,9 @@ public final class LazarilloCoreService extends Service {
     private final OutdoorCore outdoorCore = new OutdoorCore();
     /** A2: fence dedicado del modo exterior: solo lo alimentan fixes aptos. */
     private final FenceCore outdoorFenceCore = new FenceCore();
-    /** A2: timestamp del fix usado en la última evaluación de exterior. */
-    private long outdoorFixTimeMs = -1;
+    /** Marca monotónica (elapsedRealtime ms) del último fix apto evaluado;
+     *  OutdoorCore la compara con orden estrictamente creciente. */
+    private long outdoorFixMonoMs = -1;
     private boolean outdoorStateLoaded;
     private final SensorEventListener fallListener = new SensorEventListener() {
         @Override
@@ -565,7 +570,9 @@ public final class LazarilloCoreService extends Service {
                 }
                 fenceOutdoor = dentroDeAlgunaHome
                         ? OutdoorCore.FENCE_DENTRO : OutdoorCore.FENCE_FUERA;
-                outdoorFixTimeMs = last.getTime();
+                // Marca MONOTÓNICA del fix (como bestLastLocation): el
+                // reloj de pared puede saltar y GPS lo fija por satélite.
+                outdoorFixMonoMs = last.getElapsedRealtimeNanos() / 1_000_000L;
             }
         } else {
             // No usable position (location off, no permission, or hours without a fix):
@@ -579,15 +586,16 @@ public final class LazarilloCoreService extends Service {
         // sostenidas ≥5 min + pérdida de pulsera CONFIRMADA y continua ≥5 min
         // (presente en el propio tick de activación). Vuelta: entrada en la
         // geocerca, pulsera 'ok' (la UWB manda sobre el GPS) o retirada de la
-        // zona home. fixTimeMs deduplica: un mismo fix releído no es muestra nueva.
+        // zona home. La marca monotónica deduplica con orden estrictamente
+        // creciente: un fix releído o desordenado no es muestra nueva.
         if (!outdoorStateLoaded) {
-            LazarilloStore.loadOutdoorState(this, outdoorCore);
+            LazarilloStore.loadOutdoorState(this, outdoorCore, bootWallMs());
             outdoorStateLoaded = true;
         }
-        if (outdoorCore.evaluar(fenceOutdoor, bandCloudEstado(now), outdoorFixTimeMs, now)) {
+        if (outdoorCore.evaluar(fenceOutdoor, bandCloudEstado(now), outdoorFixMonoMs, now)) {
             Log.i(TAG, "modo exterior: " + (outdoorCore.esExterior() ? "activado" : "desactivado"));
         }
-        LazarilloStore.setOutdoorState(this, outdoorCore);
+        LazarilloStore.setOutdoorState(this, outdoorCore, bootWallMs());
 
         // Cadencia de sync: en exterior publicamos cada 1 min (en casa, 3 min).
         // OJO: esto NO aumenta la cadencia de los fixes (~10 min [medido]);
@@ -595,9 +603,28 @@ public final class LazarilloCoreService extends Service {
         long syncInterval = outdoorCore.esExterior() ? SYNC_INTERVAL_OUTDOOR_MS : SYNC_INTERVAL_MS;
         if (now - lastCloudSyncAt >= syncInterval) {
             lastCloudSyncAt = now;
-            // Only recent positions reach the family map; otherwise the sync clears it.
-            final Location locSnapshot = lastAge <= MAP_FIX_MAX_AGE_MS ? last : null;
-            new Thread(() -> FamilySyncClient.syncAll(getApplicationContext(), locSnapshot),
+            // A2: el modo y el fix se EMPAREJAN en este tick. El sync corre en
+            // otro hilo y no relee el modo del almacén: recibe el modo decidido
+            // aquí junto con el fix que lo justifica, para no combinar un fix
+            // viejo con un modo nuevo.
+            final boolean exteriorSnap = outdoorCore.esExterior();
+            final Location locSnapshot;
+            if (exteriorSnap) {
+                // MISMA puerta de aptitud que la geocerca de exterior: un fix
+                // solo fresco (≤30 min) pero impreciso (p. ej. red con 700 m)
+                // NO se publica como exterior_gps: se declara sin_posicion y
+                // no se envían coordenadas que parezcan exteriores.
+                boolean fixApto = last != null && OutdoorCore.fixAptoParaExterior(
+                        lastAge, last.hasAccuracy(), last.getAccuracy());
+                locSnapshot = fixApto ? last : null;
+            } else {
+                // Only recent positions reach the family map; otherwise the sync clears it.
+                locSnapshot = lastAge <= MAP_FIX_MAX_AGE_MS ? last : null;
+            }
+            final String modoSnapshot = OutdoorCore.modoPosicionSync(
+                    exteriorSnap, exteriorSnap && locSnapshot != null);
+            new Thread(() -> FamilySyncClient.syncAll(
+                    getApplicationContext(), locSnapshot, modoSnapshot),
                     "lazarillo-sync").start();
         }
     }
@@ -634,6 +661,15 @@ public final class LazarilloCoreService extends Service {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Instante de arranque en wall ms: estable durante todo un arranque del
+     * dispositivo y distinto tras cada reinicio. Identifica la boot para
+     * saber si las marcas monotónicas persistidas siguen siendo comparables.
+     */
+    private static long bootWallMs() {
+        return System.currentTimeMillis() - SystemClock.elapsedRealtime();
     }
 
     private static long fixAgeMs(Location l) {

@@ -15,13 +15,17 @@ import java.util.Collections;
  * del móvil. La UWB en casa manda sobre el GPS; sin muestra apta nunca se
  * declara nada; sin zona home la función está apagada.
  *
- * Cobertura pedida por la auditoría del 10 dic 2026 (dos rondas): fix de 31
+ * Cobertura pedida por la auditoría del 10 dic 2026 (tres rondas): fix de 31
  * min y GPS impreciso no evalúan; pérdida FRESCA exigida en el tick de
  * activación con huecos desconocidos que invalidan el reloj (dato caducado
  * y fetch fallido); un fix releído no es observación nueva; los fixes
  * inaptos no tocan el fence de exterior; retirada de home con exterior
  * restaurado; exterior activo + sync reciente + GPS ausente no rotula
- * exterior en familia (BandStatusScreenTest.exteriorFresco*).
+ * exterior en familia (BandStatusScreenTest.exteriorFresco*). Tercera
+ * ronda: la publicación del modo exige el fix apto del MISMO tick (fix
+ * reciente impreciso o GPS ausente ⇒ sin_posicion sin coordenadas); los
+ * fixes se comparan por reloj monotónico estrictamente creciente; las
+ * fechas FUTURAS no son frescura (ni pulsera ni presentación).
  */
 public class OutdoorCoreTest {
 
@@ -214,7 +218,7 @@ public class OutdoorCoreTest {
 
         OutdoorCore r = new OutdoorCore();
         r.restaurar(o.dentroCasa(), o.fueraDesdeMs(), o.obsFuera(),
-                o.ultimoFixEvalMs(), o.ultimaObsMs(), o.tagPerdidaDesdeMs(),
+                o.ultimoFixMonoMs(), o.ultimaObsMonoMs(), o.tagPerdidaDesdeMs(),
                 o.esExterior(), o.exteriorDesdeMs());
         assertTrue(r.esExterior());
         assertEquals(o.exteriorDesdeMs(), r.exteriorDesdeMs());
@@ -255,5 +259,72 @@ public class OutdoorCoreTest {
         assertFalse(o.evaluar(FD, TP, T0 + 2 * 60_000L, T0 + 2 * 60_000L));
         assertFalse(o.esExterior());
         assertEquals(1, o.dentroCasa());
+    }
+
+    @Test
+    public void losFixesSeComparanPorMonotonicoEstrictamenteCreciente() {
+        // Tercera ronda: la marca del fix es MONOTÓNICA (elapsedRealtime) y
+        // solo cuenta si es estrictamente mayor que la última evaluada: un
+        // fix desordenado (menor) o releído (igual) no es observación nueva.
+        OutdoorCore o = new OutdoorCore();
+        assertFalse(o.evaluar(FF, TP, 1_000L, T0));
+        assertEquals(1, o.obsFuera());
+        // Marca MENOR (fix viejo desordenado): ignorada aunque los relojes
+        // de pared del tick ya cumplirían los temporizadores.
+        assertFalse(o.evaluar(FF, TP, 500L, T0 + L));
+        assertEquals(1, o.obsFuera());
+        assertFalse(o.esExterior());
+        // Marca IGUAL (el mismo fix releído): ignorada.
+        assertFalse(o.evaluar(FF, TP, 1_000L, T0 + L));
+        assertEquals(1, o.obsFuera());
+        // Marca estrictamente mayor: segunda observación, y con 5 min fuera
+        // y pérdida continua confirmada, activa.
+        assertTrue(o.evaluar(FF, TP, 1_001L, T0 + L));
+        assertTrue(o.esExterior());
+    }
+
+    @Test
+    public void fechaFuturaDePulseraNoEsFrescura() {
+        long now = T0;
+        // updated_at FUTURO más allá del desfase tolerado: dato inválido.
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("no_fix", now + 30 * 60_000L, now));
+        assertEquals(TD, OutdoorCore.estadoTagDesdeNube("ok", now + 30 * 60_000L, now));
+        // Dentro del desfase (1 min, relojes móvil/nube poco ajustados): vale.
+        assertEquals(TP, OutdoorCore.estadoTagDesdeNube("no_fix", now + 60_000L, now));
+    }
+
+    @Test
+    public void publicacionExteriorExigeElFixAptoDelMismoTick() {
+        // Adaptador de publicación (tercera ronda): el modo que viaja al
+        // sync se decide con la MISMA puerta de aptitud que la geocerca.
+        // Caso exacto de la auditoría: exterior activo + fix de red reciente
+        // con precisión 700 m + GPS ausente ⇒ sin_posicion, sin coordenadas
+        // que parezcan exteriores (el fence lo rechazó, el sync también).
+        boolean aptoImpreciso = OutdoorCore.fixAptoParaExterior(2 * 60_000L, true, 700f);
+        assertFalse(aptoImpreciso);
+        assertEquals(OutdoorCore.MODO_SIN_POSICION,
+                OutdoorCore.modoPosicionSync(true, aptoImpreciso));
+        // GPS ausente en el tick: igual.
+        assertEquals(OutdoorCore.MODO_SIN_POSICION,
+                OutdoorCore.modoPosicionSync(true, false));
+        // Fix apto (fresco Y preciso): el único que rotula exterior_gps.
+        assertEquals(OutdoorCore.MODO_EXTERIOR_GPS,
+                OutdoorCore.modoPosicionSync(true,
+                        OutdoorCore.fixAptoParaExterior(2 * 60_000L, true, 12f)));
+        // Fix fresco pero de 31 min: vencido, tampoco.
+        assertEquals(OutdoorCore.MODO_SIN_POSICION,
+                OutdoorCore.modoPosicionSync(true,
+                        OutdoorCore.fixAptoParaExterior(31 * 60_000L, true, 12f)));
+        // En modo casa el modo publicado es casa_uwb haya fix o no.
+        assertEquals(OutdoorCore.MODO_CASA_UWB, OutdoorCore.modoPosicionSync(false, true));
+        assertEquals(OutdoorCore.MODO_CASA_UWB, OutdoorCore.modoPosicionSync(false, false));
+    }
+
+    @Test
+    public void lasMarcasMonotonicasSoloValenDentroDelMismoArranque() {
+        assertTrue(OutdoorCore.mismaBoot(T0, T0 + 5_000L));
+        assertTrue(OutdoorCore.mismaBoot(T0, T0 - 5_000L));
+        assertFalse(OutdoorCore.mismaBoot(T0, T0 + 60_000L));
+        assertFalse(OutdoorCore.mismaBoot(-1L, T0));
     }
 }

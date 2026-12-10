@@ -109,6 +109,9 @@ final class Models {
         /** A2: margen de frescura de la telemetría para creer el modo exterior
          *  (el móvil sincroniza cada ~1 min en exterior; 10 min de margen). */
         static final long EXTERIOR_FRESCO_MS = 10 * 60_000L;
+        /** A2: desfase de reloj tolerado móvil/nube; una fecha FUTURA mayor
+         *  no es frescura, es un dato inválido (auditoría 10 dic 2026). */
+        static final long FUTURO_SKEW_MS = 2 * 60_000L;
         /** True until real telemetry from the phone has been received. */
         boolean telemetryIsSample = true;
         /** Part of the built-in example family; dropped when the cloud lists the real grandparents. */
@@ -221,14 +224,15 @@ final class Models {
         /**
          * A2: true si el móvil declara modo exterior con telemetría FRESCA y
          * posición publicada. Una telemetría vieja (móvil apagado fuera, sync
-         * caído) o un "sin_posicion" no son evidencia de exterior y no
-         * esconden el estado de la pulsera.
+         * caído), un "sin_posicion" o una fecha FUTURA (reloj desviado) no
+         * son evidencia de exterior y no esconden el estado de la pulsera.
          */
         boolean exteriorFresco(long nowMs) {
             return "exterior_gps".equals(positionMode)
                     && hasLiveLocation
                     && telemetryUpdatedAt > 0
-                    && nowMs - telemetryUpdatedAt <= EXTERIOR_FRESCO_MS;
+                    && nowMs - telemetryUpdatedAt <= EXTERIOR_FRESCO_MS
+                    && telemetryUpdatedAt - nowMs <= FUTURO_SKEW_MS;
         }
     }
 

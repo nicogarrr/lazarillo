@@ -113,6 +113,10 @@ public class BandStatusScreenTest {
         assertFalse(e.exteriorFresco(now));
         e.telemetryUpdatedAt = 0; // nunca recibida
         assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = now + 30 * 60_000L; // FUTURA (reloj desviado): no es frescura
+        assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = now + 60_000L; // 1 min de desfase móvil/nube: tolerado
+        assertTrue(e.exteriorFresco(now));
         e.positionMode = "sin_posicion"; // exterior declarado sin GPS fresco
         e.telemetryUpdatedAt = now - 60_000L;
         assertFalse(e.exteriorFresco(now));
