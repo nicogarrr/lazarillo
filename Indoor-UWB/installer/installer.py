@@ -28,12 +28,20 @@ from pathlib import Path
 # fuente, mqtt/zones_core.py), el mismo que usa la entrada de producto y
 # scan-room. No se reimplementa aquí.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mqtt'))
+# IDs de esquema y etiquetas de evidencia: unica fuente de verdad en contracts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'contracts'))
 from zones_plan import validate_plan, is_finite  # noqa: E402
+from identifiers import (  # noqa: E402
+    SCHEMA_PRODUCT, SCHEMA_INSTALLER,
+    EVIDENCE_SIMULATED_CONFIG, EVIDENCE_MEASURED_GEOMETRY,
+)
 
-SCHEMA = 'lazarillo/product/1'
-INSTALLER_ID = 'lazarillo/installer/1'
-EVIDENCE_SIM = 'SIMULATED_CONFIGURATION_NOT_INSTALLATION'
-EVIDENCE_MEASURED = 'MEASURED_GEOMETRY_NOT_INSTALLATION'
+# Aliases conservados por compatibilidad (tests y llamadores externos leen
+# installer.SCHEMA / installer.EVIDENCE_*); los valores vienen de contracts/.
+SCHEMA = SCHEMA_PRODUCT
+INSTALLER_ID = SCHEMA_INSTALLER
+EVIDENCE_SIM = EVIDENCE_SIMULATED_CONFIG
+EVIDENCE_MEASURED = EVIDENCE_MEASURED_GEOMETRY
 ALLOWED_EVIDENCE = (EVIDENCE_SIM, EVIDENCE_MEASURED)
 ALLOWED_KEYS = {'schema', 'evidence', 'frame_id', 'units', 'plan', 'anchors_m',
                 'zone_nodes', 'udp_sources', 'max_age_ms', 'csi_max_age_ms',
@@ -291,7 +299,7 @@ def validate_config(cfg, base, require_solver_file=True):
     prov = cfg.get('provenance')
     if prov is None:
         if ev == EVIDENCE_MEASURED:
-            reasons.append('provenance: obligatoria con evidence MEASURED_GEOMETRY_NOT_INSTALLATION '
+            reasons.append(f'provenance: obligatoria con evidence {EVIDENCE_MEASURED} '
                            '(quién midió, cuándo, con qué controles); sin ella la config es de revisión')
     else:
         reasons += _check_provenance(cfg, prov)

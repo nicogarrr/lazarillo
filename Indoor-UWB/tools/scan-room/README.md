@@ -110,5 +110,5 @@ does not align the real scan, identify court corners or erase scan distortion.
   browser or feeds firmware, simulator or MQTT.
 - Tests: test_registration.mjs, test_ply_header.mjs (12 assertions on synthetic
   headers), test_geometry.py, test_zones.py and test_browser.mjs (real headless
-  Chrome, synthetic PLYs) run in CI (host-tests.yml). No automated touch-gesture
+  Chrome, synthetic PLYs) run in CI (ci.yml). No automated touch-gesture
   tests and no large real-PLY regression yet.

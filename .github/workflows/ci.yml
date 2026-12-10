@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4   # no hay submódulos: RuView se retiró tras extraer la selección
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -46,6 +46,22 @@ jobs:
 
       - name: Guarda de marca (sin el nombre anterior fuera de LICENSE.apps)
         run: python scripts/check_branding.py .
+
+      # Informativo: deja constancia del HEAD y del manifiesto que describen
+      # estos docs, para que el estado documentado sea trazable. No cambia
+      # el resultado del job y no toca los pasos continue-on-error.
+      - name: Estado documentado (HEAD y components.json)
+        run: |
+          {
+            echo "## Estado documentado"
+            echo "HEAD: \`$(git rev-parse HEAD)\`"
+            echo ""
+            echo "### components.json"
+            echo '```json'
+            cat components.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
 
       - uses: actions/setup-node@v4
         with:

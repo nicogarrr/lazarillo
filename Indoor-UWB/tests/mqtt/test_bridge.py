@@ -74,7 +74,8 @@ class PosicionYZonas(Base):
         self.assertEqual(self.retained("lazarillo/tag/1/zone"), "salon")
         self.assertEqual(self.retained("lazarillo/zone/salon/occupied"), "ON")
         occ = json.loads(self.retained("lazarillo/zone/salon/occupancy"))
-        self.assertEqual(occ, {"count": 1, "tags": [1]})
+        self.assertEqual(occ, {"count": 1, "tags": [1],
+                               "occupied": True, "stale_count": 0})
         # discovery del tag, dinámico y retained
         self.assertIsNotNone(self.retained("homeassistant/sensor/lazarillo_tag1/zone/config"))
         st = self.states(1)[-1]
@@ -98,10 +99,12 @@ class PosicionYZonas(Base):
         self.fw.publish("uwb/tag/1/status", fw_status(1, 2, 2))
         self.fw.publish("uwb/tag/2/status", fw_status(2, 1, 1))
         occ = json.loads(self.retained("lazarillo/zone/salon/occupancy"))
-        self.assertEqual(occ, {"count": 2, "tags": [1, 2]})
+        self.assertEqual(occ, {"count": 2, "tags": [1, 2],
+                               "occupied": True, "stale_count": 0})
         self.fw.publish("uwb/tag/1/status", fw_status(1, 2, 2, fix=False, seq=2))
         occ = json.loads(self.retained("lazarillo/zone/salon/occupancy"))
-        self.assertEqual(occ, {"count": 1, "tags": [2]})
+        self.assertEqual(occ, {"count": 1, "tags": [2],
+                               "occupied": True, "stale_count": 0})
 
     def test_sin_fix_no_inventa_posicion(self):
         self.fw.publish("uwb/tag/1/status", fw_status(1, 2, 2, fix=False))

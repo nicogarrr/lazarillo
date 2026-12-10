@@ -3,6 +3,9 @@ import json,sys,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 for p in (HERE,HERE.parent/'service',HERE.parent/'security'):sys.path.insert(0,str(p))
+# ID de esquema: unica fuente de verdad en contracts/.
+sys.path.insert(0,str(HERE.parents[1]/'contracts'))
+from identifiers import SCHEMA_SERVICE
 from lazarillo import Product
 from _test_fixture import product_config
 from service import LiveService,ServiceCore
@@ -35,7 +38,7 @@ class Integration(unittest.TestCase):
   self.p.tick(1802)
   self.assertIsNotNone(self.p.alerts.abiertas()[0]['ack'])
  def test_tick_cannot_overtake_queued_input(self):
-  svc=LiveService(self.p,{'schema':'lazarillo/service/1'},clock=lambda:20,wall_clock=lambda:20)
+  svc=LiveService(self.p,{'schema':SCHEMA_SERVICE},clock=lambda:20,wall_clock=lambda:20)
   svc.transport.q.put((1,1.0,'mqtt','uwb/tag/7/status',self.env(1)['payload'],False))
   svc._do_tick()
   self.assertIsNone(self.p.alerts._t)
@@ -46,7 +49,7 @@ class Integration(unittest.TestCase):
   token='test-runtime-token-000001';device='test-device-token-000002';operator='test-operator-token-000003'
   with tempfile.TemporaryDirectory() as d:
    path=Path(d)/'hashes';path.write_text('reader:lectura:'+hash_token(token)+'\ndevice:dispositivo:'+hash_token(device)+'\noperator:operador:'+hash_token(operator)+'\n');path.chmod(0o600)
-   svc=LiveService(self.p,{'schema':'lazarillo/service/1'},clock=lambda:16)
+   svc=LiveService(self.p,{'schema':SCHEMA_SERVICE},clock=lambda:16)
    svc.core.handle_mqtt(self.env(0),0)
    http=OperatorHTTP(svc,path);http.start();base='http://127.0.0.1:'+str(http.server.server_port)
    def request(route,key=None,data=None):
@@ -67,7 +70,7 @@ class Integration(unittest.TestCase):
     line=json.loads(rec.read_text());self.assertEqual(line['kind'],'ack')
     from service import replay_session
     p2=Product(self.cfg,self.base);p2.data_event(7,'aviso',0)
-    replay_session(p2,{'schema':'lazarillo/service/1'},rec)
+    replay_session(p2,{'schema':SCHEMA_SERVICE},rec)
     self.assertEqual(p2.alerts.abiertas()[0]['ack'],self.p.alerts.abiertas()[0]['ack'])
    finally:http.stop()
 if __name__=='__main__':unittest.main()

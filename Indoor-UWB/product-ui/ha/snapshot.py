@@ -15,31 +15,25 @@ SIN_DATOS es un problema de datos/dispositivo, NUNCA evidencia sobre la
 persona: vacío de datos no es quietud (regla heredada de eldercare).
 Por eso la ocupación de zona expira con la frescura del tag: un tag ciego
 no confirma ocupación (occupied=None = UNKNOWN) y el resumen de la UI
-solo cuenta zonas con ocupación confirmada.
+solo cuenta zonas con ocupación confirmada. La deriva `mqtt/occupancy.py`,
+la misma función pura que usa el puente: ambas respuestas coinciden.
 """
 import json
-import math
+import sys
+from pathlib import Path
+
+# Unica geometria/ocupacion en mqtt; el path se añade como en otros módulos.
+_MQTT = str(Path(__file__).resolve().parents[2] / "mqtt")
+if _MQTT not in sys.path:
+    sys.path.insert(0, _MQTT)
+
+from occupancy import (  # noqa: E402
+    FRESH_S, STALE_S, HEALTH, health_of, occupancy_from_tags,
+    is_finite as _finite,
+)
 
 SCHEMA = "lazarillo/operator-snapshot/1"
 EVIDENCE = ("SIMULADO", "MEDIDO", "MIXTO")
-HEALTH = ("FRESCO", "VIEJO", "SIN_DATOS")
-FRESH_S, STALE_S = 2.0, 10.0  # [SUPUESTO] a calibrar; ver docstring
-
-
-def _finite(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def health_of(age_s, fresh_s=FRESH_S, stale_s=STALE_S):
-    if age_s is None:
-        return "SIN_DATOS"
-    if not _finite(age_s) or age_s < 0:
-        raise ValueError("age_s finito >= 0 o None requerido")
-    if age_s <= fresh_s:
-        return "FRESCO"
-    if age_s <= stale_s:
-        return "VIEJO"
-    return "SIN_DATOS"
 
 
 def build_snapshot(*, evidence, generated_at_s, bridge_availability,
@@ -75,26 +69,25 @@ def build_snapshot(*, evidence, generated_at_s, bridge_availability,
             "age_s": age,
             "health": health_of(age, fresh_s, stale_s),
         })
-    # La ocupación se DERIVA de los tags y su frescura, nunca se confía en
-    # un occupied/count del llamador: un tag ciego (SIN_DATOS) no confirma
-    # ocupación. occupied: True (confirmada), False (sin tags), None
-    # (UNKNOWN: la última ocupación conocida quedó stale; no hay dato
-    # fresco que la confirme ni la desmienta).
+    # La ocupación se DERIVA con la MISMA función pura que usa el bridge,
+    # nunca se confía en un occupied/count del llamador: un tag ciego
+    # (SIN_DATOS / sin fix) no confirma ocupación. occupied: True
+    # (confirmada), False (sin tags), None (UNKNOWN: solo tags ciegos; no
+    # hay dato que confirme ni desmienta). bridge y snapshot coinciden.
+    occ = occupancy_from_tags(out_tags, zones, fresh_s, stale_s)
     out_zones = []
     seen_z = set()
     for z in zones:
         if not isinstance(z.get("id"), str) or not z["id"] or z["id"] in seen_z:
             raise ValueError(f"zona: id único requerido: {z.get('id')!r}")
         seen_z.add(z["id"])
-        fresh = sum(1 for t in out_tags if t["zone"] == z["id"] and t["health"] != "SIN_DATOS" and t["fix_valid"])
-        stale = sum(1 for t in out_tags if t["zone"] == z["id"] and (t["health"] == "SIN_DATOS" or not t["fix_valid"]))
-        occupied = True if fresh > 0 else (None if stale > 0 else False)
+        v = occ[z["id"]]
         out_zones.append({
             "id": z["id"],
             "name": z.get("name") if isinstance(z.get("name"), str) else z["id"],
-            "occupied": occupied,
-            "count": fresh,
-            "stale_count": stale,
+            "occupied": v["occupied"],
+            "count": v["count"],
+            "stale_count": v["stale_count"],
         })
     out_elder = []
     for e in eldercare:

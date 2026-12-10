@@ -41,6 +41,7 @@ Este plan no se ha compilado ni ejecutado; las cifras de RuView y Radio-Vision s
 - Aviso del propio README: el modelo de pose on-device es "first-cut" (PCK@20 = 3,0 %, por debajo de su objetivo) y la fusión RF con UWB "es sintética hasta validar con datos reales". Tratar sus claims de precisión como no verificados.
 - Relevante para nosotros: ADR-144 (fusión con restricciones de rango UWB sobre anclas del world-graph). Estado "Accepted - partial": hay bloque implementado y testeado, pero "no UWB radio in fleet". Es decir, nadie lo ha probado con UWB real. Ese hueco es nuestra aportación.
 - También: ADR-273 (modelo de mundo RF unificado), ADR-276 (mundos RF sintéticos), docs/calibration-guide.md, harness de ablación (ADR-145).
+- Nota de procedencia: las rutas `docs/calibration-guide.md`, `Docs/AUDIT.md` y `ADR-*` de esta sección son rutas **de los repositorios upstream** (RuView @ `3686bc77` y Radio-Vision), no archivos locales: el árbol `RuView/` se retiró en `e029756c` y Radio-Vision nunca se copió (sin licencia publicada). Ver `UPSTREAM.md`. Ninguna de estas referencias es evidencia en placa.
 
 **Radio-Vision (mariobro-3)**
 - Sondeo activo en ESP32-S3: dos placas, TX con código espectral keyed, RX reconstruye la CIR; detector invariante a la ganancia (AGC) y al CFO. Una sola base de código C (`rv_dsp`) en host y chip.

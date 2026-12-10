@@ -46,11 +46,18 @@ class TestReglas(unittest.TestCase):
 
     def test_deny_explícita_gana_por_orden(self):
         rules = [
-            mqtt_acl.AclRule("p", "deny", "write", "lazarillo/alertas/#"),
+            mqtt_acl.AclRule("p", "deny", "write", mqtt_acl.ALERTAS_TOPIC + "/#"),
             mqtt_acl.AclRule("p", "allow", "write", "lazarillo/#"),
         ]
         self.assertFalse(mqtt_acl.check(rules, "p", "write", "lazarillo/alertas/caida"))
         self.assertTrue(mqtt_acl.check(rules, "p", "write", "lazarillo/tag/7/state"))
+
+    def test_csi_no_publica_alertas(self):
+        # La CSI es advisory: ningún principal csi escribe ni lee alertas.
+        filtro = mqtt_acl.ALERTAS_TOPIC
+        base = filtro[:-2] if filtro.endswith("/#") else filtro
+        self.assertFalse(mqtt_acl.check(self.rules, "csi", "write", base + "/caida"))
+        self.assertFalse(mqtt_acl.check(self.rules, "csi", "read", base + "/caida"))
 
     def test_filtro_invalido_rechazado(self):
         with self.assertRaises(mqtt_acl.AclError):
@@ -71,7 +78,7 @@ class TestExportadores(unittest.TestCase):
                         f"{rule.principal} {op} {topic}")
 
     def test_acl_file_rechaza_deny(self):
-        rules = [mqtt_acl.AclRule("p", "deny", "write", "lazarillo/alertas/#")]
+        rules = [mqtt_acl.AclRule("p", "deny", "write", mqtt_acl.ALERTAS_TOPIC)]
         with self.assertRaises(mqtt_acl.AclError):
             mqtt_acl.acl_file_text(rules)
 
@@ -90,6 +97,8 @@ class TestExportadores(unittest.TestCase):
 
     def test_ejemplos_comprometidos_coinciden_con_generador(self):
         sec = Path(__file__).resolve().parents[1]
+        # Los ejemplos pueden estar en CRLF (checkout Windows); el generador
+        # emite LF. Normalizamos solo el final de línea, no el contenido.
         conf_ej = (sec / "mosquitto" / "mosquitto.conf.example").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertTrue(conf_ej.endswith(mqtt_acl.mosquitto_conf_text()))
         acl_ej = (sec / "mosquitto" / "acl_file.example").read_text(encoding="utf-8").replace("\r\n", "\n")

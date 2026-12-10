@@ -1,5 +1,7 @@
-import unittest,copy,os
+import unittest,copy,os,struct
 from consumer import Consumer
+from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, MAGIC, SIZE,
+                      STRUCT_FORMAT, unpack_edge_vitals)
 class Test(unittest.TestCase):
  def setUp(self):
   self.c=Consumer({'0':[0,0,0],'1':[4,0,0],'2':[0,4,0],'3':[0,0,3]},os.environ['LAZARILLO_SOLVER'],{'n1':'room'},frame_id='test-frame')
@@ -51,9 +53,43 @@ class Test(unittest.TestCase):
   with self.assertRaises(ValueError):self.c.ingest('uwb/tag/7/status',self.d,101)
   self.d['seq']=2;self.d['position']['z']=None
   with self.assertRaises(ValueError):self.c.ingest('uwb/tag/7/status',self.d,102)
+ def _wire_packet(self,node=1,flags=1,br=1200,hr=700000,motion=.1,presence=3.):
+  return struct.pack(STRUCT_FORMAT,MAGIC,node,flags,br,hr,-50,1,b'\x00\x00',motion,presence,100,0)
+
+ def test_wire_module_valida_longitud_magic_flags_finitud(self):
+  self.assertEqual(SIZE,struct.calcsize(STRUCT_FORMAT))
+  v=unpack_edge_vitals(self._wire_packet())
+  self.assertEqual(v.node,'1');self.assertEqual(v.flags,1);self.assertEqual(v.ts_ms,100)
+  with self.assertRaises(ValueError):unpack_edge_vitals(self._wire_packet()[:-1])
+  with self.assertRaises(ValueError):unpack_edge_vitals(b'\xff'*SIZE)
+  fields=list(struct.unpack(STRUCT_FORMAT,self._wire_packet()))
+  for idx,bad in [(2,8),(8,float('nan')),(9,float('inf'))]:  # flags, motion, presence
+   f=fields[:];f[idx]=bad
+   with self.assertRaises(ValueError):unpack_edge_vitals(struct.pack(STRUCT_FORMAT,*f))
+
+ def test_observaciones_csi_semanticas(self):
+  self.c.zone_nodes['1']='room'
+  self.c.ingest_udp(self._wire_packet(flags=7),'127.0.0.1',{'1':'127.0.0.1'},90)
+  obs=self.c.get_csi_observations()
+  self.assertEqual(set(obs),{'1'})
+  o=obs['1']
+  self.assertEqual(o['schema'],'lazarillo/csi/observation/1')
+  self.assertEqual(o['evidence_path'],'unknown')
+  self.assertEqual(o['node_id'],1);self.assertEqual(o['room_id'],'room')
+  self.assertTrue(o['presence']);self.assertTrue(o['fall']);self.assertTrue(o['motion'])
+  self.assertIsNone(o['presence_confirmed'])
+  self.assertEqual(o['breathing_bpm'],1200/BREATHING_SCALE)
+  self.assertEqual(o['heartrate_bpm'],700000/HEARTRATE_SCALE)
+  self.assertEqual(o['rssi_dbm'],-50);self.assertEqual(o['n_persons'],1)
+  self.assertEqual(o['presence_score'],3.);self.assertAlmostEqual(o['motion_energy'],.1,places=6)
+  self.assertEqual(o['ts_ms'],100)
+  # Advisory: sin identidad de persona ni control de alarma.
+  self.assertNotIn('person_id',o);self.assertNotIn('alarm',o)
+  # La API publica devuelve copia: no expone el dict interno a mutacion.
+  obs.clear();self.assertEqual(len(self.c.get_csi_observations()),1)
+
  def test_actual_udp_wire(self):
-  import struct
-  packet=struct.pack('<IBBH IbB2sffII',0xC5110002,1,1,1200,700000,-50,1,b'\x00\x00',.1,3.,100,0)
+  packet=self._wire_packet()
   self.c.zone_nodes['1']='room'
   self.c.ingest_udp(packet,'127.0.0.1',{'1':'127.0.0.1'},90)
   r=self.c.ingest('uwb/tag/7/status',self.d,100);self.assertTrue(r['csi']['1']['active'])

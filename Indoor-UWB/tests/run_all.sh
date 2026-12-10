@@ -73,6 +73,15 @@ echo "--- Banco de escenarios casa/pista/NLOS (tunel de viento) ---"
 PYTHONPATH=sim python3 sim/scenario_bench.py --sketch "$SKETCH" \
   --workdir generated/scenario_bench --check
 
+# Guardas de refactor del banco: solo stdlib, se ejecutan desde cualquier cwd.
+# La de emulador es de CHARACTERIZATION: detecta la duplicacion documentada en
+# README (run_all -> test_bench_guards -> run_tests -> emu/test_trace_inventory)
+# sin eliminar ninguna ejecucion del nucleo UWB.
+echo "--- Guardas de rutas / zonas / duplicacion del emulador ---"
+python3 host/test_player_zone_plan.py
+python3 host/test_cwd_independent_paths.py
+python3 host/test_emu_duplicate_runs.py
+
 # Tests de los scripts de pipeline. Ambos modulos EXISTEN en el repo
 # (mqtt/uwb_data_collector.py, analyze_performance.py): no se omite nada.
 # test_pipeline_py.py stubbea paho.mqtt por su cuenta (no hace falta paho).

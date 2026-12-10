@@ -13,7 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TR = os.path.join(HERE, "traces")
 CSV = os.path.join(HERE, "../../../uwb_data/uwb_positions_20251125_120726.csv")
 
-# sha256 fijados el dia del inventario (base f4026fc). Si un trace cambia a
+# sha256 fijados el dia del inventario (head de main en ese momento; no un hash
+# fijo: `git rev-parse HEAD` identifica el HEAD de tu checkout). Si un trace cambia a
 # proposito, hay que actualizar esto Y declararlo: nada se cambia a escondidas.
 PINNED = {
     "cadence_csv_20251120_134419.txt": "171d5649c46895ec24d60219dfc240d7d4cd1de08eeca75e9850b5a22cd68798",

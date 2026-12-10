@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 import _path  # noqa: F401
 from snapshot import build_snapshot, validate_snapshot, health_of, SCHEMA
+from occupancy import occupancy_from_tags, FRESH_S, STALE_S
 
 FIXTURE = Path(__file__).resolve().parent.parent / "ui" / "demo_snapshot.json"
 
@@ -48,6 +49,18 @@ class Contrato(unittest.TestCase):
         self.assertEqual(por_id["cocina"]["count"], 0)
         self.assertIs(por_id["bano"]["occupied"], False)    # sin tags: libre
 
+    def test_zones_derivadas_de_occupancy_from_tags(self):
+        tags = [{"id": 1, "zone": "salon", "fix_valid": True, "age_s": 0.5},
+                {"id": 2, "zone": "cocina", "fix_valid": True, "age_s": 130.0}]
+        zonas = [{"id": "salon", "name": "Salón"}, {"id": "cocina"}]
+        s = build_snapshot(evidence="SIMULADO", generated_at_s=130.0,
+                           bridge_availability="online", tags=tags, zones=zonas,
+                           fresh_s=FRESH_S, stale_s=STALE_S)
+        der = occupancy_from_tags(tags, zonas, FRESH_S, STALE_S)
+        for z in s["zones"]:
+            for k in ("occupied", "count", "stale_count"):
+                self.assertEqual(z[k], der[z["id"]][k], (z["id"], k))
+
     def test_invalid_fix_never_confirms_occupancy(self):
         s = build_snapshot(evidence="SIMULADO", generated_at_s=1, bridge_availability="online",
             tags=[{"id": 1, "zone": "room", "age_s": 0, "fix_valid": False}], zones=[{"id": "room"}])
@@ -70,7 +83,7 @@ class Contrato(unittest.TestCase):
                            tags=[{"id": 1}, {"id": 1}])
 
     def test_fixture_ui_valido(self):
-        snap = json.loads(FIXTURE.read_text())
+        snap = json.loads(FIXTURE.read_text(encoding="utf-8"))
         rebuild = validate_snapshot(snap)
         self.assertEqual(snap["evidence"], "SIMULADO")
         self.assertEqual([t["health"] for t in rebuild["tags"]],
