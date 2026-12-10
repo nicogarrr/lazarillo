@@ -26,6 +26,8 @@ public final class SystemEventReceiver extends BroadcastReceiver {
             // Las alarmas RTC no sobreviven al apagado: si había un SOS
             // pendiente, se rearma para que su receptor lo procese.
             SosScheduler.rescheduleIfPending(context);
+        } else if (ReturnHome.ACTION_RETURN_HOME.equals(action)) {
+            ReturnHome.onDelayElapsed(context);
         } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
             // Daytime bedside charging photo frame (08:30 to 22:00 only, never disturbs sleep)
             int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);

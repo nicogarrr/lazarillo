@@ -192,6 +192,37 @@ public final class LazarilloStore {
         prefs(c).edit().putBoolean("auto_speaker", enabled).apply();
     }
 
+    // ---- Back to the home screen when the screen turns off (elders.return_home_*) ----
+
+    public static final String RETURN_HOME_OFF = "off";
+    public static final String RETURN_HOME_IMMEDIATE = "immediate";
+    public static final String RETURN_HOME_DELAYED = "delayed";
+
+    /** "off", "immediate" (default, like the column) or "delayed". */
+    public static String returnHomeMode(Context c) {
+        return prefs(c).getString("return_home_mode", RETURN_HOME_IMMEDIATE);
+    }
+
+    /** Minutes with the screen off before going home in "delayed" mode (1..60). */
+    public static int returnHomeDelayMin(Context c) {
+        return prefs(c).getInt("return_home_delay_min", 5);
+    }
+
+    /** "resume" (default: WhatsApp reopens where she left it) or "home" (always the chat list). */
+    public static String whatsappOpenMode(Context c) {
+        return prefs(c).getString("whatsapp_open_mode", "resume");
+    }
+
+    /** From LazarilloOS Familia. Unknown values fall back to the defaults. */
+    public static void setReturnHomeSettings(Context c, String mode, int delayMin, String whatsappMode) {
+        if (!RETURN_HOME_OFF.equals(mode) && !RETURN_HOME_DELAYED.equals(mode)) mode = RETURN_HOME_IMMEDIATE;
+        prefs(c).edit()
+                .putString("return_home_mode", mode)
+                .putInt("return_home_delay_min", Math.max(1, Math.min(60, delayMin)))
+                .putString("whatsapp_open_mode", "home".equals(whatsappMode) ? "home" : "resume")
+                .apply();
+    }
+
     public static boolean blockUnknownCallers(Context c) {
         if (System.currentTimeMillis() < prefs(c).getLong("doctor_window_until", 0L)) {
             return false; // Temporarily open for an expected call from the doctor or hospital

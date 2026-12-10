@@ -68,6 +68,38 @@ struct PhoneTab: View {
             }
 
             Section {
+                Picker(selection: store.binding(\.returnHomeModeValue, column: "return_home_mode")) {
+                    Text("No").tag("off")
+                    Text("Al momento").tag("immediate")
+                    Text("Tras unos minutos").tag("delayed")
+                } label: {
+                    Label("Volver al inicio al bloquear", systemImage: "house.fill")
+                }
+                if elder.returnHomeModeValue == "delayed" {
+                    Picker(selection: store.binding(\.returnHomeDelayMinValue, column: "return_home_delay_min")) {
+                        ForEach([1, 2, 5, 10, 15, 30, 60], id: \.self) { minutes in
+                            Text("\(minutes) min").tag(minutes)
+                        }
+                    } label: {
+                        Label("Minutos con la pantalla apagada", systemImage: "timer")
+                    }
+                }
+                Picker(selection: store.binding(\.whatsappOpenModeValue, column: "whatsapp_open_mode")) {
+                    Text("Seguir donde lo dejó").tag("resume")
+                    Text("Empezar siempre en la lista de chats").tag("home")
+                } label: {
+                    Label("Al abrir WhatsApp", systemImage: "message.fill")
+                }
+            } header: {
+                Text("Al bloquear la pantalla")
+            } footer: {
+                Text(store.cloudHasElderColumn("return_home_mode")
+                     ? "Al encender la pantalla verá su pantalla de inicio, no la última aplicación que usó. Nunca pasa durante una llamada, ni de teléfono ni de WhatsApp."
+                     : "Tu nube aún no tiene estos ajustes: falta aplicar la migración 017.")
+            }
+            .disabled(!store.cloudHasElderColumn("return_home_mode"))
+
+            Section {
                 TextField("Palabra secreta", text: store.binding(\.secretFamilyWord, column: "secret_family_word"))
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()

@@ -136,7 +136,13 @@ final class PhoneScreen {
                 + " que no tiene en sus contactos (ni en los suyos ni en los de esta app) y las de número oculto."
                 + " «Espera al médico» las deja pasar 3 horas.");
 
-        // 4. Against scams -------------------------------------------------------------------
+        // 4. When the screen locks ------------------------------------------------------------
+        LinearLayout lock = Ui.card(a, 0);
+        fillLockSettings(a, elderId, lock);
+        section(a, page, a.getString(R.string.lock_section), lock,
+                a.getString(store.cloudHasElderColumn("return_home_mode") ? R.string.lock_footer : R.string.lock_needs_migration));
+
+        // 5. Against scams -------------------------------------------------------------------
         LinearLayout scam = Ui.card(a, 0);
         EditText word = Ui.textField(a, "Palabra secreta", e.secretFamilyWord, InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -149,7 +155,7 @@ final class PhoneScreen {
                 + " recuerda que pida esta palabra. Quien no la sepa, no es de la familia.");
 
 
-        // 5. Sync status ---------------------------------------------------------------------
+        // 6. Sync status ---------------------------------------------------------------------
         page.addView(syncStatus(a));
 
         return Ui.scroll(a, page);
@@ -157,6 +163,63 @@ final class PhoneScreen {
 
     // ------------------------------------------------------------------------------------------
     // Settings helpers
+
+    private static final String[] RETURN_HOME_MODES = {"off", "immediate", "delayed"};
+    private static final int[] RETURN_HOME_MINUTES = {1, 2, 5, 10, 15, 30, 60};
+    private static final String[] WHATSAPP_MODES = {"resume", "home"};
+
+    /** "Volver al inicio al bloquear" (+ minutes when delayed) and "Al abrir WhatsApp". */
+    private static void fillLockSettings(MainActivity a, String elderId, LinearLayout card) {
+        card.removeAllViews();
+        Models.Elder e = a.store().elder(elderId);
+        if (e == null) return;
+        boolean enabled = a.store().cloudHasElderColumn("return_home_mode");
+        String[] modeLabels = {a.getString(R.string.return_home_off), a.getString(R.string.return_home_immediate),
+                a.getString(R.string.return_home_delayed)};
+        card.addView(choice(a, a.getString(R.string.return_home_title), modeLabels,
+                java.util.Arrays.asList(RETURN_HOME_MODES).indexOf(e.returnHomeMode), enabled, i -> {
+                    a.store().setElderField(elderId, "return_home_mode", RETURN_HOME_MODES[i]);
+                    fillLockSettings(a, elderId, card);
+                }));
+        if ("delayed".equals(e.returnHomeMode)) {
+            String[] minuteLabels = new String[RETURN_HOME_MINUTES.length];
+            int selected = -1;
+            for (int i = 0; i < RETURN_HOME_MINUTES.length; i++) {
+                minuteLabels[i] = a.getString(R.string.return_home_minutes_value, RETURN_HOME_MINUTES[i]);
+                if (RETURN_HOME_MINUTES[i] == e.returnHomeDelayMin) selected = i;
+            }
+            card.addView(Ui.divider(a, 16));
+            card.addView(choice(a, a.getString(R.string.return_home_minutes), minuteLabels, selected, enabled, i -> {
+                a.store().setElderField(elderId, "return_home_delay_min", RETURN_HOME_MINUTES[i]);
+                fillLockSettings(a, elderId, card);
+            }));
+        }
+        card.addView(Ui.divider(a, 16));
+        String[] waLabels = {a.getString(R.string.whatsapp_open_resume), a.getString(R.string.whatsapp_open_home)};
+        card.addView(choice(a, a.getString(R.string.whatsapp_open_title), waLabels,
+                "home".equals(e.whatsappOpenMode) ? 1 : 0, enabled, i -> {
+                    a.store().setElderField(elderId, "whatsapp_open_mode", WHATSAPP_MODES[i]);
+                    fillLockSettings(a, elderId, card);
+                }));
+    }
+
+    /** A title over a row of chips with one selected (selected -1 = none), like an iOS picker. */
+    private static LinearLayout choice(Context c, String title, String[] labels, int selected, boolean enabled,
+                                       java.util.function.IntConsumer onPick) {
+        LinearLayout box = Ui.vertical(c);
+        box.setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 8), Ui.dp(c, 12));
+        box.addView(Ui.text(c, title, 16, Ui.TEXT, false));
+        List<String> items = java.util.Arrays.asList(labels);
+        View chips = Ui.chipRow(c, items, selected >= 0 ? labels[selected] : null, s -> {
+            if (enabled) onPick.accept(items.indexOf(s));
+        });
+        LinearLayout.LayoutParams lp = Ui.matchWrap();
+        lp.topMargin = Ui.dp(c, 8);
+        box.addView(chips, lp);
+        if (!enabled) box.setAlpha(0.4f);
+        box.setLayoutParams(Ui.matchWrap());
+        return box;
+    }
 
     /** A tile switch: saves the profile override (mirrored to the legacy column) and redraws. */
     private static void toggle(MainActivity a, String elderId, String tileKey, boolean on, FrameLayout previewHolder) {
