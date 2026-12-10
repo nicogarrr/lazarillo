@@ -50,16 +50,20 @@ public final class FamilySyncClient {
      * Periodic background sync: pushes GPS/battery/check-in and anything created on the phone,
      * then pulls the elder profile, call firewall, contacts, reminders and quiet places.
      * Returns a one-line outcome (also logged under the LazarilloSync tag) for provisioning checks.
+     *
+     * A2: positionMode llega decidido por el servicio en el tick, EMPAREJADO con
+     * el fix (loc) que lo justifica; aquí no se relee el modo del almacén, para
+     * que este hilo nunca combine un fix viejo con un modo nuevo.
      */
-    public static String syncAll(Context c, Location loc) {
+    public static String syncAll(Context c, Location loc, String positionMode) {
         synchronized (SYNC_LOCK) {
-            String outcome = syncAllLocked(c, loc);
+            String outcome = syncAllLocked(c, loc, positionMode);
             Log.i(TAG, outcome);
             return outcome;
         }
     }
 
-    private static String syncAllLocked(Context c, Location loc) {
+    private static String syncAllLocked(Context c, Location loc, String positionMode) {
         String base = LazarilloStore.supabaseUrl(c);
         String key = LazarilloStore.supabaseAnonKey(c);
         String elderId = LazarilloStore.elderId(c);
@@ -96,8 +100,42 @@ public final class FamilySyncClient {
                 tele.put("longitude", JSONObject.NULL);
                 tele.put("accuracy_m", JSONObject.NULL);
             }
+            // A2 (migración 021): el móvil declara el modo de posición oficial.
+            // Lo decidió el servicio en el tick, emparejado con ESTE loc (misma
+            // puerta de aptitud que la geocerca de exterior: fresco Y preciso).
+            // Defensa en profundidad: exterior_gps sin coordenadas se degrada a
+            // sin_posicion, para que la familia no rotule "Fuera de casa" ni
+            // esconda la pulsera sin una posición exterior apta.
+            // NOTA DE DESPLIEGUE: la 021 tiene que estar aplicada en la nube antes
+            // de publicar esta app; sin la columna, PostgREST rechaza el push entero.
+            String modo = positionMode;
+            if (OutdoorCore.MODO_EXTERIOR_GPS.equals(modo) && loc == null) {
+                modo = OutdoorCore.MODO_SIN_POSICION;
+            }
+            if (modo == null || modo.isEmpty()) modo = OutdoorCore.MODO_CASA_UWB;
+            tele.put("position_mode", modo);
             boolean teleOk = httpJson(base + "/rest/v1/elder_telemetry?on_conflict=elder_id", "POST", key,
                     tele.toString(), "resolution=merge-duplicates,return=minimal") != null;
+
+            // A2: cachea el estado de pulsera que ve la nube (elder_band_state,
+            // RLS 011: el móvil asignado lee el de su mayor). Lo usa OutdoorCore.
+            // Si la lectura falla la caché se VACÍA: conservar un valor viejo
+            // lo presentaría como pérdida/señal confirmada cuando no lo es.
+            String bandRaw = httpJson(base + "/rest/v1/elder_band_state?elder_id=eq." + eid
+                    + "&select=zone_state,updated_at", "GET", key, null, null);
+            if (bandRaw != null) {
+                JSONArray band = new JSONArray(bandRaw);
+                if (band.length() > 0) {
+                    JSONObject b = band.getJSONObject(0);
+                    LazarilloStore.setBandCloudState(c,
+                            b.optString("zone_state", ""), b.optString("updated_at", ""));
+                } else {
+                    // Sin pulsera registrada: no hay verdad indoor.
+                    LazarilloStore.setBandCloudState(c, "", "");
+                }
+            } else {
+                LazarilloStore.setBandCloudState(c, "", "");
+            }
 
             // 2. Upload what was created on the phone and the cloud has not accepted yet.
             uploadPendingContacts(c);

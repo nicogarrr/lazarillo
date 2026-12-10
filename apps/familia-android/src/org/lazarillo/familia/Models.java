@@ -103,6 +103,15 @@ final class Models {
         long telemetryUpdatedAt;
         /** True once the phone has sent a real position (false = it has none from the last 30 min). */
         boolean hasLiveLocation;
+        /** A2 (migración 021): modo de posición declarado por el móvil del mayor
+         *  ("casa_uwb"/"exterior_gps"); "" = app anterior a la 021, se trata como casa. */
+        String positionMode = "";
+        /** A2: margen de frescura de la telemetría para creer el modo exterior
+         *  (el móvil sincroniza cada ~1 min en exterior; 10 min de margen). */
+        static final long EXTERIOR_FRESCO_MS = 10 * 60_000L;
+        /** A2: desfase de reloj tolerado móvil/nube; una fecha FUTURA mayor
+         *  no es frescura, es un dato inválido (auditoría 10 dic 2026). */
+        static final long FUTURO_SKEW_MS = 2 * 60_000L;
         /** True until real telemetry from the phone has been received. */
         boolean telemetryIsSample = true;
         /** Part of the built-in example family; dropped when the cloud lists the real grandparents. */
@@ -164,6 +173,7 @@ final class Models {
             o.put("longitude", longitude);
             o.put("telemetry_updated_at", telemetryUpdatedAt);
             o.put("has_live_location", hasLiveLocation);
+            o.put("position_mode", positionMode);
             o.put("telemetry_is_sample", telemetryIsSample);
             o.put("is_sample", isSample);
             o.put("extras", extras);
@@ -203,11 +213,26 @@ final class Models {
             e.longitude = o.optDouble("longitude", 0);
             e.telemetryUpdatedAt = o.optLong("telemetry_updated_at", 0);
             e.hasLiveLocation = o.optBoolean("has_live_location", false);
+            e.positionMode = o.optString("position_mode", "");
             e.telemetryIsSample = o.optBoolean("telemetry_is_sample", true);
             e.isSample = o.optBoolean("is_sample", false);
             JSONObject x = o.optJSONObject("extras");
             e.extras = x != null ? x : new JSONObject();
             return e;
+        }
+
+        /**
+         * A2: true si el móvil declara modo exterior con telemetría FRESCA y
+         * posición publicada. Una telemetría vieja (móvil apagado fuera, sync
+         * caído), un "sin_posicion" o una fecha FUTURA (reloj desviado) no
+         * son evidencia de exterior y no esconden el estado de la pulsera.
+         */
+        boolean exteriorFresco(long nowMs) {
+            return "exterior_gps".equals(positionMode)
+                    && hasLiveLocation
+                    && telemetryUpdatedAt > 0
+                    && nowMs - telemetryUpdatedAt <= EXTERIOR_FRESCO_MS
+                    && telemetryUpdatedAt - nowMs <= FUTURO_SKEW_MS;
         }
     }
 

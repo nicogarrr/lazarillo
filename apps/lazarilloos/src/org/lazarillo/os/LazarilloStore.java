@@ -347,6 +347,74 @@ public final class LazarilloStore {
                 .apply();
     }
 
+    // ---- Modo exterior (A2, 10 dic 2026, migración 021) ----
+    // Estado persistido de OutdoorCore: sobrevive al reinicio del servicio.
+
+    /**
+     * Persiste el estado de OutdoorCore. bootCount (Settings.Global.BOOT_COUNT,
+     * como en AlertCenter) identifica el arranque: las marcas y temporizadores
+     * monotónicos solo son comparables dentro del mismo arranque.
+     */
+    public static void setOutdoorState(Context c, OutdoorCore core, int bootCount) {
+        prefs(c).edit()
+                .putBoolean("outdoor_exterior", core.esExterior())
+                .putLong("outdoor_exterior_desde_ms", core.exteriorDesdeMs())
+                .putInt("outdoor_dentro_casa", core.dentroCasa())
+                .putLong("outdoor_fuera_desde_mono_ms", core.fueraDesdeMonoMs())
+                .putInt("outdoor_obs_fuera", core.obsFuera())
+                .putLong("outdoor_ultimo_fix_mono_ms", core.ultimoFixMonoMs())
+                .putLong("outdoor_ultima_obs_mono_ms", core.ultimaObsMonoMs())
+                .putLong("outdoor_tag_perdida_desde_mono_ms", core.tagPerdidaDesdeMonoMs())
+                .putInt("outdoor_boot_count", bootCount)
+                .apply();
+    }
+
+    /**
+     * Restaura el estado de OutdoorCore. Si el dispositivo se reinició desde
+     * la última persistencia (BOOT_COUNT distinto), NINGÚN cronómetro de
+     * evidencia lo sobrevive: se descartan las marcas monotónicas de fix, la
+     * evidencia de "fuera sostenido" (fueraDesde/obsFuera) Y el reloj de
+     * pérdida confirmada; un reinicio es un hueco de observación no medible
+     * y ni los cinco minutos de fuera ni los de pérdida pueden heredarse. El
+     * modo exterior activo SÍ sobrevive (histéresis: lo apagan entrada,
+     * pulsera ok o retirada de la zona home, nunca la duda).
+     */
+    public static void loadOutdoorState(Context c, OutdoorCore core, int bootCount) {
+        android.content.SharedPreferences p = prefs(c);
+        boolean mismaBoot = OutdoorCore.mismaBoot(
+                p.getInt("outdoor_boot_count", -1), bootCount);
+        core.restaurar(
+                p.getInt("outdoor_dentro_casa", -1),
+                mismaBoot ? p.getLong("outdoor_fuera_desde_mono_ms", -1L) : -1L,
+                mismaBoot ? p.getInt("outdoor_obs_fuera", 0) : 0,
+                mismaBoot ? p.getLong("outdoor_ultimo_fix_mono_ms", -1L) : -1L,
+                mismaBoot ? p.getLong("outdoor_ultima_obs_mono_ms", -1L) : -1L,
+                mismaBoot ? p.getLong("outdoor_tag_perdida_desde_mono_ms", -1L) : -1L,
+                p.getBoolean("outdoor_exterior", false),
+                p.getLong("outdoor_exterior_desde_ms", -1L));
+    }
+
+    /** True mientras el móvil declara posición oficial = GPS del móvil (el mayor está fuera). */
+    public static boolean outdoorExterior(Context c) {
+        return prefs(c).getBoolean("outdoor_exterior", false);
+    }
+
+    /** Último estado de pulsera leído de la nube (elder_band_state), cacheado en cada sync. */
+    public static void setBandCloudState(Context c, String zoneState, String updatedAtIso) {
+        prefs(c).edit()
+                .putString("band_cloud_zone_state", zoneState == null ? "" : zoneState)
+                .putString("band_cloud_updated_at", updatedAtIso == null ? "" : updatedAtIso)
+                .apply();
+    }
+
+    public static String bandCloudZoneState(Context c) {
+        return prefs(c).getString("band_cloud_zone_state", "");
+    }
+
+    public static String bandCloudUpdatedAt(Context c) {
+        return prefs(c).getString("band_cloud_updated_at", "");
+    }
+
     // ---- Perfil de simplificación (Esencial/Medio/Avanzado, diseño v2.5, migración 007) ----
 
     /** Perfil elegido por la familia (una sola vez, en el alta). Desconocido/vacío = esencial. */

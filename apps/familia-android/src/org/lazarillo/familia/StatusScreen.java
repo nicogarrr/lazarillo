@@ -153,16 +153,23 @@ final class StatusScreen {
         String subtitle = updated > 0 ? "Actualizado " + FamilyStore.relative(updated) : null;
         card.addView(Ui.cardHeader(a, "Pulsera", subtitle, R.drawable.ic_clock, Ui.ACCENT));
 
+        // A2 (migración 021): con el modo exterior declarado por el móvil Y
+        // telemetría fresca, la habitación de la pulsera es un dato viejo de
+        // casa y "sin posición" no es alarma: es lo esperado fuera. Con dato
+        // vencido NO se esconde la pulsera (auditoría 10 dic 2026).
+        boolean fueraDeCasa = e.exteriorFresco(System.currentTimeMillis());
         LinearLayout tiles = Ui.row(a);
         tiles.setPadding(0, Ui.dp(a, 10), 0, 0);
-        tiles.addView(Ui.statTile(a, R.drawable.ic_location, b.roomLabel(), "Habitación", Ui.ACCENT),
+        tiles.addView(Ui.statTile(a, R.drawable.ic_location,
+                        fueraDeCasa ? "Exterior" : b.roomLabel(), "Habitación", Ui.ACCENT),
                 Ui.weight1());
         tiles.addView(Ui.statTile(a, R.drawable.ic_battery,
                         b.bandBattery == null ? "Sin dato" : b.bandBattery + " %", "Batería",
                         b.bandBattery != null && b.bandBattery <= 20 ? Ui.DANGER : Ui.ACCENT),
                 Ui.weight1());
-        tiles.addView(Ui.statTile(a, R.drawable.ic_check, b.zoneStateLabel(), "Señal",
-                        "ok".equals(b.zoneState) ? Ui.CALL_GREEN : Ui.ORANGE),
+        tiles.addView(Ui.statTile(a, R.drawable.ic_check,
+                        fueraDeCasa ? "Fuera de casa" : b.zoneStateLabel(), "Señal",
+                        fueraDeCasa ? Ui.ACCENT : ("ok".equals(b.zoneState) ? Ui.CALL_GREEN : Ui.ORANGE)),
                 Ui.weight1());
         card.addView(tiles, Ui.matchWrap());
 
@@ -281,6 +288,8 @@ final class StatusScreen {
         LinearLayout card = Ui.card(a, 0);
         String place = e.locationName == null || e.locationName.trim().isEmpty()
                 ? "Posición de su móvil" : e.locationName.trim();
+        // A2: rótulo de exterior solo con telemetría fresca.
+        if (e.exteriorFresco(System.currentTimeMillis())) place = "Fuera de casa · GPS del móvil";
 
         // Map
         TileMapView map = new TileMapView(a);

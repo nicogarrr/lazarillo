@@ -99,10 +99,24 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var telemetryUpdatedAt: Date?
     /// True once the phone has sent a real position (optional so older saved data still decodes).
     var hasLiveLocation: Bool?
+    /// A2 (migración 021): modo de posición declarado por el móvil del mayor
+    /// ("casa_uwb"/"exterior_gps"); nil = app anterior a la 021, se trata como casa.
+    var positionMode: String? = nil
     /// True until real telemetry from the phone has been received.
     var telemetryIsSample: Bool
 
     var morningCheckinDone: Bool { morningCheckinDate == FamilyStore.todayString() }
+    /// A2 (migración 021): true si el móvil declara modo exterior con telemetría
+    /// FRESCA (publica cada ~1 min en exterior; 10 min de margen) y posición
+    /// publicada. Un dato viejo, un "sin_posicion" o una fecha FUTURA (reloj
+    /// desviado más allá de 2 min de desfase) no son evidencia de exterior
+    /// (auditoría 10 dic 2026).
+    var exteriorFresco: Bool {
+        guard positionMode == "exterior_gps", hasLiveLocation == true,
+              let t = telemetryUpdatedAt else { return false }
+        let delta = Date().timeIntervalSince(t)
+        return delta <= 10 * 60 && delta >= -120
+    }
     var doctorWindowOpen: Bool { (doctorWindowUntil ?? .distantPast) > Date() }
     var tint: Color { Brand.tint(for: id) }
 }
@@ -1022,6 +1036,9 @@ final class FamilyStore: ObservableObject {
             if let v = row["is_charging"] as? Bool { elders[i].isCharging = v }
             if let v = row["in_quiet_mode"] as? Bool { elders[i].inQuietMode = v }
             elders[i].morningCheckinDate = row["morning_checkin_date"] as? String ?? ""
+            // A2: el rótulo de "Fuera de casa" se decide al mostrar
+            // (exteriorFresco), no aquí.
+            elders[i].positionMode = row["position_mode"] as? String
             if let lat = row["latitude"] as? Double, let lon = row["longitude"] as? Double {
                 elders[i].latitude = lat
                 elders[i].longitude = lon

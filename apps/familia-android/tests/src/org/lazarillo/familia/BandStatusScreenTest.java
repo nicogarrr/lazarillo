@@ -83,6 +83,48 @@ public class BandStatusScreenTest {
     }
 
     @Test
+    public void elderJsonKeepsPositionMode() throws Exception {
+        // A2 (migración 021): el modo de posición declarado por el móvil se
+        // conserva en la copia local; ausente en JSON viejo = "" (modo casa).
+        Models.Elder e = new Models.Elder();
+        assertEquals("", e.positionMode);
+        e.positionMode = "exterior_gps";
+        org.json.JSONObject o = e.toJson();
+        assertEquals("exterior_gps", o.getString("position_mode"));
+        assertEquals("exterior_gps", Models.Elder.fromJson(o).positionMode);
+        assertEquals("", Models.Elder.fromJson(new org.json.JSONObject()).positionMode);
+    }
+
+    @Test
+    public void exteriorFrescoExigeTelemetriaRecienteYPosicion() {
+        // A2 (auditoría 10 dic 2026): un position_mode=exterior_gps con
+        // telemetría vencida o sin posición publicada NO es evidencia de
+        // exterior y no esconde la pulsera.
+        long now = 1_700_000_000_000L;
+        Models.Elder e = new Models.Elder();
+        e.positionMode = "exterior_gps";
+        e.hasLiveLocation = true;
+        e.telemetryUpdatedAt = now - 60_000L; // 1 min: fresco
+        assertTrue(e.exteriorFresco(now));
+        e.hasLiveLocation = false; // exterior declarado sin posición publicada
+        assertFalse(e.exteriorFresco(now));
+        e.hasLiveLocation = true;
+        e.telemetryUpdatedAt = now - 31 * 60_000L; // 31 min: vencido
+        assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = 0; // nunca recibida
+        assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = now + 30 * 60_000L; // FUTURA (reloj desviado): no es frescura
+        assertFalse(e.exteriorFresco(now));
+        e.telemetryUpdatedAt = now + 60_000L; // 1 min de desfase móvil/nube: tolerado
+        assertTrue(e.exteriorFresco(now));
+        e.positionMode = "sin_posicion"; // exterior declarado sin GPS fresco
+        e.telemetryUpdatedAt = now - 60_000L;
+        assertFalse(e.exteriorFresco(now));
+        e.positionMode = "casa_uwb";
+        assertFalse(e.exteriorFresco(now));
+    }
+
+    @Test
     public void statusTabShowsBandCardWithRoomAndBattery() throws Exception {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         // La pestaña por defecto es "Estado" y el mayor de ejemplo seleccionado es Manolo.
