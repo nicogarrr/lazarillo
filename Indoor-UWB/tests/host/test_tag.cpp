@@ -564,6 +564,32 @@ int main() {
                   "cfgv5: el nonce legitimo sobrevive a intentos sin autenticar");
         }
 
+        // La firma cubre la ACCION concreta (v6): armar no autoriza
+        // desarmar, y el intento cruzado no consume el challenge.
+        {
+            anchorCfgNonceIssue(9800, n);
+            firma("install_arm", n, nullptr, 0, mac);
+            CHECK(!anchorCfgAuthorize("install_disarm", n, mac, nullptr, 0, 9801),
+                  "cfgv6: firma de armar no autoriza desarmar");
+            firma("install_disarm", n, nullptr, 0, mac);
+            CHECK(anchorCfgAuthorize("install_disarm", n, mac, nullptr, 0, 9802),
+                  "cfgv6: firma de desarmar valida tras el intento cruzado");
+        }
+
+        // Una firma INVALIDA no consume el challenge (v6): el reintento con
+        // la firma correcta sigue autorizando.
+        {
+            anchorCfgNonceIssue(9900, n);
+            firma("install_arm", n, nullptr, 0, mac);
+            char macMala[65];
+            strcpy(macMala, mac);
+            macMala[0] = (macMala[0] == '0') ? '1' : '0';
+            CHECK(!anchorCfgAuthorize("install_arm", n, macMala, nullptr, 0, 9901),
+                  "cfgv6: firma invalida no autoriza");
+            CHECK(anchorCfgAuthorize("install_arm", n, mac, nullptr, 0, 9902),
+                  "cfgv6: el challenge sobrevive a una firma invalida");
+        }
+
         // Carrera armar/desarmar/leer del estado de instalacion: la lock lo
         // mantiene consistente y el desarmado final siempre cierra.
         {
@@ -745,6 +771,19 @@ int main() {
         rebootFromNvs();
         CHECK(anchorCfgVersion == 0 && anchorCfgRunningSlot == -1,
               "cfgv5: activacion corrupta no arranca -> defaults");
+
+        // CONTRAEJEMPLO de la auditoria v6: la activacion se ESCRIBE pero
+        // la relectura final falla. El save devuelve ACT_FAIL y, pese al
+        // 500, el arranque carga la NUEVA version. Por eso la respuesta es
+        // "boot state unknown" y nunca promete conservar la anterior.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_fail_getbytes_at = 2;  // 1=relectura del staging (ok), 2=relectura de activacion
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_ACT_FAIL,
+              "cfgv6: relectura de activacion fallida -> ACT_FAIL");
+        rebootFromNvs();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1,
+              "cfgv6: la escritura llego: el boot carga la NUEVA version pese al 500");
 
         // Tras arrancar del respaldo: la matriz de cortes preserva el
         // respaldo en uso y nunca arranca un candidato STAGED.

@@ -643,21 +643,11 @@ bool anchorCfgAuthorize(const char* purpose, const char* nonceHex, const char* h
   if (nonceHex == nullptr || hmacHex == nullptr) return false;
   if (!anchorCfgHexStrOk(hmacHex, 64)) return false;   // formato antes de leer
   if (strlen(nonceHex) != ANCHOR_CFG_NONCE_HEX_LEN) return false;
-  // Comprobacion del estado y CONSUMO del nonce dentro de la seccion
-  // critica: dos peticiones concurrentes con el mismo nonce no pueden pasar
-  // las dos (auditoria v4). El nonce solo se consume cuando COINCIDE con el
-  // vigente (un solo uso real) o cuando caduca: una peticion sin autenticar
-  // con un nonce cualquiera NO quema el de una operacion legitima en curso
-  // (auditoria v5).
-  portENTER_CRITICAL(&anchorCfgAuthMux);
-  bool expired = anchorCfgNonceValid
-                 && (long)(now - anchorCfgNonceIssuedMs) > (long)ANCHOR_CFG_NONCE_TTL_MS;
-  bool ok = anchorCfgInstallKeyOk && anchorCfgNonceValid && !expired
-            && strcmp(nonceHex, anchorCfgNonceHex) == 0;
-  if (ok || expired) anchorCfgNonceValid = false;  // un solo uso / caducado
-  portEXIT_CRITICAL(&anchorCfgAuthMux);
-  if (!ok) return false;
-  // HMAC fuera de la lock: buffers locales y clave de solo lectura.
+  if (!anchorCfgInstallKeyOk) return false;  // sin clave provisionada: todo cerrado
+  // HMAC esperado FUERA de la lock: buffers locales y clave de solo lectura.
+  // La firma cubre "purpose:nonce:cuerpo", y el purpose nombra la ACCION
+  // concreta (p.ej. install_arm / install_disarm): una firma de armar no
+  // autoriza desarmar (auditoria v6).
   size_t plen = strlen(purpose);
   size_t nlen = strlen(nonceHex);
   size_t mlen = plen + 1 + nlen + 1 + bodyLen;
@@ -676,14 +666,29 @@ bool anchorCfgAuthorize(const char* purpose, const char* nonceHex, const char* h
   char hex[65];
   anchorCfgHex(dig, 32, hex);
   memset(dig, 0, sizeof(dig));
-  uint8_t diff = 0;  // comparacion en tiempo constante (64 chars, formato ya validado)
-  for (int i = 0; i < 64; i++) {
-    char c = hmacHex[i];
-    if (c >= 'A' && c <= 'F') c = (char)(c + ('a' - 'A'));  // fold a minuscula
-    diff |= (uint8_t)((uint8_t)hex[i] ^ (uint8_t)c);
+  // Estado, firma y CONSUMO dentro de la MISMA seccion critica (auditoria
+  // v6): una firma invalida NO consume el challenge, y el consumo tras
+  // autenticar sigue siendo de un solo uso aun con concurrencia (el segundo
+  // hilo ya ve el nonce invalido). Un nonce desconocido tampoco consume: una
+  // peticion sin autenticar no quema el de una operacion legitima (v5).
+  portENTER_CRITICAL(&anchorCfgAuthMux);
+  bool expired = anchorCfgNonceValid
+                 && (long)(now - anchorCfgNonceIssuedMs) > (long)ANCHOR_CFG_NONCE_TTL_MS;
+  bool ok = anchorCfgNonceValid && !expired
+            && strcmp(nonceHex, anchorCfgNonceHex) == 0;
+  if (ok) {
+    uint8_t diff = 0;  // tiempo constante (64 chars, formato ya validado)
+    for (int i = 0; i < 64; i++) {
+      char c = hmacHex[i];
+      if (c >= 'A' && c <= 'F') c = (char)(c + ('a' - 'A'));  // fold a minuscula
+      diff |= (uint8_t)((uint8_t)hex[i] ^ (uint8_t)c);
+    }
+    ok = (diff == 0);
   }
+  if (ok || expired) anchorCfgNonceValid = false;  // un solo uso tras autenticar / caducado
+  portEXIT_CRITICAL(&anchorCfgAuthMux);
   memset(hex, 0, sizeof(hex));
-  return diff == 0;
+  return ok;
 }
 
 // Slot del que cargo la config EN USO: 0=A, 1=B, -1=defaults de fabrica.
@@ -2167,12 +2172,15 @@ void TaskComms(void *pvParameters) {
         snprintf(body, sizeof(body), "{\"nonce\":\"%s\",\"ttl_s\":60}", nonce);
         req->send(200, "application/json", body);
     });
-    // POST /config/install {"enable":bool,"nonce":"...","hmac":"..."}: arma el
-    // modo instalacion SOLO con autorizacion real (HMAC-SHA256 de la clave
-    // unica del tag sobre "install:" nonce). Sin clave provisionada el modo
-    // NUNCA arma. Armar y desarmar exigen la misma autorizacion (v5): un
-    // POST sin autenticar no puede desarmar una operacion legitima. Desarmar
-    // no muta calibracion.
+    // POST /config/install {"enable":bool,"nonce":"...","hmac":"..."}.
+    // CONTRATO con la app (Familia): la firma es HMAC-SHA256 de la clave
+    // unica del tag sobre "<accion>:" nonce ":", donde <accion> nombra la
+    // accion concreta: "install_arm" para armar (enable:true) e
+    // "install_disarm" para desarmar (enable:false). Una firma de armar NO
+    // autoriza desarmar (v6). Sin clave provisionada el modo NUNCA arma.
+    // Armar y desarmar exigen autorizacion (v5): un POST sin autenticar no
+    // puede desarmar una operacion legitima, y una firma invalida no consume
+    // el challenge (v6). Desarmar no muta calibracion.
     server.on("/config/install", HTTP_POST,
         [](AsyncWebServerRequest *req){
             req->send(400, "application/json", "{\"error\":\"body required\"}");
@@ -2184,16 +2192,17 @@ void TaskComms(void *pvParameters) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
                 return;
             }
-            // ARMAR y DESARMAR exigen autorizacion (auditoria v5): un POST
-            // sin autenticar ya no puede desarmar el modo e invalidar una
-            // operacion legitima en curso.
+            // ARMAR y DESARMAR exigen autorizacion, y la firma cubre la
+            // accion concreta (auditoria v6): purpose distinto para cada una.
+            bool enable = doc["enable"] | false;
             const char* nonce = doc["nonce"] | "";
             const char* hmac = doc["hmac"] | "";
-            if (!anchorCfgAuthorize("install", nonce, hmac, nullptr, 0, millis())) {
+            if (!anchorCfgAuthorize(enable ? "install_arm" : "install_disarm",
+                                    nonce, hmac, nullptr, 0, millis())) {
                 req->send(403, "application/json", "{\"error\":\"install authorization failed\"}");
                 return;
             }
-            if (!(doc["enable"] | false)) {
+            if (!enable) {
                 anchorCfgInstallDisarm();
                 req->send(200, "application/json", "{\"install_mode\":\"disarmed\"}");
                 return;
@@ -2206,8 +2215,12 @@ void TaskComms(void *pvParameters) {
     //   1. exige el modo instalacion armado (403 sin el);
     //   2. cuerpo ensamblado en un buffer POR PETICION (nada compartido);
     //   3. valida coordenadas (anchorConfigValid), 4xx ante entrada invalida;
-    //   4. persiste en NVS como registro indivisible y VERIFICA la relectura:
-    //      si falla, 500 y la config previa queda intacta;
+    //   4. persiste en NVS (staging STAGED -> flip del indice -> activacion
+    //      ACTIVATED) y VERIFICA cada paso por relectura: staging fallido =
+    //      500 y la config previa queda intacta; indice o activacion no
+    //      confirmados = 500 y el estado al reiniciar es DESCONOCIDO (nunca
+    //      se promete que se conserva la anterior); un candidato STAGED
+    //      nunca arranca;
     //   5. NO muta anchorsPos: la deja pendiente y TaskUWB la publica en el
     //      limite de su ciclo reiniciando el estado dependiente del marco
     //      (202 = aceptada, aplicada en el siguiente ciclo del solver).
@@ -2281,11 +2294,14 @@ void TaskComms(void *pvParameters) {
                 return;
             }
             if (sr == ANCHOR_CFG_SAVE_ACT_FAIL) {
-                // La ACTIVACION no se confirmo: el registro queda STAGED y
-                // el indice puede apuntarle, pero tras reiniciar ese
-                // candidato se IGNORA y arranca el ultimo ACTIVATED (la
-                // config previa). Runtime intacto.
-                req->send(500, "application/json", "{\"error\":\"activation not confirmed; staged candidate ignored at boot, previous config remains, runtime not updated\"}");
+                // La ACTIVACION no se pudo CONFIRMAR: si el corte fue en la
+                // escritura el registro queda STAGED (se ignora al arrancar),
+                // pero si la escritura llego y lo que fallo fue la relectura,
+                // el arranque cargara la NUEVA version. No se puede saber
+                // cual de las dos paso: el estado al reiniciar es
+                // DESCONOCIDO y no se promete que se conserva la anterior
+                // (auditoria v6). Runtime intacto.
+                req->send(500, "application/json", "{\"error\":\"activation not confirmed; boot state unknown, runtime not updated\"}");
                 return;
             }
             if (sr != ANCHOR_CFG_SAVE_OK) {

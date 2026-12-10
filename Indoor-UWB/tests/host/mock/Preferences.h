@@ -23,6 +23,8 @@ static bool mock_pref_begin_ok = true;
 static int mock_pref_fail_put_at = 0;
 static int mock_pref_corrupt_put_at = 0;
 static int mock_pref_put_count = 0;
+static int mock_pref_fail_getbytes_at = 0;  // el N-esimo getBytes (1-based) devuelve 0
+static int mock_pref_getbytes_count = 0;
 
 inline std::map<std::string, std::vector<uint8_t>>& mock_pref_store() {
   static std::map<std::string, std::vector<uint8_t>> s;
@@ -33,6 +35,7 @@ inline void mock_pref_reset() {
   mock_pref_fail_put = mock_pref_fail_getbytes = mock_pref_fail_getuchar = 0;
   mock_pref_begin_ok = true;
   mock_pref_fail_put_at = mock_pref_corrupt_put_at = mock_pref_put_count = 0;
+  mock_pref_fail_getbytes_at = mock_pref_getbytes_count = 0;
 }
 
 class Preferences {
@@ -56,7 +59,10 @@ public:
     return len;
   }
   size_t getBytes(const char* key, void* buf, size_t maxLen) {
+    ++mock_pref_getbytes_count;
     if (mock_pref_fail_getbytes > 0) { mock_pref_fail_getbytes--; return 0; }
+    if (mock_pref_fail_getbytes_at > 0 && mock_pref_getbytes_count == mock_pref_fail_getbytes_at)
+      return 0;  // corte en la relectura: la escritura SI llego
     auto it = mock_pref_store().find(_ns + key);
     if (it == mock_pref_store().end() || it->second.size() > maxLen) return 0;
     memcpy(buf, it->second.data(), it->second.size());
