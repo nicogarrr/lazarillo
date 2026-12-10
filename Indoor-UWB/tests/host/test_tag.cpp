@@ -10,77 +10,18 @@
 #include "DW3000.h" // mock
 #include <Preferences.h>  // mock NVS con inyeccion de cortes
 
-// Primitiva HMAC-SHA256 de REFERENCIA para host: en el dispositivo el mismo
-// simbolo usa mbedTLS (primitiva de plataforma). Este doble se valida con el
-// caso 1 de RFC 4231 en los tests cfgv3; la LOGICA de autorizacion que lo
-// llama se extrae verbatim del sketch.
-static void sha256_ref(const uint8_t* data, size_t len, uint8_t out[32]) {
-    // Implementacion compacta de SHA-256 (FIPS 180-4) para el doble de host.
-    static const uint32_t K[64] = {
-        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
-    uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-    uint64_t bitlen = (uint64_t)len * 8;
-    size_t total = ((len + 8) / 64 + 1) * 64;
-    std::vector<uint8_t> msg(total, 0);
-    memcpy(msg.data(), data, len);
-    msg[len] = 0x80;
-    for (int i = 0; i < 8; i++) msg[total - 1 - i] = (uint8_t)(bitlen >> (8 * i));
-    for (size_t off = 0; off < total; off += 64) {
-        uint32_t w[64];
-        for (int i = 0; i < 16; i++)
-            w[i] = (uint32_t)msg[off+4*i]<<24 | (uint32_t)msg[off+4*i+1]<<16 |
-                   (uint32_t)msg[off+4*i+2]<<8 | msg[off+4*i+3];
-        for (int i = 16; i < 64; i++) {
-            uint32_t s0 = ((w[i-15]>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>18)|(w[i-15]<<14)) ^ (w[i-15]>>3);
-            uint32_t s1 = ((w[i-2]>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>19)|(w[i-2]<<13)) ^ (w[i-2]>>10);
-            w[i] = w[i-16] + s0 + w[i-7] + s1;
-        }
-        uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
-        for (int i = 0; i < 64; i++) {
-            uint32_t S1 = ((e>>6)|(e<<26)) ^ ((e>>11)|(e<<21)) ^ ((e>>25)|(e<<7));
-            uint32_t ch = (e & f) ^ (~e & g);
-            uint32_t t1 = hh + S1 + ch + K[i] + w[i];
-            uint32_t S0 = ((a>>2)|(a<<30)) ^ ((a>>13)|(a<<19)) ^ ((a>>22)|(a<<10));
-            uint32_t mj = (a & b) ^ (a & c) ^ (b & c);
-            uint32_t t2 = S0 + mj;
-            hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
-        }
-        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
-    }
-    for (int i = 0; i < 8; i++) {
-        out[4*i] = (uint8_t)(h[i] >> 24); out[4*i+1] = (uint8_t)(h[i] >> 16);
-        out[4*i+2] = (uint8_t)(h[i] >> 8); out[4*i+3] = (uint8_t)h[i];
-    }
-}
+// Doble host del simbolo del sketch, sobre la REFERENCIA compartida
+// (hmac_ref.h, validada con RFC 4231 caso 1 mas abajo).
+#include "hmac_ref.h"
 
-static void hmac_sha256_ref(const uint8_t* key, size_t klen,
-                            const uint8_t* data, size_t dlen, uint8_t out[32]) {
-    uint8_t k[64] = {0};
-    if (klen > 64) { sha256_ref(key, klen, k); }
-    else memcpy(k, key, klen);
-    uint8_t ipad[64], opad[64];
-    for (int i = 0; i < 64; i++) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
-    std::vector<uint8_t> inner(64 + dlen);
-    memcpy(inner.data(), ipad, 64);
-    memcpy(inner.data() + 64, data, dlen);
-    uint8_t ih[32];
-    sha256_ref(inner.data(), inner.size(), ih);
-    uint8_t outer[64 + 32];
-    memcpy(outer, opad, 64);
-    memcpy(outer + 64, ih, 32);
-    sha256_ref(outer, sizeof(outer), out);
-}
-
-void anchorCfgHmacSha256(const uint8_t* key, size_t klen,
+// Doble host de la primitiva: la misma firma bool que el sketch (fail-closed
+// ante error de la primitiva). mock_hmac_fail inyecta ese error (cfgv4).
+static bool mock_hmac_fail = false;
+bool anchorCfgHmacSha256(const uint8_t* key, size_t klen,
                          const uint8_t* data, size_t dlen, uint8_t out[32]) {
+    if (mock_hmac_fail) return false;
     hmac_sha256_ref(key, klen, data, dlen, out);
+    return true;
 }
 
 #include <vector>
@@ -529,30 +470,105 @@ int main() {
         const char* cuerpo = "{\"version\":9}";
         char n[33], mac[65];
 
-        anchorCfgNonceIssue(1000); strcpy(n, anchorCfgNonceHex);
+        anchorCfgNonceIssue(1000, n);
         firma("anchors", n, (const uint8_t*)cuerpo, strlen(cuerpo), mac);
         CHECK(anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)cuerpo, strlen(cuerpo), 1001),
               "cfgv3: escritura autorizada con firma valida");
         CHECK(!anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)cuerpo, strlen(cuerpo), 1002),
               "cfgv3: nonce de un solo uso (replay cerrado)");
 
-        anchorCfgNonceIssue(2000); strcpy(n, anchorCfgNonceHex);
+        anchorCfgNonceIssue(2000, n);
         firma("anchors", n, (const uint8_t*)cuerpo, strlen(cuerpo), mac);
         const char* otro = "{\"version\":8}";
         CHECK(!anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)otro, strlen(otro), 2001),
               "cfgv3: cuerpo manipulado no autorizado (firma cubre la escritura)");
 
-        anchorCfgNonceIssue(3000); strcpy(n, anchorCfgNonceHex);
+        anchorCfgNonceIssue(3000, n);
         firma("install", n, nullptr, 0, mac);
         CHECK(!anchorCfgAuthorize("install", n, mac, nullptr, 0, 3001 + ANCHOR_CFG_NONCE_TTL_MS),
               "cfgv3: nonce caducado rechazado");
-        anchorCfgNonceIssue(4000); strcpy(n, anchorCfgNonceHex);
+        anchorCfgNonceIssue(4000, n);
         firma("install", n, nullptr, 0, mac);
         CHECK(anchorCfgAuthorize("install", n, mac, nullptr, 0, 4001),
               "cfgv3: armado de instalacion autorizado");
 
+        // ---- cfgv4: frentes defensivos de la auditoria ----
+        // Formato de la firma validado ANTES de leerla: 63/65 chars y no-hex
+        // se rechazan; mayusculas aceptadas (mismo HMAC).
+        anchorCfgNonceIssue(5000, n);
+        firma("install", n, nullptr, 0, mac);
+        CHECK(!anchorCfgAuthorize("install", n, mac + 1, nullptr, 0, 5001),
+              "cfgv4: firma de 63 hex rechazada (longitud)");
+        anchorCfgNonceIssue(5002, n);
+        firma("install", n, nullptr, 0, mac);
+        std::string mac65 = std::string(mac) + "0";
+        CHECK(!anchorCfgAuthorize("install", n, mac65.c_str(), nullptr, 0, 5003),
+              "cfgv4: firma de 65 hex rechazada (longitud)");
+        anchorCfgNonceIssue(5004, n);
+        firma("install", n, nullptr, 0, mac);
+        char macNoHex[65]; strcpy(macNoHex, mac); macNoHex[10] = 'g';
+        CHECK(!anchorCfgAuthorize("install", n, macNoHex, nullptr, 0, 5005),
+              "cfgv4: firma no-hex rechazada (formato)");
+        anchorCfgNonceIssue(5006, n);
+        firma("install", n, nullptr, 0, mac);
+        char macMay[65]; strcpy(macMay, mac);
+        for (char* p = macMay; *p; p++) if (*p >= 'a' && *p <= 'f') *p = (char)(*p - 32);
+        CHECK(anchorCfgAuthorize("install", n, macMay, nullptr, 0, 5007),
+              "cfgv4: firma en mayusculas aceptada (mismo HMAC)");
+
+        // Error de la primitiva criptografica = autorizacion DENEGADA.
+        anchorCfgNonceIssue(5100, n);
+        firma("install", n, nullptr, 0, mac);
+        mock_hmac_fail = true;
+        CHECK(!anchorCfgAuthorize("install", n, mac, nullptr, 0, 5101),
+              "cfgv4: error de la primitiva criptografica -> fail-closed");
+        mock_hmac_fail = false;
+
+        // Un solo uso bajo concurrencia real: 8 hilos con el MISMO nonce y
+        // firma valida; exactamente UNO autoriza (consumo atomico).
+        {
+            anchorCfgNonceIssue(6000, n);
+            firma("anchors", n, (const uint8_t*)cuerpo, strlen(cuerpo), mac);
+            std::atomic<int> exitos{0};
+            std::vector<std::thread> hs;
+            for (int i = 0; i < 8; i++)
+                hs.emplace_back([&] {
+                    if (anchorCfgAuthorize("anchors", n, mac,
+                                           (const uint8_t*)cuerpo, strlen(cuerpo), 6001))
+                        exitos++;
+                });
+            for (auto& h : hs) h.join();
+            CHECK(exitos == 1, "cfgv4: nonce de un solo uso bajo 8 hilos concurrentes");
+        }
+
+        // Carrera armar/desarmar/leer del estado de instalacion: la lock lo
+        // mantiene consistente y el desarmado final siempre cierra.
+        {
+            std::atomic<bool> finC{false};
+            std::thread armador([&] {
+                for (int i = 0; i < 2000; i++) {
+                    anchorCfgInstallArm(7000 + i);
+                    if ((i & 3) == 0) anchorCfgInstallDisarm();
+                }
+                finC = true;
+            });
+            std::thread lector([&] {
+                while (!finC) {
+                    (void)anchorCfgInstallActive(7100);
+                    std::this_thread::yield();  // 1 CPU: ceder, nunca spin
+                }
+            });
+            armador.join(); lector.join();
+            anchorCfgInstallDisarm();
+            CHECK(!anchorCfgInstallActive(8000), "cfgv4: desarmado consistente tras carrera");
+            anchorCfgInstallArm(8000);
+            CHECK(anchorCfgInstallActive(8001), "cfgv4: armado tras carrera abre ventana");
+            anchorCfgInstallDisarm();
+        }
+
         // NVS A/B: save/load, alternancia de slots, cortes por paso.
         mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;  // arranque fresco
         CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save ok");
         loadAnchorConfig();
         CHECK(anchorCfgVersion == 1 && fabsf(anchorsPos[0][2] - 1.8f) < 1e-6f,
@@ -578,6 +594,7 @@ int main() {
 
         // slot activo corrupto (corte a mitad de escritura): cae al respaldo
         mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;  // arranque fresco
         CHECK(saveAnchorConfig(sala, 4, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save v4");
         CHECK(saveAnchorConfig(casa3, 5, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save v5 (flip)");
         {
@@ -592,8 +609,73 @@ int main() {
 
         mock_pref_reset();
         anchorCfgVersion = 0;
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
         loadAnchorConfig();
         CHECK(anchorCfgVersion == 0, "cfgv3: NVS vacia -> default de fabrica");
+
+        // ---- cfgv4: cortes en el PRIMER guardado y tras arrancar del respaldo ----
+        // Primer guardado interrumpido durante el staging: defaults; el
+        // reintento confirma.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_fail_put = 1;  // el staging no escribe nada
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_SLOT_FAIL,
+              "cfgv4: primer guardado, corte en staging -> SLOT_FAIL");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 0 && anchorCfgRunningSlot == -1,
+              "cfgv4: primer guardado interrumpido -> defaults de fabrica");
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK,
+              "cfgv4: reintento del primer guardado ok");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1 && !anchorCfgBootedFromBackup,
+              "cfgv4: primera activacion confirmada en slot B");
+
+        // Primer guardado interrumpido entre staging y activacion (flip no
+        // confirmado): estado arrancable; NO se promete la config anterior.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        mock_pref_fail_getuchar = 2;  // lectura inicial + RELECTURA del indice
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_IDX_FAIL,
+              "cfgv4: primer guardado, activacion no confirmada -> IDX_FAIL");
+        CHECK(anchorCfgRunningSlot == -1,
+              "cfgv4: sin activacion confirmada el slot en uso no cambia");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 0 || anchorCfgVersion == 1,
+              "cfgv4: estado arrancable valido tras primer guardado interrumpido");
+
+        // Fallo tras arrancar del respaldo: el staging NUNCA pisa el slot en
+        // uso y el respaldo sobrevive al fallo.
+        mock_pref_reset();
+        anchorCfgRunningSlot = -1; anchorCfgBootedFromBackup = false;
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK, "cfgv4: save v1 (slot B)");
+        float casa5[NUM_ANCHORS][3]; memcpy(casa5, sala, sizeof casa5); casa5[0][2] = 2.6f;
+        CHECK(saveAnchorConfig(casa5, 2, "app") == ANCHOR_CFG_SAVE_OK, "cfgv4: save v2 (slot A)");
+        {
+            auto& st = mock_pref_store();
+            auto it = st.find("anchorcfg/cfgA");
+            CHECK(it != st.end(), "cfgv4: slot A localizado");
+            it->second[40] ^= 0xFF;  // activo (A) corrupto
+        }
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1 && anchorCfgBootedFromBackup,
+              "cfgv4: activo corrupto -> arranca del respaldo B (declarado)");
+        mock_pref_fail_put = 1;  // el staging (a A) falla
+        CHECK(saveAnchorConfig(casa5, 3, "app") == ANCHOR_CFG_SAVE_SLOT_FAIL,
+              "cfgv4: fallo de staging con el respaldo en uso");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 1 && anchorCfgRunningSlot == 1,
+              "cfgv4: el respaldo en uso sobrevive al fallo de staging");
+        CHECK(saveAnchorConfig(casa5, 3, "app") == ANCHOR_CFG_SAVE_OK,
+              "cfgv4: reintento confirma en A sin tocar B");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 3 && anchorCfgRunningSlot == 0 && !anchorCfgBootedFromBackup,
+              "cfgv4: activacion confirmada en A; B queda de respaldo");
+
+        // El JSON declara el estado de persistencia (slot en uso / respaldo).
+        buildConfigJson();
+        char j3[512]; anchorCfgJsonSnapshot(j3, sizeof j3);
+        CHECK(strstr(j3, "\"slot\":\"A\"") != nullptr && strstr(j3, "\"backup\":false") != nullptr,
+              "cfgv4: /config declara slot en uso y respaldo");
     }
 
     printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);
