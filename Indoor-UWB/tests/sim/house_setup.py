@@ -43,6 +43,12 @@ CFG_BOUNDS_XY = 50.0
 CFG_BOUNDS_Z = (-1.0, 10.0)
 CFG_VERSION = 1
 
+# Perfil de anclas del firmware del tag: ID_PONG[NUM_ANCHORS] en
+# uwb_tag.ino (linea `int ID_PONG[NUM_ANCHORS] = {1, 2, 3, 4, 5, 6};`).
+# El POST /config/anchors guarda por posicion en este array; si cambia en
+# el firmware, cambia aqui (el test end-to-end lo fija con IDs concretos).
+TAG_ID_PONG = [1, 2, 3, 4, 5, 6]
+
 # Puerta de geometria (empirica, SIMULADO):
 #   - cada ancla necesita >=3 pares medidos (trilaterable dentro del grafo)
 #   - fraccion de pares ausentes <= 40%
@@ -67,12 +73,22 @@ NO_CONFIRMADA = "ubicacion no confirmada"
 
 
 def _es_id_valido(v):
-    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+    # Los IDs de ancla viajan en UN BYTE de la trama UWB (sender/dest en
+    # anchor.ino y uwb_tag.ino): fuera de 1..255 es una fila corrupta.
+    return (isinstance(v, int) and not isinstance(v, bool)
+            and 1 <= v <= 255)
 
 
 def _es_finito(v):
-    return (isinstance(v, (int, float)) and not isinstance(v, bool)
-            and math.isfinite(v))
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        # Entero JSON valido pero fuera del rango de float (p.ej. 10**400):
+        # math.isfinite lanza OverflowError al convertir. Es una fila mala:
+        # se descarta, nunca se propaga la excepcion (garantia fail-closed).
+        return False
 
 
 def parse_a2a_jsonl(text, ids=None, max_plausible=80.0, min_ranges=2):
@@ -333,25 +349,41 @@ def build_house_config(A_house, ids, src="house-setup", version=CFG_VERSION,
     }
 
 
-def config_to_post_body(cfg):
+def config_to_post_body(cfg, perfil=TAG_ID_PONG):
     """Adaptador explicito: config interna de casa -> cuerpo EXACTO del
     POST /config/anchors del firmware (PR #224):
       {"version": N>=1, "source": str, "anchors": [[x,y,z], ...]}
-    Las anclas van ORDENADAS por id (el firmware las guarda por posicion;
-    el indice del array es el de ID_PONG). Version y source se traducen de
-    v/src. Es el unico punto donde se traduce el formato: la app lo usa tal
-    cual y el test end-to-end fija el contrato con IDs concretos."""
-    anchors = sorted(cfg["anchors"], key=lambda a: int(a["id"]))
+    El firmware guarda las ternas por POSICION: el indice i del array es la
+    ancla perfil[i] (ID_PONG en uwb_tag.ino). Por eso el perfil se exige
+    ANTES de convertir: los IDs de la config deben ser exactamente los del
+    perfil (mismo conjunto, sin duplicados) y las ternas salen en el ORDEN
+    del perfil. Un conjunto distinto con el mismo numero de anclas (p.ej.
+    [1,2,3,4,6,7] contra el perfil [1,2,3,4,5,6]) asignaria las ultimas
+    ternas a anclas equivocadas SIN error en el tag: ValueError aqui,
+    fail-closed. Es el unico punto donde se traduce el formato: la app lo
+    usa tal cual y el test end-to-end fija el contrato con IDs concretos."""
+    por_id = {}
+    for a in cfg["anchors"]:
+        i = int(a["id"])
+        if i in por_id:
+            raise ValueError("id de ancla duplicado: %d" % i)
+        por_id[i] = a
+    if sorted(por_id) != sorted(perfil):
+        raise ValueError(
+            "la config no casa con el perfil del tag %s: IDs %s"
+            % (list(perfil), sorted(por_id)))
     return {
         "version": int(cfg["v"]),
         "source": str(cfg["src"]),
-        "anchors": [[float(a["x"]), float(a["y"]), float(a["z"])]
-                    for a in anchors],
+        "anchors": [[float(por_id[i]["x"]), float(por_id[i]["y"]),
+                     float(por_id[i]["z"])] for i in perfil],
     }
 
 
-def validate_house_config(cfg, num_anchors=None):
-    """Mismos limites fail-closed que el firmware. Devuelve lista de errores."""
+def validate_house_config(cfg, num_anchors=None, perfil=None):
+    """Mismos limites fail-closed que el firmware. Devuelve lista de errores.
+    perfil: lista de IDs del firmware (ID_PONG); si se pasa, los IDs de la
+    config deben ser EXACTAMENTE ese conjunto (ver config_to_post_body)."""
     errores = []
     if not isinstance(cfg, dict):
         return ["la config no es un objeto"]
@@ -368,7 +400,8 @@ def validate_house_config(cfg, num_anchors=None):
     for a in anchors:
         try:
             i, x, y, z = int(a["id"]), float(a["x"]), float(a["y"]), float(a["z"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
+            # OverflowError: entero JSON enorme no convertible a float
             errores.append("ancla mal formada: %r" % (a,))
             continue
         if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
@@ -381,6 +414,9 @@ def validate_house_config(cfg, num_anchors=None):
             errores.append("ancla %d fuera de bounds xy: (%.2f, %.2f)" % (i, x, y))
         if not (CFG_BOUNDS_Z[0] <= z <= CFG_BOUNDS_Z[1]):
             errores.append("ancla %d fuera de bounds z: %.2f" % (i, z))
+    if perfil is not None and sorted(seen) != sorted(perfil):
+        errores.append("IDs %s no casan con el perfil del tag %s"
+                       % (sorted(seen), list(perfil)))
     for r in cfg.get("rooms", []):
         if r.get("status") == "no comprobada" and not r.get("motivo"):
             errores.append("habitacion no comprobada sin motivo: %r" % (r,))

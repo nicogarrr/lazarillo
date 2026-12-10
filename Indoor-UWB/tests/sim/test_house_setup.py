@@ -246,7 +246,7 @@ class TestAltaCasa(unittest.TestCase):
             ],
             "rooms": [], "unconfirmed": [],
         }
-        body = hs.config_to_post_body(cfg)
+        body = hs.config_to_post_body(cfg, perfil=[1, 2, 3])
         self.assertEqual(body["version"], 7)
         self.assertEqual(body["source"], "house-setup/test")
         self.assertEqual(body["anchors"][0], [float(A[0, 0]), float(A[0, 1]), float(A[0, 2])])
@@ -266,6 +266,34 @@ class TestAltaCasa(unittest.TestCase):
 
 
 class TestParseoVolcado(unittest.TestCase):
+    def test_h7c_adaptador_exige_perfil_exacto(self):
+        # Caso de auditoria: 6 IDs unicos [1,2,3,4,6,7] contra el perfil del
+        # tag [1,2,3,4,5,6] pasaban el validador y el adaptador soltaba los
+        # IDs: el tag asignaba las dos ultimas ternas a anclas equivocadas.
+        A = np.array(ROOM6, float)
+        cfg = hs.build_house_config(A, [1, 2, 3, 4, 6, 7], src="house-setup/test")
+        self.assertEqual(hs.validate_house_config(cfg, num_anchors=6), [])  # sin perfil: pasa (como antes)
+        self.assertTrue(hs.validate_house_config(cfg, perfil=hs.TAG_ID_PONG))
+        with self.assertRaises(ValueError):
+            hs.config_to_post_body(cfg)
+        # duplicado con el numero correcto de anclas: tambien ValueError
+        mal = hs.build_house_config(A, [1, 2, 3, 4, 5, 5], src="house-setup/test")
+        with self.assertRaises(ValueError):
+            hs.config_to_post_body(mal)
+        # config correcta DESORDENADA: pasa y el orden lo manda el perfil
+        buena = hs.build_house_config(A, list(range(1, 7)), src="house-setup/test")
+        buena["anchors"] = buena["anchors"][::-1]
+        body = hs.config_to_post_body(buena)
+        self.assertEqual(len(body["anchors"]), 6)
+        for i, (x, y, z) in enumerate(body["anchors"]):
+            self.assertAlmostEqual(x, float(A[i, 0]))
+            self.assertAlmostEqual(z, float(A[i, 2]))
+        self.assertEqual(hs.validate_house_config(buena, perfil=hs.TAG_ID_PONG), [])
+        # coordenada entera enorme: el validador la rechaza SIN lanzar
+        mal = hs.build_house_config(A, list(range(1, 7)), src="house-setup/test")
+        mal["anchors"][0]["x"] = 10 ** 400
+        self.assertTrue(hs.validate_house_config(mal, perfil=hs.TAG_ID_PONG))
+
     def test_fixture_formato_firmware(self):
         D, M, W, stats = hs.parse_a2a_jsonl(FIXTURE_VUELCO)
         self.assertEqual(stats["ids"], [1, 2])
@@ -289,6 +317,21 @@ class TestParseoVolcado(unittest.TestCase):
         self.assertEqual(stats["ranges_parsed"], 2)
         self.assertEqual(stats["filas_descartadas"], 7)
         self.assertEqual(stats["fails"], {(1, 3): 1})
+
+
+    def test_enteros_enormes_no_abortan(self):
+        # Un entero JSON valido pero fuera del rango de float (10**400)
+        # hacia saltar OverflowError en math.isfinite ANTES del filtro de
+        # distancia (confirmado por auditoria): la fila debe DESCARTARSE.
+        enorme = "1" + "0" * 400
+        txt = ('{"type":"a2a_range","from":1,"to":2,"d_m":3.00,"rssi_dbm":-71.0,"round":0}\n'
+               '{"type":"a2a_range","from":1,"to":2,"d_m":' + enorme + ',"round":1}\n'
+               '{"type":"a2a_range","from":1,"to":2,"d_m":3.02,"rssi_dbm":' + enorme + ',"round":1}\n'
+               '{"type":"a2a_fail","from":' + enorme + ',"to":2,"reason":"x","round":0}\n')
+        D, M, W, stats = hs.parse_a2a_jsonl(txt)
+        self.assertEqual(stats["ranges_parsed"], 2)     # las dos buenas
+        self.assertEqual(stats["filas_descartadas"], 2) # d_m enorme + id enorme
+        self.assertAlmostEqual(D[0, 1], 3.01, places=3)
 
 
 class TestMarcoCasa(unittest.TestCase):
