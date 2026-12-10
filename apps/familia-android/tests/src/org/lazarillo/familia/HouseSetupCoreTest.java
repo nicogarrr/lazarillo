@@ -109,6 +109,65 @@ public class HouseSetupCoreTest {
         assertEquals("ff00", o.getString("hmac"));
     }
 
+    @Test
+    public void installDisarmBody() throws Exception {
+        JSONObject o = new JSONObject(HouseSetupCore.installDisarmBody("aa11", "ff00"));
+        assertFalse(o.getBoolean("enable"));
+        assertEquals("aa11", o.getString("nonce"));
+        assertEquals("ff00", o.getString("hmac"));
+    }
+
+    @Test
+    public void firmaCubreLaAccionConcreta() {
+        // Contrato final del tag (v6): armar y desarmar firman propositos
+        // distintos; una firma de armar NO vale para desarmar.
+        String clave = "0011223344556677889900aabbccddee0011223344556677889900aabbccddee";
+        String arm = HouseSetupCore.firmaInstallArm(clave, "aa11");
+        String dis = HouseSetupCore.firmaInstallDisarm(clave, "aa11");
+        assertEquals(64, arm.length());
+        assertEquals(64, dis.length());
+        assertNotEquals(arm, dis);
+        // y coinciden con la forma canonica "<accion>:nonce:" del firmware
+        assertEquals(arm, HouseSetupCore.firmaEscritura(clave, "install_arm", "aa11", null));
+        assertEquals(dis, HouseSetupCore.firmaEscritura(clave, "install_disarm", "aa11", null));
+    }
+
+    // ---- Resultado de la escritura: solo el fallo de staging es seguro ----
+
+    @Test
+    public void clasificaLaRespuestaDelTag() {
+        assertEquals(HouseSetupCore.ResultadoEscritura.APLICADA,
+                HouseSetupCore.clasificarRespuestaEscritura(202, ""));
+        assertEquals(HouseSetupCore.ResultadoEscritura.RECHAZADA,
+                HouseSetupCore.clasificarRespuestaEscritura(403,
+                        "{\"error\":\"install authorization failed\"}"));
+        assertEquals(HouseSetupCore.ResultadoEscritura.RECHAZADA,
+                HouseSetupCore.clasificarRespuestaEscritura(400, "{\"error\":\"bad json\"}"));
+        // Unico 500 que SI es cancelacion segura: el staging no escribio y
+        // el indice no se toco.
+        assertEquals(HouseSetupCore.ResultadoEscritura.PREVIA_CONSERVADA,
+                HouseSetupCore.clasificarRespuestaEscritura(500,
+                        "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}"));
+    }
+
+    @Test
+    public void activacionNoConfirmadaNoEsCancelacionSegura() {
+        // El 500 de activacion/indice no confirmados significa "al reiniciar
+        // puede arrancar la NUEVA version": nunca se presenta como seguro.
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(500,
+                        "{\"error\":\"activation not confirmed; boot state unknown, runtime not updated\"}"));
+        assertEquals(HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO,
+                HouseSetupCore.clasificarRespuestaEscritura(500,
+                        "{\"error\":\"nvs index flip unconfirmed; boot config unknown, runtime not updated\"}"));
+        String m = HouseSetupCore.mensajeResultadoEscritura(
+                HouseSetupCore.ResultadoEscritura.ESTADO_DESCONOCIDO);
+        assertTrue(m.contains("NUEVA"));
+        assertFalse(m.contains("sigue intacta"));  // no promete la anterior
+        assertTrue(HouseSetupCore.mensajeResultadoEscritura(
+                HouseSetupCore.ResultadoEscritura.PREVIA_CONSERVADA).contains("sigue intacta"));
+    }
+
     // ---- POST /config/anchors en el orden del perfil ----
 
     @Test
@@ -147,24 +206,65 @@ public class HouseSetupCoreTest {
 
     // ---- Paseo de enseñanza ----
 
-    private static List<float[]> paseoCuadrado(int n, float lado) {
+    /** Paseo en serpentina que SI pisa el interior (filas cada 0,5 m). */
+    private static List<float[]> paseoSerpentina(float lado) {
         List<float[]> pts = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            double t = 2 * Math.PI * i / n;
-            pts.add(new float[]{(float) (lado / 2 + lado / 2 * Math.cos(t)),
-                    (float) (lado / 2 + lado / 2 * Math.sin(t))});
+        int n = (int) (lado / 0.5f);
+        for (int iy = 0; iy < n; iy++) {
+            for (int k = 0; k < n; k++) {
+                int ix = (iy % 2 == 0) ? k : (n - 1 - k);
+                pts.add(new float[]{0.25f + 0.5f * ix, 0.25f + 0.5f * iy});
+            }
+        }
+        return pts;
+    }
+
+    /** Paseo solo por el perimetro: rellena el contorno sin pisar el centro. */
+    private static List<float[]> paseoPerimetral(float lado, int porLado) {
+        List<float[]> pts = new ArrayList<>();
+        for (int i = 0; i < porLado; i++) {
+            float t = lado * i / (porLado - 1);
+            pts.add(new float[]{t, 0});
+            pts.add(new float[]{t, lado});
+            pts.add(new float[]{0, t});
+            pts.add(new float[]{lado, t});
         }
         return pts;
     }
 
     @Test
     public void paseoNecesitaMuestrasYSuperficie() {
-        assertFalse(HouseSetupCore.paseoSuficiente(paseoCuadrado(29, 4.0f)));
-        assertTrue(HouseSetupCore.paseoMotivo(paseoCuadrado(29, 4.0f)).contains("29/30"));
-        assertTrue(HouseSetupCore.paseoSuficiente(paseoCuadrado(30, 4.0f)));
-        assertFalse(HouseSetupCore.paseoSuficiente(paseoCuadrado(40, 0.5f)));
-        assertTrue(HouseSetupCore.paseoMotivo(paseoCuadrado(40, 0.5f)).contains("no comprobada"));
-        assertEquals("", HouseSetupCore.paseoMotivo(paseoCuadrado(30, 4.0f)));
+        List<float[]> pocas = paseoSerpentina(4.0f).subList(0, 29);
+        assertFalse(HouseSetupCore.paseoSuficiente(pocas));
+        assertTrue(HouseSetupCore.paseoMotivo(pocas).contains("29/30"));
+        assertTrue(HouseSetupCore.paseoSuficiente(paseoSerpentina(4.0f)));
+        assertEquals("", HouseSetupCore.paseoMotivo(paseoSerpentina(4.0f)));
+        // >=30 muestras pero en una superficie minuscula (< 1 m2)
+        List<float[]> peque = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            double t = 2 * Math.PI * i / 40;
+            peque.add(new float[]{(float) (0.25 + 0.24 * Math.cos(t)),
+                    (float) (0.25 + 0.24 * Math.sin(t))});
+        }
+        assertFalse(HouseSetupCore.paseoSuficiente(peque));
+        assertTrue(HouseSetupCore.paseoMotivo(peque).contains("muy poca superficie"));
+    }
+
+    @Test
+    public void paseoPerimetralNoBasta() {
+        // Auditoria: 60 muestras por el contorno de 4x4 m dan envolvente
+        // >=1 m2 pero el interior queda virgen -> zona NO comprobada.
+        List<float[]> per = paseoPerimetral(4.0f, 15);
+        assertTrue(HouseSetupCore.polygonArea(HouseSetupCore.convexHull(per)) >= 1.0f);
+        assertTrue(HouseSetupCore.coberturaInterior(per) < HouseSetupCore.MIN_COVERAGE_FRAC);
+        assertFalse(HouseSetupCore.paseoSuficiente(per));
+        assertTrue(HouseSetupCore.paseoMotivo(per).contains("interior sin pisar"));
+    }
+
+    @Test
+    public void coberturaInteriorDeLaSerpentina() {
+        assertTrue(HouseSetupCore.coberturaInterior(paseoSerpentina(4.0f))
+                >= HouseSetupCore.MIN_COVERAGE_FRAC);
     }
 
     @Test

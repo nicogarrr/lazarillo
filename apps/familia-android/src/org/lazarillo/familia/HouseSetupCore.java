@@ -26,8 +26,18 @@ import javax.crypto.spec.SecretKeySpec;
  *    tag sobre "anchors:" nonce ":" cuerpo exacto (la clave se copió del
  *    Serial del tag en la instalación; el nonce sale de
  *    GET /config/install/challenge, un solo uso, TTL 60 s).
- *  - Paseo de enseñanza: >=30 muestras por habitación y envolvente >=1 m²;
- *    si no, la zona queda "no comprobada" y se dice así, nunca se inventa.
+ *  - POST /config/install (contrato FINAL del firmware, v6): la firma cubre
+ *    la ACCIÓN concreta: "install_arm" para armar (enable:true) e
+ *    "install_disarm" para desarmar (enable:false). Una firma de armar no
+ *    autoriza desarmar. Una firma inválida no consume el challenge.
+ *  - Persistencia del tag: solo un fallo de staging garantiza "config previa
+ *    intacta". Si el índice o la ACTIVACIÓN no se confirman (500), el estado
+ *    tras reiniciar es DESCONOCIDO (puede arrancar la versión nueva): NO es
+ *    una cancelación segura y la app lo dice así, ofreciendo releer
+ *    GET /config para ver qué versión quedó.
+ *  - Paseo de enseñanza: >=30 muestras por habitación, envolvente >=1 m² y
+ *    cobertura interior real (no vale rellenar solo el contorno); si no, la
+ *    zona queda "no comprobada" y se dice así, nunca se inventa.
  *  - Clasificación: un punto dentro de varias habitaciones es
  *    "ubicación no confirmada" (el pipeline hace lo mismo).
  */
@@ -157,6 +167,20 @@ final class HouseSetupCore {
         return out;
     }
 
+    /**
+     * Firma de ARMAR el modo instalación (contrato final del tag): el
+     * propósito "install_arm" queda dentro del HMAC, así que una firma de
+     * armar no puede reutilizarse para desarmar ni para otra acción.
+     */
+    static String firmaInstallArm(String claveHex, String nonce) {
+        return firmaEscritura(claveHex, "install_arm", nonce, null);
+    }
+
+    /** Firma de DESARMAR: propósito "install_disarm", distinto del de armar. */
+    static String firmaInstallDisarm(String claveHex, String nonce) {
+        return firmaEscritura(claveHex, "install_disarm", nonce, null);
+    }
+
     /** Cuerpo de POST /config/install para armar el modo instalación. */
     static String installArmBody(String nonce, String hmac) throws org.json.JSONException {
         return new JSONObject()
@@ -164,6 +188,60 @@ final class HouseSetupCore {
                 .put("nonce", nonce)
                 .put("hmac", hmac)
                 .toString();
+    }
+
+    /** Cuerpo de POST /config/install para desarmar (misma autorización). */
+    static String installDisarmBody(String nonce, String hmac) throws org.json.JSONException {
+        return new JSONObject()
+                .put("enable", false)
+                .put("nonce", nonce)
+                .put("hmac", hmac)
+                .toString();
+    }
+
+    // ---- Resultado de una escritura en el tag (persistencia honesta) ----
+
+    /**
+     * Qué pasó de verdad con un POST /config/anchors. El contrato del tag
+     * (v6) distingue: solo el fallo de STAGING garantiza que la config
+     * previa quedó intacta; si el índice o la activación no se confirman,
+     * el estado tras reiniciar es DESCONOCIDO y puede arrancar la versión
+     * nueva. Nunca tratar un 500 genérico como cancelación segura.
+     */
+    enum ResultadoEscritura {
+        APLICADA,            // 202: aceptada y aplicada en el siguiente ciclo del solver
+        RECHAZADA,           // 4xx: entrada o autorización inválida; nada persistido
+        PREVIA_CONSERVADA,   // 500 staging no verificado: la config previa quedó intacta
+        ESTADO_DESCONOCIDO   // 500 índice/activación no confirmados: tras reiniciar puede
+                             // arrancar la versión NUEVA; NO es una cancelación segura
+    }
+
+    /** Clasifica la respuesta del tag a una escritura de configuración. */
+    static ResultadoEscritura clasificarRespuestaEscritura(int httpStatus, String errorBody) {
+        if (httpStatus >= 200 && httpStatus < 300) return ResultadoEscritura.APLICADA;
+        if (httpStatus >= 400 && httpStatus < 500) return ResultadoEscritura.RECHAZADA;
+        String e = errorBody == null ? "" : errorBody;
+        if (e.contains("slot write not verified")) return ResultadoEscritura.PREVIA_CONSERVADA;
+        // "index flip unconfirmed" y "activation not confirmed": no se puede
+        // saber qué versión arrancará tras reiniciar.
+        return ResultadoEscritura.ESTADO_DESCONOCIDO;
+    }
+
+    /** Mensaje honesto (voz de la app) para cada resultado de escritura. */
+    static String mensajeResultadoEscritura(ResultadoEscritura r) {
+        switch (r) {
+            case APLICADA:
+                return "Configuración aplicada";
+            case RECHAZADA:
+                return "El tag rechazó la configuración: no se guardó nada";
+            case PREVIA_CONSERVADA:
+                return "No se pudo guardar: la configuración anterior sigue intacta";
+            case ESTADO_DESCONOCIDO:
+            default:
+                return "No se pudo confirmar el guardado: al reiniciar el tag podría "
+                        + "arrancar la configuración NUEVA o la anterior. Comprueba el "
+                        + "estado en la pantalla del tag antes de repetir el alta";
+        }
     }
 
     /**
@@ -208,6 +286,11 @@ final class HouseSetupCore {
 
     static final int MIN_WALK_PTS = 30;
     static final float MIN_HULL_AREA = 1.0f;
+    /** Celda de la rejilla de cobertura interior (m). */
+    static final float COVERAGE_CELL_M = 0.5f;
+    /** Fracción mínima de celdas interiores pisadas: sin ella, el paseo solo
+     *  rellenó el contorno y la habitación NO queda comprobada (auditoría). */
+    static final float MIN_COVERAGE_FRAC = 0.5f;
     static final String NO_CONFIRMADA = "ubicación no confirmada";
 
     /** Envolvente convexa (Andrew monotone chain) de las muestras del paseo. */
@@ -246,12 +329,54 @@ final class HouseSetupCore {
     }
 
     /**
-     * ¿El paseo basta para dar la habitación por comprobada? Si no, la zona
+     * Cobertura interior real del paseo: rejilla de COVERAGE_CELL_M sobre la
+     * envolvente; una celda es interior si su centro cae dentro de la
+     * envolvente, y está pisada si contiene alguna muestra. Devuelve la
+     * fracción pisada (0 si no hay celdas interiores). Un paseo que solo
+     * recorre el perímetro deja el interior vacío y aquí se nota.
+     */
+    static float coberturaInterior(List<float[]> muestras) {
+        List<float[]> hull = convexHull(muestras);
+        if (hull.size() < 3) return 0.0f;
+        float minX = hull.get(0)[0], maxX = minX, minY = hull.get(0)[1], maxY = minY;
+        for (float[] p : hull) {
+            if (p[0] < minX) minX = p[0];
+            if (p[0] > maxX) maxX = p[0];
+            if (p[1] < minY) minY = p[1];
+            if (p[1] > maxY) maxY = p[1];
+        }
+        int nx = (int) Math.floor((maxX - minX) / COVERAGE_CELL_M) + 1;
+        int ny = (int) Math.floor((maxY - minY) / COVERAGE_CELL_M) + 1;
+        if (nx <= 0 || ny <= 0) return 0.0f;
+        boolean[][] interior = new boolean[nx][ny];
+        boolean[][] pisada = new boolean[nx][ny];
+        int nInterior = 0;
+        for (int ix = 0; ix < nx; ix++)
+            for (int iy = 0; iy < ny; iy++) {
+                float cx = minX + (ix + 0.5f) * COVERAGE_CELL_M;
+                float cy = minY + (iy + 0.5f) * COVERAGE_CELL_M;
+                if (puntoEnConvexo(hull, cx, cy)) { interior[ix][iy] = true; nInterior++; }
+            }
+        if (nInterior == 0) return 0.0f;
+        int nPisada = 0;
+        for (float[] p : muestras) {
+            int ix = (int) Math.floor((p[0] - minX) / COVERAGE_CELL_M);
+            int iy = (int) Math.floor((p[1] - minY) / COVERAGE_CELL_M);
+            if (ix < 0 || iy < 0 || ix >= nx || iy >= ny) continue;
+            if (interior[ix][iy] && !pisada[ix][iy]) { pisada[ix][iy] = true; nPisada++; }
+        }
+        return (float) nPisada / nInterior;
+    }
+
+    /**
+     * ¿El paseo basta para dar la habitación por comprobada? Muestras,
+     * superficie Y cobertura interior (no basta el contorno). Si no, la zona
      * queda "no comprobada" y la app lo dice así (nunca se inventa cobertura).
      */
     static boolean paseoSuficiente(List<float[]> muestras) {
         if (muestras.size() < MIN_WALK_PTS) return false;
-        return polygonArea(convexHull(muestras)) >= MIN_HULL_AREA;
+        if (polygonArea(convexHull(muestras)) < MIN_HULL_AREA) return false;
+        return coberturaInterior(muestras) >= MIN_COVERAGE_FRAC;
     }
 
     /** Motivo honesto cuando el paseo no basta (para "zona no comprobada"). */
@@ -261,6 +386,9 @@ final class HouseSetupCore {
         float area = polygonArea(convexHull(muestras));
         if (area < MIN_HULL_AREA)
             return "zona no comprobada: el paseo cubrió muy poca superficie";
+        if (coberturaInterior(muestras) < MIN_COVERAGE_FRAC)
+            return "zona no comprobada: el paseo dejó el interior sin pisar, "
+                    + "camina también por el centro de la habitación";
         return "";
     }
 
