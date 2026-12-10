@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>Preparar un móvil para LazarilloOS</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/src/styles.css">
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <main>
+      <p class="brand">LAZARILLO<span>OS</span></p>
+      <p id="mode" class="badge">Vista previa · Solo comprobación</p>
+      <h1>Prepara el móvil del mayor</h1>
+      <p class="intro" id="intro">Comprueba desde tu ordenador si el Android dedicado se conecta por USB. Esta vista previa no instala nada.</p>
+      <section aria-labelledby="prepare-title">
+        <h2 id="prepare-title">1. Prepara el móvil</h2>
+        <p class="notice"><strong>Antes de empezar, haz una copia de seguridad.</strong> Para convertirlo en un móvil dedicado, Android puede exigir un restablecimiento de fábrica, que borra los datos. Esta página nunca lo hará por ti.</p>
+        <ol>
+          <li>Usa un móvil dedicado con Android 9 o posterior. Para el alta completa, debe estar limpio, sin cuentas añadidas ni otro administrador.</li>
+          <li>En Ajustes, pulsa siete veces «Número de compilación» y luego activa «Depuración por USB» en las opciones para desarrolladores.</li>
+          <li>Conéctalo con un cable USB de datos. Mantén el móvil desbloqueado; no desenchufes el cable ni cierres esta página mientras esté trabajando.</li>
+        </ol>
+        <label class="consent"><input type="checkbox" id="consent" autocomplete="off"><span>Tengo permiso para preparar este móvil dedicado y autorizo a la página a leer su modelo y versión de Android por USB.</span></label>
+      </section>
+      <section aria-labelledby="connect-title">
+        <h2 id="connect-title">2. Comprueba la conexión</h2>
+        <p id="support" class="muted">Usa Chrome o Edge en un ordenador.</p>
+        <div class="actions">
+          <button id="connect" type="button" disabled>Conectar móvil</button>
+          <button id="disconnect" type="button" class="secondary" hidden>Desconectar</button>
+        </div>
+        <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p id="usb-safety" class="muted">En el móvil, pulsa «Permitir» si estás de acuerdo. No marques «Permitir siempre desde este ordenador»; al terminar, desactiva la depuración por USB.</p>
+      </section>
+      <noscript>Activa JavaScript para usar la comprobación por USB.</noscript>
+    </main>
+  </body>
+</html>
