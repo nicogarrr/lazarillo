@@ -1,5 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Despertadores (Medicinas tab) and "Puede poner alarmas" (Su móvil tab) -->
+    <string name="alarms_section">Despertadores de %1$s</string>
+    <string name="alarms_empty">Sin despertadores. Suenan todos los días a su hora, a pantalla completa, y le dan los buenos días.</string>
+    <string name="alarms_footer">Toca un despertador para cambiarlo. Mantén pulsado para quitarlo.</string>
+    <string name="alarms_needs_migration">Tu nube aún no tiene despertadores: falta aplicar la migración 018.</string>
+    <string name="alarm_add">Añadir despertador</string>
+    <string name="alarm_new">Nuevo despertador</string>
+    <string name="alarm_edit">Cambiar despertador</string>
+    <string name="alarm_time">Hora del despertador</string>
+    <string name="alarm_change_time">Cambiar la hora</string>
+    <string name="alarm_title_default">Despertador</string>
+    <string name="alarm_by_elder">Puesta por ella</string>
+    <string name="alarm_stopped_at">Apagada hoy a las %1$s</string>
+    <string name="alarm_stopped">Apagada hoy</string>
+    <string name="alarm_not_stopped">Sin apagar hoy</string>
+    <string name="alarm_remove">Quitar este despertador</string>
+    <string name="alarm_remove_confirm">¿Quitar el despertador de las %1$s?</string>
+    <string name="alarm_editor_footer">Suena todos los días a esta hora. Le dice «Buenos días» y la fecha, y deja de sonar cuando pulsa «¡YA ME HE LEVANTADO!» o a los 10 minutos.</string>
+    <string name="alarms_settings_section">Despertador</string>
+    <string name="alarms_allow">Puede poner alarmas</string>
+    <string name="alarms_max">Máximo de alarmas que puede poner</string>
+    <string name="alarms_settings_footer">Con esto encendido, su pantalla de inicio tiene el botón DESPERTADOR para que ponga sus propias alarmas. Si lo apagas, las que ya tiene siguen sonando: las ves y las quitas en Medicinas.</string>
     <string name="app_name">LazarilloOS Familia</string>
 
     <!-- Su móvil > Al bloquear la pantalla -->

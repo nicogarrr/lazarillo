@@ -3,6 +3,8 @@ package org.lazarillo.os;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
+import android.telecom.TelecomManager;
 
 /**
  * Exact medication alarms (ReminderScheduler uses setAlarmClock). Kept in its
@@ -24,10 +26,29 @@ public final class MedicationAlarmReceiver extends BroadcastReceiver {
             return;
         }
         ReminderScheduler.onAlarmFired(context, r);
+        if (r.isAlarm() && isCallInProgress(context)) {
+            // Está al teléfono (o en WhatsApp): está despierta. La alarma no tapa
+            // ni suena por encima de la llamada; la de hoy se salta y suena mañana.
+            return;
+        }
         Intent ui = new Intent(context, ReminderActivity.class)
                 .putExtra(EXTRA_REMINDER_ID, id)
                 .putExtra(ReminderActivity.EXTRA_LOUD_ALARM, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         context.startActivity(ui);
+    }
+
+    /** Llamada en curso (de teléfono o de WhatsApp): MODE_IN_COMMUNICATION la cubre. */
+    private static boolean isCallInProgress(Context c) {
+        if (LazarilloInCallService.currentCall() != null) return true;
+        try {
+            TelecomManager tm = c.getSystemService(TelecomManager.class);
+            if (tm != null && tm.isInCall()) return true;
+        } catch (RuntimeException ignored) {}
+        AudioManager am = c.getSystemService(AudioManager.class);
+        if (am == null) return false;
+        int mode = am.getMode();
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+                || mode == AudioManager.MODE_RINGTONE;
     }
 }

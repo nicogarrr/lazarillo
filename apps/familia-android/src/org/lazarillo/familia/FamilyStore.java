@@ -297,6 +297,20 @@ final class FamilyStore {
         return list;
     }
 
+    /** Medicine reminders only (no wake-up alarms), sorted by time. */
+    List<Models.Reminder> medicationsFor(String elderId) {
+        List<Models.Reminder> list = remindersFor(elderId);
+        list.removeIf(Models.Reminder::isAlarm);
+        return list;
+    }
+
+    /** Wake-up alarms only, sorted by time. */
+    List<Models.Reminder> alarmsFor(String elderId) {
+        List<Models.Reminder> list = remindersFor(elderId);
+        list.removeIf(r -> !r.isAlarm());
+        return list;
+    }
+
     List<Models.Geofence> geofencesFor(String elderId) {
         List<Models.Geofence> list = new ArrayList<>();
         for (Models.Geofence g : geofences) if (g.elderId.equals(elderId)) list.add(g);
@@ -420,6 +434,8 @@ final class FamilyStore {
         if (e == null) return;
         Object v = value == null ? JSONObject.NULL : value;
         switch (column) {
+            case "allow_elder_alarms": e.allowElderAlarms = Boolean.TRUE.equals(value); break;
+            case "max_elder_alarms": e.maxElderAlarms = value instanceof Number ? ((Number) value).intValue() : 2; break;
             case "name": e.name = String.valueOf(value == null ? "" : value); break;
             case "phone": e.phone = String.valueOf(value == null ? "" : value); break;
             case "device_name": e.deviceName = String.valueOf(value == null ? "" : value); break;
@@ -785,7 +801,8 @@ final class FamilyStore {
         for (int k = 0; k < reminders.size(); k++) if (reminders.get(k).id.equals(r.id)) i = k;
         if (i >= 0) reminders.set(i, r); else reminders.add(r);
         changed();
-        upsertRow(T_REMINDERS, r.id, payloadOrNull(r), "Aviso de las " + r.timeHm + " guardado", nameOf(r.elderId), true);
+        upsertRow(T_REMINDERS, r.id, payloadOrNull(r),
+                (r.isAlarm() ? "Despertador de las " : "Aviso de las ") + r.timeHm + " guardado", nameOf(r.elderId), true);
     }
 
     /** Removes reminders here; in the cloud they are switched off (active=false), the phone drops them. */
@@ -802,9 +819,13 @@ final class FamilyStore {
             if (!r.isSample) remote.add(r.id);
         }
         changed();
-        boolean lastOne = remindersFor(elderId).isEmpty();
+        boolean alarms = removed.get(0).isAlarm();
+        // The warning is about medicines; the last alarm going away needs none.
+        boolean lastOne = !alarms && medicationsFor(elderId).isEmpty();
         deleteRemote(T_REMINDERS, remote,
-                removed.size() == 1 ? "Aviso de las " + removed.get(0).timeHm + " quitado" : "Avisos quitados",
+                removed.size() == 1
+                        ? (alarms ? "Despertador de las " : "Aviso de las ") + removed.get(0).timeHm + " quitado"
+                        : (alarms ? "Despertadores quitados" : "Avisos quitados"),
                 nameOf(elderId),
                 lastOne ? "Ojo: su móvil seguirá avisando hasta que añadas otra medicina." : null);
     }
@@ -1688,6 +1709,9 @@ final class FamilyStore {
             e.profileChosenAt = row.isNull("profile_chosen_at") ? 0
                     : Models.parseTimestamp(row.optString("profile_chosen_at", ""));
         }
+        // Missing on a backend without migración 018: the values here stay as they are.
+        if (has(row, "allow_elder_alarms", blocked)) e.allowElderAlarms = row.optBoolean("allow_elder_alarms", e.allowElderAlarms);
+        if (has(row, "max_elder_alarms", blocked)) e.maxElderAlarms = row.optInt("max_elder_alarms", e.maxElderAlarms);
     }
 
     /**
@@ -1747,6 +1771,7 @@ final class FamilyStore {
                 reminders.add(r);
             } else if (isPendingUpsert(T_REMINDERS, id)) {
                 r.confirmedDate = confirmed;
+                r.confirmedAt = row.isNull("confirmed_at") ? 0 : Models.parseTimestamp(row.optString("confirmed_at", ""));
                 continue;
             }
             r.elderId = eid;
@@ -1755,6 +1780,10 @@ final class FamilyStore {
             r.isFastingAlert = row.optBoolean("is_fasting_alert", false);
             r.confirmedDate = confirmed;
             r.isSample = false;
+            // Antes de la migración 018 toda fila es una medicina puesta por la familia.
+            r.kind = str(row, "kind", Models.KIND_MEDICATION);
+            r.createdBy = str(row, "created_by", "family");
+            r.confirmedAt = row.isNull("confirmed_at") ? 0 : Models.parseTimestamp(row.optString("confirmed_at", ""));
         }
         // Switched off or deleted by another family member (or the phone): gone here too.
         for (Iterator<Models.Reminder> it = reminders.iterator(); it.hasNext(); ) {

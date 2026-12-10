@@ -19,6 +19,7 @@
     <string name="tile_bus">BUS</string>
     <string name="tile_more_apps">MÁS APPS</string>
     <string name="btn_sos">AYUDA</string>
+    <string name="tile_alarm">DESPERTADOR</string>
 
     <string name="btn_home">VOLVER AL INICIO</string>
 
@@ -39,6 +40,24 @@
     <string name="app_missing">No está disponible %1$s. Avisa a tu familia.</string>
     <string name="confirm_open">%1$s: TOCA OTRA VEZ PARA ABRIR</string>
     <string name="vishing_block">SEGURIDAD FAMILIAR: Estás en una llamada. Nadie del banco pide entrar aquí por teléfono.</string>
+
+    <!-- Wake-up alarms (DESPERTADOR) -->
+    <string name="alarm_title">Despertador</string>
+    <string name="alarm_setup_title">⏰ DESPERTADOR</string>
+    <string name="alarm_card">⏰ %1$s</string>
+    <string name="alarm_remove">QUITAR</string>
+    <string name="alarm_hours">HORA</string>
+    <string name="alarm_minutes">MINUTOS</string>
+    <string name="alarm_save">GUARDAR</string>
+    <string name="alarm_saved">Te despertaré a %1$s.</string>
+    <string name="alarm_removed">He quitado la alarma de %1$s.</string>
+    <string name="alarm_duplicate">Ya tienes una alarma a %1$s.</string>
+    <string name="alarm_limit_one">Ya tienes tu alarma. Quítala para poner otra.</string>
+    <string name="alarm_limit_many">Ya tienes %1$d alarmas. Quita una para poner otra.</string>
+    <string name="alarm_greeting">Buenos días, %1$s. Hoy es %2$s.</string>
+    <string name="alarm_stop">¡YA ME HE LEVANTADO!</string>
+    <string name="next_alarm_today">⏰ Hoy %1$s</string>
+    <string name="next_alarm_tomorrow">⏰ Mañana %1$s</string>
 
     <string name="family_title">Panel Técnico Familiar</string>
     <string name="family_hint">Oculto para el mayor (mantener esquina superior derecha 4 s).</string>

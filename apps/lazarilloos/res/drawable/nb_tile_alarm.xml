@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DESPERTADOR tile: simple alarm clock (placeholder until there is an illustration like the others). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="360dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- legs -->
+    <path
+        android:strokeColor="#78350F"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M34,98 L26,110 M86,98 L94,110" />
+    <!-- bells -->
+    <path
+        android:fillColor="#F59E0B"
+        android:strokeColor="#78350F"
+        android:strokeWidth="4"
+        android:pathData="M12,34 A20,20 0 0,1 46,14 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:strokeColor="#78350F"
+        android:strokeWidth="4"
+        android:pathData="M108,34 A20,20 0 0,0 74,14 Z" />
+    <!-- face -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#B45309"
+        android:strokeWidth="8"
+        android:pathData="M20,64 A40,40 0 1,0 100,64 A40,40 0 1,0 20,64 Z" />
+    <!-- hour marks -->
+    <path
+        android:strokeColor="#334155"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M60,32 L60,38 M60,90 L60,96 M28,64 L34,64 M86,64 L92,64" />
+    <!-- hands at 8:30 -->
+    <path
+        android:strokeColor="#020617"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M60,64 L46,74 M60,64 L60,88" />
+    <path
+        android:fillColor="#B45309"
+        android:pathData="M54,64 A6,6 0 1,0 66,64 A6,6 0 1,0 54,64 Z" />
+</vector>

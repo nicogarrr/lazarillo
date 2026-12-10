@@ -47,6 +47,26 @@ struct PhoneTab: View {
             }
 
             Section {
+                Toggle(isOn: store.binding(\.allowElderAlarmsValue, column: "allow_elder_alarms")) {
+                    Label("Puede poner alarmas", systemImage: "alarm.fill")
+                }
+                Picker(selection: store.binding(\.maxElderAlarmsValue, column: "max_elder_alarms")) {
+                    ForEach(1...5, id: \.self) { n in
+                        Text("\(n)").tag(n)
+                    }
+                } label: {
+                    Label("Máximo de alarmas que puede poner", systemImage: "number")
+                }
+            } header: {
+                Text("Despertador")
+            } footer: {
+                Text(store.cloudHasElderColumn("allow_elder_alarms")
+                     ? "Con esto encendido, su pantalla de inicio tiene el botón DESPERTADOR para que ponga sus propias alarmas. Si lo apagas, las que ya tiene siguen sonando: las ves y las quitas en Medicinas."
+                     : "Tu nube aún no tiene despertadores: falta aplicar la migración 018.")
+            }
+            .disabled(!store.cloudHasElderColumn("allow_elder_alarms"))
+
+            Section {
                 LabeledContent("Su número") {
                     TextField("+34 600 000 000", text: store.binding(\.phone, column: nil))
                         .keyboardType(.phonePad)
@@ -339,6 +359,11 @@ struct PhonePreview: View {
         }
         if elder.tileVisible("more_apps") {
             list.append(TileModel(id: "more_apps", label: "MÁS APPS", symbol: "square.grid.2x2.fill", art: "", color: Color(hex: 0x64748B)))
+        if elder.allowElderAlarmsValue {
+            list.append(TileModel(id: "alarm", label: "DESPERTADOR", symbol: "alarm.fill", art: "", color: .orange))
+        }
+        if list.count % 2 != 0 {
+            list.append(TileModel(id: "sos", label: "AYUDA", symbol: "cross.case.fill", art: "nb_tile_sos", color: Brand.danger))
         }
         // AYUDA es siempre la última ficha, en los tres perfiles (regla fija del diseño).
         list.append(TileModel(id: "sos", label: "AYUDA", symbol: "cross.case.fill", art: "nb_tile_sos", color: Brand.danger))
