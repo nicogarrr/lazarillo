@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Lazarillo</title>
+<style>
+:root { --ink:#111; --bg:#f4f1ea; --card:#fff; --line:#222; --ok:#0b5d1e; --warn:#f2c200; --bad:#b00020; --info:#1a3d7c; --mute:#3a3a3a; }
+* { box-sizing: border-box; }
+html { font-size: 125%; }  /* 20 px por defecto, pero respeta la preferencia de tamano de texto del navegador */
+body { overflow-wrap:anywhere; margin:0; background:var(--bg); color:var(--ink); font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; line-height:1.35; padding-bottom:84px; }
+#banner { padding:18px 16px 16px; color:#fff; background:#333; border-bottom:4px solid var(--line); }
+#banner.st-ok { background:var(--ok); } #banner.st-lost { background:var(--warn); color:#000; }
+#banner.st-fall { background:var(--bad); } #banner.st-out { background:var(--info); } #banner.st-wait { background:#333; }
+#b-state { font-size:clamp(1rem, 8vw, 1.9rem); font-weight:800; letter-spacing:.02em; text-transform:uppercase; }
+#b-sub { font-size:1.1rem; margin-top:4px; font-weight:600; }
+#b-ack { display:none; margin-top:12px; width:100%; }
+#banner.st-fall #b-ack { display:block; }
+main { max-width:720px; margin:0 auto; padding:12px; }
+section { display:none; } section.on { display:block; }
+.card { background:var(--card); border:2px solid var(--line); border-radius:6px; padding:14px; margin:0 0 14px; }
+h2 { font-size:1.15rem; margin:0 0 10px; }
+button { font:inherit; font-weight:700; min-height:52px; padding:10px 16px; border:2px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); cursor:pointer; }
+button.primary { background:var(--ink); color:#fff; }
+#b-ack { background:#fff; color:#000; }
+nav { position:fixed; left:0; right:0; bottom:0; display:flex; background:#fff; border-top:3px solid var(--line); }
+nav button { flex:1; border:0; border-right:2px solid var(--line); border-radius:0; min-height:64px; font-size:1.05rem; }
+nav button:last-child { border-right:0; }
+nav button[aria-current="true"] { background:var(--ink); color:#fff; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline:4px solid #0a58ff; outline-offset:2px; }
+#plan { width:100%; max-width:640px; margin:0 auto; height:auto; display:block; background:#fff; border:2px solid var(--line); }
+.room { fill:#fff; stroke:#222; stroke-width:.06; } .room.here { fill:#cfe8d4; stroke-width:.14; }
+.room-name { font-size:.55px; font-family:inherit; fill:#111; font-weight:700; }
+.anchor { fill:#222; } .anchor-n { font-size:.4px; fill:#fff; text-anchor:middle; font-weight:700; }
+.tag-point { fill:#d10000; stroke:#fff; stroke-width:.08; }
+.tag-point.stale { fill:#8a8a8a; }
+.tag-ring { fill:none; stroke:#111; stroke-width:.07; }
+.legend { font-size:.9rem; color:var(--mute); margin:8px 0 0; }
+.big { font-size:1.35rem; font-weight:800; margin:0; } .muted { color:var(--mute); }
+.rooms { display:grid; grid-template-columns:1fr; gap:10px; }
+.rc { border:2px solid var(--line); border-radius:6px; padding:12px; background:#fff; }
+.rc.occ { background:#cfe8d4; border-width:4px; } .rc h3 { margin:0; font-size:1.2rem; }
+.rc p { margin:4px 0 0; font-size:1rem; font-weight:600; }
+#log { list-style:none; margin:0; padding:0; } #log li { padding:8px 0; border-top:1px solid #999; font-size:1rem; }
+#log li:first-child { border-top:0; } #log time { font-weight:800; margin-right:8px; }
+#log li.bad { color:var(--bad); font-weight:800; }
+label { display:block; font-weight:700; margin:12px 0 4px; }
+textarea, input[type=number] { font:inherit; width:100%; padding:10px; border:2px solid var(--line); border-radius:6px; background:#fff; color:#000; }
+textarea { min-height:7em; font-family: ui-monospace, Menlo, Consolas, monospace; font-size:.9rem; }
+.row { display:flex; gap:10px; align-items:flex-end; } .row > * { flex:1; }
+#set-msg { font-weight:700; margin-top:8px; min-height:1.4em; }
+table { width:100%; border-collapse:collapse; font-size:.95rem; } td, th { text-align:left; padding:6px 4px; border-top:1px solid #999; }
+details > summary { font-weight:800; cursor:pointer; min-height:48px; display:flex; align-items:center; }
+.note { font-size:.9rem; color:var(--mute); }
+@media (min-width:760px) { .rooms { grid-template-columns:1fr 1fr; } html { font-size:118.75%; } }
+#banner.st-fall { border-bottom:12px solid #000; }
+/* reflow: con zoom 200 % o pantalla de 320 px nada debe salirse (sin scroll horizontal) */
+button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+nav button { min-width:0; padding:8px 2px; }
+.row { flex-wrap:wrap; } .row > * { min-width:min(100%, 8rem); }
+input, textarea { min-width:0; max-width:100%; }
+td, th { overflow-wrap:anywhere; }
+.rooms { grid-template-columns:minmax(0,1fr); } .rc { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:260px) { nav button { font-size:.62rem; border-right-width:1px; } .rc h3 { font-size:1rem; } .rc { padding:8px; } }
+@media (min-width:760px) { .rooms { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<header id="banner" class="st-wait" role="alert" aria-live="assertive" aria-atomic="true">
+  <div id="b-state">Conectando</div>
+  <div id="b-sub">Esperando datos del tag</div>
+  <button id="b-ack" type="button">Estoy bien / ya está atendido</button>
+</header>
+<main>
+  <section id="v-now" class="on">
+    <div class="card">
+      <p class="big" id="now-room">-</p>
+      <p class="muted" id="now-since"></p>
+    </div>
+    <div class="card">
+      <h2>Plano</h2>
+      <svg id="plan" role="img" aria-label="Plano de la casa con la posición de la persona"></svg>
+      <p class="note">Vista de un solo tag. No confirma que la persona esté bien ni que otras habitaciones estén vacías. Avisos solo en esta pantalla, sin llamada de emergencia.</p>
+      <p class="legend">Punto rojo: persona. Gris: posición no actualizada. Cuadrados: anclas.</p>
+    </div>
+  </section>
+  <section id="v-home">
+    <div class="card"><h2>Habitaciones</h2><div class="rooms" id="rooms"></div></div>
+    <div class="card"><h2>Historial</h2><ul id="log"><li>Sin eventos todavía</li></ul></div>
+  </section>
+  <section id="v-set">
+    <div class="card">
+      <h2>Aviso de caída por altura</h2>
+      <p class="note">Aviso orientativo basado solo en la altura (z) del tag. La altura es la medida menos fiable del sistema y esta función NO está validada con hardware real. No sustituye a un sistema de alarma.</p>
+      <div class="row"><div><label for="s-fz">Altura baja (m)</label><input id="s-fz" type="number" step="0.05" min="0.1" max="1.2"></div>
+      <div><label for="s-fs">Durante (s)</label><input id="s-fs" type="number" step="1" min="2" max="60"></div></div>
+      <label><input id="s-on" type="checkbox"> Avisar de posible caída</label>
+      <label><input id="s-snd" type="checkbox"> Sonido y vibración al avisar</label>
+      <label for="s-name">Nombre de la persona</label><input id="s-name" type="text" maxlength="24" style="width:100%;font:inherit;padding:10px;border:2px solid #222;border-radius:6px">
+    </div>
+    <div class="card">
+      <h2>Habitaciones (instalación)</h2>
+      <p class="note">Una por línea: Nombre: x0, y0, x1, y1 (metros, esquina inferior izquierda y superior derecha).</p>
+      <textarea id="s-rooms" spellcheck="false" aria-label="Habitaciones"></textarea>
+      <div class="row" style="margin-top:10px"><button id="s-save" class="primary" type="button">Guardar</button><button id="s-reset" type="button">Restablecer</button></div>
+      <div id="set-msg" role="status"></div>
+    </div>
+    <div class="card">
+      <details><summary>Detalles técnicos</summary>
+        <table><thead><tr><th>Ancla</th><th>Distancia</th><th>Señal</th></tr></thead><tbody id="anchors-container"></tbody></table>
+        <p class="note" id="tech">-</p>
+        <p class="note">Home Assistant: el tag publica en MQTT uwb/tag/&lt;id&gt;/status (posición en metros, fix_valid, fix_age_ms).</p>
+      </details>
+    </div>
+  </section>
+</main>
+<nav aria-label="Secciones">
+  <button type="button" data-v="v-now" aria-current="true">Ahora</button>
+  <button type="button" data-v="v-home" aria-current="false">Casa</button>
+  <button type="button" data-v="v-set" aria-current="false">Ajustes</button>
+</nav>
+<script>
+const $ = (id) => document.getElementById(id);
+// ---- configuracion local (solo este navegador) ----
+const DEF = { fallZ: 0.4, fallSecs: 4, fallOn: true, sound: false, name: 'Persona', rooms: null };
+let cfg = Object.assign({}, DEF);
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('lz_cfg') || '{}')); } catch (e) {}
+const saveCfg = () => { try { localStorage.setItem('lz_cfg', JSON.stringify(cfg)); } catch (e) {} };
+
+// ---- geometria: anclas desde /config (fuente unica), habitaciones desde Ajustes ----
+let roomAnchors = [ { id: 1, x: 0.0, y: 0.0 }, { id: 2, x: 0.0, y: 6.35 }, { id: 3, x: 4, y: 6.35 }, { id: 4, x: 10.6, y: 6.35 }, { id: 5, x: 10.6, y: 0.0 }, { id: 6, x: 5.5, y: 0.0 } ];
+function loadConfig(retries) {
+  fetch('/config').then(r => r.json()).then(c => {
+    if (c && Array.isArray(c.anchors_xy) && c.anchors_xy.length >= 4) {
+      roomAnchors = c.anchors_xy.map((p, i) => ({ id: i + 1, x: p[0], y: p[1] }));
+      buildPlan();
+    } else if (retries > 0) setTimeout(() => loadConfig(retries - 1), 3000);
+  }).catch(() => { if (retries > 0) setTimeout(() => loadConfig(retries - 1), 3000); });
+}
+loadConfig(3);
+const VIZ_MARGIN_X = 0.5, VIZ_MARGIN_Y = 0.5;
+function vizBounds() {
+  const xs = roomAnchors.map(a => a.x), ys = roomAnchors.map(a => a.y);
+  return { minX: Math.min(...xs) - VIZ_MARGIN_X, maxX: Math.max(...xs) + VIZ_MARGIN_X, minY: Math.min(...ys) - VIZ_MARGIN_Y, maxY: Math.max(...ys) + VIZ_MARGIN_Y };
+}
+function defaultRooms() {
+  const b = vizBounds(); return [{ name: 'Zona sin configurar', x0: b.minX + VIZ_MARGIN_X, y0: b.minY + VIZ_MARGIN_Y, x1: b.maxX - VIZ_MARGIN_X, y1: b.maxY - VIZ_MARGIN_Y }];
+}
+const rooms = () => (cfg.rooms && cfg.rooms.length ? cfg.rooms : defaultRooms());
+function parseRooms(text) {
+  const out = [], errs = [];
+  text.split('\n').map(s => s.trim()).filter(Boolean).forEach((ln, i) => {
+    const m = ln.match(/^(.+?):\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)$/);
+    if (!m) { errs.push('Línea ' + (i + 1) + ': formato Nombre: x0, y0, x1, y1'); return; }
+    const [x0, y0, x1, y1] = m.slice(2).map(Number);
+    if (!(x1 > x0 && y1 > y0)) { errs.push('Línea ' + (i + 1) + ': x1 e y1 deben ser mayores que x0 e y0'); return; }
+    out.push({ name: m[1].trim(), x0, y0, x1, y1 });
+  });
+  return { rooms: out, errs };
+}
+const roomsToText = (rs) => rs.map(r => r.name + ': ' + [r.x0, r.y0, r.x1, r.y1].map(v => +v.toFixed(2)).join(', ')).join('\n');
+const roomAt = (x, y) => { const r = rooms().find(r => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1); return r ? r.name : null; };
+
+// ---- plano SVG (viewBox en metros: se adapta a cualquier ancho) ----
+const NS = 'http://www.w3.org/2000/svg';
+let plan = { tag: null, ring: null, roomEls: {} };
+const tagPosition = { x: 0, y: 0 }, tagTarget = { x: 0, y: 0 };
+let havePoint = false;
+const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+function buildPlan() {
+  const b = vizBounds(), svg = $('plan'), H = b.maxY - b.minY;
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `${b.minX} 0 ${b.maxX - b.minX} ${H}`);
+  const Y = (y) => b.maxY - y;
+  plan.roomEls = {};
+  rooms().forEach(r => {
+    plan.roomEls[r.name] = el('rect', { class: 'room', x: r.x0, y: Y(r.y1), width: r.x1 - r.x0, height: r.y1 - r.y0 }, svg);
+    const t = el('text', { class: 'room-name', x: r.x0 + 0.2, y: Y(r.y1) + 0.65 }, svg); t.textContent = r.name;
+  });
+  roomAnchors.forEach(a => { el('rect', { class: 'anchor', x: a.x - 0.22, y: Y(a.y) - 0.22, width: 0.44, height: 0.44 }, svg); const t = el('text', { class: 'anchor-n', x: a.x, y: Y(a.y) + 0.14 }, svg); t.textContent = a.id; });
+  plan.ring = el('circle', { class: 'tag-ring', r: 0.55, cx: 0, cy: 0, visibility: 'hidden' }, svg);
+  plan.tag = el('circle', { class: 'tag-point', r: 0.3, cx: 0, cy: 0, visibility: 'hidden' }, svg);
+  if (havePoint) setPoint(tagPosition.x, tagPosition.y);
+  if (window.currentFixStale) plan.tag.classList.add('stale');
+  highlight();
+}
+function setPoint(x, y) {
+  if (!plan.tag) return; const b = vizBounds(), Y = b.maxY - y;
+  plan.tag.setAttribute('cx', x); plan.tag.setAttribute('cy', Y); plan.ring.setAttribute('cx', x); plan.ring.setAttribute('cy', Y);
+  plan.tag.setAttribute('visibility', 'visible'); plan.ring.setAttribute('visibility', 'visible');
+}
+function highlight() { for (const n in plan.roomEls) plan.roomEls[n].classList.toggle('here', n === S.room); }
+// Un solo filtro de suavizado, constante de tiempo explicita (sin transicion CSS en .tag-point).
+const LERP_TAU_S = 0.09; let lastAnimTs = 0;
+function animateTag(ts) {
+  const dt = lastAnimTs ? Math.min(0.1, (ts - lastAnimTs) / 1000) : 0.016; lastAnimTs = ts;
+  if (havePoint) {
+    const dx = tagTarget.x - tagPosition.x, dy = tagTarget.y - tagPosition.y, d = Math.hypot(dx, dy);
+    const k = 1 - Math.exp(-dt / (LERP_TAU_S / (1 + d * 0.16)));
+    tagPosition.x += dx * k; tagPosition.y += dy * k; setPoint(tagPosition.x, tagPosition.y);
+  }
+  requestAnimationFrame(animateTag);
+}
+requestAnimationFrame(animateTag);
+
+// ---- estado de la persona ----
+const STALE_FIX_MS = 500;      // fix mas viejo que esto = posicion no actualizada
+const LOST_AFTER_S = 4;        // sin posicion fiable continua durante esto = SIN SEÑAL
+const ROOM_HOLD_S = 1.5;       // histeresis: cambio de habitacion solo si se mantiene
+const NO_DATA_MS = 3000;       // sin mensajes del tag durante esto = sin datos
+const S = { room: undefined, roomSince: 0, cand: undefined, candSince: 0, lastMsg: 0, freshSince: 0, staleSince: 0, lost: false, fall: false, fallSince: 0, fallAcked: false, hadFix: false, outside: false, z: null, ever: false };
+let lastPacketSeq = null, lastPacketBoot = null;
+const logs = [];
+const fmt = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function logEv(msg, bad) { logs.unshift({ t: Date.now(), msg, bad: !!bad }); logs.length = Math.min(logs.length, 30); renderLog(); }
+function renderLog() {
+  const ul = $('log'); ul.innerHTML = '';
+  if (!logs.length) { const li = document.createElement('li'); li.textContent = 'Sin eventos todavía'; ul.appendChild(li); return; }
+  logs.forEach(e => { const li = document.createElement('li'); if (e.bad) li.className = 'bad'; const t = document.createElement('time'); t.textContent = fmt(e.t); li.appendChild(t); li.appendChild(document.createTextNode(e.msg)); ul.appendChild(li); });
+}
+function isStaleFix(d) { return d.fix_valid !== true || !Number.isFinite(d.fix_age_ms) || d.fix_age_ms < 0 || d.fix_age_ms > STALE_FIX_MS; }
+const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'; };
+
+function onData(d, now) {
+  if (!d || typeof d !== 'object' || d.error) { S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return; }
+  // /data may return the same cached packet repeatedly after UWB stops.
+  // Repeated packets are not new measurements or renewed freshness.
+  if (!Number.isSafeInteger(d.seq) || d.seq < 0 || d.seq > 0xFFFFFFFF || (!Number.isSafeInteger(d.boot_id) || d.boot_id < 0 || d.boot_id > 0xFFFFFFFF)) {
+    S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return;
+  }
+  if (d.seq === lastPacketSeq && d.boot_id === lastPacketBoot) return;
+  if (d.boot_id !== lastPacketBoot) S.fallSince = 0;
+  lastPacketSeq = d.seq; lastPacketBoot = d.boot_id;
+  if (S.lastMsg && now - S.lastMsg > STALE_FIX_MS) S.fallSince = 0;
+  S.lastMsg = now; window.currentAnchorsData = d.anchors; renderAnchors(d);
+  const p = d.position, stale = isStaleFix(d), pos = p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  window.currentFixStale = stale;
+  if (plan.tag) plan.tag.classList.toggle('stale', stale || !pos);
+  if (pos) {
+    tagTarget.x = p.x; tagTarget.y = p.y;
+    if (!havePoint) { tagPosition.x = p.x; tagPosition.y = p.y; havePoint = true; }
+  }
+  S.z = (p && Number.isFinite(p.z)) ? p.z : null;
+  if (stale || !pos || S.z === null || d.z_clamped || !cfg.fallOn) S.fallSince = 0;
+  if (!stale && pos) { S.staleSince = 0; if (!S.freshSince) S.freshSince = now; S.hadFix = true; if (!S.ever) { S.ever = true; S.lost = false; } }
+  else if (!S.staleSince) { S.staleSince = now; S.freshSince = 0; }
+  $('tech').textContent = 'Edad del fix: ' + (d.fix_age_ms == null ? 'sin fix' : d.fix_age_ms + ' ms') + ' · fix_valid: ' + d.fix_valid + ' · seq ' + d.seq + (S.z == null ? '' : ' · z ' + S.z.toFixed(2) + ' m') + (d.z_clamped ? ' · z retenida' : '');
+  // habitacion con histeresis, solo con posicion fresca
+  if (!stale && pos) {
+    const r = roomAt(p.x, p.y);
+    if (r !== S.room) {
+      if (r !== S.cand) { S.cand = r; S.candSince = now; }
+      if (now - S.candSince >= ROOM_HOLD_S * 1000) { S.room = r; S.roomSince = now; S.cand = undefined; logEv(r ? 'Entra en ' + r : 'Sale de las habitaciones'); highlight(); }
+    } else S.cand = undefined;
+    // caida por altura: z baja y sostenida con fix fresco y z medida (no retenida)
+    if (cfg.fallOn && S.z != null && !d.z_clamped) {
+      if (S.z < cfg.fallZ) { if (!S.fallSince) S.fallSince = now; if (!S.fall && !S.fallAcked && now - S.fallSince >= cfg.fallSecs * 1000) raiseFall(); }
+      else { S.fallSince = 0; S.fallAcked = false; }
+    }
+  }
+}
+function raiseFall() { S.fall = true; logEv('Posible caída en ' + (S.room || 'zona desconocida') + ' (altura baja)', true); if (cfg.sound) alertSound(); }
+$('b-ack').addEventListener('click', () => { S.fall = false; S.fallAcked = true; logEv('Aviso de caída atendido'); render(Date.now()); });
+let actx = null;
+function alertSound() {
+  try { if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = 0.2; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.6); } catch (e) {}
+}
+// ---- pintado (cada 500 ms: duraciones y deteccion de silencio) ----
+function setBanner(cls, state, sub) {
+  const b = $('banner'); if (!b.classList.contains(cls)) b.className = cls;
+  if ($('b-state').textContent !== state) $('b-state').textContent = state; $('b-sub').textContent = sub;
+}
+function render(now) {
+  const noData = !S.lastMsg || now - S.lastMsg > NO_DATA_MS;
+  if (!S.lastMsg || now - S.lastMsg > STALE_FIX_MS) S.fallSince = 0;
+  const lostFor = noData ? (S.lastMsg ? now - S.lastMsg : Infinity) : (S.staleSince ? now - S.staleSince : 0);
+  const freshNow = !noData && !S.staleSince && S.freshSince > 0;   // recuperar exige un fix fresco, no solo mensajes
+  const lost = noData || lostFor > LOST_AFTER_S * 1000 || (S.lost && !freshNow);
+  if (lost !== S.lost && S.ever) { S.lost = lost; logEv(lost ? 'Sin señal' : 'Señal recuperada', lost); } else if (!S.ever) S.lost = lost;
+  const who = cfg.name || 'Persona';
+  let st, sub;
+  if (S.fall) { st = 'st-fall'; setBanner(st, 'Posible caída', who + ' · ' + (S.room || 'zona desconocida') + ' · aviso pendiente · z actual ' + (S.z != null ? S.z.toFixed(2) + ' m' : 'sin dato')); }
+  else if (!S.lastMsg) { setBanner('st-wait', 'Conectando', 'Esperando datos del tag'); }
+  else if (S.lost) { setBanner('st-lost', 'Sin señal', who + ' · última posición ' + (S.room || 'desconocida') + (isFinite(lostFor) ? ' · hace ' + dur(lostFor) : '')); }
+  else if (S.room === null && S.roomSince) { setBanner('st-out', 'Fuera de las habitaciones', who + ' · posición fuera del plano'); }
+  else if (!S.room) { setBanner('st-wait', 'Localizando', 'Esperando una posición fiable'); }
+  else { setBanner('st-ok', 'Señal actualizada', who + ' · ' + S.room + ' · desde hace ' + dur(now - S.roomSince)); }
+  $('now-room').textContent = S.lost || !S.room ? (S.room ? 'Última habitación: ' + S.room : (S.roomSince ? 'Fuera de las habitaciones' : 'Sin posición todavía')) : who + ' está en ' + S.room;
+  $('now-since').textContent = S.lost ? (isFinite(lostFor) ? 'Sin señal desde hace ' + dur(lostFor) : 'Sin señal') : S.room && S.roomSince ? 'Desde hace ' + dur(now - S.roomSince) : '';
+  document.title = (S.fall ? 'CAÍDA - ' : S.lost ? 'Sin señal - ' : '') + 'Lazarillo';
+  renderRooms(now);
+}
+function renderRooms(now) {
+  const box = $('rooms'); const rs = rooms(); const key = rs.map(r => r.name + (r.name === S.room && !S.lost ? '*' : '')).join('|') + '|' + S.lost;
+  const html = rs.map(r => { const occ = r.name === S.room && !S.lost;
+    return '<div class="rc' + (occ ? ' occ' : '') + '"><h3></h3><p>' + (occ ? 'OCUPADA · ' + dur(now - S.roomSince) : r.name === S.room ? 'Última posición conocida' : 'Sin este tag') + '</p></div>'; }).join('');
+  if (box.dataset.k !== key + '|' + Math.floor(now / 5000)) { box.innerHTML = html; [...box.children].forEach((c, i) => { c.firstChild.textContent = rs[i].name; }); box.dataset.k = key + '|' + Math.floor(now / 5000); }
+}
+function renderAnchors(d) {
+  const tb = $('anchors-container'); if (!d.anchors) return; tb.innerHTML = '';
+  d.anchors.forEach(a => { const ok = a.resp !== false && a.dist !== null && a.dist !== undefined; const tr = document.createElement('tr');
+    [ 'Ancla ' + a.id, ok ? (a.dist / 100).toFixed(2) + ' m' : '--', ok && a.rssi !== null ? a.rssi.toFixed(1) + ' dBm' : '--' ].forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
+}
+setInterval(() => render(Date.now()), 500);
+
+// ---- transporte: WebSocket con reconexion; /data a 1 Hz si no hay WS ----
+let socket = null;
+function connectWS() {
+  socket = new WebSocket(`ws://${window.location.host}/ws`);
+  socket.addEventListener('message', (evt) => { try { onData(JSON.parse(evt.data), Date.now()); render(Date.now()); } catch (e) { console.error('WS parse error', e); } });
+  socket.addEventListener('close', () => setTimeout(connectWS, 2000));
+  socket.addEventListener('error', () => socket.close());
+}
+connectWS();
+function fetchData() { fetch('/data').then(r => r.json()).then(d => { onData(d, Date.now()); render(Date.now()); }).catch(() => {}); }
+setInterval(() => { if (!socket || socket.readyState !== WebSocket.OPEN) fetchData(); }, 1000);
+
+// ---- navegacion y ajustes ----
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.v));
+  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-current', x === b ? 'true' : 'false')); window.scrollTo(0, 0);
+}));
+function loadForm() { $('s-fz').value = cfg.fallZ; $('s-fs').value = cfg.fallSecs; $('s-on').checked = !!cfg.fallOn; $('s-snd').checked = !!cfg.sound; $('s-name').value = cfg.name || ''; $('s-rooms').value = roomsToText(rooms()); }
+$('s-save').addEventListener('click', () => {
+  const r = parseRooms($('s-rooms').value), fz = parseFloat($('s-fz').value), fs = parseFloat($('s-fs').value);
+  if (r.errs.length || !r.rooms.length) { $('set-msg').textContent = r.errs[0] || 'Añade al menos una habitación'; return; }
+  if (!(fz >= 0.1 && fz <= 1.2) || !(fs >= 2 && fs <= 60)) { $('set-msg').textContent = 'Altura entre 0,1 y 1,2 m; tiempo entre 2 y 60 s'; return; }
+  cfg.rooms = r.rooms; cfg.fallZ = fz; cfg.fallSecs = fs; cfg.fallOn = $('s-on').checked; cfg.sound = $('s-snd').checked; cfg.name = $('s-name').value.trim() || 'Persona';
+  saveCfg(); S.room = undefined; S.roomSince = 0; buildPlan(); render(Date.now()); $('set-msg').textContent = 'Guardado';
+  if (cfg.sound) alertSound();
+});
+$('s-reset').addEventListener('click', () => { cfg = Object.assign({}, DEF); saveCfg(); loadForm(); S.room = undefined; S.roomSince = 0; buildPlan(); render(Date.now()); $('set-msg').textContent = 'Valores por defecto restablecidos'; });
+buildPlan(); loadForm(); render(Date.now());
+</script>
+</body>
+</html>

@@ -27,9 +27,9 @@ def check(name, ok, detail):
     if not ok: fails.append(name)
 
 tagpoint = re.search(r'\.tag-point\s*\{(.*?)\}', html, re.S).group(1)
-check("W1 tag-point sin transition CSS", not re.search(r"transition\\s*:", tagpoint), "")
+check("W1 tag-point sin transition CSS", not re.search(r"transition\s*:", tagpoint), "")
 check("W2 lerp por dt (tau)", "LERP_TAU_S" in html and "Math.exp(-dt" in html, "")
-check("W3 circulos por transform scale", "scale(${" in html and "circle.style.width" not in html, "")
+check("W3 plano SVG con viewBox en metros (sin px fijos)", "setAttribute('viewBox'" in html and "viz.style.width" not in html, "")
 ws = re.search(r'WebSocket Broadcast(.*?)\n        \}', src, re.S).group(1)
 check("W4 broadcast por seq nuevo", "global_seq != last_sent_seq" in ws, "")
 check("W5 sin serializar sin clientes", ws.index("ws.count() > 0") < ws.index("getDataJson"), "")
