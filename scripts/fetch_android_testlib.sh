@@ -27,9 +27,13 @@ STAGE="$(mktemp -d "${TMPDIR:-/tmp}/android-testlib.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "== resolviendo dependencias ($POM)"
+# OJO: en maven-dependency-plugin 3.6.1 los user-properties de estos dos
+# parámetros NO llevan prefijo mdep. (help -Ddetail -Dgoal=copy-dependencies);
+# con el prefijo se ignoraban y los jars caían en target/dependency [medido
+# 10 dic 2026 con Maven 3.9.9].
 mvn -q -B -f "$POM" \
-  -Dmdep.includeScope=test \
-  -Dmdep.outputDirectory="$STAGE" \
+  -DincludeScope=test \
+  -DoutputDirectory="$STAGE" \
   "$MAVEN_DEP_PLUGIN:copy-dependencies"
 
 # copy-dependencies deja los AAR tal cual; el banco compila con *.jar, así que
