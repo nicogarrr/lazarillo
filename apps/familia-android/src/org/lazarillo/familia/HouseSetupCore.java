@@ -231,7 +231,8 @@ final class HouseSetupCore {
     static String mensajeResultadoEscritura(ResultadoEscritura r) {
         switch (r) {
             case APLICADA:
-                return "Configuración aplicada";
+                // 202 = encolada, no aplicada: el solver la aplica en su ciclo.
+                return "Configuración aceptada: se aplica en el siguiente ciclo del solver";
             case RECHAZADA:
                 return "El tag rechazó la configuración: no se guardó nada";
             case PREVIA_CONSERVADA:
@@ -239,8 +240,8 @@ final class HouseSetupCore {
             case ESTADO_DESCONOCIDO:
             default:
                 return "No se pudo confirmar el guardado: al reiniciar el tag podría "
-                        + "arrancar la configuración NUEVA o la anterior. Comprueba el "
-                        + "estado en la pantalla del tag antes de repetir el alta";
+                        + "arrancar la configuración NUEVA o la anterior. No repitas el "
+                        + "alta sin comprobar antes el estado en la pantalla del tag";
         }
     }
 

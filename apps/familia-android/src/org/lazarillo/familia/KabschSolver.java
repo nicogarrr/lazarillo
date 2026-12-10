@@ -20,10 +20,22 @@ final class KabschSolver {
     private KabschSolver() {}
 
     static final int MIN_PUNTOS = 4;
-    /** Volumen mínimo del mejor tetraedro (m^3): coplanaridad numérica. */
-    static final float MIN_VOL_M3 = 0.005f;
     /** Residual RMS máximo aceptable (m) entre correspondencias. */
     static final float MAX_RMS_M = 0.25f;
+    /**
+     * Condición RELATIVA de degeneración: autovalor mínimo / máximo de la
+     * covarianza de la nube, exigido en AMBOS marcos. Una nube de 5 m con
+     * 5 cm de altura da (0,05/5)^2 ~ 1e-4 y se rechaza igual que una
+     * coplanar: el umbral absoluto de volumen solo no bastaba (auditoría v4).
+     */
+    static final double MIN_REL_SPREAD = 1e-3;
+    /**
+     * Grosor mínimo (m) en la dirección fina para que una alineación se
+     * distinga de su REFLEJO dada la incertidumbre del registro (pose ARCore
+     * ~cm, autolocalización UWB ~dm). Por debajo, la quiralidad es
+     * indistinguible y alinear afirmaría algo que los datos no sostienen.
+     */
+    static final float MIN_GROSOR_QUIRALIDAD_M = 0.30f;
 
     /** Transformación rígida: R rotación propia 3x3 (det +1), t traslación. */
     static final class Transform {
@@ -52,9 +64,25 @@ final class KabschSolver {
         if (n < MIN_PUNTOS)
             throw new IllegalArgumentException(
                     "hacen falta al menos " + MIN_PUNTOS + " correspondencias");
-        if (mejorVolumen(desde) < MIN_VOL_M3 || mejorVolumen(hasta) < MIN_VOL_M3)
+        validarFinitud(desde);
+        validarFinitud(hasta);
+        // Quiralidad distinguible: si la nube es más fina que la
+        // incertidumbre del registro, una alineación y su reflejo encajan
+        // igual y NO se pueden distinguir (auditoría v4). En ambos marcos.
+        double grosorDesde = 2.0 * Math.sqrt(Math.max(0.0, dispersionMinima(desde)));
+        double grosorHasta = 2.0 * Math.sqrt(Math.max(0.0, dispersionMinima(hasta)));
+        if (grosorDesde < MIN_GROSOR_QUIRALIDAD_M || grosorHasta < MIN_GROSOR_QUIRALIDAD_M)
+            throw new IllegalArgumentException(String.format(
+                    "nube casi plana (grosor %.2f m): con la incertidumbre del registro "
+                    + "no se distingue la alineación de su reflejo; registra una etiqueta "
+                    + "más en otra altura",
+                    Math.min(grosorDesde, grosorHasta)));
+        // Condición relativa de degeneración en ambos marcos: una nube muy
+        // grande puede ser "plana para su tamaño" aunque supere umbrales
+        // absolutos de volumen.
+        if (condicionRelativa(desde) < MIN_REL_SPREAD || condicionRelativa(hasta) < MIN_REL_SPREAD)
             throw new IllegalArgumentException(
-                    "geometría degenerada: los puntos casi forman un plano o coinciden");
+                    "geometría degenerada: la nube es casi plana para su tamaño");
 
         double[] cp = centroide(desde);
         double[] cq = centroide(hasta);
@@ -122,6 +150,74 @@ final class KabschSolver {
         for (float[] p : pts) for (int k = 0; k < 3; k++) c[k] += p[k];
         for (int k = 0; k < 3; k++) c[k] /= pts.length;
         return c;
+    }
+
+    /** Forma y finitud de TODAS las coordenadas (auditoría v4). */
+    private static void validarFinitud(float[][] pts) {
+        for (float[] p : pts) {
+            if (p == null || p.length != 3)
+                throw new IllegalArgumentException("correspondencia mal formada");
+            for (int k = 0; k < 3; k++)
+                if (Float.isNaN(p[k]) || Float.isInfinite(p[k]))
+                    throw new IllegalArgumentException(
+                            "coordenada no finita: correspondencia inservible, repite ese registro");
+        }
+    }
+
+    /** Autovalores de la covarianza de la nube (dispersión por dirección). */
+    private static double[] autovaloresCovarianza(float[][] pts) {
+        double[] c = centroide(pts);
+        double[][] cov = new double[3][3];
+        for (float[] p : pts)
+            for (int r = 0; r < 3; r++)
+                for (int q = 0; q < 3; q++)
+                    cov[r][q] += (p[r] - c[r]) * (p[q] - c[q]);
+        for (int r = 0; r < 3; r++)
+            for (int q = 0; q < 3; q++) cov[r][q] /= pts.length;
+        return jacobiAutovalores(cov);
+    }
+
+    /** Dispersión (varianza) mínima de la nube: lo fina que es. */
+    private static double dispersionMinima(float[][] pts) {
+        double[] ev = autovaloresCovarianza(pts);
+        double mn = ev[0];
+        for (double e : ev) if (e < mn) mn = e;
+        return mn;
+    }
+
+    /** Condición relativa: autovalor mínimo / máximo de la covarianza. */
+    private static double condicionRelativa(float[][] pts) {
+        double[] ev = autovaloresCovarianza(pts);
+        double mn = ev[0], mx = ev[0];
+        for (double e : ev) { if (e < mn) mn = e; if (e > mx) mx = e; }
+        if (mx <= 0.0) return 0.0;  // todos los puntos coinciden
+        return mn / mx;
+    }
+
+    /** Autovalores de una simétrica 3x3 (Jacobi cíclico). */
+    private static double[] jacobiAutovalores(double[][] a) {
+        double[][] m = new double[3][3];
+        for (int i = 0; i < 3; i++) System.arraycopy(a[i], 0, m[i], 0, 3);
+        for (int sweep = 0; sweep < 64; sweep++) {
+            int p = 0, q = 1;
+            double mx = Math.abs(m[0][1]);
+            if (Math.abs(m[0][2]) > mx) { mx = Math.abs(m[0][2]); p = 0; q = 2; }
+            if (Math.abs(m[1][2]) > mx) { mx = Math.abs(m[1][2]); p = 1; q = 2; }
+            if (mx < 1e-14) break;
+            double theta = 0.5 * Math.atan2(2.0 * m[p][q], m[q][q] - m[p][p]);
+            double c = Math.cos(theta), s = Math.sin(theta);
+            for (int k = 0; k < 3; k++) {
+                double mkp = m[k][p], mkq = m[k][q];
+                m[k][p] = c * mkp - s * mkq;
+                m[k][q] = s * mkp + c * mkq;
+            }
+            for (int k = 0; k < 3; k++) {
+                double mpk = m[p][k], mqk = m[q][k];
+                m[p][k] = c * mpk - s * mqk;
+                m[q][k] = s * mpk + c * mqk;
+            }
+        }
+        return new double[]{m[0][0], m[1][1], m[2][2]};
     }
 
     /** Mejor volumen de tetraedro entre cuartetos (coplanaridad numérica). */

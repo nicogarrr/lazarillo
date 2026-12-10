@@ -110,7 +110,10 @@ public class TagClientTest {
         TagClient.Resultado r = TagClient.subirConfiguracion(
                 tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
         assertEquals(TagClient.EstadoSubida.APLICADA, r.estado);
-        assertEquals(Integer.valueOf(8), r.versionVigente);
+        // 202 = ENCOLADA, no aplicada: no declaramos versión vigente nueva.
+        assertTrue(r.mensaje, r.mensaje.contains("encolada"));
+        assertFalse(r.mensaje, r.mensaje.contains("guardada y aplicada"));
+        assertNull(r.versionVigente);
         // Un challenge NUEVO por operación: armar, escribir y desarmar.
         assertEquals(3, tag.cuenta("/config/install/challenge"));
         assertEquals(2, tag.cuenta("POST http://tag.local/config/install"));
@@ -127,6 +130,10 @@ public class TagClientTest {
         assertEquals(TagClient.EstadoSubida.ESTADO_DESCONOCIDO, r.estado);
         assertEquals(Integer.valueOf(8), r.versionVigente);  // releído de GET /config
         assertTrue(r.mensaje, r.mensaje.contains("NUEVA"));
+        // distingue runtime de persistencia y no recomienda repetir a ciegas
+        assertTrue(r.mensaje, r.mensaje.contains("runtime"));
+        assertTrue(r.mensaje, r.mensaje.contains("REINICIAR"));
+        assertTrue(r.mensaje, r.mensaje.contains("No repitas el alta sin comprobar"));
         assertFalse(r.mensaje, r.mensaje.contains("sigue intacta"));
         assertTrue(tag.peticiones.contains("GET http://tag.local/config"));  // hubo relectura
         assertEquals(2, tag.cuenta("POST http://tag.local/config/install"));  // y desarme
@@ -141,7 +148,7 @@ public class TagClientTest {
                 tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
         assertEquals(TagClient.EstadoSubida.ESTADO_DESCONOCIDO, r.estado);
         assertEquals(Integer.valueOf(7), r.versionVigente);
-        assertTrue(r.mensaje.contains("podría arrancar"));  // sigue sin prometer nada
+        assertTrue(r.mensaje.contains("podría ser la versión NUEVA"));  // sin prometer nada
     }
 
     @Test
@@ -156,15 +163,50 @@ public class TagClientTest {
     }
 
     @Test
-    public void tiempoLimiteEsErrorRedYDesarma() {
+    public void timeoutAntesDeEscribirEsErrorRed() {
         FakeTag tag = new FakeTag();
-        tag.timeoutEnPeticion = 4;  // el POST /config/anchors no responde
+        tag.timeoutEnPeticion = 1;  // ni el primer challenge responde
         TagClient.Resultado r = TagClient.subirConfiguracion(
                 tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
         assertEquals(TagClient.EstadoSubida.ERROR_RED, r.estado);
         assertTrue(r.mensaje.contains("Sin respuesta del tag"));
+        assertEquals(0, tag.cuenta("/config/anchors"));  // nunca se envió escritura
+    }
+
+    @Test
+    public void timeoutTrasEnviarEscrituraNoEsGarantiaDeNoAplicada() {
+        // El POST /config/anchors no responde: la escritura PUDO aplicarse.
+        // El cliente relee el estado y lo dice, nunca lo trata como fallida.
+        FakeTag tag = new FakeTag();
+        tag.timeoutEnPeticion = 4;   // el POST /config/anchors no responde
+        tag.versionVigente = 8;      // y la escritura sí había llegado
+        TagClient.Resultado r = TagClient.subirConfiguracion(
+                tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
+        assertEquals(TagClient.EstadoSubida.ESTADO_DESCONOCIDO, r.estado);
+        assertEquals(Integer.valueOf(8), r.versionVigente);  // releído tras el timeout
+        assertTrue(r.mensaje, r.mensaje.contains("no respondió tras enviar"));
+        assertTrue(r.mensaje, r.mensaje.contains("NUEVA"));
+        assertFalse(r.mensaje, r.mensaje.contains("no se guardó"));
+        assertTrue(tag.peticiones.contains("GET http://tag.local/config"));  // relectura
         // desarme intentado pese al fallo (mejor esfuerzo)
         assertTrue(tag.cuenta("POST http://tag.local/config/install") >= 1);
+    }
+
+    @Test
+    public void timeoutEnArmadoAdvierteVentanaAbierta() {
+        FakeTag tag = new FakeTag();
+        tag.timeoutEnPeticion = 2;  // el POST de armado no responde
+        TagClient.Resultado r = TagClient.subirConfiguracion(
+                tag, "http://tag.local", CLAVE, PERFIL, IDS, POS, 8);
+        assertEquals(TagClient.EstadoSubida.ERROR_RED, r.estado);
+        // la ventana PODRÍA haber quedado abierta hasta caducar: se dice
+        assertTrue(r.mensaje, r.mensaje.contains("PODRÍA haber quedado abierta"));
+        assertTrue(r.mensaje, r.mensaje.contains("caducará"));
+        assertFalse(r.mensaje, r.mensaje.contains("repite el alta y listo"));
+        assertEquals(0, tag.cuenta("/config/anchors"));  // nunca se escribió
+        // y se intentó el desarme por si la ventana quedó abierta
+        assertTrue(tag.cuenta("POST http://tag.local/config/install") >= 2
+                || tag.cuenta("/config/install/challenge") >= 2);
     }
 
     @Test

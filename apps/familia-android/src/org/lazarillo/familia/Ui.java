@@ -479,22 +479,6 @@ final class Ui {
         return hs;
     }
 
-    /** Horizontally scrolling row of chips; selected may be null. onPick gets the label. */
-    static HorizontalScrollView chipRow(Context c, List<String> items, String selected, Consumer<String> onPick) {
-        HorizontalScrollView hs = new HorizontalScrollView(c);
-        hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout r = row(c);
-        for (String s : items) {
-            TextView chip = chip(c, s, s.equals(selected), v -> onPick.accept(s));
-            LinearLayout.LayoutParams lp = wrap();
-            lp.rightMargin = dp(c, 8);
-            r.addView(chip, lp);
-        }
-        hs.addView(r);
-        hs.setLayoutParams(matchWrap());
-        return hs;
-    }
-
     /** Circle with initials on the tint, or the image cropped to a circle when not null. */
     static View avatar(Context c, String name, int tint, Bitmap image, int sizeDp) {
         int px = dp(c, sizeDp);

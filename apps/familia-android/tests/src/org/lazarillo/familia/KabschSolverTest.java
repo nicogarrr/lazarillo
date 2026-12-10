@@ -90,14 +90,71 @@ public class KabschSolverTest {
 
     @Test
     public void rechazaGeometriaDegenerada() {
-        // Coplanares: 4+ puntos en el mismo plano horizontal.
+        // Coplanares: 4+ puntos en el mismo plano horizontal. Con grosor 0
+        // la quiralidad es indistinguible: se rechaza por nube plana.
         float[][] plana = {
                 {0, 0, 1.8f}, {4, 0, 1.8f}, {4, 3, 1.8f}, {0, 3, 1.8f}, {2, 1.5f, 1.8f}};
         try {
             KabschSolver.alinear(plana, girada(plana));
             fail("geometría coplanar debe rechazarse");
         } catch (IllegalArgumentException e) {
-            assertTrue(e.getMessage().contains("degenerada"));
+            assertTrue(e.getMessage(), e.getMessage().contains("plana"));
+        }
+    }
+
+    @Test
+    public void rechazaUnNaNEintreValidas() {
+        // Una sola correspondencia NaN entre válidas: ninguna tolerancia.
+        float[][] conNaN = base();
+        conNaN[2] = new float[]{Float.NaN, 1.0f, 1.8f};
+        try {
+            KabschSolver.alinear(base(), conNaN);
+            fail("una correspondencia NaN debe rechazarse");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("no finita"));
+        }
+    }
+
+    @Test
+    public void rechazaNubeCasiPlanaYSuReflejo() {
+        // 5 m de huella con solo 5 cm de altura: con la incertidumbre del
+        // registro la alineación y su REFLEJO encajan igual, así que ambos
+        // casos se rechazan (auditoría v4); afirmar sería inventar quiralidad.
+        float[][] plana = {
+                {0, 0, 0.00f}, {5, 0, 0.05f}, {5, 5, 0.02f},
+                {0, 5, 0.04f}, {2.5f, 2.5f, 0.01f}, {1, 3, 0.03f}};
+        try {
+            KabschSolver.alinear(plana, plana);
+            fail("nube casi plana debe rechazarse aunque el ajuste sea perfecto");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("reflejo"));
+        }
+        float[][] reflejo = new float[plana.length][3];
+        for (int i = 0; i < plana.length; i++) {
+            reflejo[i][0] = plana[i][0];
+            reflejo[i][1] = plana[i][1];
+            reflejo[i][2] = -plana[i][2];
+        }
+        try {
+            KabschSolver.alinear(plana, reflejo);
+            fail("el reflejo de una nube casi plana debe rechazarse");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("reflejo"));
+        }
+    }
+
+    @Test
+    public void rechazaPlanaParaSuTamano() {
+        // 100 m de huella con 1 m de altura: quiralidad distinguible, pero
+        // plana para su tamaño (condición RELATIVA, auditoría v4).
+        float[][] plana = {
+                {0, 0, 0.0f}, {100, 0, 1.0f}, {100, 100, 0.4f},
+                {0, 100, 0.8f}, {50, 50, 0.2f}, {20, 60, 0.6f}};
+        try {
+            KabschSolver.alinear(plana, girada(plana));
+            fail("nube plana para su tamaño debe rechazarse");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("plana para su tamaño"));
         }
     }
 

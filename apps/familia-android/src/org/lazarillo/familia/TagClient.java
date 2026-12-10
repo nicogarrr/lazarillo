@@ -74,9 +74,12 @@ final class TagClient {
     static Resultado subirConfiguracion(Transport t, String baseUrl, String claveHex,
                                         int[] perfil, int[] ids, float[][] pos, int version) {
         boolean armado = false;
+        boolean armIntentado = false;    // el POST de armado pudo llegar al tag
+        boolean escrituraEnviada = false;  // el POST /config/anchors pudo llegar al tag
         try {
             // 1. Armar el modo instalación (challenge + firma install_arm).
             String nonce = challenge(t, baseUrl);
+            armIntentado = true;
             Respuesta arm = t.request("POST", baseUrl + "/config/install",
                     HouseSetupCore.installArmBody(nonce, HouseSetupCore.firmaInstallArm(claveHex, nonce)),
                     null, TIMEOUT_MS);
@@ -92,15 +95,20 @@ final class TagClient {
             Map<String, String> cab = new HashMap<>();
             cab.put("X-Cfg-Nonce", nonce2);
             cab.put("X-Cfg-Hmac", HouseSetupCore.firmaEscritura(claveHex, "anchors", nonce2, cuerpo));
+            escrituraEnviada = true;  // a partir de aquí un timeout NO dice que no se aplicó
             Respuesta w = t.request("POST", baseUrl + "/config/anchors", cuerpo, cab, TIMEOUT_MS);
 
             HouseSetupCore.ResultadoEscritura rw =
                     HouseSetupCore.clasificarRespuestaEscritura(w.status, w.cuerpo);
             switch (rw) {
                 case APLICADA:
+                    // 202 = ENCOLADA, no aplicada: el solver la aplica en su
+                    // siguiente ciclo; GET /config aún declara la versión
+                    // anterior en runtime.
                     return new Resultado(EstadoSubida.APLICADA,
-                            "Configuración de anclas guardada y aplicada (versión " + version + ")",
-                            version);
+                            "Configuración aceptada por el tag (versión " + version
+                                    + "): queda encolada y se aplica en el siguiente ciclo del solver",
+                            null);
                 case RECHAZADA:
                     return new Resultado(EstadoSubida.RECHAZADA,
                             "El tag rechazó la configuración: no se guardó nada (HTTP "
@@ -111,19 +119,26 @@ final class TagClient {
                             releerVersion(t, baseUrl));
                 case ESTADO_DESCONOCIDO:
                 default:
-                    // Recuperación explícita: releer qué versión declara el tag.
-                    Integer vigente = releerVersion(t, baseUrl);
-                    String detalle = vigente == null
-                            ? "no se pudo releer qué versión declara el tag"
-                            : "el tag declara ahora la versión " + vigente + " en uso";
-                    return new Resultado(EstadoSubida.ESTADO_DESCONOCIDO,
-                            "No se pudo confirmar el guardado: " + detalle
-                                    + ", pero al reiniciar podría arrancar la versión NUEVA o la anterior. "
-                                    + "Comprueba el estado en la pantalla del tag antes de repetir el alta",
-                            vigente);
+                    return estadoNoConfirmado(t, baseUrl,
+                            "El tag no confirmó el guardado");
             }
         } catch (IOException e) {
-            // Tiempo límite o red: NO se sabe hasta dónde llegó la operación.
+            if (escrituraEnviada) {
+                // Timeout TRAS enviar la escritura: pudo aplicarse. NUNCA se
+                // trata como no aplicada: misma recuperación explícita.
+                return estadoNoConfirmado(t, baseUrl,
+                        "El tag no respondió tras enviar la configuración");
+            }
+            if (armIntentado) {
+                // Timeout en el ARMADO: no se sabe si la ventana quedó abierta.
+                return new Resultado(EstadoSubida.ERROR_RED,
+                        "Sin respuesta del tag al abrir el modo instalación: la ventana "
+                                + "PODRÍA haber quedado abierta y caducará sola en ~10 minutos. "
+                                + "No repitas el alta sin comprobar antes el estado del tag",
+                        null);
+            }
+            // Timeout ANTES de cualquier escritura: nada pudo persistirse y
+            // el modo instalación no se abrió; repetir es seguro.
             return new Resultado(EstadoSubida.ERROR_RED,
                     "Sin respuesta del tag (" + e.getClass().getSimpleName()
                             + "): comprueba que el móvil está en la wifi de casa y repite el alta",
@@ -133,8 +148,28 @@ final class TagClient {
             // es un fallo de programación, no del tag ni de la red.
             throw new IllegalStateException("cuerpo JSON mal construido", e);
         } finally {
-            if (armado) desarmar(t, baseUrl, claveHex);  // mejor esfuerzo, sin ocultar el resultado
+            if (armado || armIntentado) desarmar(t, baseUrl, claveHex);  // mejor esfuerzo
         }
+    }
+
+    /**
+     * Estado no confirmado (500 de índice/activación o respuesta perdida tras
+     * enviar la escritura): relee /config si es posible y distingue RUNTIME
+     * (versión que el tag declara en uso ahora) de PERSISTENCIA (qué
+     * arrancará al reiniciar, que no se puede confirmar desde aquí). Nunca
+     * recomienda repetir sin verificar antes.
+     */
+    private static Resultado estadoNoConfirmado(Transport t, String baseUrl, String quePaso) {
+        Integer vigente = releerVersion(t, baseUrl);
+        String runtime = vigente == null
+                ? "no se pudo releer qué versión declara el tag en uso"
+                : "el tag declara ahora la versión " + vigente + " en uso (runtime)";
+        return new Resultado(EstadoSubida.ESTADO_DESCONOCIDO,
+                quePaso + ": " + runtime
+                        + "; lo que arrancará AL REINICIAR (persistencia) no se puede confirmar "
+                        + "desde aquí: podría ser la versión NUEVA o la anterior. No repitas "
+                        + "el alta sin comprobar antes el estado en la pantalla del tag",
+                vigente);
     }
 
     /** Pide un nonce nuevo al tag (un solo uso, TTL 60 s). */
