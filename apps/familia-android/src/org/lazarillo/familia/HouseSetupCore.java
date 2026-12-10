@@ -334,6 +334,10 @@ final class HouseSetupCore {
      * envolvente, y está pisada si contiene alguna muestra. Devuelve la
      * fracción pisada (0 si no hay celdas interiores). Un paseo que solo
      * recorre el perímetro deja el interior vacío y aquí se nota.
+     *
+     * OJO: es un indicador de COBERTURA DEL PASEO (qué superficie pisó la
+     * persona), NO una medida de precisión física de la habitación. Una
+     * cobertura alta no dice nada sobre el error de posición en metros.
      */
     static float coberturaInterior(List<float[]> muestras) {
         List<float[]> hull = convexHull(muestras);
