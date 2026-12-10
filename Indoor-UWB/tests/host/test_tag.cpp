@@ -5,13 +5,99 @@
 #include <cstdint>
 #include <cstring>
 #include <sys/time.h>
+#include <thread>
+#include <atomic>
 #include "DW3000.h" // mock
+#include <Preferences.h>  // mock NVS con inyeccion de cortes
+
+// Primitiva HMAC-SHA256 de REFERENCIA para host: en el dispositivo el mismo
+// simbolo usa mbedTLS (primitiva de plataforma). Este doble se valida con el
+// caso 1 de RFC 4231 en los tests cfgv3; la LOGICA de autorizacion que lo
+// llama se extrae verbatim del sketch.
+static void sha256_ref(const uint8_t* data, size_t len, uint8_t out[32]) {
+    // Implementacion compacta de SHA-256 (FIPS 180-4) para el doble de host.
+    static const uint32_t K[64] = {
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+    uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    uint64_t bitlen = (uint64_t)len * 8;
+    size_t total = ((len + 8) / 64 + 1) * 64;
+    std::vector<uint8_t> msg(total, 0);
+    memcpy(msg.data(), data, len);
+    msg[len] = 0x80;
+    for (int i = 0; i < 8; i++) msg[total - 1 - i] = (uint8_t)(bitlen >> (8 * i));
+    for (size_t off = 0; off < total; off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++)
+            w[i] = (uint32_t)msg[off+4*i]<<24 | (uint32_t)msg[off+4*i+1]<<16 |
+                   (uint32_t)msg[off+4*i+2]<<8 | msg[off+4*i+3];
+        for (int i = 16; i < 64; i++) {
+            uint32_t s0 = ((w[i-15]>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>18)|(w[i-15]<<14)) ^ (w[i-15]>>3);
+            uint32_t s1 = ((w[i-2]>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>19)|(w[i-2]<<13)) ^ (w[i-2]>>10);
+            w[i] = w[i-16] + s0 + w[i-7] + s1;
+        }
+        uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
+        for (int i = 0; i < 64; i++) {
+            uint32_t S1 = ((e>>6)|(e<<26)) ^ ((e>>11)|(e<<21)) ^ ((e>>25)|(e<<7));
+            uint32_t ch = (e & f) ^ (~e & g);
+            uint32_t t1 = hh + S1 + ch + K[i] + w[i];
+            uint32_t S0 = ((a>>2)|(a<<30)) ^ ((a>>13)|(a<<19)) ^ ((a>>22)|(a<<10));
+            uint32_t mj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + mj;
+            hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+        }
+        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+    }
+    for (int i = 0; i < 8; i++) {
+        out[4*i] = (uint8_t)(h[i] >> 24); out[4*i+1] = (uint8_t)(h[i] >> 16);
+        out[4*i+2] = (uint8_t)(h[i] >> 8); out[4*i+3] = (uint8_t)h[i];
+    }
+}
+
+static void hmac_sha256_ref(const uint8_t* key, size_t klen,
+                            const uint8_t* data, size_t dlen, uint8_t out[32]) {
+    uint8_t k[64] = {0};
+    if (klen > 64) { sha256_ref(key, klen, k); }
+    else memcpy(k, key, klen);
+    uint8_t ipad[64], opad[64];
+    for (int i = 0; i < 64; i++) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
+    std::vector<uint8_t> inner(64 + dlen);
+    memcpy(inner.data(), ipad, 64);
+    memcpy(inner.data() + 64, data, dlen);
+    uint8_t ih[32];
+    sha256_ref(inner.data(), inner.size(), ih);
+    uint8_t outer[64 + 32];
+    memcpy(outer, opad, 64);
+    memcpy(outer + 64, ih, 32);
+    sha256_ref(outer, sizeof(outer), out);
+}
+
+void anchorCfgHmacSha256(const uint8_t* key, size_t klen,
+                         const uint8_t* data, size_t dlen, uint8_t out[32]) {
+    hmac_sha256_ref(key, klen, data, dlen, out);
+}
+
+#include <vector>
 
 #define TAG_ID 1
 #define NUM_ANCHORS 6
 // Sala actual (10.6 x 6.35 m): los limites derivados deben reproducir los
 // valores cableados originales. Si la sala cambia, actualizar este fixture.
 float anchorsPos[NUM_ANCHORS][3] = {
+  {0.0,  0.0,  1.8},
+  {0.0,  6.35, 0.8},
+  {4.0,  6.35, 1.8},
+  {10.6, 6.35, 0.8},
+  {10.6, 0.0,  1.8},
+  {5.5,  0.0,  0.8}
+};
+const float anchorsPosDefault[NUM_ANCHORS][3] = {
   {0.0,  0.0,  1.8},
   {0.0,  6.35, 0.8},
   {4.0,  6.35, 1.8},
@@ -271,10 +357,7 @@ int main() {
             {0.0f, 0.0f, 2.2f}, {0.0f, 4.0f, 2.2f}, {3.0f, 4.0f, 0.4f},
             {3.0f, 0.0f, 1.4f}, {6.0f, 4.0f, 2.2f}, {6.0f, 0.0f, 0.4f}
         };
-        anchorConfigCopy(anchorsPosPending, casa, NUM_ANCHORS);
-        anchorCfgPendingVersion = 7;
-        strncpy(anchorCfgPendingSource, "test", sizeof(anchorCfgPendingSource) - 1);
-        anchorCfgPending = true;
+        anchorCfgMailboxPut(casa, 7, "test");
         median_init[2] = true;           // estado del marco viejo
         anchor_fail_count[1] = 3;
         last_wlsq_time = 12345;
@@ -282,16 +365,17 @@ int main() {
         float antes = anchorsPos[0][2];
         CHECK(fabsf(anchorsPos[0][2] - antes) < 1e-6f && fabsf(anchorsPos[0][2] - 1.8f) < 1e-6f,
               "cfgv2: pendiente no muta la geometria activa (limite de ciclo)");
-        applyPendingAnchorConfig();
+        CHECK(anchorCfgApplyMailbox(), "cfgv2: apply consume el buzon");
         CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f && anchorCfgVersion == 7
               && strcmp(anchorCfgSource, "test") == 0,
               "cfgv2: apply publica geometria + version + origen");
         CHECK(!median_init[2] && anchor_fail_count[1] == 0 && last_wlsq_time == 0
               && fabsf(last_valid_position_3d[0]) < 1e-6f,
               "cfgv2: apply reinicia el estado dependiente del marco");
-        CHECK(!anchorCfgPending, "cfgv2: apply consume la pendiente");
-        applyPendingAnchorConfig();  // sin pendiente: no-op
-        CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f, "cfgv2: apply sin pendiente es no-op");
+        AnchorCfgSnapshot so;
+        CHECK(!anchorCfgMailboxTake(&so), "cfgv2: buzon vacio tras apply");
+        CHECK(!anchorCfgApplyMailbox(), "cfgv2: apply sin buzon es no-op");
+        CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f, "cfgv2: no-op no muta la geometria");
         // restaurar la sala para los tests que siguen
         float sala[NUM_ANCHORS][3] = {
             {0.0f, 0.0f, 1.8f}, {0.0f, 6.35f, 0.8f}, {4.0f, 6.35f, 1.8f},
@@ -331,6 +415,185 @@ int main() {
         AnchorCfgUpload u3;
         CHECK(!anchorCfgUploadBegin(u3, ANCHOR_CFG_MAX_BODY + 1), "cfgv2: oversize rechazado en begin");
         CHECK(!anchorCfgUploadAppend(u2, (const uint8_t*)body, 1, blen), "cfgv2: append fuera de total rechazado");
+    }
+
+    // ---- Config v3: buzon con exclusion, autorizacion HMAC, NVS A/B ----
+    {
+        float sala[NUM_ANCHORS][3] = {
+            {0.0f, 0.0f, 1.8f}, {0.0f, 6.35f, 0.8f}, {4.0f, 6.35f, 1.8f},
+            {10.6f, 6.35f, 0.8f}, {10.6f, 0.0f, 1.8f}, {5.5f, 0.0f, 0.8f}
+        };
+
+        // Primitiva HMAC del doble de host validada con RFC 4231 (caso 1).
+        uint8_t k4231[20]; memset(k4231, 0x0b, 20);
+        uint8_t d4231[32];
+        anchorCfgHmacSha256(k4231, 20, (const uint8_t*)"Hi There", 8, d4231);
+        char h4231[65]; anchorCfgHex(d4231, 32, h4231);
+        CHECK(strcmp(h4231, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7") == 0,
+              "cfgv3: primitiva HMAC-SHA256 (RFC 4231 caso 1)");
+
+        // Buzon: numeracion, last-wins, consumo unico.
+        float pa[NUM_ANCHORS][3]; memcpy(pa, sala, sizeof pa); pa[0][2] = 2.0f;
+        float pb[NUM_ANCHORS][3]; memcpy(pb, sala, sizeof pb); pb[0][2] = 2.5f;
+        uint32_t s1 = anchorCfgMailboxPut(pa, 10, "t1");
+        uint32_t s2 = anchorCfgMailboxPut(pb, 11, "t2");
+        CHECK(s2 == s1 + 1, "cfgv3: buzon numera publicaciones");
+        AnchorCfgSnapshot snap;
+        CHECK(anchorCfgMailboxTake(&snap), "cfgv3: take tras put");
+        CHECK(snap.version == 11 && fabsf(snap.pos[0][2] - 2.5f) < 1e-6f
+              && strcmp(snap.source, "t2") == 0,
+              "cfgv3: last-wins: el segundo POST pisa al primero, sin mezcla");
+        CHECK(!anchorCfgMailboxTake(&snap), "cfgv3: consumo unico");
+
+        // Concurrencia real (el portMUX del mock es std::mutex): productor
+        // "HTTP" (nucleo 0) publica 400 configs y el "solver" (nucleo 1)
+        // consume; toda instantanea es internamente consistente (pos y
+        // source corresponden a la MISMA version), nunca una mezcla rasgada.
+        {
+            std::atomic<bool> fin{false};
+            std::atomic<bool> rasgada{false};
+            std::atomic<int> tomadas{0};
+            std::thread productor([&] {
+                for (uint32_t v = 1; v <= 400; v++) {
+                    float p[NUM_ANCHORS][3];
+                    for (int i = 0; i < NUM_ANCHORS; i++) {
+                        p[i][0] = (float)v; p[i][1] = 1.0f; p[i][2] = 2.0f;
+                    }
+                    char srct[24]; snprintf(srct, sizeof srct, "v%u", v);
+                    anchorCfgMailboxPut(p, v, srct);
+                }
+                fin = true;
+            });
+            AnchorCfgSnapshot s;
+            for (;;) {
+                if (anchorCfgMailboxTake(&s)) {
+                    tomadas++;
+                    char esperado[24]; snprintf(esperado, sizeof esperado, "v%u", s.version);
+                    bool ok = strcmp(s.source, esperado) == 0;
+                    for (int i = 0; i < NUM_ANCHORS && ok; i++)
+                        ok = fabsf(s.pos[i][0] - (float)s.version) < 1e-6f;
+                    if (!ok) rasgada = true;
+                } else if (fin) break;
+                else std::this_thread::yield();  // como TaskUWB: ciclo, no spin
+            }
+            productor.join();
+            // Drenado final: la ultima config publicada SIEMPRE es tomable.
+            while (anchorCfgMailboxTake(&s)) {
+                tomadas++;
+                char esperado[24]; snprintf(esperado, sizeof esperado, "v%u", s.version);
+                bool ok = strcmp(s.source, esperado) == 0;
+                for (int i = 0; i < NUM_ANCHORS && ok; i++)
+                    ok = fabsf(s.pos[i][0] - (float)s.version) < 1e-6f;
+                if (!ok) rasgada = true;
+            }
+            CHECK(!rasgada, "cfgv3: 400 publicaciones concurrentes sin lectura rasgada");
+            CHECK(tomadas >= 1 && tomadas <= 400, "cfgv3: consumos dentro del rango publicado");
+        }
+
+        // JSON por instantanea: refleja la config aplicada.
+        anchorCfgMailboxPut(sala, 12, "snap");
+        CHECK(anchorCfgApplyMailbox(), "cfgv3: apply consume buzon");
+        buildConfigJson();
+        char j1[512]; anchorCfgJsonSnapshot(j1, sizeof j1);
+        CHECK(strstr(j1, "\"v\":12") != nullptr && strstr(j1, "\"src\":\"snap\"") != nullptr,
+              "cfgv3: snapshot JSON refleja la config aplicada");
+        buildConfigJson();
+        char j2[512]; anchorCfgJsonSnapshot(j2, sizeof j2);
+        CHECK(strcmp(j1, j2) == 0, "cfgv3: snapshots estables entre rebuilds identicos");
+
+        // Autorizacion: sin clave todo cerrado; clave unica persistente.
+        mock_pref_reset();
+        anchorCfgInstallKeyOk = false;
+        anchorCfgNonceValid = false;
+        CHECK(!anchorCfgAuthorize("install", "00", "00", nullptr, 0, 1000),
+              "cfgv3: sin clave provisionada, toda escritura cerrada");
+        CHECK(anchorCfgLoadOrCreateInstallKey(), "cfgv3: clave unica provisionada");
+        uint8_t k1[32]; memcpy(k1, anchorCfgInstallKey, 32);
+        CHECK(anchorCfgLoadOrCreateInstallKey(), "cfgv3: segundo arranque carga la clave");
+        CHECK(memcmp(k1, anchorCfgInstallKey, 32) == 0, "cfgv3: misma clave entre arranques");
+
+        // Helper local: firma como la app (purpose ":" nonce ":" cuerpo).
+        auto firma = [&](const char* purpose, const char* nonce,
+                         const uint8_t* cuerpo, size_t clen, char* out) {
+            size_t plen = strlen(purpose), nlen = strlen(nonce);
+            std::vector<uint8_t> m(plen + 1 + nlen + 1 + clen);
+            memcpy(m.data(), purpose, plen);
+            m[plen] = ':';
+            memcpy(m.data() + plen + 1, nonce, nlen);
+            m[plen + 1 + nlen] = ':';
+            if (clen) memcpy(m.data() + plen + 1 + nlen + 1, cuerpo, clen);
+            uint8_t d[32];
+            anchorCfgHmacSha256(anchorCfgInstallKey, 32, m.data(), m.size(), d);
+            anchorCfgHex(d, 32, out);
+        };
+        const char* cuerpo = "{\"version\":9}";
+        char n[33], mac[65];
+
+        anchorCfgNonceIssue(1000); strcpy(n, anchorCfgNonceHex);
+        firma("anchors", n, (const uint8_t*)cuerpo, strlen(cuerpo), mac);
+        CHECK(anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)cuerpo, strlen(cuerpo), 1001),
+              "cfgv3: escritura autorizada con firma valida");
+        CHECK(!anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)cuerpo, strlen(cuerpo), 1002),
+              "cfgv3: nonce de un solo uso (replay cerrado)");
+
+        anchorCfgNonceIssue(2000); strcpy(n, anchorCfgNonceHex);
+        firma("anchors", n, (const uint8_t*)cuerpo, strlen(cuerpo), mac);
+        const char* otro = "{\"version\":8}";
+        CHECK(!anchorCfgAuthorize("anchors", n, mac, (const uint8_t*)otro, strlen(otro), 2001),
+              "cfgv3: cuerpo manipulado no autorizado (firma cubre la escritura)");
+
+        anchorCfgNonceIssue(3000); strcpy(n, anchorCfgNonceHex);
+        firma("install", n, nullptr, 0, mac);
+        CHECK(!anchorCfgAuthorize("install", n, mac, nullptr, 0, 3001 + ANCHOR_CFG_NONCE_TTL_MS),
+              "cfgv3: nonce caducado rechazado");
+        anchorCfgNonceIssue(4000); strcpy(n, anchorCfgNonceHex);
+        firma("install", n, nullptr, 0, mac);
+        CHECK(anchorCfgAuthorize("install", n, mac, nullptr, 0, 4001),
+              "cfgv3: armado de instalacion autorizado");
+
+        // NVS A/B: save/load, alternancia de slots, cortes por paso.
+        mock_pref_reset();
+        CHECK(saveAnchorConfig(sala, 1, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save ok");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 1 && fabsf(anchorsPos[0][2] - 1.8f) < 1e-6f,
+              "cfgv3: load aplica la config guardada");
+        CHECK(saveAnchorConfig(sala, 2, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: segundo save ok");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 2, "cfgv3: el flip de slot carga la nueva");
+
+        float casa3[NUM_ANCHORS][3]; memcpy(casa3, sala, sizeof casa3); casa3[0][2] = 2.2f;
+        mock_pref_fail_put = 1;   // corte en la escritura del slot inactivo
+        CHECK(saveAnchorConfig(casa3, 3, "app") == ANCHOR_CFG_SAVE_SLOT_FAIL,
+              "cfgv3: corte en slot inactivo -> SLOT_FAIL");
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 2, "cfgv3: config previa conservada (indice intacto)");
+
+        mock_pref_fail_getuchar = 2;  // lectura inicial + RELECTURA del indice fallan
+        CHECK(saveAnchorConfig(casa3, 3, "app") == ANCHOR_CFG_SAVE_IDX_FAIL,
+              "cfgv3: relectura del indice fallida -> IDX_FAIL (no se promete rollback)");
+        // el flip pudo escribirse: loadAnchorConfig debe cargar ALGO valido
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 2 || anchorCfgVersion == 3,
+              "cfgv3: estado arrancable valido tras flip no confirmado");
+
+        // slot activo corrupto (corte a mitad de escritura): cae al respaldo
+        mock_pref_reset();
+        CHECK(saveAnchorConfig(sala, 4, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save v4");
+        CHECK(saveAnchorConfig(casa3, 5, "app") == ANCHOR_CFG_SAVE_OK, "cfgv3: save v5 (flip)");
+        {
+            // corromper el slot activo: v5 esta en cfgA (flip desde cfgB)
+            auto& st = mock_pref_store();
+            auto it = st.find("anchorcfg/cfgA");
+            CHECK(it != st.end(), "cfgv3: slot activo localizado");
+            it->second[40] ^= 0xFF;   // crc ya no cuadra
+        }
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 4, "cfgv3: slot activo corrupto -> respaldo cargado");
+
+        mock_pref_reset();
+        anchorCfgVersion = 0;
+        loadAnchorConfig();
+        CHECK(anchorCfgVersion == 0, "cfgv3: NVS vacia -> default de fabrica");
     }
 
     printf(failures ? "\nTAG TESTS: %d FAILURES\n" : "\nTAG TESTS: ALL PASS\n", failures);

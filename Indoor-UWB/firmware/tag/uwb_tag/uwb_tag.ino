@@ -9,6 +9,15 @@
 #include <cstring>  // strlen for optional MQTT auth/TLS macros
 #include <ArduinoJson.h>
 #include <Preferences.h>  // NVS: config de anclas de la casa, sobrevive reinicios
+#include "mbedtls/md.h"  // HMAC-SHA256: primitiva criptografica de la plataforma
+
+// HMAC-SHA256 sobre mbedTLS (dispositivo). En host el mismo simbolo lo
+// define test_tag.cpp con una implementacion de referencia validada con
+// vectores RFC 4231, asi la LOGICA de autorizacion se prueba verbatim.
+void anchorCfgHmacSha256(const uint8_t* key, size_t klen,
+                         const uint8_t* data, size_t dlen, uint8_t out[32]) {
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, klen, data, dlen, out);
+}
 #include "esp_wifi.h"
 #include "esp_bt.h"
 #include <sys/time.h>
@@ -84,10 +93,8 @@ const int mqtt_port = MQTT_PORT;
 #include <WiFiClientSecure.h>
 #endif
 char status_topic[30];
-void buildConfigJson();  // definida tras setup(); TaskUWB la usa al aplicar config
-// Geometria del despliegue para la web UI (se construye en setup() desde
-// anchorsPos: una sola fuente de verdad; INDEX_HTML la pide en /config).
-static char CONFIG_JSON[512];
+void buildConfigJson();  // definida en el bloque host-testable de config
+void anchorCfgJsonSnapshot(char* out, size_t n);
 // Version y origen de la config de anclas activa (0/default = la de fabrica).
 uint32_t anchorCfgVersion = 0;
 char anchorCfgSource[24] = "default";
@@ -280,17 +287,49 @@ bool anchorCfgInstallActive(unsigned long now) {
   return anchorCfgInstallUntilMs != 0 && (long)(anchorCfgInstallUntilMs - now) > 0;
 }
 
-// ---- Aplicacion atomica en el limite de ciclo ----
+// ---- Entrega por buzon con exclusion real (v3) ----
 // El POST (nucleo 0, AsyncTCP) NUNCA muta anchorsPos: TaskUWB (nucleo 1) la
-// lee durante el solver y una mezcla de marcos no es acotable ni corregible
-// con Kalman. El handler solo valida y persiste en NVS y deja la geometria
-// en estas variables; TaskUWB la publica al inicio de su ciclo y reinicia
-// el estado que depende del marco. anchorCfgPending se escribe la ultima
-// (release) y se lee la primera (acquire).
-float anchorsPosPending[NUM_ANCHORS][3];
-uint32_t anchorCfgPendingVersion = 0;
-char anchorCfgPendingSource[24] = "default";
-volatile bool anchorCfgPending = false;
+// lee durante el solver. Un flag volatile NO da acquire/release en C++ ni
+// impide que un segundo POST pise el slot a mitad de consumo (auditoria):
+// la entrega va por un buzon de un slot protegido por una seccion critica
+// (spinlock en el dispositivo; en host el mock la implementa con std::mutex
+// para que las pruebas de concurrencia ejerciten exclusion de verdad).
+// Semantica last-wins dentro de la lock: nunca hay mezcla de campos.
+portMUX_TYPE anchorCfgMux = portMUX_INITIALIZER_UNLOCKED;
+
+struct AnchorCfgSnapshot {
+  float pos[NUM_ANCHORS][3];
+  uint32_t version;
+  char source[24];
+  uint32_t seq;
+};
+static AnchorCfgSnapshot anchorCfgMbox;
+static bool anchorCfgMboxFull = false;
+static uint32_t anchorCfgMboxSeq = 0;
+
+uint32_t anchorCfgMailboxPut(const float pos[][3], uint32_t version, const char* source) {
+  portENTER_CRITICAL(&anchorCfgMux);
+  anchorConfigCopy(anchorCfgMbox.pos, pos, NUM_ANCHORS);
+  anchorCfgMbox.version = version;
+  strncpy(anchorCfgMbox.source, source, sizeof(anchorCfgMbox.source) - 1);
+  anchorCfgMbox.source[sizeof(anchorCfgMbox.source) - 1] = '\0';
+  anchorCfgMbox.seq = ++anchorCfgMboxSeq;
+  anchorCfgMboxFull = true;  // ultimo paso, dentro de la seccion critica
+  uint32_t s = anchorCfgMbox.seq;
+  portEXIT_CRITICAL(&anchorCfgMux);
+  return s;
+}
+
+bool anchorCfgMailboxTake(AnchorCfgSnapshot* out) {
+  portENTER_CRITICAL(&anchorCfgMux);
+  bool ok = anchorCfgMboxFull;
+  if (ok) {
+    *out = anchorCfgMbox;        // copia completa bajo la lock
+    anchorCfgMboxFull = false;   // consumo unico
+  }
+  portEXIT_CRITICAL(&anchorCfgMux);
+  return ok;
+}
 
 void anchorCfgResetFrameState() {
   for (int i = 0; i < NUM_ANCHORS; i++) {
@@ -306,14 +345,17 @@ void anchorCfgResetFrameState() {
   last_valid_position_3d[2] = 0.0f;
 }
 
-void applyPendingAnchorConfig() {
-  if (!anchorCfgPending) return;
-  anchorConfigCopy(anchorsPos, anchorsPosPending, NUM_ANCHORS);
-  anchorCfgVersion = anchorCfgPendingVersion;
-  strncpy(anchorCfgSource, anchorCfgPendingSource, sizeof(anchorCfgSource) - 1);
+// Publica el buzon en el limite del ciclo del solver. Devuelve true si
+// aplico una config nueva (el caller reconstruye el JSON de /config).
+bool anchorCfgApplyMailbox() {
+  AnchorCfgSnapshot snap;
+  if (!anchorCfgMailboxTake(&snap)) return false;
+  anchorConfigCopy(anchorsPos, snap.pos, NUM_ANCHORS);
+  anchorCfgVersion = snap.version;
+  strncpy(anchorCfgSource, snap.source, sizeof(anchorCfgSource) - 1);
   anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
   anchorCfgResetFrameState();
-  anchorCfgPending = false;
+  return true;
 }
 
 // ---- Registro NVS indivisible ----
@@ -443,6 +485,226 @@ float selectKalmanZInput(float z_measured, bool &z_clamped) {
 // la p_z previa y crecer despacio: z retenida = prediccion, no observacion.
 void floorFixRestorePz(float p_z_before) {
   kalman_p_z = p_z_before + FLOOR_FIX_PZ_GROW;
+}
+// END HOST-TESTABLE
+
+// ===== CONFIG RUNTIME v3: autorizacion, JSON por instantanea, NVS A/B =====
+// BEGIN HOST-TESTABLE
+
+// ---- Credencial de instalacion UNICA POR DISPOSITIVO ----
+// 32 bytes aleatorios (esp_random, primitiva de plataforma) generados en el
+// primer arranque, persistidos en NVS y mostrados UNA vez por Serial en ese
+// arranque de aprovisionamiento fisico: el instalador la copia en la app.
+// No es una clave compilada ni compartida entre tags. Sin clave cargada,
+// TODA escritura esta cerrada (fail-closed).
+uint8_t anchorCfgInstallKey[32];
+bool anchorCfgInstallKeyOk = false;
+
+void anchorCfgHex(const uint8_t* d, size_t n, char* out) {
+  static const char* H = "0123456789abcdef";
+  for (size_t i = 0; i < n; i++) {
+    out[2 * i] = H[d[i] >> 4];
+    out[2 * i + 1] = H[d[i] & 15];
+  }
+  out[2 * n] = '\0';
+}
+
+bool anchorCfgLoadOrCreateInstallKey() {
+  Preferences prefs;
+  if (!prefs.begin("anchorcfg", false)) return false;
+  size_t got = prefs.getBytes("ikey", anchorCfgInstallKey, 32);
+  if (got != 32) {
+    for (int i = 0; i < 32; i += 4) {
+      uint32_t r = esp_random();
+      memcpy(anchorCfgInstallKey + i, &r, 4);
+    }
+    size_t wrote = prefs.putBytes("ikey", anchorCfgInstallKey, 32);
+    uint8_t back[32];
+    memset(back, 0, sizeof(back));
+    size_t rb = prefs.getBytes("ikey", back, 32);
+    if (wrote != 32 || rb != 32 || memcmp(back, anchorCfgInstallKey, 32) != 0) {
+      prefs.end();
+      anchorCfgInstallKeyOk = false;  // sin clave confirmada: todo cerrado
+      return false;
+    }
+    char hex[65];
+    anchorCfgHex(anchorCfgInstallKey, 32, hex);
+    Serial.printf("[CONFIG] clave de instalacion UNICA de este tag (copiarla en la app; no se repite): %s\n", hex);
+  }
+  prefs.end();
+  anchorCfgInstallKeyOk = true;
+  return true;
+}
+
+// ---- Nonce de un solo uso + autorizacion de la ESCRITURA concreta ----
+// GET /config/install/challenge emite un nonce (TTL 60 s). Cada POST que
+// muta estado lo consume y presenta HMAC_SHA256(clave, proposito ":" nonce
+// ":" cuerpo_exacto): la autorizacion cubre la solicitud de escritura, no
+// solo abrir una ventana (auditoria). La comparacion es en tiempo constante.
+constexpr unsigned long ANCHOR_CFG_NONCE_TTL_MS = 60000UL;
+char anchorCfgNonceHex[33] = "";
+unsigned long anchorCfgNonceIssuedMs = 0;
+bool anchorCfgNonceValid = false;
+
+void anchorCfgNonceIssue(unsigned long now) {
+  static uint32_t ctr = 0;
+  uint8_t n[16];
+  for (int i = 0; i < 16; i += 4) {
+    uint32_t r = esp_random() ^ (++ctr * 0x9E3779B9UL);
+    memcpy(n + i, &r, 4);
+  }
+  anchorCfgHex(n, 16, anchorCfgNonceHex);
+  anchorCfgNonceIssuedMs = now;
+  anchorCfgNonceValid = true;
+}
+
+bool anchorCfgAuthorize(const char* purpose, const char* nonceHex, const char* hmacHex,
+                        const uint8_t* body, size_t bodyLen, unsigned long now) {
+  if (!anchorCfgInstallKeyOk || nonceHex == nullptr || hmacHex == nullptr) return false;
+  if (!anchorCfgNonceValid) return false;
+  if ((long)(now - anchorCfgNonceIssuedMs) > (long)ANCHOR_CFG_NONCE_TTL_MS) {
+    anchorCfgNonceValid = false;
+    return false;
+  }
+  if (strcmp(nonceHex, anchorCfgNonceHex) != 0) return false;
+  anchorCfgNonceValid = false;  // un solo uso: se consume siempre
+  size_t plen = strlen(purpose);
+  size_t nlen = strlen(nonceHex);
+  size_t mlen = plen + 1 + nlen + 1 + bodyLen;
+  uint8_t* msg = (uint8_t*)malloc(mlen);
+  if (msg == nullptr) return false;
+  memcpy(msg, purpose, plen);
+  msg[plen] = ':';
+  memcpy(msg + plen + 1, nonceHex, nlen);
+  msg[plen + 1 + nlen] = ':';
+  if (bodyLen > 0) memcpy(msg + plen + 1 + nlen + 1, body, bodyLen);
+  uint8_t dig[32];
+  anchorCfgHmacSha256(anchorCfgInstallKey, 32, msg, mlen, dig);
+  free(msg);
+  char hex[65];
+  anchorCfgHex(dig, 32, hex);
+  uint8_t diff = 0;  // comparacion en tiempo constante
+  for (int i = 0; i < 64; i++) diff |= (uint8_t)(hex[i] ^ hmacHex[i]);
+  return diff == 0 && hmacHex[64] == '\0';
+}
+
+// ---- CONFIG_JSON por instantanea (doble buffer) ----
+// TaskUWB reconstruia CONFIG_JSON mientras el nucleo 0 podia estar
+// copiandolo para una respuesta: lectura rasgada (auditoria). Ahora se
+// construye en el buffer inactivo y el indice activo se intercambia DENTRO
+// de la seccion critica; los lectores copian la instantanea bajo la lock.
+static char anchorCfgJsonBuf[2][512];
+static int anchorCfgJsonActive = 0;
+
+void buildConfigJson() {
+    char* w = anchorCfgJsonBuf[1 - anchorCfgJsonActive];  // inactivo: nadie lo lee
+    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
+    for (int i = 1; i < NUM_ANCHORS; i++) {
+      if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
+      if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
+    }
+    lim_ymax += SOFT_LIMIT_MARGIN_Y;
+    size_t off = 0;
+    off += snprintf(w + off, 512 - off, "{\"anchors_xy\":[");
+    for (int i = 0; i < NUM_ANCHORS; i++) {
+      off += snprintf(w + off, 512 - off, "%s[%.2f,%.2f]",
+                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
+    }
+    off += snprintf(w + off, 512 - off,
+                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\"}}",
+                    lim_xmax, lim_ymax, (unsigned long)anchorCfgVersion, anchorCfgSource);
+    if (off >= 512) {
+      // Mas anclas de las que caben: JSON vacio antes que truncado
+      // (presupuesto medido en tests/host/test_json_sizes.cpp).
+      w[0] = '{'; w[1] = '}'; w[2] = '\0';
+    }
+    portENTER_CRITICAL(&anchorCfgMux);
+    anchorCfgJsonActive = 1 - anchorCfgJsonActive;  // publicacion atomica
+    portEXIT_CRITICAL(&anchorCfgMux);
+}
+
+void anchorCfgJsonSnapshot(char* out, size_t n) {
+  portENTER_CRITICAL(&anchorCfgMux);
+  strncpy(out, anchorCfgJsonBuf[anchorCfgJsonActive], n - 1);
+  out[n - 1] = '\0';
+  portEXIT_CRITICAL(&anchorCfgMux);
+}
+
+// ---- Persistencia NVS con staging A/B + indice (v3) ----
+// Escribir la UNICA clave y releerla no implementa rollback: si la
+// verificacion falla tras un putBytes completo, la clave ya pudo ser
+// sustituida (auditoria). A/B: el registro nuevo va al slot INACTIVO, se
+// verifica por relectura, y solo entonces se intercambia el indice (entrada
+// pequena con CRC propio en NVS) y se VERIFICA la relectura del indice.
+// Un corte en cualquier paso deja un estado arrancable conocido: el indice
+// apunta al ultimo slot completo. Si la relectura del indice no confirma,
+// NO prometemos que se conserva la config anterior: el caller responde 500
+// con "estado no confirmado" y no aplica nada en runtime.
+enum AnchorCfgSaveResult {
+  ANCHOR_CFG_SAVE_OK = 0,
+  ANCHOR_CFG_SAVE_UNAVAILABLE = 1,  // NVS no abre
+  ANCHOR_CFG_SAVE_SLOT_FAIL = 2,    // slot inactivo no confirmado: activo intacto
+  ANCHOR_CFG_SAVE_IDX_FAIL = 3      // flip del indice no confirmado: estado desconocido
+};
+
+const char* anchorCfgSlotKey(int i) { return i ? "cfgB" : "cfgA"; }
+
+int saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
+  AnchorCfgRecord rec;
+  anchorCfgPackRecord(rec, pos, version, source);
+  Preferences prefs;
+  if (!prefs.begin("anchorcfg", false)) return ANCHOR_CFG_SAVE_UNAVAILABLE;
+  uint8_t idx = prefs.getUChar("cfgIdx", 0);
+  if (idx > 1) idx = 0;
+  int target = 1 - (int)idx;
+  // 1. slot inactivo (un corte aqui nunca toca la config activa)
+  size_t wrote = prefs.putBytes(anchorCfgSlotKey(target), &rec, sizeof(rec));
+  AnchorCfgRecord back;
+  memset(&back, 0, sizeof(back));
+  size_t got = prefs.getBytes(anchorCfgSlotKey(target), &back, sizeof(back));
+  if (wrote != sizeof(rec) || got != sizeof(rec) || memcmp(&rec, &back, sizeof(rec)) != 0) {
+    prefs.end();
+    // El indice NO se ha tocado: la config previa sigue confirmada activa.
+    return ANCHOR_CFG_SAVE_SLOT_FAIL;
+  }
+  // 2. flip del indice + verificacion por relectura
+  size_t w2 = prefs.putUChar("cfgIdx", (uint8_t)target);
+  uint8_t back2 = prefs.getUChar("cfgIdx", 0xFF);
+  prefs.end();
+  if (w2 == 0 || back2 != (uint8_t)target) return ANCHOR_CFG_SAVE_IDX_FAIL;
+  return ANCHOR_CFG_SAVE_OK;
+}
+
+// loadAnchorConfig: arranca anchorsPos con el default de fabrica y aplica la
+// config del slot ACTIVO solo si es valida; si esta corrupta (corte a mitad
+// de una escritura anterior) prueba el slot de respaldo; si ninguno vale, el
+// default: nunca basura.
+void loadAnchorConfig() {
+  anchorConfigCopy(anchorsPos, anchorsPosDefault, NUM_ANCHORS);
+  Preferences prefs;
+  if (!prefs.begin("anchorcfg", true)) return;  // NVS no disponible: default
+  uint8_t idx = prefs.getUChar("cfgIdx", 0);
+  if (idx > 1) idx = 0;
+  AnchorCfgRecord rec;
+  bool ok = false;
+  for (int t = 0; t < 2 && !ok; t++) {
+    int slot = ((int)idx + t) % 2;  // activo primero; respaldo despues
+    memset(&rec, 0, sizeof(rec));
+    size_t got = prefs.getBytes(anchorCfgSlotKey(slot), &rec, sizeof(rec));
+    ok = (got == sizeof(rec)) && anchorCfgRecordOk(rec);
+    if (!ok && t == 0 && got != 0) {
+      Serial.println("[CONFIG] slot activo NVS invalido: probando respaldo");
+    }
+  }
+  prefs.end();
+  if (!ok) return;  // sin config de casa: default de fabrica
+  anchorConfigCopy(anchorsPos, rec.pos, NUM_ANCHORS);
+  anchorCfgVersion = rec.version;
+  strncpy(anchorCfgSource, rec.source, sizeof(anchorCfgSource) - 1);
+  anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
+  anchorCfgSanitizeSource(anchorCfgSource, sizeof(anchorCfgSource));
+  Serial.printf("[CONFIG] anclas de la casa aplicadas (v%lu, %s)\n",
+                (unsigned long)anchorCfgVersion, anchorCfgSource);
 }
 // END HOST-TESTABLE
 
@@ -1399,8 +1661,7 @@ void TaskUWB(void *pvParameters) {
         // Config de anclas pendiente (POST /config/anchors): se publica AQUI,
         // en el limite del ciclo del solver, nunca a media lectura; se
         // reinicia el estado dependiente del marco y se reconstruye /config.
-        if (anchorCfgPending) {
-            applyPendingAnchorConfig();
+        if (anchorCfgApplyMailbox()) {
             buildConfigJson();
         }
 
@@ -1738,29 +1999,46 @@ void TaskComms(void *pvParameters) {
         req->send(200, "application/json", (const uint8_t*)http_buf, n);
     });
     server.on("/config", HTTP_GET, [](AsyncWebServerRequest *req){
-        req->send(200, "application/json", CONFIG_JSON);
+        char snap[512];
+        anchorCfgJsonSnapshot(snap, sizeof(snap));
+        req->send(200, "application/json", snap);
     });
-    // POST /config/install {"enable":true|false}: arma/desarma el modo
-    // instalacion (TTL 10 min, un solo uso). La escritura de la calibracion
-    // no tiene el mismo riesgo que la telemetria: exige activacion explicita.
+    // GET /config/install/challenge: nonce de un solo uso (TTL 60 s) que la
+    // app firma con la clave de instalacion UNICA del tag.
+    server.on("/config/install/challenge", HTTP_GET, [](AsyncWebServerRequest *req){
+        anchorCfgNonceIssue(millis());
+        char body[96];
+        snprintf(body, sizeof(body), "{\"nonce\":\"%s\",\"ttl_s\":60}", anchorCfgNonceHex);
+        req->send(200, "application/json", body);
+    });
+    // POST /config/install {"enable":bool,"nonce":"...","hmac":"..."}: arma el
+    // modo instalacion SOLO con autorizacion real (HMAC-SHA256 de la clave
+    // unica del tag sobre "install:" nonce). Sin clave provisionada el modo
+    // NUNCA arma. Desarmar no muta calibracion: queda libre.
     server.on("/config/install", HTTP_POST,
         [](AsyncWebServerRequest *req){
             req->send(400, "application/json", "{\"error\":\"body required\"}");
         },
         NULL,
         [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
-            StaticJsonDocument<128> doc;
+            StaticJsonDocument<256> doc;
             if (index != 0 || len != total || deserializeJson(doc, data, len)) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
                 return;
             }
-            if (doc["enable"] | false) {
-                anchorCfgInstallArm(millis());
-                req->send(200, "application/json", "{\"install_mode\":\"armed\",\"ttl_s\":600}");
-            } else {
+            if (!(doc["enable"] | false)) {
                 anchorCfgInstallDisarm();
                 req->send(200, "application/json", "{\"install_mode\":\"disarmed\"}");
+                return;
             }
+            const char* nonce = doc["nonce"] | "";
+            const char* hmac = doc["hmac"] | "";
+            if (!anchorCfgAuthorize("install", nonce, hmac, nullptr, 0, millis())) {
+                req->send(403, "application/json", "{\"error\":\"install authorization failed\"}");
+                return;
+            }
+            anchorCfgInstallArm(millis());
+            req->send(200, "application/json", "{\"install_mode\":\"armed\",\"ttl_s\":600}");
         });
     // POST /config/anchors {"version":N,"source":"app","anchors":[[x,y,z] x NUM_ANCHORS]}
     // Config de anclas de la casa SIN reflashear. Flujo fail-closed:
@@ -1804,6 +2082,14 @@ void TaskComms(void *pvParameters) {
                           "{\"error\":\"install mode required: POST /config/install {\\\"enable\\\":true}\"}");
                 return;
             }
+            // Autorizacion de ESTA escritura: HMAC de la clave unica del tag
+            // sobre "anchors:" nonce ":" cuerpo exacto (cabeceras firmadas).
+            const char* nonce = req->hasHeader("X-Cfg-Nonce") ? req->getHeader("X-Cfg-Nonce")->value().c_str() : "";
+            const char* hmac = req->hasHeader("X-Cfg-Hmac") ? req->getHeader("X-Cfg-Hmac")->value().c_str() : "";
+            if (!anchorCfgAuthorize("anchors", nonce, hmac, (const uint8_t*)done.buf, done.total, millis())) {
+                req->send(403, "application/json", "{\"error\":\"write authorization failed\"}");
+                return;
+            }
             StaticJsonDocument<1024> doc;
             if (deserializeJson(doc, done.buf)) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
@@ -1827,17 +2113,20 @@ void TaskComms(void *pvParameters) {
             strncpy(source, doc["source"] | "app", sizeof(source) - 1);
             source[sizeof(source) - 1] = '\0';
             anchorCfgSanitizeSource(source, sizeof(source));
-            if (!saveAnchorConfig(pos, version, source)) {
-                // NVS no confirmo la escritura: la config previa sigue
-                // intacta; no se encola ningun cambio.
-                req->send(500, "application/json", "{\"error\":\"nvs write not verified; previous config kept\"}");
+            int sr = saveAnchorConfig(pos, version, source);
+            if (sr == ANCHOR_CFG_SAVE_SLOT_FAIL) {
+                // El indice NO se toco: la config previa sigue confirmada.
+                req->send(500, "application/json", "{\"error\":\"nvs slot write not verified; previous config confirmed kept\"}");
                 return;
             }
-            anchorConfigCopy(anchorsPosPending, pos, NUM_ANCHORS);
-            anchorCfgPendingVersion = version;
-            strncpy(anchorCfgPendingSource, source, sizeof(anchorCfgPendingSource) - 1);
-            anchorCfgPendingSource[sizeof(anchorCfgPendingSource) - 1] = '\0';
-            anchorCfgPending = true;  // release: TaskUWB la ve completa
+            if (sr != ANCHOR_CFG_SAVE_OK) {
+                // El flip del indice no se pudo confirmar: NO prometemos
+                // rollback. Runtime intacto; al arrancar cargara el ultimo
+                // slot confirmado (ver loadAnchorConfig).
+                req->send(500, "application/json", "{\"error\":\"nvs index flip unconfirmed; boot config unknown, runtime not updated\"}");
+                return;
+            }
+            anchorCfgMailboxPut(pos, version, source);  // entrega atomica a TaskUWB
             anchorCfgInstallDisarm(); // un solo uso por armado
             req->send(202, "application/json", "{\"status\":\"queued; applied at next solver cycle\"}");
         });
@@ -2011,76 +2300,6 @@ void TaskComms(void *pvParameters) {
     }
 }
 
-// Reconstruye CONFIG_JSON desde anchorsPos (fuente unica en runtime). La
-// llama setup() tras loadAnchorConfig() y el POST /config/anchors tras
-// aplicar una config nueva.
-void buildConfigJson() {
-    // Limites suaves derivados de anchorsPos (misma regla que applySoftLimits):
-    // una sola fuente de verdad para la web.
-    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
-    for (int i = 1; i < NUM_ANCHORS; i++) {
-      if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
-      if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
-    }
-    lim_ymax += SOFT_LIMIT_MARGIN_Y;
-    size_t off = 0;
-    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "{\"anchors_xy\":[");
-    for (int i = 0; i < NUM_ANCHORS; i++) {
-      off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off, "%s[%.2f,%.2f]",
-                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
-    }
-    off += snprintf(CONFIG_JSON + off, sizeof(CONFIG_JSON) - off,
-                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\"}}",
-                    lim_xmax, lim_ymax, (unsigned long)anchorCfgVersion, anchorCfgSource);
-    if (off >= sizeof(CONFIG_JSON)) {
-      // Mas anclas de las que caben: servir JSON vacio antes que uno truncado
-      // (presupuesto medido en tests/host/test_json_sizes.cpp).
-      CONFIG_JSON[0] = '{'; CONFIG_JSON[1] = '}'; CONFIG_JSON[2] = '\0';
-    }
-}
-
-// Config de anclas de la casa persistida en NVS (namespace "anchorcfg").
-// loadAnchorConfig: arranca anchorsPos con el default de fabrica y aplica la
-// config guardada solo si es VALIDA (version > 0, longitud exacta y
-// coordenadas sanas); una NVS corrupta deja el default, nunca basura.
-void loadAnchorConfig() {
-  anchorConfigCopy(anchorsPos, anchorsPosDefault, NUM_ANCHORS);
-  Preferences prefs;
-  if (!prefs.begin("anchorcfg", true)) return; // NVS no disponible: default
-  AnchorCfgRecord rec;
-  size_t got = prefs.getBytes("cfg", &rec, sizeof(rec));
-  prefs.end();
-  if (got != sizeof(rec)) return;  // sin config de casa (o formato antiguo): default
-  if (!anchorCfgRecordOk(rec)) {
-    Serial.println("[CONFIG] NVS anchor config invalida: se conserva el default de fabrica");
-    return;
-  }
-  anchorConfigCopy(anchorsPos, rec.pos, NUM_ANCHORS);
-  anchorCfgVersion = rec.version;
-  strncpy(anchorCfgSource, rec.source, sizeof(anchorCfgSource) - 1);
-  anchorCfgSource[sizeof(anchorCfgSource) - 1] = '\0';
-  anchorCfgSanitizeSource(anchorCfgSource, sizeof(anchorCfgSource));
-  Serial.printf("[CONFIG] anclas de la casa aplicadas (v%lu, %s)\n",
-                (unsigned long)anchorCfgVersion, anchorCfgSource);
-}
-
-// saveAnchorConfig: registro indivisible + verificacion por relectura. Si la
-// escritura o la verificacion fallan devuelve false y la config previa en
-// NVS queda como estaba (el caller responde 5xx y NO aplica nada).
-bool saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
-  AnchorCfgRecord rec;
-  anchorCfgPackRecord(rec, pos, version, source);
-  Preferences prefs;
-  if (!prefs.begin("anchorcfg", false)) return false;
-  size_t wrote = prefs.putBytes("cfg", &rec, sizeof(rec));
-  AnchorCfgRecord back;
-  memset(&back, 0, sizeof(back));
-  size_t got = prefs.getBytes("cfg", &back, sizeof(back));
-  prefs.end();
-  return wrote == sizeof(rec) && got == sizeof(rec)
-         && memcmp(&rec, &back, sizeof(rec)) == 0;
-}
-
 void setup() {
   Serial.begin(115200);
   boot_id = esp_random();
@@ -2121,6 +2340,7 @@ void setup() {
   DW3000.clearSystemStatus();
 
   loadAnchorConfig();  // anchorsPos: default de fabrica + NVS si es valida
+  anchorCfgLoadOrCreateInstallKey();  // clave UNICA del tag (1er arranque: Serial)
   buildConfigJson();
 
   // Create Tasks

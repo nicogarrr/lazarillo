@@ -17,3 +17,10 @@ typedef void (*TaskFunction_t)(void*);
 // The harness flips this to make vTaskDelay throw MockYield out of task loops.
 static std::atomic<bool> mock_run{true};
 struct MockYield {};
+// portMUX con exclusion REAL en host (std::mutex): los tests de concurrencia
+// ejercitan la misma seccion critica que el spinlock del dispositivo.
+#include <mutex>
+struct portMUX_TYPE { std::mutex m; };
+#define portMUX_INITIALIZER_UNLOCKED {}
+inline void portENTER_CRITICAL(portMUX_TYPE* mux) { mux->m.lock(); }
+inline void portEXIT_CRITICAL(portMUX_TYPE* mux) { mux->m.unlock(); }
