@@ -285,3 +285,49 @@ describe sigue siendo DISEÑO o SIMULADO según corresponda.
   señales de bienestar que avisan a la familia. Aterriza en T-P1-3 (estancia,
   inactividad, baño y sueño) y S-P1-2 (bienestar, sin cámaras, textos no
   diagnósticos); no se presenta como vigilancia médica.
+
+## I. Gaps de producto acordados (decisiones de Nico, 10-dic-2026)
+
+Cuatro huecos de producto detectados al repasar el estado real del repo,
+con la decisión tomada para cada uno. Como en la sección H, esto registra
+dirección y criterio de aceptación, no plazos: mientras no haya evidencia
+ejecutada, cada punto sigue siendo DISEÑO.
+
+- **Falsos positivos de caída: el túnel de viento es el banco obligatorio.**
+  Ninguna alarma de caída se activa en producción sin haber pasado por el
+  rig de pruebas (túnel de viento) con sus caídas grabadas y sus no-caídas
+  de control. La aceptación no es una sola métrica: falsos positivos al
+  mínimo, Y sensibilidad (caídas omitidas) y latencia, todo medido en el
+  banco (un detector que nunca avisa no vale). Aterriza en T-P1-2 (caída:
+  FPR, latencia y ADL) y S-P1-1 (caída y pre-alarma con evidencia); el
+  túnel no sustituye las validaciones ya previstas en esas tareas
+  (held-out, HIL, revisión clínica de umbrales), las antecede. Mientras no
+  haya cifras del rig, la detección actual sigue siendo SIMULADO.
+- **Batería del tag: una semana, dock sencillo, peso mínimo.**
+  Objetivo de autonomía ≥ 1 semana por carga, base de carga sencilla tipo
+  dock (nada de conectores pequeños para el mayor) y peso mínimo: ni la
+  muñeca ni el cuello cargados. La batería baja avisa a la familia (la app
+  Familia ya muestra la batería de la pulsera con umbral al 20 %; el aviso
+  activo queda por aterrizar en Fase 4). La autonomía ya la cubre el diseño
+  actual sobre papel: la config C (light-sleep + IMU-wake) da ~9-18 días con
+  250-500 mAh [calculado en TAG_COMODIDAD.md]; lo que falta es el dock de
+  carga, confirmar el peso en formato y medir la autonomía real del rig.
+- **Cascada de emergencia: confirmación en cada aviso, 112 al final.**
+  Cada aviso lleva confirmación de entrega y de lectura (los acuses y
+  resoluciones de la 015 son la base). La vía por defecto sigue siendo el
+  aviso a familiares autorizados primero y, si nadie responde, 112. La
+  idea de escalar directo con confianza alta multi-sensor (caída IMU +
+  ritmo cardíaco anómalo + inmovilidad) queda registrada como HIPÓTESIS
+  pendiente de validar: no hay umbral ni disparador aprobado, el auto-112
+  permanece apagado por defecto y condicionado a todas las puertas de
+  E-P2-1 y F.4. Pendiente de investigar: envío de la ubicación al 112
+  cuando el mayor no puede hablar (mensaje automatizado o voz con LLM).
+  El ritmo cardíaco no existe aún en el tag (es hardware futuro,
+  sección H).
+- **Legal: consentimiento explícito del mayor como requisito de diseño.**
+  El mayor consiente de forma explícita el sistema y lo que comparte; es un
+  requisito de diseño, no un texto legal a posteriori (complementa el ack
+  GDPR de la 015), y no sustituye la revisión y el cumplimiento legal
+  aplicables. Si el proyecto se comercializa, la certificación (CE /
+  dispositivo de seguridad) queda como tema pendiente declarado; no bloquea
+  el desarrollo open source.
