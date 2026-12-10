@@ -4,7 +4,9 @@
 #include <cstdarg>
 #include <cstring>
 #include <cstdint>
+#include <cstdlib>
 #include <cmath>
+#include <string>
 
 static unsigned long mock_millis = 0;
 inline unsigned long millis() { return mock_millis; }
@@ -20,6 +22,17 @@ struct MockSerial {
         va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);
     }
     void begin(unsigned long) {}
+    // Input side for sketch serial commands: tests queue bytes with
+    // injectInput(); available()/read() drain them like the real UART.
+    std::string input;
+    void injectInput(const std::string& s) { input += s; }
+    int available() { return (int)input.size(); }
+    int read() {
+        if (input.empty()) return -1;
+        char c = input.front();
+        input.erase(0, 1);
+        return (unsigned char)c;
+    }
 };
 static MockSerial Serial;
 
@@ -29,7 +42,6 @@ struct MockESP {
 };
 static MockESP ESP;
 
-#include <string>
 #include <atomic>
 // Minimal Arduino String for the tag sketch (anchor tests do not use it).
 class String : public std::string {
