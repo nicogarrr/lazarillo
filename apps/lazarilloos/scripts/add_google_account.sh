@@ -38,7 +38,10 @@ echo "==> Comprobando conexión USB..."
 adb wait-for-device
 
 echo "==> Comprobando que LazarilloOS es Device Owner..."
-if ! adb shell dumpsys device_policy | grep -q "$PKG"; then
+# La comprobación vive en device_owner_check.sh (solo la sección «Device Owner»
+# cuenta; ver allí el porqué).
+source "$(cd "$(dirname "$0")" && pwd)/device_owner_check.sh"
+if ! device_owner_activo "$PKG"; then
   echo "    ✗ LazarilloOS no es Device Owner todavía: ejecuta primero scripts/provision_phone.sh"
   exit 1
 fi

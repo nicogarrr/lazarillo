@@ -95,7 +95,10 @@ if [ -f "$EXTRA_APPS_TSV" ]; then
 fi
 
 echo "==> 3. Activando modo Device Owner oficial (conservando Bootloader cerrado y Play Integrity)..."
-if adb shell dumpsys device_policy | grep -q "$PKG"; then
+# La comprobación vive en device_owner_check.sh (solo la sección «Device Owner»
+# cuenta; ver allí el porqué).
+source "$(cd "$(dirname "$0")" && pwd)/device_owner_check.sh"
+if device_owner_activo "$PKG"; then
   echo "    Device Owner ya estaba activo para $PKG ✓"
 else
   adb shell dpm set-device-owner "$ADMIN"
