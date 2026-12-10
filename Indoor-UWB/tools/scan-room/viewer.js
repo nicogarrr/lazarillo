@@ -2,6 +2,7 @@ import * as T from 'three';
 import {scaleFromBaseline,anchor,checkedAnchors,quality} from './registration.mjs';
 import {parsePlyHeader} from './ply_header.mjs';
 import {PLYLoader} from './vendor/PLYLoader.js';
+import {CASA} from './casa_tipo.mjs';
 import {OrbitControls} from './vendor/OrbitControls.js';
 const el=document.getElementById('view'), status=document.getElementById('status');
 const scene=new T.Scene();scene.background=new T.Color('#101820');
@@ -13,13 +14,65 @@ const group=new T.Group();scene.add(group);const lines=new T.Group();scene.add(l
 let topView=false;let mode='wall',registered=[],baselinePoint=null;const anchorVisuals=new T.Group();scene.add(anchorVisuals);
 let raw=null,cloud=null,segments=[],pending=null,marking=false,source='SIMULADO demo';
 const anchors=[[0,0],[6,0],[6,4],[0,4]],tag=[2,2];
-for(const [x,z] of anchors){const m=new T.Mesh(new T.SphereGeometry(.1),new T.MeshBasicMaterial({color:0x65baff}));m.position.set(x,.2,z);scene.add(m);}
-const tm=new T.Mesh(new T.SphereGeometry(.13),new T.MeshBasicMaterial({color:0xffcf64}));tm.position.set(...[tag[0],.2,tag[1]]);scene.add(tm);
+// Marcadores de la demo sintética y de la casa tipo, en grupos conmutables.
+const demoMarkers=new T.Group();scene.add(demoMarkers);
+const casaGroup=new T.Group();casaGroup.visible=false;scene.add(casaGroup);
+for(const [x,z] of anchors){const m=new T.Mesh(new T.SphereGeometry(.1),new T.MeshBasicMaterial({color:0x65baff}));m.position.set(x,.2,z);demoMarkers.add(m);}
+const tm=new T.Mesh(new T.SphereGeometry(.13),new T.MeshBasicMaterial({color:0xffcf64}));tm.position.set(...[tag[0],.2,tag[1]]);demoMarkers.add(tm);
 function draw(){for(const c of [...lines.children]){lines.remove(c);c.geometry.dispose();c.material.dispose();}for(const [a,b] of segments){const g=new T.BufferGeometry().setFromPoints([new T.Vector3(a[0],.03,a[1]),new T.Vector3(b[0],.03,b[1])]);lines.add(new T.Line(g,new T.LineBasicMaterial({color:0x88efbb})));}status.textContent=`${source}\n${raw?.length||0} puntos · ${segments.length} segmentos manuales\n${marking?'Toca/clic corto para marcar; arrastrar mueve la vista, no marca.':'Vista libre. Giro/zoom con ratón o gestos.'}`;}
 function apply(){const s=Number(document.getElementById('scale').value);if(!Number.isFinite(s)||s<=0)throw Error('Escala positiva requerida');const floor=Number(document.getElementById('floor').value);if(!Number.isFinite(floor))throw Error('Suelo finito requerido');const zup=document.getElementById('up').value==='Z';const top=Number(document.getElementById('clip').value);if(!Number.isFinite(top)||top<=0)throw Error('Altura positiva requerida');if(!raw||!raw.length)throw Error('Carga un PLY local o pulsa Demo sintética antes de aplicar ejes/escala');const values=[];for(const p of raw){const v=zup?[p[0]*s,(p[2]-floor)*s,-p[1]*s]:[p[0]*s,(p[1]-floor)*s,p[2]*s];if(v[1]<=top)values.push(...v);}if(!values.length)throw Error('Recorte sin puntos dentro de la altura visible');const arr=new Float32Array(values);const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(arr,3));g.computeBoundingSphere();const b=g.boundingSphere;if(!Number.isFinite(b.radius))throw Error('Coordenadas no finitas tras la transformación');if(b.radius>500){g.dispose();throw Error('Escala fuera de alcance de sala');}
 let warn='';const span=2*b.radius;if(span<0.5)warn=`\nAviso: extensión muy pequeña (${span.toFixed(2)} m). ¿Unidades correctas? Confirma una distancia conocida.`;else if(span>60)warn=`\nAviso: extensión de ${span.toFixed(0)} m, grande para una sala/pista. Confirma metros/unidad con una distancia conocida.`;
 topView=false;camera.up.set(0,1,0);controls.enableRotate=!marking;if(cloud){group.remove(cloud);cloud.geometry.dispose();cloud.material.dispose();}cloud=new T.Points(g,new T.PointsMaterial({size:.025,color:0xb5c8d8}));group.add(cloud);controls.target.copy(b.center);camera.position.copy(b.center).add(new T.Vector3(1,1,1).multiplyScalar(Math.max(3,b.radius*1.5)));segments=[];pending=null;registered=[];while(anchorVisuals.children.length){const o=anchorVisuals.children[0];anchorVisuals.remove(o);o.geometry.dispose();o.material.dispose();}document.getElementById('registered').textContent='Sin anclas registradas';draw();if(warn)status.textContent+=warn;}
-function demo(){raw=[];for(let x=0;x<=6;x+=.12)for(let h=0;h<2.6;h+=.12){raw.push([x,h,0],[x,h,4]);}for(let z=0;z<=4;z+=.12)for(let h=0;h<2.6;h+=.12){raw.push([0,h,z],[6,h,z]);}source='SIMULADO: sala sintética 6 × 4 m';document.getElementById('up').value='Y';document.getElementById('scale').value=1;document.getElementById('floor').value=0;apply();segments=[[[0,0],[6,0]],[[6,0],[6,4]],[[6,4],[0,4]],[[0,4],[0,0]]];draw();}
+function demo(){casaGroup.visible=false;demoMarkers.visible=true;raw=[];for(let x=0;x<=6;x+=.12)for(let h=0;h<2.6;h+=.12){raw.push([x,h,0],[x,h,4]);}for(let z=0;z<=4;z+=.12)for(let h=0;h<2.6;h+=.12){raw.push([0,h,z],[6,h,z]);}source='SIMULADO: sala sintética 6 × 4 m';document.getElementById('up').value='Y';document.getElementById('scale').value=1;document.getElementById('floor').value=0;apply();segments=[[[0,0],[6,0]],[[6,0],[6,4]],[[6,4],[0,4]],[[0,4],[0,0]]];draw();}
+// Casa tipo: tipología española CC0 del túnel de viento (es_t3_88). La
+// geometría del plano (muros, puertas, zonas) viene del layout del repo;
+// las anclas son la colocación de DISEÑO del túnel, no posiciones medidas;
+// no hay ninguna medición real detrás de esta escena.
+function distMuro(w,at){const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],len=Math.hypot(dx,dy)||1;return ((at[0]-w.a[0])*dx+(at[1]-w.a[1])*dy)/len;}
+function casaTipo(){
+  raw=[];
+  for(const w of CASA.walls){
+    const dx=w.b[0]-w.a[0],dy=w.b[1]-w.a[1],len=Math.hypot(dx,dy);
+    if(!len)continue;
+    const doors=CASA.doors.filter(d=>d.wall===w.id);
+    for(let s=0;s<=len;s+=.12){
+      const x=w.a[0]+dx*s/len,y=w.a[1]+dy*s/len;
+      for(let h=0;h<=w.h;h+=.12){
+        if(doors.some(d=>Math.abs(s-distMuro(w,d.at))<d.w/2&&h<d.h))continue;
+        raw.push([x,h,y]);
+      }
+    }
+  }
+  for(const f of CASA.furniture){
+    const p=f.polygon;
+    for(let i=0;i<p.length;i++){
+      const a=p[i],b=p[(i+1)%p.length],len=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
+      for(let s=0;s<=len;s+=.12)for(let h=0;h<=f.h;h+=.12)
+        raw.push([a[0]+(b[0]-a[0])*s/len,h,a[1]+(b[1]-a[1])*s/len]);
+    }
+  }
+  source=`TIPOLOGÍA CC0 ${CASA.id} (${CASA.area_m2} m²): piso español del túnel, NO una vivienda real · ${CASA.anchors.length} anclas de DISEÑO · mediciones simuladas`;
+  document.getElementById('up').value='Y';document.getElementById('scale').value=1;document.getElementById('floor').value=0;document.getElementById('clip').value=3;
+  apply();
+  segments=CASA.walls.map(w=>[w.a,w.b]);
+  for(const c of [...casaGroup.children]){casaGroup.remove(c);c.geometry?.dispose();c.material?.dispose();}
+  const colores={living:0x2e6f9e,bedroom:0x3a7a5e,kitchen:0x9e7a2e,bathroom:0x7a3a8e,hall:0x5d6d75};
+  for(const z of CASA.zones){
+    const shape=new T.Shape(z.polygon.map(p=>new T.Vector2(p[0],p[1])));
+    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:colores[z.kind]||0x556066,transparent:true,opacity:.22,side:T.DoubleSide,depthWrite:false}));
+    m.rotation.x=Math.PI/2;m.position.y=.015;casaGroup.add(m);
+  }
+  for(const a of CASA.anchors){
+    const m=new T.Mesh(new T.SphereGeometry(.14),new T.MeshBasicMaterial({color:0x65baff}));
+    m.position.set(a.pos[0],a.pos[2],a.pos[1]);casaGroup.add(m);
+  }
+  const entrada=CASA.doors.find(d=>d.id==='entrance')||CASA.doors[0];
+  const t=new T.Mesh(new T.SphereGeometry(.13),new T.MeshBasicMaterial({color:0xffcf64}));
+  t.position.set(entrada.at[0],.25,entrada.at[1]);casaGroup.add(t);
+  demoMarkers.visible=false;casaGroup.visible=true;
+  draw();
+}
+document.getElementById('casa').onclick=casaTipo;
 document.getElementById('file').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>30*1024*1024)throw Error('Máximo 30 MB');
 const info=parsePlyHeader(await f.slice(0,65536).text());if(info.vertices>500000)throw Error(`Demasiados vértices (${info.vertices}); máximo 500000`);
 let g;try{g=new PLYLoader().parse(await f.arrayBuffer());}catch(err){throw Error('PLY no legible por el visor ('+info.format+'): '+err.message);}

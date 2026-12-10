@@ -18,6 +18,16 @@ under its MIT license. No CDN or account. Max30MB/500kpoints.
    scale warning; they prove nothing by themselves.
 3. Mark wall segments on floor plane. Leave door gaps. Export room-walls.json.
 4. `python3 geometry.py room-walls.json --ray 0 1 2 1` counts strict crossings.
+
+## Casa tipo ES 88 m² (CC0)
+
+The "Casa tipo ES 88 m²" button renders the wind tunnel's Spanish typology
+(`tests/sim/houses/layouts/es_t3_88.json`, CC0-1.0) as a point scene: 24 walls
+with door openings, 7 zone floors, simple furniture and the tunnel's 6 DESIGN
+anchors (2,4 m ceiling + 0,35 m low). It is a synthetic typology, NOT a real
+dwelling or cadastral plan; no real measurements stand behind it. The module
+`casa_tipo.mjs` is generated from the layout with `make_casa_tipo_mjs.py`
+(reproducible); edit the layout JSON and regenerate, never the .mjs by hand.
    Tangency, endpoints and collinearity are ambiguous and not counted.
 
 The adapter matches anchor_house.py's strict2D crossing convention, but does
