@@ -11,14 +11,15 @@
     <link rel="stylesheet" href="/src/styles.css">
     <script type="module" src="/src/main.js"></script>
   </head>
-  <body>
+  <body class="desktop-installer">
     <header class="masthead">
       <div class="mast-inner">
         <div class="brand"><span class="brand-icon" aria-hidden="true">L</span><div><strong>LazarilloOS</strong><small>Instalador por USB</small></div></div>
-        <span id="mode" class="badge">Vista previa</span>
+        <div class="mast-meta"><span class="desktop-label">Para ordenador</span><span id="mode" class="badge">Vista previa</span></div>
       </div>
     </header>
     <main class="shell">
+      <p class="computer-note">La instalación se hace en un ordenador. Usa Chrome o Edge de escritorio y conecta por USB el Android del mayor.</p>
       <nav aria-label="Progreso de la instalación">
         <ol class="progress" id="progress">
           <li aria-current="step"><span>1</span>Preparar</li><li><span>2</span>Conectar</li><li><span>3</span>Instalar</li><li><span>4</span>Comprobar</li>
@@ -29,15 +30,15 @@
           <section id="step-1" aria-labelledby="prepare-title">
             <p class="eyebrow">PASO 1 DE 4 · EN EL MÓVIL</p>
             <h1 id="prepare-title" tabindex="-1">Prepara el móvil del mayor</h1>
-            <p class="lede">Marca cada paso cuando lo termines. Los ajustes de Android se hacen en el móvil: la página no tiene acceso hasta que tú se lo des.</p>
-            <p class="notice"><strong>Haz una copia antes de restablecer.</strong> El restablecimiento de fábrica borra fotos, contactos y datos. Si necesitas hacerlo, hazlo tú en el móvil. Esta página nunca lo borrará.</p>
+            <p class="lede">Marca cada paso en el Android. Luego sigue en Chrome o Edge de este ordenador.</p>
+            <p class="notice"><strong>Haz una copia antes de restablecer.</strong> Se borran fotos, contactos y datos. Si hace falta restablecer, hazlo en el móvil: esta web no lo borra.</p>
             <div class="checklist">
-              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Usa un Android dedicado y sin cuentas</strong><small>Si es nuevo o lo has restablecido, completa la bienvenida sin añadir Google ni otros perfiles. Usa Android 12 o posterior para un alta nueva por web.</small></span></label>
-              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa las opciones para desarrolladores</strong><small>En Ajustes, busca «Número de compilación» y tócalo siete veces. Suele estar en «Acerca del teléfono» o «Información de software».</small></span></label>
-              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa «Depuración por USB»</strong><small>En Ajustes, entra en «Opciones para desarrolladores». El nombre o la ubicación del menú puede variar según el modelo.</small></span></label>
-              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Enchufa el móvil y déjalo desbloqueado</strong><small>Usa un cable USB de datos, no uno que solo cargue. Conéctalo al ordenador en el que estás viendo esta página.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Usa un Android dedicado y sin cuentas</strong><small>Completa la bienvenida sin cuentas ni perfiles. Un alta nueva por web requiere Android 12 o posterior.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa las opciones para desarrolladores</strong><small>En Ajustes, busca «Número de compilación» y tócalo siete veces.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa «Depuración por USB»</strong><small>En Ajustes, entra en «Opciones para desarrolladores» y activa la depuración. El menú puede variar.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Enchufa el móvil y déjalo desbloqueado</strong><small>Conéctalo a este ordenador con un cable USB de datos, no uno de solo carga.</small></span></label>
             </div>
-            <div class="actions"><button id="to-connect" type="button" disabled>Continuar a la conexión <span aria-hidden="true">&rarr;</span></button></div>
+            <div class="prepare-actions"><p>Marca las cuatro casillas para continuar.</p><button id="to-connect" type="button" disabled>Continuar a la conexión <span aria-hidden="true">&rarr;</span></button></div>
           </section>
           <section id="step-2" aria-labelledby="connect-title" hidden>
             <p class="eyebrow">PASO 2 DE 4 · POR USB</p>
@@ -86,7 +87,25 @@
         </div>
         <aside class="rail" aria-label="Información de ayuda">
           <div class="rail-card">
-            <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true"><rect x="13" y="4" width="31" height="50" rx="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 45h9M24 27l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="usb-illustration" viewBox="0 0 304 166" width="304" height="166" fill="none" aria-hidden="true">
+              <rect width="304" height="166" rx="16" fill="#17453e"/>
+              <path d="M14 135h276M31 151h242M26 20h56M244 20h32" stroke="#255850"/>
+              <rect x="22" y="36" width="162" height="94" rx="8" fill="#0f322d" stroke="#a1dec7" stroke-width="2.5"/>
+              <rect x="31" y="46" width="144" height="74" rx="3" fill="#20534a"/>
+              <rect x="39" y="54" width="128" height="58" rx="5" fill="#d9f4e7"/>
+              <path d="M39 60a6 6 0 0 1 6-6h116a6 6 0 0 1 6 6v7H39z" fill="#74ba9e"/>
+              <circle cx="46" cy="60.5" r="1.5" fill="#1c5146"/><circle cx="51" cy="60.5" r="1.5" fill="#1c5146"/><circle cx="56" cy="60.5" r="1.5" fill="#1c5146"/>
+              <rect x="50" y="75" width="55" height="5" rx="2.5" fill="#237e66"/><rect x="50" y="85" width="72" height="4" rx="2" fill="#8abaac"/>
+              <rect x="50" y="96" width="45" height="8" rx="4" fill="#116a53"/>
+              <path d="M13 130h180l-5 6a7 7 0 0 1-5 2H23a7 7 0 0 1-5-2z" fill="#b0e4d2"/>
+              <path d="M184 116h19a8 8 0 0 1 8 8v14a12 12 0 0 0 12 12h15a11 11 0 0 0 11-11v-4" stroke="#b7e9d6" stroke-width="2.5" stroke-linecap="round"/>
+              <rect x="217" y="28" width="64" height="105" rx="10" fill="#0f322d" stroke="#a1dec7" stroke-width="2.5"/>
+              <rect x="224" y="36" width="50" height="85" rx="5" fill="#b9e8d4"/>
+              <path d="M243 41h12M243 126h12" stroke="#2d7161" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="249" cy="77" r="15" fill="#15785f"/>
+              <path d="M242 77l5 5 9-10" stroke="#eefbf5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <p class="rail-kicker">ORDENADOR + CABLE USB + ANDROID</p>
             <h3 id="rail-title">Un móvil dedicado</h3>
             <p id="rail-copy">LazarilloOS pasa a ser la pantalla de inicio del Android del mayor. No sigas en un móvil de uso diario.</p>
           </div>
