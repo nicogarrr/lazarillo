@@ -1,8 +1,8 @@
 E1 exactitud del emulador (sin ruido/bias/deriva): OK (max |err| < 1 cm en 6 anchors)
-E2 inyeccion de ruido sigma=5cm: OK (media err 0.7 mm, sigma 4.5 cm, n=300)
+E2 inyeccion de ruido sigma=5cm: OK (media err 2.1 mm, sigma 5.2 cm, n=300)
 E3 bias sistematico +30cm solo en A3: OK
 E4 deriva de reloj 80 ppm y correccion por clock_offset: OK (err corregido -0.08 cm)
 E5 dropout p=0.3 -> timeouts ~30%: OK (tasa 28.2%)
-E6 extremo a extremo: filtros VERBATIM + solver VERBATIM sobre radio emulada: OK (fixes 120/150, RMSE x=0.073 y=0.013 z=0.294 m)
+E6 extremo a extremo: filtros VERBATIM + solver VERBATIM sobre radio emulada: OK (fixes 120/150, RMSE x=0.074 y=0.017 z=0.307 m)
 E7 report de ancla equivocada se rechaza: OK (control 4.424 m, report ajeno -> timeout, siguiente 4.424 m)
 EMU TESTS: TODOS OK

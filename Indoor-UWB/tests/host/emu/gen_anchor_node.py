@@ -62,6 +62,11 @@ STATE_DECLS = [
     r"const unsigned long RESPONSE_DELAY_US\s*=\s*\d+\s*;",
     r"const int SILENCE_REARM_LIMIT\s*=\s*\d+\s*;",
     r"static int consecutive_silences\s*=\s*\d+\s*;",
+    # La maquina de mantenimiento NO se transcribe (los escenarios del
+    # emulador no abren sesiones MAINT), pero manageActivity transcribe su
+    # guarda de propiedad exclusiva, que referencia maint_stage. Se extrae
+    # el estado para que la transcripcion siga siendo verbatim.
+    r"static int maint_stage\s*=\s*\d+\s*;",
 ]
 
 

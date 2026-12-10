@@ -44,6 +44,8 @@ static void fresh(unsigned long now) {
     maint_last_round = -1;
     maint_ok = 0;
     maint_fail = 0;
+    maint_abort = 0;
+    maint_in_my_slot = false;
     Serial.input.clear();
     lastSuccessfulActivityTime = now;
     lastDebugOutput = now;
@@ -299,7 +301,10 @@ int main() {
         CHECK(DW3000.sendFrame_calls == sends0, "m1: not our slot -> no poll");
         mock_millis = t0 + 4 * MAINT_SLOT_MS;   // slot 4: OUR turn
         loop();
-        CHECK(DW3000.sendFrame_calls == sends0 + 1, "m1: our slot -> poll sent");
+        CHECK(DW3000.sendFrame_calls == sends0, "m1: slot start -> jitter, no poll yet");
+        mock_millis += maintJitterMs(ID_PONG, 0) + 1;
+        loop();
+        CHECK(DW3000.sendFrame_calls == sends0 + 1, "m1: after jitter -> poll sent");
         CHECK(DW3000.last_sent_stage == 1, "m1: poll is a stage-1 frame");
         CHECK(DW3000.tx_dest == 1, "m1: first target is anchor 1");
         CHECK(maint_stage == 1, "m1: waiting for the response");
@@ -310,7 +315,7 @@ int main() {
     maintStartSession(2);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         DW3000.tag_script[0].distance_m = 3.25f; // ds_processRTInfo result (cur_anchor 0 on host)
         loop();                                  // poll to anchor 1 sent
         DW3000.rx_timestamp = 2100000;           // response arrives after the poll
@@ -335,7 +340,7 @@ int main() {
     maintStartSession(2);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         loop();                                  // poll to anchor 1
         DW3000.rx_timestamp = 2100000;
         DW3000.inject({1, 1, 2, false});
@@ -357,7 +362,7 @@ int main() {
     maintStartSession(1);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         for (int i = 0; i < 4; i++) {            // targets 1..4: answer with timeouts
             loop();
             mock_millis += MAINT_STAGE_TIMEOUT_MS + 1;
@@ -398,7 +403,7 @@ int main() {
     maintStartSession(3);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         loop();                                  // poll sent, stage 1
         Serial.injectInput("MAINTSTOP\n");
         loop();
@@ -411,7 +416,7 @@ int main() {
     maintStartSession(2);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         loop();                                  // poll to anchor 1, stage 1
         DW3000.rx_timestamp = 2100000;
         DW3000.inject({1, 1, 2, false});         // our response (dest = 1, NOT us)
@@ -426,7 +431,7 @@ int main() {
     maintStartSession(1);
     {
         unsigned long t0 = maint_start_ms;
-        mock_millis = t0 + 4 * MAINT_SLOT_MS;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         DW3000.tag_script[0].distance_m = 0.0f;  // garbage ranging
         loop();
         DW3000.rx_timestamp = 2100000;
@@ -437,6 +442,83 @@ int main() {
         loop();
         CHECK(!maint_last[1].ok, "m8: implausible distance not recorded as ok");
         CHECK(maint_fail == 1, "m8: counted as failure");
+    }
+
+    // ---- Case M9: cruce de roles - el iniciador NO toma la radio con un
+    // intercambio de respondedor en vuelo; la cede solo desde reposo ----
+    fresh(1000);
+    maintStartSession(1);
+    {
+        unsigned long t0 = maint_start_ms;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 10;
+        setStage(2);                             // respondedor a mitad de intercambio
+        int sends = DW3000.sendFrame_calls;
+        loop();
+        CHECK(DW3000.sendFrame_calls == sends, "m9: responder busy -> no poll");
+        CHECK(maint_stage == 0, "m9: initiator stays idle while responder owns the radio");
+        setStage(0);                             // intercambio terminado: reposo
+        loop();
+        CHECK(DW3000.sendFrame_calls == sends + 1, "m9: from rest -> poll sent");
+        CHECK(maint_stage == 1, "m9: initiator exchange started");
+    }
+
+    // ---- Case M10: manageActivity NO resetea la radio durante una
+    // transaccion A2A (ni con SPI muerto: el intercambio manda) ----
+    fresh(1000);
+    maintStartSession(1);
+    {
+        unsigned long t0 = maint_start_ms;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
+        loop();                                  // poll sent, maint_stage == 1
+        CHECK(maint_stage == 1, "m10: A2A exchange in flight");
+        lastSuccessfulActivityTime = mock_millis - ANCHOR_RECOVER_TIMEOUT_MS - 1000;
+        int silences = consecutive_silences;
+        loop();                                  // manageActivity corre, pero cede
+        CHECK(!ESP.restarted, "m10: no MCU restart mid-A2A");
+        CHECK(consecutive_silences == silences, "m10: no re-arm/re-init mid-A2A");
+        CHECK(maint_stage == 1, "m10: exchange still owns the radio");
+    }
+
+    // ---- Case M11: jitter por ronda = recuperacion de colision definida ----
+    {
+        bool en_rango = true;
+        for (int r = 0; r < 40; r++) {
+            int j = maintJitterMs(ID_PONG, r);
+            if (j < 0 || j > (MAINT_JITTER_STEPS - 1) * 25) en_rango = false;
+        }
+        CHECK(en_rango, "m11: jitter within the slot budget");
+        CHECK(maintJitterMs(5, 3) == maintJitterMs(5, 3), "m11: deterministic");
+        // Dos anclas con fases solapadas: la DIFERENCIA de sus turnos cambia
+        // por ronda (una colision en una ronda no se repite en todas).
+        int diffs = 0, prev = 0;
+        for (int r = 0; r < MAINT_JITTER_STEPS; r++) {
+            int d = maintJitterMs(5, r) - maintJitterMs(1, r);
+            if (r && d != prev) diffs++;
+            prev = d;
+        }
+        CHECK(diffs > 0, "m11: overlapping phases decouple across rounds");
+    }
+
+    // ---- Case M12: abortos de fin de turno contabilizados ----
+    fresh(1000);
+    maintStartSession(2);
+    {
+        unsigned long t0 = maint_start_ms;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS;    // nuestro slot, turno armado
+        loop();
+        CHECK(maint_target == 1, "m12: turn armed");
+        mock_millis = t0 + 5 * MAINT_SLOT_MS + 1; // el slot se acabo sin poll
+        loop();
+        CHECK(maint_abort == 1, "m12: unstarted turn counted as abort");
+        CHECK(maint_target == 0 && maint_stage == 0, "m12: turn closed, radio free");
+        // ahora a mitad de intercambio
+        mock_millis = t0 + (6 + 4) * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 1) + 1; // ronda 1
+        loop();
+        CHECK(maint_stage == 1, "m12: round 1 exchange in flight");
+        mock_millis = t0 + (6 + 5) * MAINT_SLOT_MS + 1;  // slot de la ronda 1 acabado
+        loop();
+        CHECK(maint_abort == 2, "m12: mid-exchange slot overrun counted as abort");
+        CHECK(maint_stage == 0, "m12: radio back to listening");
     }
 
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);

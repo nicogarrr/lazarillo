@@ -32,6 +32,7 @@ struct AnchorNode {
   const unsigned long RESPONSE_DELAY_US = 50; // Minimum delay between responses
   const int SILENCE_REARM_LIMIT = 3;
   int consecutive_silences = 0;
+  int maint_stage = 0;              // 0 idle, 1 wait response, 2 send final, 3 wait report
   struct AnchorStats {
     unsigned long total_requests = 0;
     unsigned long successful_responses = 0;
@@ -65,6 +66,12 @@ void setStage(int stage) {
 }
 
 void manageActivity() {
+  // Durante una transaccion A2A de iniciador la radio es del intercambio de
+  // mantenimiento (propiedad exclusiva): manageActivity NO la resetea ni
+  // rearma; el intercambio tiene su propio timeout por etapa y se abandona
+  // solo desde reposo o con su reset explicito.
+  if (maint_stage != 0) return;
+
   unsigned long currentTime = (unsigned long)t_ms;
 
   // A frame got lost mid-exchange: go back to listening, no reboot needed.

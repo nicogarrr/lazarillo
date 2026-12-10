@@ -86,6 +86,9 @@ static unsigned long maint_stage_ms = 0; // when the current initiator stage beg
 static int maint_last_round = -1;        // round whose turn already started (one turn per round)
 static int maint_ok = 0;
 static int maint_fail = 0;
+static int maint_abort = 0;                    // turnos abortados (slot overrun / respondedor ocupado)
+static bool maint_in_my_slot = false;          // flanco de entrada a mi turno
+static unsigned long maint_slot_start_ms = 0;  // inicio de mi turno (para el jitter)
 static long long maint_rx = 0;
 static long long maint_tx = 0;
 static int maint_t_roundA = 0;
@@ -223,6 +226,12 @@ void setStage(int stage) {
 }
 
 void manageActivity() {
+  // Durante una transaccion A2A de iniciador la radio es del intercambio de
+  // mantenimiento (propiedad exclusiva): manageActivity NO la resetea ni
+  // rearma; el intercambio tiene su propio timeout por etapa y se abandona
+  // solo desde reposo o con su reset explicito.
+  if (maint_stage != 0) return;
+
   unsigned long currentTime = millis();
 
   // A frame got lost mid-exchange: go back to listening, no reboot needed.
@@ -448,6 +457,21 @@ int maintCurrentRound() {
   return (int)((millis() - maint_start_ms) / (MAINT_SLOT_MS * MAINT_NUM_IDS));
 }
 
+// Recuperacion de colision definida, SIN epoca compartida: las anclas
+// arrancan en instantes arbitrarios, asi que sus rejillas de turnos de 250
+// ms tienen una fase fija entre si; con el turno a offset fijo dentro del
+// slot, dos anclas cuyos turnos se solapan colisionarian TODAS las rondas
+// (misma fase -> mismo solape). El turno empieza con un jitter que cambia
+// en CADA ronda de forma determinista: la diferencia de fase entre los
+// turnos de dos anclas ya no es constante y un par que colisiona en una
+// ronda no colisiona en la siguiente; las demas rondas rellenan los huecos.
+// 8 valores x 25 ms = 0..175 ms; peor turno = 175 + 5 blancos x 8 ms = 215
+// ms < 250 ms de slot.
+#define MAINT_JITTER_STEPS 8
+int maintJitterMs(int id, int round) {
+  return ((id * 37 + round * 13) % MAINT_JITTER_STEPS) * 25;
+}
+
 bool maintIsMySlot() {
   unsigned long slot = (millis() - maint_start_ms) / MAINT_SLOT_MS;
   return (int)(slot % MAINT_NUM_IDS) == (ID_PONG - 1);
@@ -472,6 +496,18 @@ bool maintAdvanceTarget() {
     return false;
   }
   return true;
+}
+
+void maintRecordAbort(const char* reason) {
+  // Fin de turno sin completar: contabilizado (el ensayo no es ciego a las
+  // colisiones) y volcado; el turno se da por cerrado y la radio escucha.
+  maint_abort++;
+  Serial.printf("{\"type\":\"a2a_session\",\"event\":\"turn_abort\",\"anchor\":%d,\"reason\":\"%s\",\"round\":%d}\n",
+                ID_PONG, reason, maintCurrentRound());
+  maint_target = 0;
+  maintSetStage(0);
+  DW3000.clearSystemStatus();
+  DW3000.standardRX();
 }
 
 void maintRecordFail(const char* reason) {
@@ -508,12 +544,26 @@ void maintStep() {
     // Session over: summary line and back to pure responder duty.
     maint_active = false;
     maintSetStage(0);
-    Serial.printf("{\"type\":\"a2a_session\",\"event\":\"done\",\"rounds\":%d,\"ok\":%d,\"fail\":%d}\n",
-                  maint_rounds, maint_ok, maint_fail);
+    Serial.printf("{\"type\":\"a2a_session\",\"event\":\"done\",\"rounds\":%d,\"ok\":%d,\"fail\":%d,\"abort\":%d}\n",
+                  maint_rounds, maint_ok, maint_fail, maint_abort);
     resetToStage0();
     return;
   }
-  if (!maintIsMySlot()) {
+  bool my_slot = maintIsMySlot();
+  if (my_slot) {
+    // Inicio del turno calculado de la REJILLA (no del primer maintStep que
+    // lo detecta): el jitter cuenta desde la frontera teorica del slot.
+    unsigned long slot_idx = (millis() - maint_start_ms) / MAINT_SLOT_MS;
+    maint_slot_start_ms = maint_start_ms + slot_idx * MAINT_SLOT_MS;
+    maint_in_my_slot = true;
+  }
+  if (!my_slot) {
+    if (maint_in_my_slot) {
+      maint_in_my_slot = false;
+      // El turno no se completo dentro del slot: aborto CONTABILIZADO (mid-
+      // exchange o turno que nunca pudo empezar por respondedor ocupado).
+      if (maint_target != 0 || maint_stage != 0) maintRecordAbort("slot_overrun");
+    }
     if (maint_stage != 0) {
       // The slot ended mid-exchange: drop it (the other endpoint recovers
       // with its own stage timeout) and go back to listening.
@@ -529,6 +579,17 @@ void maintStep() {
     maintAdvanceTarget();
   }
   if (maint_target == 0) return; // turn done, waiting for the next round's slot
+  if (maint_stage == 0) {
+    // Propiedad exclusiva del radio: el iniciador solo la toma desde el
+    // reposo. Con un intercambio de respondedor en vuelo (curr_stage != 0)
+    // la radio es de ese intercambio hasta que termine o lo expire su
+    // timeout; nuestro turno lo reintenta en la siguiente pasada del loop y,
+    // si el slot se acaba antes, cuenta como aborto (arriba).
+    if (curr_stage != 0) return;
+    // Jitter de inicio de turno (recuperacion de colision, ver maintJitterMs):
+    // mientras tanto la radio sigue escuchando como respondedora.
+    if (millis() - maint_slot_start_ms < (unsigned long)maintJitterMs(ID_PONG, round)) return;
+  }
   if (maint_stage != 0 && millis() - maint_stage_ms > MAINT_STAGE_TIMEOUT_MS) {
     maintRecordFail("timeout");
     return;
@@ -619,6 +680,8 @@ void maintStartSession(int rounds) {
   maintSetStage(0);
   maint_ok = 0;
   maint_fail = 0;
+  maint_abort = 0;
+  maint_in_my_slot = false;
   for (int i = 0; i <= MAINT_NUM_IDS; i++) maint_last[i].ok = false;
   maint_active = true;
   Serial.printf("{\"type\":\"a2a_session\",\"event\":\"start\",\"anchor\":%d,\"rounds\":%d,\"ids\":%d}\n",
