@@ -6,46 +6,94 @@
     <meta name="color-scheme" content="light">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-    <title>Preparar un móvil para LazarilloOS</title>
+    <title>Instalador de LazarilloOS</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/src/styles.css">
     <script type="module" src="/src/main.js"></script>
   </head>
   <body>
-    <main>
-      <p class="brand">LAZARILLO<span>OS</span></p>
-      <p id="mode" class="badge">Vista previa · Solo comprobación</p>
-      <h1>Prepara el móvil del mayor</h1>
-      <p class="intro" id="intro">Comprueba desde tu ordenador si el Android dedicado se conecta por USB. Esta vista previa no instala nada.</p>
-      <section aria-labelledby="prepare-title">
-        <h2 id="prepare-title">1. Prepara el móvil</h2>
-        <p class="notice"><strong>Antes de empezar, haz una copia de seguridad.</strong> Para convertirlo en un móvil dedicado, Android puede exigir un restablecimiento de fábrica, que borra los datos. Esta página nunca lo hará por ti.</p>
-        <ol>
-          <li>Usa un móvil dedicado con Android 9 o posterior. Para el alta completa, debe estar limpio, sin cuentas añadidas ni otro administrador.</li>
-          <li>En Ajustes, pulsa siete veces «Número de compilación» y luego activa «Depuración por USB» en las opciones para desarrolladores.</li>
-          <li>Conéctalo con un cable USB de datos. Mantén el móvil desbloqueado; no desenchufes el cable ni cierres esta página mientras esté trabajando.</li>
+    <header class="masthead">
+      <div class="mast-inner">
+        <div class="brand"><span class="brand-icon" aria-hidden="true">L</span><div><strong>LazarilloOS</strong><small>Instalador por USB</small></div></div>
+        <span id="mode" class="badge">Vista previa</span>
+      </div>
+    </header>
+    <main class="shell">
+      <nav aria-label="Progreso de la instalación">
+        <ol class="progress" id="progress">
+          <li aria-current="step"><span>1</span>Preparar</li><li><span>2</span>Conectar</li><li><span>3</span>Instalar</li><li><span>4</span>Comprobar</li>
         </ol>
-        <label class="consent"><input type="checkbox" id="consent" autocomplete="off"><span>Tengo permiso para preparar este móvil dedicado y autorizo a la página a leer su modelo y versión de Android por USB.</span></label>
-      </section>
-      <section aria-labelledby="connect-title">
-        <h2 id="connect-title">2. Comprueba la conexión</h2>
-        <p id="support" class="muted">Usa Chrome o Edge en un ordenador.</p>
-        <div class="actions">
-          <button id="connect" type="button" disabled>Conectar móvil</button>
-          <button id="disconnect" type="button" class="secondary" hidden>Desconectar</button>
+      </nav>
+      <div class="layout">
+        <div class="wizard">
+          <section id="step-1" aria-labelledby="prepare-title">
+            <p class="eyebrow">PASO 1 DE 4 · EN EL MÓVIL</p>
+            <h1 id="prepare-title" tabindex="-1">Prepara el móvil del mayor</h1>
+            <p class="lede">Marca cada paso cuando lo termines. Los ajustes de Android se hacen en el móvil: la página no tiene acceso hasta que tú se lo des.</p>
+            <p class="notice"><strong>Haz una copia antes de restablecer.</strong> El restablecimiento de fábrica borra fotos, contactos y datos. Si necesitas hacerlo, hazlo tú en el móvil. Esta página nunca lo borrará.</p>
+            <div class="checklist">
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Usa un Android dedicado y sin cuentas</strong><small>Si es nuevo o lo has restablecido, completa la bienvenida sin añadir Google ni otros perfiles. Usa Android 12 o posterior para un alta nueva por web.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa las opciones para desarrolladores</strong><small>En Ajustes, busca «Número de compilación» y tócalo siete veces. Suele estar en «Acerca del teléfono» o «Información de software».</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Activa «Depuración por USB»</strong><small>En Ajustes, entra en «Opciones para desarrolladores». El nombre o la ubicación del menú puede variar según el modelo.</small></span></label>
+              <label><input class="prep" type="checkbox" autocomplete="off"><span><strong>Enchufa el móvil y déjalo desbloqueado</strong><small>Usa un cable USB de datos, no uno que solo cargue. Conéctalo al ordenador en el que estás viendo esta página.</small></span></label>
+            </div>
+            <div class="actions"><button id="to-connect" type="button" disabled>Continuar a la conexión <span aria-hidden="true">&rarr;</span></button></div>
+          </section>
+          <section id="step-2" aria-labelledby="connect-title" hidden>
+            <p class="eyebrow">PASO 2 DE 4 · POR USB</p>
+            <h2 id="connect-title" tabindex="-1">Conecta el móvil</h2>
+            <p class="lede" id="usb-safety">Al seleccionar el móvil, Android puede pedirte permiso para depurar por USB. Si estás de acuerdo, pulsa «Permitir». No marques «Permitir siempre».</p>
+            <p id="support" class="notice">Usa Chrome o Edge en un ordenador.</p>
+            <label class="check-item"><input type="checkbox" id="consent" autocomplete="off"><span>Tengo permiso para preparar este móvil y autorizo leer su modelo y versión de Android.</span></label>
+            <div class="actions">
+              <button id="connect" type="button" disabled>Conectar móvil</button>
+              <button id="back" class="secondary" type="button">Volver</button>
+            </div>
+            <p id="status" class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+          </section>
+          <section id="step-3" aria-labelledby="install-title" hidden>
+            <p class="eyebrow">PASO 3 DE 4 · DESDE ESTE ORDENADOR</p>
+            <h2 id="install-title" tabindex="-1">Instala LazarilloOS</h2>
+            <p class="device" id="connected-device"></p>
+            <p id="release-state" class="notice">La instalación necesita una versión oficial verificada.</p>
+            <div id="install-controls" hidden>
+              <p class="lede">Desde aquí lo hace la página. Descargar, instalar y comprobar el modo dedicado forman parte del mismo proceso.</p>
+              <div class="pin-group">
+                <label for="pin"><strong>PIN del panel familiar</strong></label>
+                <p class="quiet" id="pin-note">Elige de 6 a 8 cifras y guárdalas. Si el móvil ya tiene un PIN de LazarilloOS, escribe el mismo para conservarlo. El PIN indicado sustituye al anterior; el PIN se envía solo al móvil por USB y esta página no conserva una copia.</p>
+                <input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-describedby="pin-note">
+                <button id="show-pin" class="secondary" type="button" aria-pressed="false">Mostrar PIN</button>
+              </div>
+              <label class="check-item"><input id="install-consent" type="checkbox" autocomplete="off"><span>Autorizo instalar LazarilloOS, configurarlo como administrador de este móvil dedicado y guardar el PIN indicado. Tengo una copia de lo que necesito conservar.</span></label>
+              <div class="actions"><button id="install" type="button" disabled>Instalar y comprobar <span aria-hidden="true">&rarr;</span></button></div>
+            </div>
+            <div class="actions"><button id="disconnect" type="button" class="secondary">Desconectar</button></div>
+          </section>
+          <section id="step-4" aria-labelledby="result-title" hidden>
+            <p class="eyebrow">PASO 4 DE 4 · COMPROBACIÓN</p>
+            <h2 id="result-title" tabindex="-1">Estamos comprobando el móvil</h2>
+            <p id="install-status" class="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+            <ol class="install-progress" id="install-progress">
+              <li>Comprobar Android</li><li>Verificar el archivo de instalación</li><li>Instalar LazarilloOS</li><li>Verificar el administrador</li><li>Guardar el PIN del panel y abrir LazarilloOS</li><li>Verificar el modo quiosco</li><li>Cerrar la depuración USB</li>
+            </ol>
+            <div id="next-steps" hidden>
+              <h3>Ahora sigue en Familia</h3>
+              <p>En tu propio teléfono, abre LazarilloOS Familia. Cuando el móvil esté vinculado, la preparación de la casa va después.</p>
+              <a href="./siguientes-pasos.html">Ver cómo vincularlo y qué queda para el alta de casa <span aria-hidden="true">&rarr;</span></a>
+            </div>
+            <div class="actions"><button id="restart" class="secondary" type="button" hidden>Volver a la conexión</button></div>
+          </section>
         </div>
-        <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
-        <p id="usb-safety" class="muted">En el móvil, pulsa «Permitir» si estás de acuerdo. No marques «Permitir siempre desde este ordenador»; al terminar, desactiva la depuración por USB.</p>
-      </section>
-      <section id="installation" aria-labelledby="install-title">
-        <h2 id="install-title">3. Instala LazarilloOS</h2>
-        <p id="release-state" class="muted">La instalación necesita una versión oficial verificada.</p>
-        <div id="install-controls" hidden>
-          <label class="consent"><input id="install-consent" type="checkbox" autocomplete="off"><span>Autorizo instalar LazarilloOS y dejarlo como administrador de este móvil dedicado. Tengo una copia de seguridad de lo que necesito conservar.</span></label>
-          <div class="actions install-actions"><button id="install" type="button" disabled>Instalar</button></div>
-        </div>
-        <p id="install-status" role="status" aria-live="polite" aria-atomic="true"></p>
-      </section>
+        <aside class="rail" aria-label="Información de ayuda">
+          <div class="rail-card">
+            <svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true"><rect x="13" y="4" width="31" height="50" rx="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 45h9M24 27l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h3 id="rail-title">Un móvil dedicado</h3>
+            <p id="rail-copy">LazarilloOS pasa a ser la pantalla de inicio del Android del mayor. No sigas en un móvil de uso diario.</p>
+          </div>
+          <div class="rail-tip"><strong>Importante durante la instalación</strong><p>No desenchufes el cable ni cierres esta página. No todos los fabricantes permiten el modo dedicado.</p></div>
+        </aside>
+      </div>
+      <footer><span>LazarilloOS · La preparación se hace por USB</span><a href="./siguientes-pasos.html#soporte">Ayuda y respaldo técnico</a></footer>
       <noscript>Activa JavaScript para usar la comprobación por USB.</noscript>
     </main>
   </body>

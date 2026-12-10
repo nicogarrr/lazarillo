@@ -1,6 +1,6 @@
 # Instalador web por USB de LazarilloOS
 
-**Vista previa de desarrollo.** Este primer cambio solo conecta con el móvil y comprueba modelo, versión de Android y nivel de API. No instala, no solicita Device Owner, no toca la nube y no accede a datos personales del móvil. La compatibilidad de un modelo con el modo dedicado no se acredita con esta comprobación.
+**Vista previa sin APK oficial habilitado.** El instalador puede comprobar el modelo, versión y nivel de API del móvil por USB. La instalación real no se habilita hasta que exista un APK oficial aprobado y validado. No usa la nube ni lee archivos o cuentas del móvil. Confirmar la conexión no acredita que su fabricante permita el modo dedicado.
 
 ## Ejecutar sin hardware
 
@@ -12,7 +12,7 @@ npm test
 npm run dev
 ```
 
-Para la interfaz de prueba, abre la dirección de Vite con `?modo=simulado`. Es un móvil ficticio y no usa USB. Este modo está deshabilitado en el build de producción. `npm run build` genera `dist/`; no publica nada. Para probar con hardware en otro ordenador, servir en una página de nivel superior por HTTPS, no dentro de un marco. `localhost` sirve para desarrollar.
+Para recorrer todo el asistente sin hardware, abre la dirección de Vite con `?modo=simulado` y usa un PIN de prueba. Las operaciones de Android son simuladas y no usan USB. Este modo está deshabilitado en el build de producción. `npm run build` genera `dist/`; no publica nada. Para probar con hardware en otro ordenador, servir en una página de nivel superior por HTTPS, no dentro de un marco. `localhost` sirve para desarrollar.
 
 ## Prueba física pendiente
 
@@ -51,3 +51,27 @@ La instalación pide un consentimiento separado. No borra cuentas ni perfiles,
 no fuerza un restablecimiento y no sustituye a otro administrador. Si Android
 rechaza Device Owner, la app puede quedarse instalada y la web debe informar
 que el móvil no está listo. La instalación tampoco acredita el quiosco.
+
+## Comprobación y siguientes pasos
+
+Tras conectar y dar el consentimiento de instalación, un único botón ejecuta
+las etapas de descarga, instalación, Device Owner, PIN y quiosco. El PIN se
+elige antes de pulsar, no sale por red ni se guarda en el navegador. El flujo
+lo envía mediante el receptor ADB existente y espera la confirmación. La app aplica sus políticas dedicadas existentes. La web no modifica por separado roles de llamadas o SMS, no instala APK de terceros, no conecta la nube y no cambia la configuración del hogar. Para un
+móvil previamente configurado, conserva el PIN que ya usaba si lo introduces
+igual. No se gestionan ni borran cuentas, perfiles o fotos.
+
+La confirmación de quiosco requiere la pantalla de inicio predeterminada de
+LazarilloOS, su HomeActivity en primer plano y su tarea en `LOCKED` (no basta
+`PINNED`, la lista de permitidos, el proceso vivo o la respuesta de ADB). Si el
+fabricante no expone los datos esperados, la página no lo da por listo. Después
+pide desactivar la depuración USB automáticamente; si al hacerlo pierde la
+conexión antes de verificarlo, pide la comprobación en Ajustes. La guía de
+Familia y casa no modifica la nube ni configura espacio, balizas o sensores.
+
+El recorrido de simulación usa respuestas ficticias en desarrollo que pasan
+por los mismos pasos de control; no ejecuta ADB, no instala un APK, y no es un
+emulador real. Referencia para las formas de salida de Android: AOSP
+`LockTaskController` de Android 9 y 14 y `ActivityTaskManagerService` de Android
+12 y 14. Las pruebas de host usan fixtures derivados de ese código, no volcados
+registrados de hardware.
