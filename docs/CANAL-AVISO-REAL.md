@@ -29,9 +29,10 @@ construye con lo que ya existe:
 |---|---|---|
 | Aviso mayor → nube | Supabase `elder_alert_messages` (device autenticado, RLS) | existe |
 | Nube → familia Android | sondeo 60 s / 5 min + notificación local | existe; se refuerza (canal emergencias) |
-| Nube → familia iOS | sin push: la app muestra al abrir | hueco declarado, decisión pendiente |
-| Servidor → familia (webhook) | `push-dispatch` adaptador webhook HTTPS | existe, tras flag nuevo |
-| Servidor → familia (FCM/APNs) | adaptadores listos | bloqueado por cuentas/credenciales |
+| Nube → familia iOS | sin push: la app muestra al abrir | registro APNs cableado tras flag (028); bloqueado por cuenta Apple/entitlement |
+| Servidor → familia (webhook) | `push-dispatch` adaptador webhook HTTPS | existe, tras flag |
+| Servidor → familia (FCM/APNs) | adaptadores listos + destinos de `family_push_tokens` (028) | bloqueado por cuentas/credenciales y SDK/entitlement en apps |
+| Escalado en servidor | `escalation-worker`: claim en bucle → decisión → envío → complete/fail | código y tests; sin desplegar ni programar (cron), tras el mismo flag |
 | Emergencia | cadena de llamadas entre personas + guía 112 | política nueva; nunca automático |
 
 El webhook permite conectar, sin cuenta nueva en Lazarillo, un destino que
@@ -75,14 +76,24 @@ Reglas que no se negocian:
   CRITICO acusado sin acción confirmada sigue escalando: ver no es ir.
 - Nivel desconocido no escala (falla cerrado).
 
-Estado en BD (migraciones 022+025): `escalation_step`,
-`next_escalation_at`, `last_escalated_at` y
+Estado en BD (migraciones 022+025+028): `escalation_step`,
+`next_escalation_at`, `last_escalated_at`, intentos/dead-letter (028) y
 `lazarillo_claim_due_escalations()` para que un proceso de servidor
 reclame vencidos con `SKIP LOCKED` sin duplicar envíos. Desde la 025 el
 escalado arranca solo al abrir el aviso (+2 min CRITICO, +15 AVISO) y se
 detiene al resolver el motor, acusar un AVISO o confirmar voy/llamo;
-acusar un CRITICO no lo detiene. Falta el proceso que reclame en bucle
-(cron de Supabase o equivalente): decisión de despliegue, no de código.
+acusar un CRITICO no lo detiene.
+
+El proceso que reclama en bucle ya existe en código:
+`supabase/functions/escalation-worker` reclama por lotes, decide con la
+política de arriba, envía por `push-dispatch` con texto genérico (sin
+nombre ni detalle en la pantalla de bloqueo) y completa el paso o lo
+falla con backoff 1/2/5/10/15 min y dead-letter a los 5 intentos
+(marcado para mirada humana, nunca reintento infinito). Con el flag
+apagado **no reclama**: los pasos no se consumen sin enviar. Falta
+desplegarlo y programarlo cada minuto en un Supabase real
+(pg_cron/pg_net, secreto en Vault; ejemplo en su README) y decidir
+quién vigila `dead`/`errors` en sus logs.
 
 ## Productor nuevo: medicinas sin confirmar (027)
 
@@ -107,6 +118,27 @@ las confirmaciones de su mayor por RLS; nadie escribe por API directa.
 Cliente: Familia Android ya tiene «Voy» / «Llamo» / «No puedo» en Avisos
 llamando a esta RPC; iOS sigue con «Me encargo»/«Resolver» vía 015
 (hueco declarado, junto al de notificaciones iOS).
+
+## Registro de tokens push (028, tras flag apagado)
+
+`family_push_tokens` guarda un token por usuario/proveedor/dispositivo
+(FCM y APNs, varios móviles por familiar), sin acceso por API directa:
+las apps escriben con `lazarillo_register_push_token()` (solo los
+propios, validación por proveedor, tope 10), borran con
+`lazarillo_unregister_push_token()` y `push-dispatch` lee con
+service_role uniendo los APNs heredados de `family_members`. Un token
+que FCM/APNs da por muerto (404/410) se poda de la BD. Al perder la
+última membresía (GDPR) los tokens se borran con ella.
+
+En las apps el registro está cableado pero apagado:
+`PushTokenCore.REGISTRATION_ENABLED = false` (Android, sin SDK de
+Firebase todavía: la fuente de token devuelve null) y
+`PushTokenCore.registrationEnabled = false` (iOS, ni pide permiso ni se
+registra en APNs sin entitlement). Orden de encendido cuando haya
+cuentas: 028 aplicada → funciones desplegadas → Firebase/APNs con
+SDK/entitlement en las apps → flag de registro en apps → cron del
+worker → `PUSH_REAL_CHANNEL` con el piloto listo. Registrar tokens no
+enciende el envío.
 
 ## Onboarding piloto (mayor + familia)
 
@@ -157,8 +189,12 @@ familia dice que lo quiere seguir usando. Sin eso, no se amplía.
   locales (Node, SQL local). La entrega real depende del sondeo y de la
   batería del móvil de cada familiar.
 - iOS sigue sin notificar: una familia solo-iPhone no tiene canal real
-  hasta APNs (cuenta Apple) o una alternativa aceptada.
-- El proceso servidor que reclama escalados vencidos no está desplegado.
+  hasta APNs (cuenta Apple + entitlement) o una alternativa aceptada. El
+  registro del token está cableado tras flag, sin compilar aquí.
+- El worker de escalado está escrito y probado con fetch simulado, pero
+  no desplegado ni programado: sin cron en un Supabase real el escalado
+  sigue sin ejecutarse. Android tampoco tiene token FCM real sin
+  proyecto Firebase.
 - La marca `[Lazarillo SIMULADO]` sigue en los textos hasta que el piloto
   autorice retirarla familia a familia.
 
@@ -169,8 +205,9 @@ familia dice que lo quiere seguir usando. Sin eso, no se amplía.
    o el piloto se queda con sondeo + webhook?
 3. Destino webhook del piloto, si lo hay (servidor propio/automatización),
    o ninguno.
-4. Proceso de escalado en servidor: cron de Supabase, función programada u
-   otro; y quién lo vigila.
+4. Desplegar y programar el worker de escalado (código listo) en el
+   Supabase real: cron cada minuto, secreto en Vault y quién vigila
+   dead-letter/errores.
 5. Retirar la marca `[Lazarillo SIMULADO]` solo para familias del piloto
    con onboarding completo, o mantenerla hasta salir del piloto.
 6. Consentimiento del piloto: texto legal y quién lo revisa (datos de
