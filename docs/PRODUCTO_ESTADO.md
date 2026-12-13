@@ -1,37 +1,70 @@
 # Lazarillo: estado del producto y camino a uno solo
 
-Estado a 2026-12-09, HEAD `22852e00`. Un solo árbol de producto, no una
-instalación terminada. Sin hardware nuevo probado ni comprado para esta
-evolución (el TFG 2025 sí midió 5 anclas + 1 tag); coste de esta evolución, €0.
+## Foto actual (2026-12-13, `main` `c6c46bc0`, PRs fusionadas hasta #267)
 
-Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (estado
-ejecutivo), [ROADMAP.md](ROADMAP.md) (hoja de ruta), [MERCADO.md](MERCADO.md) (análisis de
-mercado; no se duplica aquí), [SEGURIDAD.md](SEGURIDAD.md) (amenazas y nube) y
-[ARQUITECTURA-LAZARILLOOS.md](ARQUITECTURA-LAZARILLOOS.md). El diario de
-integración está en [INTEGRACION.md](../INTEGRACION.md).
+Un solo árbol de producto, no una instalación terminada. Esta foto
+manda; los mapas y huecos de abajo son la **foto histórica** del
+2026-12-09 (`22852e00`) y sus filas (46 `@Test` en Familia, migraciones
+001-016, «no hay acuse ni resolución») ya no describen el código de
+hoy. Se conservan para ver qué se corrigió y qué no, no para citar
+cifras actuales.
 
-> **Actualización 2026-12-13 (esta foto es del 9-dic; lo de abajo manda).**
-> Desde `22852e00` entraron, entre otras: migraciones 017-024 (volver a
-> inicio, despertador, avisos caducados, modo exterior, escalado y
-> confirmaciones de familia tras flag, volumen mínimo remoto, agenda
-> `elder_events` y cierre de exposición de `invite_code`/tokens APNs),
-> medicinas a varias horas con confirmación/escalado, canal de aviso real
-> **tras flag apagado** (sin credenciales FCM/APNs probadas: sigue
-> SIMULADO para el usuario), Familia Android con confirmaciones
-> Voy/Llamo/No puedo, canal Emergencias y TalkBack, importación AbueloOS
-> v0.3.0 (agenda, medicinas, volumen, navegador tras flag) y auditoría
-> ESP32 anchor/tag. Conteos estáticos a 13-dic: 503 `@Test` Java
-> (365 kiosco + 138 Familia, con los de accesibilidad/onboarding de esta
-> ronda) y 25 ficheros de migración (hay dos `022`). Sigue sin probarse:
-> placa del HEAD, móvil real, Supabase real, iOS compilado y canal de
-> aviso con acuse. El protocolo para probarlo, con métricas y criterios
-> pasa/no pasa, está en [VALIDACION-PILOTO.md](VALIDACION-PILOTO.md).
+Estado en una frase: kiosco LazarilloOS + Familia Android/iOS +
+Supabase existen como código con evidencia local ejecutada (#265:
+kiosco 393/393, Familia 145/150 con 5 rojos de red loopback de la VM,
+SQL 001-027 + 21 tests en PostgreSQL local), pero **ningún aviso llega
+a una persona** (canal real tras `PUSH_REAL_CHANNEL` apagado, sin
+credenciales FCM/APNs ni registro de tokens en las apps), iOS está
+escrito **sin compilar**, y no hay placa del HEAD, móvil real,
+Supabase real, CI remota (muerta desde el 8-dic) ni piloto.
 
-Etiquetas de evidencia: **MEDIDO** (campaña de hardware del TFG 2025, tests o
-ejecución local con alcance declarado), **SIMULADO** (datos o sistema simulado
-detrás), **DISEÑO** (escrito, no ejecutado contra el sistema real), **NO
-PROBADO** (sin evidencia suficiente), **SIN COMPILAR** (no hay toolchain o
-build hecha aquí).
+| Pieza | Hoy (13-dic) | Sigue faltando |
+|---|---|---|
+| Kiosco LazarilloOS (Android) | Agenda tras `agenda_enabled`, escalado de medicinas tras flag (027), volumen remoto (026), navegador tras `internet_enabled`, onboarding y letra del sistema | Móvil real (OEM, Device Owner, escapes, TalkBack real); flags apagados |
+| Familia Android | Pestaña Agenda con cola offline (#267), Voy/Llamo/No puedo (022), tarjeta de volumen pintada tras `ENABLED=false`, confirmaciones de medicinas | Push/FCM y registro de tokens; contraseña precargada en `FamilyLinkDialog`; móvil real |
+| Familia iOS | Pestaña Agenda (#266) y núcleo de agenda con tests escritos; login Supabase + Keychain | Compilar y correr XCTest (sin macOS); paridad: volumen, ventana de medicinas, Voy/Llamo/No puedo, token APNs, persistir `pendingElderFields` |
+| Supabase | Cadena 001-027 única/contigua (colisión `022` resuelta, volumen=026), RLS, exposición por columnas 024-025, 21 tests SQL locales | Supabase real; políticas anon heredadas (002) por re-auditar; objetos huérfanos de Storage (013) |
+| Avisos | Motor + escalado + acuse/resolución en BD y Android; push-dispatch probado con fetch simulado | Proceso de claim/escalado desplegado, credenciales y tokens, acuse real de una persona; 112 sigue simbólico/apagado |
+| Indoor UWB/CSI | Host/simulación y contratos en verde; identidad anchor/tag coordinada (#258); TFG 2025 medido 5/1 | Placa del HEAD (6/1, 2 tags, `z`, fusión CSI): sin captura real |
+| CI / distribución | Guarda local única `ci_local.sh`, firma fail-closed, puerta de piloto/rollback | Actions/billing + scope `workflow`; cuentas Play/Apple, marca, licencia original, OTA del kiosco |
+
+Bloque canónico anti-deriva (mismo que en
+[ESTADO-2026-12.md](ESTADO-2026-12.md); lo verifica
+`scripts/check_docs_drift.py` en `ci_local.sh --guards`, con `--fix`
+para regenerarlo tras tocar tests, migraciones o flags):
+
+<!-- docs-drift:begin -->
+| clave | valor |
+|---|---|
+| migraciones | 001-027 |
+| migraciones_total | 27 |
+| proxima_migracion_libre | 028 |
+| tests_sql_ficheros | 21 |
+| tests_java_kiosco | 392 |
+| tests_java_familia_android | 162 |
+| tests_xctest_ios | 22 |
+| workflows | 4 |
+| flags_apagados | PUSH_REAL_CHANNEL, agenda_enabled, med_escalation_enabled, remote_volume_enabled, RemoteVolumeCard.ENABLED=false, internet_enabled |
+| prs_fusionadas_hasta | 267 |
+<!-- docs-drift:end -->
+
+Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (foto
+actual + auditoría histórica), [ROADMAP.md](ROADMAP.md),
+[MERCADO.md](MERCADO.md), [SEGURIDAD.md](SEGURIDAD.md) y
+[ARQUITECTURA-LAZARILLOOS.md](ARQUITECTURA-LAZARILLOOS.md). El diario
+de integración está en [INTEGRACION.md](../INTEGRACION.md) y el
+protocolo de validación real en
+[VALIDACION-PILOTO.md](VALIDACION-PILOTO.md).
+
+Etiquetas de evidencia: **MEDIDO** (campaña de hardware del TFG 2025,
+tests o ejecución local con alcance declarado), **SIMULADO** (datos o
+sistema simulado detrás), **DISEÑO** (escrito, no ejecutado contra el
+sistema real), **NO PROBADO** (sin evidencia suficiente), **SIN
+COMPILAR** (no hay toolchain o build hecha aquí).
+
+---
+
+## foto histórica — mapas y huecos del 2026-12-09 (no es el estado actual)
 
 ## Mapa de evidencia del núcleo indoor (2026-12)
 
@@ -69,7 +102,7 @@ Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 | Edge Function `push-dispatch` | 14 tests Node con fetch simulado (FCM access token/service account, APNs .p8, webhook, dry-run, idempotencia, timeout) | contrato POST + adaptadores por variables de entorno; no guarda claves ni tokens | no desplegada ni probada contra FCM/APNs reales; las apps de familia aún no registran tokens de push |
 | Edge Function `emtusa-bus` | **EXPERIMENTAL, no MVP**; DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no es necesidad central del MVP; no desplegada ni probada contra EMTUSA real; expansión nacional fuera de esta rama |
 | CI | 4 workflows (`ci`, `supabase-tests`, `android-tests`, `ios-build`) | definidos en `.github/workflows/` | Actions con `startup_failure`/BuildFailed desde el 8-dic; no hay checks verdes ni ejecución actual |
-| Avisos | MEDIDO motor local y filas en `elder_alert_messages` (006) | motor local + cola que sube a Supabase; la familia lee | todo texto lleva `[Lazarillo SIMULADO]`; no hay acuse ni resolución; 112 y teleasistencia son etiquetas simbólicas |
+| Avisos | MEDIDO motor local y filas en `elder_alert_messages` (006) | motor local + cola que sube a Supabase; la familia lee | foto 9-dic: todo texto llevaba `[Lazarillo SIMULADO]` y no había acuse ni resolución (hoy el acuse existe en BD/Android, ver foto actual; el canal sigue SIMULADO y el 112 simbólico) |
 
 ## Tests y verificación local (2026-12-09)
 

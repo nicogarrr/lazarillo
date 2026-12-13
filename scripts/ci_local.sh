@@ -64,6 +64,9 @@ python3 scripts/check_branding.py .
 step "Guarda de distribucion (versiones, manifiestos, privacidad iOS)"
 python3 scripts/check_distribution.py .
 
+step "Guarda anti-deriva de docs de estado (conteos/migraciones/flags/PRs)"
+python3 scripts/check_docs_drift.py .
+
 step "Guarda del 112 (solo ACTION_DIAL manual)"
 python3 scripts/check_112_guard.py .
 
