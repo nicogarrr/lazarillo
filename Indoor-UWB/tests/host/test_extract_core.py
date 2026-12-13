@@ -127,6 +127,7 @@ const float anchorsPosDefault[NUM_ANCHORS][3] = {
 };
 float anchorsPos[NUM_ANCHORS][3];
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
+bool kalman_dist_init[NUM_ANCHORS] = {false};
 float kalman_dist_q = 0.06;
 float kalman_dist_r = 0.06;
 float kalman_x = 0.0;
@@ -142,6 +143,7 @@ const int MEDIAN_WINDOW_SIZE = 5;
 float median_buffer[NUM_ANCHORS][MEDIAN_WINDOW_SIZE] = {0};
 int median_idx[NUM_ANCHORS] = {0};
 bool median_init[NUM_ANCHORS] = {false};
+unsigned long median_last_ms[NUM_ANCHORS] = {0};
 bool anchor_is_active[NUM_ANCHORS] = {true, true, true, true, true, true};
 int anchor_fail_count[NUM_ANCHORS] = {0};
 unsigned long anchor_inactive_ts[NUM_ANCHORS] = {0};

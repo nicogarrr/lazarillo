@@ -67,9 +67,11 @@ public class AgendaCoreTest {
         // Un número partido entre título y lugar también cuenta.
         assertTrue(AgendaCore.textProblem("Llama al 61234", "5678") != null);
         // Límites de la 023: 40, no 80.
+        assertTrue(AgendaCore.textProblem("x".repeat(41), "") != null);
+        // 40 letras pasan; 40 cifras no (cuentan como teléfono, §5).
+        assertNull(AgendaCore.textProblem("x".repeat(40), ""));
         assertTrue(AgendaCore.textProblem(
-                "12345678901234567890123456789012345678901", "") != null);
-        assertNull(AgendaCore.textProblem("1234567890123456789012345678901234567890", ""));
+                "1234567890123456789012345678901234567890", "") != null);
         assertTrue(AgendaCore.textProblem("Cita", "x".repeat(41)) != null);
         assertTrue(AgendaCore.textProblem("", "") != null);
         assertTrue(AgendaCore.textProblem("Cita\tcon tabulador", "") != null);

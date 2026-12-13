@@ -171,7 +171,9 @@ final class AgendaCore {
         if (hasOddChar(t) || hasOddChar(p)) {
             return "Hay caracteres que su móvil no puede leer. Escríbelo con letras y números normales.";
         }
-        String all = normalize(t + " " + p);
+        // trim: sin el, el espacio de union deja «caixabank. com » sin final
+        // de texto y el enlace con espacios tras el punto se colaba.
+        String all = normalize(t + " " + p).trim();
         if (LINK.matcher(all).find()) return "La agenda no admite enlaces.";
         if (hasPhone(all)) return "La agenda no admite números de teléfono.";
         return null;

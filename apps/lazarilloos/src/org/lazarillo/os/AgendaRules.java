@@ -174,7 +174,9 @@ final class AgendaRules {
         if (hasOddChar(t) || hasOddChar(p)) {
             return "Hay caracteres que su móvil no puede leer. Escríbelo con letras y números normales.";
         }
-        String all = normalize(t + " " + p);
+        // trim: sin el, el espacio de union deja «bbva. es » sin final de
+        // texto y el enlace con espacios tras el punto se colaba (como AgendaCore).
+        String all = normalize(t + " " + p).trim();
         if (LINK.matcher(all).find()) return "La agenda no admite enlaces.";
         if (hasPhone(all)) return "La agenda no admite números de teléfono.";
         return null;
@@ -458,7 +460,7 @@ final class AgendaRules {
         LocalTime at = parseTime(w.event.timeHm);
         String day;
         if (w.occurrence.equals(today)) {
-            day = at != null && !at.isBefore(NIGHT_START) ? "ESTA NOCHE" : "HOY";
+            day = at != null && (!at.isBefore(NIGHT_START) || at.isBefore(NIGHT_END)) ? "ESTA NOCHE" : "HOY";
         } else if (w.occurrence.equals(today.plusDays(1))) {
             day = at != null && at.isBefore(NIGHT_END) ? "ESTA NOCHE" : "MAÑANA";
         } else {
@@ -491,7 +493,7 @@ final class AgendaRules {
         LocalTime at = parseTime(w.event.timeHm);
         String day;
         if (w.occurrence.equals(today)) {
-            day = at != null && !at.isBefore(NIGHT_START) ? "Esta noche" : "Hoy";
+            day = at != null && (!at.isBefore(NIGHT_START) || at.isBefore(NIGHT_END)) ? "Esta noche" : "Hoy";
         } else if (w.occurrence.equals(today.plusDays(1))) {
             day = at != null && at.isBefore(NIGHT_END) ? "Esta noche" : "Mañana";
         } else {

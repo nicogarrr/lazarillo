@@ -23,6 +23,7 @@ struct AsyncWebServerRequest {
     void send(int c, const char* t, const char* s) { code=c; ctype=t; body=s; }
     void send_P(int c, const char* t, const char* s) { code=c; ctype=t; body=s; }
     void setHeader(const char* n, const char* v) { headers.emplace_back(n, new AsyncWebHeader(v)); }
+    void onDisconnect(std::function<void()>) {}
     bool hasHeader(const char* n) const { for (auto& h : headers) if (h.first == n) return true; return false; }
     const AsyncWebHeader* getHeader(const char* n) const { for (auto& h : headers) if (h.first == n) return h.second; return nullptr; }
 };

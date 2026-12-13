@@ -11,6 +11,9 @@ typedef void* QueueHandle_t;
 typedef void* SemaphoreHandle_t;
 typedef void* TaskHandle_t;
 typedef void (*TaskFunction_t)(void*);
+typedef long BaseType_t;
+#define pdPASS 1
+#define pdFAIL 0
 #define pdMS_TO_TICKS(ms) (ms)
 #define pdTRUE 1
 #define pdFALSE 0

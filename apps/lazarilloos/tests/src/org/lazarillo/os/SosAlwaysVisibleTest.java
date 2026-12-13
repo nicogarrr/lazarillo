@@ -58,9 +58,11 @@ public class SosAlwaysVisibleTest {
     public void sosIsPresentWithDefaultTiles() {
         Context c = ctx();
         resetProfile();
-        // Esencial (diseño v2.5): Teléfono, Fotos, Radio + AYUDA. Sin WhatsApp.
+        // Esencial (diseño v2.5): Teléfono, Fotos, Radio, Despertador
+        // (allow_elder_alarms por defecto) + AYUDA. Sin WhatsApp.
         List<Tile> tiles = Tile.homeTiles(c);
-        assertEquals(4, tiles.size());
+        assertEquals(5, tiles.size());
+        assertTrue(hasTile(tiles, "alarm"));
         assertEquals("sos", tiles.get(tiles.size() - 1).key);
         assertTrue(hasTile(tiles, "phone"));
         assertTrue(hasTile(tiles, "photos"));
@@ -85,16 +87,16 @@ public class SosAlwaysVisibleTest {
     public void sosIsPresentWithEvenAndOddCounts() {
         Context c = ctx();
         LazarilloStore.setProfile(c, ProfileDefaults.MEDIO);
-        // Todo activado por encima del perfil: 9 + sos = 10 (par en 2 columnas)
+        // Todo activado por encima del perfil: 9 + despertador + sos = 11
         for (String key : ProfileDefaults.TOGGLEABLE) LazarilloStore.setTileEnabled(c, key, true);
         List<Tile> tiles = Tile.homeTiles(c);
-        assertEquals(10, tiles.size());
+        assertEquals(11, tiles.size());
         assertEquals("sos", tiles.get(tiles.size() - 1).key);
-        // Todo lo opcional apagado: phone + photos + sos = 3
+        // Todo lo opcional apagado: phone + photos + despertador + sos = 4
         for (String key : ProfileDefaults.TOGGLEABLE) LazarilloStore.setTileEnabled(c, key, false);
         tiles = Tile.homeTiles(c);
-        assertEquals(3, tiles.size());
-        assertEquals("sos", tiles.get(2).key);
+        assertEquals(4, tiles.size());
+        assertEquals("sos", tiles.get(3).key);
         assertEquals("sos", lastTile().key);
         resetProfile();
     }

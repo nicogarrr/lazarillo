@@ -6,7 +6,9 @@ inline void vTaskDelay(unsigned long ticks) {
 }
 struct MockTaskReg { std::string name; TaskFunction_t fn; };
 static std::vector<MockTaskReg> mock_tasks;
-inline void xTaskCreatePinnedToCore(TaskFunction_t fn, const char* name, uint32_t, void* param, uint32_t, void*, uint32_t) {
+inline BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char* name, uint32_t, void* param, uint32_t, void*, uint32_t) {
     mock_tasks.push_back({name, fn});
+    return pdPASS;
 }
+inline unsigned long uxTaskGetStackHighWaterMark(void*) { return 4096; }
 inline void vTaskDelete(void*) {}
