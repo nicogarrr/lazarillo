@@ -43,6 +43,47 @@ python3 Indoor-UWB/tests/sim/wind_tunnel.py \
   --trajectory static --rate 5 --seeds 5 --duration 30
 ```
 
+## Mapa de altura: JSON o Blender (SIMULADO)
+
+¿Qué cambia si se pierde un ancla baja? Desde la raíz del repo, elige
+`es_t2_65` (por defecto), `es_t2_78` o `es_t3_88`. Solo se aceptan estos
+pisos sintéticos. Usa nombres de archivo nuevos en una carpeta existente.
+
+```bash
+# Sin Blender: Python + NumPy, como el túnel. A5 es el ID del plano, no un índice.
+python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --out base.json
+python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --offline A5 --out sin-a5.json
+python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --offline A5 A6 --out sin-bajas.json
+python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_mapa_uwb.py'
+
+# Opcional: Blender con NumPy y Cycles (probado en 4.3.2). No abrir otro proyecto.
+blender -b --factory-startup --python-exit-code 1 \
+  --python Indoor-UWB/tests/sim/houses/mapa_uwb.py -- --layout es_t2_65 --offline A5 --out sin-a5.blend
+blender -b sin-a5.blend -o //sin-a5- -f 1
+```
+
+El último comando crea `sin-a5-0001.png` junto a la escena. En Blender
+se pueden ocultar por separado anclas, estancias, recorrido y leyenda.
+Las celdas guardan `valid`, `total` y, si existe, `rmse_z_m` en sus
+propiedades. La escena es una foto del ensayo: mover objetos en Blender
+**no** vuelve a calcular el mapa. No versionar las salidas.
+
+- Cada celda representa **una posición** en su centro, no toda su superficie.
+  Diez columnas y siete filas en el piso de 65 m². El túnel usa `RangeSim`
+  y el solver `robust`, tag a 1,20 m, sigma LOS 0,10 m, 8 s a 5 Hz. Se
+  reinicia la semilla 17 en cada centro: no son ensayos independientes.
+- Color: RMSE vertical solo de soluciones aceptadas, no intervalo de
+  confianza. Gris y `null` si no hay ninguna; punto blanco si solo hay
+  parte de las 40. Los cortes de color son gráficos, no criterios clínicos.
+- El trazo blanco es otra simulación: `walk`, 3 s a 5 Hz. El morado marca
+  las soluciones válidas. Donde no las hay, `fix: null`, nunca el último
+  valor retenido. El paseo une centros y puede cruzar paredes.
+- En `es_t2_65`, al apagar A5 y A6 quedan cuatro anclas a 2,40 m, todas
+  coplanares: el solver rechaza la altura en las 70 celdas. Eso no es un
+  mapa de sombras radioeléctricas. Los límites de las estancias son solo
+  contexto: el canal no modela paredes ni muebles. Sin validación en
+  vivienda, hardware ni personas.
+
 ## Cómo añadir un piso
 
 1. Copia una entrada de `LAYOUTS` en `make_layouts.py` o crea un JSON a mano
