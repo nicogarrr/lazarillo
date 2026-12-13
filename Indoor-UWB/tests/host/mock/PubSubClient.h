@@ -15,6 +15,7 @@ public:
     std::vector<std::pair<std::string, std::string>> published;
     std::mutex published_mtx;
     void setServer(const char*, int) {}
+    void setSocketTimeout(int) {}
     bool connect(const char*) { connect_calls++; return connected_flag; }
     bool connect(const char*, const char*, const char*) { connect_calls++; return connected_flag; }
     bool connected() { return connected_flag && WiFi.connected; }
