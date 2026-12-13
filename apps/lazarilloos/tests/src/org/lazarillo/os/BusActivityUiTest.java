@@ -4,9 +4,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -143,6 +147,110 @@ public class BusActivityUiTest {
         return textos;
     }
 
+    /** El helper PNG mide 1080×2400; a xxhdpi eso son 360×800 dp, no una pantalla gigante. */
+    private View movilConLetraGrande() throws Exception {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f);
+        paradas(140, 77);
+        BusActivity.horarioPrueba = BusHorarioCore.cargar(
+                FIXTURE.replace("VIESQUES", "CAMPUS UNIVERSITARIO DE VIESQUES"));
+        BusActivity.fechaPrueba = 20261210;
+        BusActivity.minutosPrueba = 475;
+        return Robolectric.buildActivity(BusActivity.class).setup().get().getWindow().getDecorView();
+    }
+
+    private static void visible(TextView text) {
+        Rect rect = new Rect();
+        assertTrue("No se ve completo: " + text.getText(),
+                text.getHeight() >= text.getLineHeight() && text.getGlobalVisibleRect(rect)
+                        && rect.height() == text.getHeight());
+    }
+
+    private static ScrollView panelDe(View contenido) {
+        View contenedor = contenido;
+        while (!(contenedor instanceof ScrollView) && contenedor.getParent() instanceof View)
+            contenedor = (View) contenedor.getParent();
+        assertTrue("El contenido no cabe y no se puede desplazar", contenedor instanceof ScrollView);
+        ScrollView scroll = (ScrollView) contenedor;
+        assertTrue("Debe haber contenido más abajo", scroll.canScrollVertically(1));
+        return scroll;
+    }
+
+    @Test
+    @Config(sdk = 34, qualifiers = "w360dp-h800dp-xxhdpi")
+    public void ultimaParadaAlcanzableConLetraGrande() throws Exception {
+        View decor = movilConLetraGrande();
+        Screenshot.capture(decor, "bus-movil-paradas");
+        TextView destino = buscarTexto(decor, "CAMPUS UNIVERSITARIO");
+        TextView ultima = buscarTexto(decor, "Esta parada no está");
+        ScrollView scroll = panelDe(ultima);
+        assertTrue("El destino debe caber entero", destino.getLayout().getHeight() <= destino.getHeight());
+        assertTrue(buscarTexto(decor, "PARADA 140").createAccessibilityNodeInfo().isHeading());
+        assertTrue(buscarTexto(decor, "PARADA 77").createAccessibilityNodeInfo().isHeading());
+        visible(destino);
+        visible(buscarTexto(decor, "8:00"));
+        // Acciones que expone Android al lector, sin un servicio TalkBack real.
+        AccessibilityNodeInfo nodo = scroll.createAccessibilityNodeInfo();
+        assertTrue(nodo.isScrollable());
+        assertTrue(nodo.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD));
+        assertTrue(scroll.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null));
+        ShadowLooper.shadowMainLooper().idleFor(1, TimeUnit.SECONDS);
+        scroll.computeScroll();
+        visible(ultima);
+        visible(buscarTexto(decor, "Powered by MITRAMS"));
+        visible(buscarTexto(decor, "VOLVER AL INICIO"));
+        ShadowLooper.shadowMainLooper().idleFor(61, TimeUnit.SECONDS);
+        Screenshot.capture(decor, "bus-movil-ultima");
+        assertTrue("No volver al inicio cada minuto", scroll.getScrollY() > 0);
+        visible(buscarTexto(decor, "Esta parada no está"));
+    }
+
+    @Test
+    @Config(sdk = 34, qualifiers = "w360dp-h800dp-xxhdpi")
+    public void fichaDeFuenteLegibleYConVueltaAccesible() throws Exception {
+        View decor = movilConLetraGrande();
+        Screenshot.capture(decor, "bus-movil-inicio");
+        TextView pie = buscarTexto(decor, "transportes.gob.es");
+        TextView parada = buscarTexto(decor, "PARADA 140");
+        ScrollView lista = panelDe(buscarTexto(decor, "PARADA 77"));
+        // Un deslizamiento sobre la tarjeta pulsable no debe activarla.
+        long inicio = android.os.SystemClock.uptimeMillis();
+        int[] eventos = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+        for (int i = 0; i < eventos.length; i++) {
+            MotionEvent e = MotionEvent.obtain(inicio, inicio + i * 50, eventos[i],
+                    lista.getWidth() / 2f, lista.getHeight() * (0.8f - i * 0.2f), 0);
+            lista.dispatchTouchEvent(e);
+            e.recycle();
+        }
+        int posicion = lista.getScrollY();
+        assertTrue("No se pudo desplazar con el dedo", posicion > 0);
+        assertTrue("Deslizar no debe repintar la lista", parada.isShown());
+        assertTrue(pie.isFocusable());
+        assertTrue(pie.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+        Screenshot.capture(decor, "bus-movil-fuente");
+        visible(buscarTexto(decor, "DE DÓNDE SALEN"));
+        assertFalse("No mezclar paradas y ficha", lista.isShown());
+        assertTrue(pie.getText().toString().contains("Volver a los buses"));
+        ImageView qr = buscarImagen(decor, "Código QR con la fuente oficial de los horarios");
+        Rect rect = new Rect();
+        qr.getDrawingRect(rect);
+        qr.requestRectangleOnScreen(rect, true);
+        assertTrue(qr.getGlobalVisibleRect(rect) && rect.width() == qr.getWidth()
+                && rect.height() == qr.getHeight() && qr.getHeight() == Ui.dp(ctx(), 220));
+        Screenshot.capture(decor, "bus-movil-qr");
+        TextView vuelta = buscarTexto(decor, "Toca para volver a los buses.");
+        ScrollView ficha = panelDe(vuelta);
+        ficha.scrollTo(0, ficha.getChildAt(0).getHeight());
+        visible(vuelta);
+        visible(pie);
+        visible(buscarTexto(decor, "VOLVER AL INICIO"));
+        assertTrue(pie.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+        Screenshot.capture(decor, "bus-movil-vuelta");
+        assertTrue(lista.isShown() && lista.getScrollY() == posicion);
+        assertTrue(pie.getText().toString().contains("Ver fuente y licencia"));
+        assertTrue(pie.getText().toString().contains("Horario oficial del"));
+    }
+
     @Test
     public void diaLaborableMuestraProximosSegunHorario() throws Exception {
         paradas(140);
@@ -227,6 +335,8 @@ public class BusActivityUiTest {
         paradas();
         List<String> t = montarConFixture("bus-sin-paradas-guardadas", 20261210, 475);
         assertTrue(algunoContiene(t, "La familia aún no guardó tus paradas de bus."));
+        assertTrue(algunoContiene(t, "Powered by MITRAMS"));
+        assertFalse(algunoContiene(t, "Horario oficial del"));
     }
 
     @Test
