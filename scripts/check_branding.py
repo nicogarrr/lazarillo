@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Falla si reaparece el nombre anterior fuera del aviso legal de LICENSE.apps.
+"""Falla si reaparece el nombre anterior fuera de la atribucion legal.
 
 La cadena se construye en tiempo de ejecucion para que este propio guardia no
-contenga el nombre prohibido. El unico fichero permitido es LICENSE.apps, que
-conserva el copyright MIT original por obligacion legal.
+contenga el nombre prohibido. Permitidos: LICENSE.apps, NOTICE y LICENSES/
+(avisos de copyright MIT) y las lineas de cabecera de procedencia de los
+ficheros importados. En la interfaz y en el resto del codigo, nunca.
 """
 from pathlib import Path
 import os
@@ -11,7 +12,18 @@ import sys
 
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
 NEEDLE = "ab" + "uel"
-ALLOW = {"LICENSE.apps"}
+ALLOW = {"LICENSE.apps", "NOTICE"}
+ALLOW_DIRS = ("LICENSES/",)
+# Lineas de procedencia MIT: importado/adaptado de, copyright de contribuidores,
+# ruta del aviso de licencia y origen del repositorio importado.
+PROVENANCE = (
+    "importado de " + NEEDLE,
+    "adaptado de " + NEEDLE,
+    "copyright (c) 2026 " + NEEDLE,
+    "copyright: \u00a9 2026 " + NEEDLE,
+    "licenses/" + NEEDLE,
+    "movil-" + NEEDLE + "os",
+)
 SKIP_DIRS = {
     ".git", "node_modules", "build", "dist", ".gradle", ".idea",
     "DerivedData", "Pods", "__pycache__", ".venv", "venv", "target",
@@ -29,7 +41,7 @@ for dp, dns, fns in os.walk(ROOT):
     for fn in fns:
         p = Path(dp) / fn
         rel = p.relative_to(ROOT).as_posix()
-        if rel in ALLOW or p.suffix.lower() in BINARY_EXT:
+        if rel in ALLOW or rel.startswith(ALLOW_DIRS) or p.suffix.lower() in BINARY_EXT:
             continue
         if NEEDLE in rel.lower():
             bad.append(f"{rel}: nombre anterior en la ruta")
@@ -41,12 +53,13 @@ for dp, dns, fns in os.walk(ROOT):
         except (UnicodeDecodeError, OSError):
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            if NEEDLE in line.lower():
+            low = line.lower()
+            if NEEDLE in low and not any(mark in low for mark in PROVENANCE):
                 bad.append(f"{rel}:{n}: {line.strip()[:160]}")
 
 if bad:
-    print("FALLO: nombre anterior fuera de LICENSE.apps", file=sys.stderr)
+    print("FALLO: nombre anterior fuera de la atribucion legal", file=sys.stderr)
     for item in bad:
         print(item, file=sys.stderr)
     sys.exit(1)
-print("branding: sin nombre anterior fuera de LICENSE.apps")
+print("branding: sin nombre anterior fuera de la atribucion legal")
