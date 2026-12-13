@@ -45,9 +45,9 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 | Servicio local | Escucha en red expuesta a la LAN | Cualquiera en la wifi lee posiciones de una persona en su casa | `require_loopback` fail-closed; solo 127.0.0.1/::1/localhost | MEDIDO el guardarraíl y el servicio SIMULADO; despliegue NO PROBADO |
 | Servicio local | Token robado o en claro en disco | Suplantación de operador | En disco solo SHA-256 del token; comparación en tiempo constante; fichero 0600 fuera del repo | MEDIDO en tests host |
 | Servicio local | Acción destructiva por rol bajo | Cambio de config por un dispositivo o lector | Matriz rol→acción, deny-by-default, acción desconocida denegada | MEDIDO en tests host |
-| Broker MQTT | Cliente anónimo publica telemetría falsa o lee zonas | Posiciones falsas → zonas falsas → reglas eldercare engañadas | `allow_anonymous false` + password_file + ACL por principal; tag solo escribe sus tópicos | DISEÑO NO PROBADO contra Mosquitto real |
-| Broker MQTT | Tráfico espiado en LAN | Lectura de presencia/hábitos | TLS 1.3 obligatorio en el listener | DISEÑO NO PROBADO |
-| UDP CSI | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | Restricción de confianza: aceptar solo IPs de nodos conocidos; la CSI no tiene autoridad de alarma por diseño | DISEÑO; captura/auth de nodos pendiente |
+| Broker MQTT | Cliente anónimo publica telemetría falsa o lee zonas | Posiciones falsas → zonas falsas → reglas eldercare engañadas | `allow_anonymous false` + password_file + ACL por principal; tag solo escribe sus tópicos; el servicio ya sabe autenticarse (`mqtt.auth`, principal `servicio` solo-lectura) | Cliente MEDIDO en loopback (broker de prueba); Mosquitto real NO PROBADO |
+| Broker MQTT | Tráfico espiado en LAN | Lectura de presencia/hábitos | TLS en el listener y cliente del servicio con verificación completa (`mqtt.tls`, sin modo inseguro; auth sin TLS rechazada salvo opt-in explícito loopback) | Cliente MEDIDO con CA local de ensayo; broker real NO PROBADO |
+| UDP CSI | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | IP de nodo conocido + auth HMAC-SHA256 por nodo opt-in (`udp.auth`): con claves, solo entra el sobre firmado de 48B de ese nodo; la CSI no tiene autoridad de alarma por diseño | Host MEDIDO en tests; el firmware ESP32 aún no firma (pendiente) |
 | Repo / releases | Secreto comiteado (precedente real: contraseña wifi en historial) | Compromiso de credenciales del hogar | Escáner `secretos.py` + política de secretos fuera del repo + rotación cuando hay hallazgo | MEDIDO el escáner local (heurístico, 0 hallazgos); CI NO EJECUTADO |
 | Repo / releases | Artefacto de release manipulado o sin procedencia | Instalar algo que no es lo auditado | Tags firmados + SHA256SUMS firmados + SBOM por release | DISEÑO; ceremonia NO ENSAYADA |
 | Dependencias | Vulnerabilidad en paho/numpy/crates | Riesgo heredado | SBOM por release; versiones declaradas, no resueltas | SBOM GENERADO; análisis de CVEs NO HECHO |
@@ -196,9 +196,31 @@ local SIMULADO; el despliegue real sigue pendiente.
 (`Indoor-UWB/security/mosquitto/*.example`, generados por `mqtt_acl.py`).
 Denegación por defecto; cada tag solo escribe `uwb/tag/<id>/{status,diag}`;
 el puente lee telemetría y escribe `lazarillo/#` y `homeassistant/#`; HA solo
-lee `lazarillo/#`. Las contraseñas se generan con `auth.mint_token` y se
+lee `lazarillo/#`; el servicio en vivo usa el principal `servicio` (solo
+lectura de su suscripción). Las contraseñas se generan con `auth.mint_token` y se
 meten con `mosquitto_passwd` en la máquina destino. **NO PROBADO**: falta
 validar la config contra el Mosquitto real con autorización de Nico.
+
+**Cliente MQTT del servicio (opt-in, tras configuración segura):**
+`mqtt.auth {username, secret}` + `mqtt.tls {ca_file, server_hostname}` en la
+config de servicio (ejemplo: `Indoor-UWB/service/examples/service.secure.example.json`).
+La contraseña nunca va en la config: `secret` es el nombre del secreto fuera
+del repo (`secretos.load_secret`: env `LAZARILLO_*` o fichero 0600). TLS
+verifica CA y hostname siempre (sin modo inseguro); auth sin TLS se rechaza
+salvo `allow_plaintext_loopback: true` explícito; en modo `sim` auth/tls se
+rechazan para no fingir seguridad sobre un broker en proceso. Sin configurar,
+el comportamiento histórico de simulación no cambia. MEDIDO en loopback
+contra broker de prueba con CA local de ensayo; contra Mosquitto real, no.
+
+**Nodos CSI UDP (opt-in):** `udp.auth {required: true, node_secrets: {<nodo>:
+<nombre-de-secreto>}}`. Con claves configuradas, `Consumer.ingest_udp` solo
+acepta el sobre firmado de 48B (trama de 32B + HMAC-SHA256 truncado a 16B,
+dominio propio, clave ≥32 caracteres por nodo; `csi_wire.sign/verify_edge_vitals`)
+y sigue exigiendo la IP de la allowlist; la trama legacy sin firmar se
+rechaza. Sin `udp.auth`, simulación/replay aceptan la trama de 32B como
+siempre. **Pendiente honesto:** el firmware ESP32 CSI aún no firma; activar
+`udp.auth` antes de que el nodo firme deja fuera a ese nodo (fail-closed
+deliberado). La CSI sigue sin autoridad de alarma con o sin auth.
 
 ## Política de secretos
 
