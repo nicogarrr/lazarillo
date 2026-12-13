@@ -7,26 +7,65 @@ Guarda automática: `python3 scripts/check_pilot_release.py <plan.json>`
 (plantilla en `docs/piloto-release.example.json`, tests en
 `scripts/tests/test_check_pilot_release.py`).
 
-## Actualización hoy: no hay OTA en el kiosco
+## Actualización hoy: OTA en código, apagada y sin probar en hardware
 
-Hecho comprobado en el código: `apps/lazarilloos` no usa `PackageInstaller`
-ni se auto-actualiza. Las vías reales de actualización son, por orden de
-preferencia para el piloto:
+El kiosco ya trae OTA con `PackageInstaller` (`OtaUpdater` + decisión pura
+en `OtaUpdateCore`, tests en `OtaUpdateCoreTest`), pero tras un flag
+**apagado por defecto**: sin encenderlo en el provisionado no se descarga
+ni instala nada, y sigue sin estar probada en un móvil real. Las vías, por
+orden de preferencia para el piloto:
 
 1. **Instalación asistida** (web-installer / reprovisionado con
    `scripts/reprovision_android.sh`) en visita o con la familia delante.
    Es la única vía probada hoy; el web-installer solo instala si existe un
    `official-release.json` válido (sin él, no instala nada).
-2. **MDM / Device Owner con instalación silenciosa**: posible en teoría
-   siendo device-owner, pero no está implementado ni probado en hardware.
-   No se promete hasta probarlo en un móvil real.
+2. **OTA propia tras flag** (esta sección): implementada, no probada en
+   hardware. No se promete instalación silenciosa hasta probarla en un
+   móvil real siendo device-owner; sin device-owner o en Android < 12,
+   Android pedirá confirmación en pantalla.
 3. **Google Play**: descartada para el kiosco por permisos restringidos
    (ver DISTRIBUCION.md); Familia sí podría ir por tienda/TestFlight.
 
-Consecuencia para el piloto: cada actualización es una operación asistida
-con ventana acordada, no un despliegue silencioso. El plan debe decir quién
-está presente y qué pasa si la instalación falla a mitad (el móvil del mayor
-no puede quedar sin launcher ni sin SOS).
+Consecuencia para el piloto: cada actualización sigue siendo una operación
+asistida con ventana acordada, no un despliegue silencioso. El plan debe
+decir quién está presente y qué pasa si la instalación falla a mitad (el
+móvil del mayor no puede quedar sin launcher ni sin SOS).
+
+### Cómo funciona la OTA (y qué exige el código)
+
+Se enciende solo por USB en el provisionado (receptor protegido con DUMP,
+como `CloudConfigReceiver`; ninguna app del móvil puede encenderla ni
+apuntarla a otro servidor):
+
+```bash
+adb shell am broadcast -n org.lazarillo.os/.OtaConfigReceiver \
+    -a org.lazarillo.os.SET_OTA --ez enabled true \
+    --es manifest_url https://ejemplo.es/lazarillo/ota.json
+adb shell am broadcast -n org.lazarillo.os/.OtaConfigReceiver \
+    -a org.lazarillo.os.CHECK_OTA
+```
+
+El manifiesto JSON declara la oferta con los mismos nombres que
+`piloto-release.example.json` más las URL: `kind` (`candidate` o
+`forward_fix`), `package`, `versionCode`, `versionName`, `apkUrl` (HTTPS),
+`apkBytes`, `sha256`, `signerSha256` y, para una candidata, `rollback`
+{`versionCode`, `sha256`, `signerSha256`}. Antes de instalar, el código
+exige (fail-closed, `OtaUpdateCore.decide`):
+
+- flag encendido, mismo paquete, URL HTTPS y SHA-256 del APK;
+- `versionCode` estrictamente mayor que el instalado (bajar no existe);
+- misma huella de firmante que la instalada, leída de `PackageManager`,
+  no del manifiesto;
+- una candidata declara su rollback forward-fix con `versionCode` mayor,
+  misma firma y hash, **antes** de instalarse (un `forward_fix` no exige
+  otro rollback encima);
+- una `versionCode` que ya falló al instalar no se reintenta: se espera un
+  forward-fix mayor.
+
+Tras descargar, el SHA-256 calculado debe coincidir con el declarado y el
+archivo se re-verifica como paquete (nombre, `versionCode` y firmante)
+antes de abrir la sesión `PackageInstaller`. Encender el flag exige antes
+la checklist de abajo firmada y la OTA probada en el móvil canario.
 
 ## Rollback: bajar de versión no existe
 
