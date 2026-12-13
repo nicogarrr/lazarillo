@@ -77,6 +77,14 @@ final class Tile {
             list.add(new Tile("alarm", R.string.tile_alarm, R.drawable.nb_tile_alarm,
                     R.color.alarm_amber, R.color.alarm_amber_dark, AlarmSetupActivity.class, null, 0));
         }
+        // INTERNET (AbueloOS v0.3.0): apagado por defecto; la baldosa solo
+        // existe si la familia lo encendió en el panel con PIN. Delante de
+        // AYUDA, sin desplazarla, y ningún perfil puede encenderlo.
+        if (LazarilloStore.internetEnabled(c)) {
+            list.add(new Tile("internet", R.string.tile_internet, 0,
+                    R.color.photos_blue, R.color.photos_blue_dark,
+                    InternetActivity.class, "WEB", 0));
+        }
         // AYUDA is never conditional on the profile or the number of tiles: the elder must
         // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
         // siempre visible pero sin dominar la pantalla. Ningún perfil puede quitarla.
