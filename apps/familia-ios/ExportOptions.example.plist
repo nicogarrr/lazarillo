@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Plantilla SIN secretos para exportar el archive iOS (docs/DISTRIBUCION.md).
+     Copiar a ExportOptions.plist (en .gitignore), poner el team ID real de la
+     cuenta Apple Developer y exportar con:
+       xcodebuild -exportArchive -archivePath LazarilloOSFamilia.xcarchive \
+         -exportPath build/export -exportOptionsPlist ExportOptions.plist
+     Sin cuenta Apple no hay firma de distribucion ni TestFlight: esto solo
+     deja el paso preparado, no distribuye nada. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>teamID</key>
+	<string>YOUR_TEAM_ID</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>stripSwiftSymbols</key>
+	<true/>
+</dict>
+</plist>
