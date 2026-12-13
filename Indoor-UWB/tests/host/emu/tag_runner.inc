@@ -183,6 +183,7 @@ struct TRUNNER : ITagNode {
     const unsigned long RESPONSE_TIMEOUT = 3; // sketch
     if (ex_phase == 0) {
       // case 0: Send Poll
+      radio.setSenderID(tag_id); // TAG_ID: identidad peer (uwb_tag.ino)
       radio.setDestinationID(ID_PONG_ARR[anchor_idx]); // {1..6} como el sketch
       radio.ds_sendFrame(1);
       ex_tx = radio.readTXTimestamp();
@@ -194,10 +195,13 @@ struct TRUNNER : ITagNode {
       // case 1: Wait for Response
       if (radio.receivedFrameSucc()) {
         radio.clearSystemStatus();
-        if (radio.ds_getStage() == 2 && radio.getDestinationID() == ID_PONG_ARR[anchor_idx]
+        if (radio.ds_getStage() == 2 && radio.getSenderID() == ID_PONG_ARR[anchor_idx]
+            && radio.getDestinationID() == tag_id
             && !radio.ds_isErrorFrame()) {
           // case 2: Send Final
           ex_rx = radio.readRXTimestamp();
+          radio.setSenderID(tag_id); // restate, como el sketch
+          radio.setDestinationID(ID_PONG_ARR[anchor_idx]);
           radio.ds_sendFrame(3);
           ex_t_roundA = (long long)(ex_rx - ex_tx);
           ex_tx = radio.readTXTimestamp();
@@ -214,7 +218,9 @@ struct TRUNNER : ITagNode {
     if (radio.receivedFrameSucc()) {
       radio.clearSystemStatus();
       if (radio.ds_getStage() == 4 && !radio.ds_isErrorFrame()
-          && (!g_check_report_sender || radio.getSenderID() == ID_PONG_ARR[anchor_idx]
+          && (!g_check_report_sender
+              || (radio.getSenderID() == ID_PONG_ARR[anchor_idx]
+                  && radio.getDestinationID() == tag_id)
               || (g_xt.rejected_by_check++, false))) {
         // case 4: Calculate
         int clock_offset = radio.getRawClockOffset();
