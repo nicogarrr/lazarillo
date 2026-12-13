@@ -28,6 +28,7 @@ import java.util.List;
 public final class PhotosActivity extends Activity {
     public static final String EXTRA_SLIDESHOW = "slideshow";
     private static final long SLIDE_MS = 12_000L;
+    private static final String STATE_INDEX = "photo_index";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<File> photos = new ArrayList<>();
@@ -39,25 +40,25 @@ public final class PhotosActivity extends Activity {
     private final Runnable nextSlide = new Runnable() {
         @Override
         public void run() {
-            if (!photos.isEmpty()) {
-                index = (index + 1) % photos.size();
-                showCurrent();
-            }
-            if (slideshow) {
-                handler.postDelayed(this, SLIDE_MS);
-            }
+            if (!slideshow || photos.size() < 2) return;
+            index = (index + 1) % photos.size();
+            showCurrent();
+            handler.postDelayed(this, SLIDE_MS);
         }
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        slideshow = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SLIDESHOW, false);
-        if (slideshow) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        }
-
         collectPhotos();
+        if (savedInstanceState == null) {
+            slideshow = getIntent() != null && getIntent().getBooleanExtra(EXTRA_SLIDESHOW, false);
+        } else {
+            // Una recreación no vuelve a activar el marco después de pulsar Anterior/Siguiente.
+            slideshow = savedInstanceState.getBoolean(EXTRA_SLIDESHOW);
+            int savedIndex = savedInstanceState.getInt(STATE_INDEX);
+            if (savedIndex >= 0 && savedIndex < photos.size()) index = savedIndex;
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -82,13 +83,7 @@ public final class PhotosActivity extends Activity {
         TextView prevBtn = Ui.text(this, "⬅️  ANTERIOR", 22, R.color.ink, Ui.WEIGHT_HEAVY);
         prevBtn.setGravity(Gravity.CENTER);
         prevBtn.setMinHeight(Ui.dp(this, 76));
-        Ui.styleCard(v -> {
-            slideshow = false;
-            if (!photos.isEmpty()) {
-                index = (index - 1 + photos.size()) % photos.size();
-                showCurrent();
-            }
-        }, prevBtn, 20f);
+        Ui.styleCard(v -> browse(-1), prevBtn, 20f);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         plp.setMarginEnd(Ui.dp(this, 6));
         nav.addView(prevBtn, plp);
@@ -96,13 +91,7 @@ public final class PhotosActivity extends Activity {
         TextView nextBtn = Ui.text(this, "SIGUIENTE  ➡️", 22, R.color.ink, Ui.WEIGHT_HEAVY);
         nextBtn.setGravity(Gravity.CENTER);
         nextBtn.setMinHeight(Ui.dp(this, 76));
-        Ui.styleCard(v -> {
-            slideshow = false;
-            if (!photos.isEmpty()) {
-                index = (index + 1) % photos.size();
-                showCurrent();
-            }
-        }, nextBtn, 20f);
+        Ui.styleCard(v -> browse(1), nextBtn, 20f);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         nlp.setMarginStart(Ui.dp(this, 6));
         nav.addView(nextBtn, nlp);
@@ -119,18 +108,39 @@ public final class PhotosActivity extends Activity {
         showCurrent();
     }
 
+    private void browse(int step) {
+        slideshow = false;
+        pauseFrame();
+        if (photos.isEmpty()) return;
+        index = (index + step + photos.size()) % photos.size();
+        showCurrent();
+    }
+
+    private void pauseFrame() {
+        handler.removeCallbacks(nextSlide);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         if (slideshow && !photos.isEmpty()) {
-            handler.postDelayed(nextSlide, SLIDE_MS);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (photos.size() > 1) handler.postDelayed(nextSlide, SLIDE_MS);
         }
     }
 
     @Override
     protected void onPause() {
-        handler.removeCallbacks(nextSlide);
+        pauseFrame();
         super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(EXTRA_SLIDESHOW, slideshow);
+        outState.putInt(STATE_INDEX, index);
     }
 
     private void collectPhotos() {
