@@ -300,6 +300,24 @@ class WindTunnelHardeningTest(unittest.TestCase):
             solver="robust")["results"][0]
         self.assertEqual(metrics["fix_rate"], 0.0)
 
+    def test_robust_rejects_tilted_plane_when_only_off_plane_anchor_dies(self):
+        # z = 1 + x/4 has a full metre of height spread, but the ranges
+        # cannot distinguish the tag from its reflection across the plane.
+        house = wt.example_house()
+        for a, (x, y) in zip(house["anchors"],
+                             [(0, 0), (4, 0), (0, 4), (4, 4), (2, 1), (1, 2)]):
+            a.update(x=x, y=y, z=1.0 + x / 4.0)
+        house["anchors"].append({"id": "A7", "x": 3, "y": 2, "z": 0.3})
+        kwargs = dict(solver="robust", duration=1, sigma_los=0.0,
+                      static_position=(1.0, 2.0, 1.9), prior=(1.5, 1.5, 1.2))
+        observable = self._run(house, **kwargs)["results"][0]
+        self.assertEqual(observable["fix_rate"], 1.0)
+        self.assertLess(observable["rmse_z_valid"], 0.01)
+        ambiguous = self._run(house, dead=[6], **kwargs)["results"][0]
+        self.assertEqual(ambiguous["mean_anchors_available"], 6)
+        self.assertEqual(ambiguous["fix_rate"], 0.0)
+        self.assertIsNone(ambiguous["p95_z_valid"])
+
     def test_robust_solver_beats_linearized_under_outliers(self):
         kwargs = dict(duration=10.0, rate_hz=5.0, seeds=list(range(5)),
                       sigma_los=0.05, p_out=0.10)
