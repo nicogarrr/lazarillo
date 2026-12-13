@@ -25,6 +25,9 @@ echo "== escalado: evals de politica + worker claim (Node, fetch simulado)"
 node --experimental-strip-types supabase/functions/push-dispatch/escalation.test.mjs
 node --experimental-strip-types supabase/functions/escalation-worker/test.mjs
 
+echo "== retention-worker: huerfanos Storage + retencion tras flag (Node, fetch simulado)"
+node --experimental-strip-types supabase/functions/retention-worker/test.mjs
+
 echo "== emtusa-bus (Node, fetch simulado)"
 node --experimental-strip-types supabase/functions/emtusa-bus/test.mjs
 

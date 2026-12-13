@@ -89,6 +89,9 @@ function sameSecret(a: string, b: string): boolean {
 }
 
 function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
+  // env() devuelve "" sin definir y Number("") es 0: sin esto el defecto
+  // caia al minimo (lote 1, timeout 1 s) en vez de al fallback.
+  if (raw === undefined || raw === null || raw === "") return fallback;
   const n = typeof raw === "number" ? raw : Number(raw);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.floor(n)));

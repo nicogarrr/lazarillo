@@ -70,7 +70,7 @@ python3 scripts/check_docs_drift.py .
 step "Guarda del 112 (solo ACTION_DIAL manual)"
 python3 scripts/check_112_guard.py .
 
-step "Edge Functions (push-dispatch, escalation-worker, emtusa-bus, family-join, device-claim)"
+step "Edge Functions (push-dispatch, escalation-worker, retention-worker, emtusa-bus, family-join, device-claim)"
 bash scripts/test_edge_functions.sh
 
 step "Tests de los guardas (scripts/tests)"
