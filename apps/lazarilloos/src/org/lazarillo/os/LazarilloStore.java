@@ -330,9 +330,9 @@ public final class LazarilloStore {
         prefs(c).edit().putLong("quiet_until_ms", until).apply();
     }
 
-    // ---- Volumen mínimo remoto (PR3, migración 022) ----
+    // ---- Volumen mínimo remoto (PR3, migración 026) ----
     // Tras flag APAGADO por defecto: con el flag apagado el móvil sigue
-    // poniendo todo al 100 % como hasta ahora. Encenderlo exige la 022
+    // poniendo todo al 100 % como hasta ahora. Encenderlo exige la 026
     // aplicada en la nube y prueba en un móvil real (docs/VOLUMEN_REMOTO.md).
 
     public static boolean remoteVolumeEnabled(Context c) {
