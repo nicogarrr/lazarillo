@@ -677,6 +677,41 @@ server starting alone does not mean OTA authentication is armed. Uploads
 remain fail-closed without a key; see the first-boot health check above after
 an authenticated update.
 
+### CSI auth key provisioning (signed vitals)
+
+The host service can require per-node authentication of the edge-vitals
+UDP packet (`udp.auth` in the service config): only the signed 48-byte
+envelope (32-byte packet + truncated HMAC-SHA256 tag, domain-separated)
+is accepted, plus the source-IP allowlist. This firmware signs that
+exact envelope (`main/csi_auth.c`, byte-for-byte mirror of the service
+verifier `modules/fusion/csi_wire.py`, pinned by a shared golden vector
+in both test suites) once a key is provisioned:
+
+```bash
+(umask 077; set -C; openssl rand -hex 32 > ~/.lazarillo-csi-nodo-1)
+python firmware/esp32-csi-node/provision.py --port COM7 \
+  --ssid "MyWiFi" --password-file ~/.wifi-pass --target-ip 192.168.1.20 \
+  --csi-auth-key-file ~/.lazarillo-csi-nodo-1
+```
+
+The key is 32-128 printable ASCII characters without whitespace and
+must be the **same secret** the service loads outside the repo for that
+node id. It is written to NVS `security/csi_auth_key`, never printed,
+and never cached in host state (only that signing was configured).
+Provisioning rewrites the whole NVS partition: pass the key again on
+every later run, or `--clear-csi-auth-key` to explicitly return to
+unsigned legacy vitals. `--csi-auth-key KEY` exists but exposes the key
+in process arguments/history.
+
+Posture after reboot (verify in the serial log): no key = legacy
+unsigned 32-byte vitals (service must not require `udp.auth`); valid
+key = signed 48-byte envelope only (the unsigned mmWave fused packet
+is suppressed in this mode); key present but invalid = **no vitals at
+all**, never a silent downgrade to unsigned. Enable in this order:
+provision the key on the node, install the same secret on the service,
+then turn on `udp.auth`. Host-compiled and host-tested; not yet
+validated on a physical board.
+
 ### NVS Key Reference
 
 #### Network Settings
