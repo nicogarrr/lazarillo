@@ -353,6 +353,88 @@ class CoreTest(unittest.TestCase):
                 self.assertIn(k, line)
 
 
+class SecureConfigTest(unittest.TestCase):
+    """mqtt.auth/tls + udp.auth: opt-in fail-closed, sim intacta."""
+
+    def tcp(self, **mqtt):
+        base = {'mode': 'tcp', 'host': '127.0.0.1', 'port': 8883}
+        base.update(mqtt)
+        return svc_cfg(mqtt=base)
+
+    def test_sim_rejects_auth_and_tls(self):
+        for mqtt in ({'mode': 'sim', 'auth': {'username': 'servicio',
+                                              'secret': 'mqtt-servicio'}},
+                     {'mode': 'sim', 'tls': {'ca_file': '/etc/ca.crt'}}):
+            with self.assertRaises(ValueError):
+                service.validate_service_config(svc_cfg(mqtt=mqtt))
+
+    def test_inline_password_rejected(self):
+        with self.assertRaises(ValueError):
+            service.validate_service_config(self.tcp(
+                tls={'ca_file': '/etc/ca.crt'},
+                auth={'username': 'servicio', 'password': 'en-claro'}))
+
+    def test_auth_without_tls_needs_explicit_plaintext(self):
+        with self.assertRaises(ValueError):
+            service.validate_service_config(self.tcp(
+                auth={'username': 'servicio', 'secret': 'mqtt-servicio'}))
+        cfg = service.validate_service_config(self.tcp(
+            auth={'username': 'servicio', 'secret': 'mqtt-servicio',
+                  'allow_plaintext_loopback': True}))
+        self.assertEqual(cfg['mqtt']['auth']['username'], 'servicio')
+
+    def test_auth_with_tls_ok_and_tls_needs_ca(self):
+        cfg = service.validate_service_config(self.tcp(
+            tls={'ca_file': '/etc/lazarillo/ca.crt',
+                 'server_hostname': 'localhost'},
+            auth={'username': 'servicio', 'secret': 'mqtt-servicio'}))
+        self.assertEqual(cfg['mqtt']['tls']['server_hostname'], 'localhost')
+        with self.assertRaises(ValueError):
+            service.validate_service_config(self.tcp(tls={}))
+        with self.assertRaises(ValueError):  # errata = fail-closed
+            service.validate_service_config(self.tcp(
+                tls={'ca_file': '/etc/ca.crt', 'insecure': True}))
+
+    def test_udp_auth_validation(self):
+        ok = svc_cfg(udp={'enabled': True, 'bind': '127.0.0.1', 'port': 50550,
+                          'auth': {'required': True,
+                                   'node_secrets': {'1': 'csi-nodo-1'}}})
+        service.validate_service_config(ok)
+        for auth in ({'required': False, 'node_secrets': {'1': 'csi-nodo-1'}},
+                     {'required': True, 'node_secrets': {}},
+                     {'required': True, 'node_secrets': {'x': 'csi-nodo-1'}}):
+            with self.assertRaises(ValueError):
+                service.validate_service_config(svc_cfg(
+                    udp={'enabled': True, 'bind': '127.0.0.1', 'port': 50550,
+                         'auth': auth}))
+
+
+    def test_udp_auth_end_to_end_via_core_and_env_secret(self):
+        # Secreto por env LAZARILLO_* (secretos.py); sin socket: el nucleo
+        # sincrono es el mismo camino que usa el runtime en vivo.
+        import os
+        from unittest import mock
+        sys.path.insert(0, str(ROOT / 'modules' / 'fusion'))
+        from csi_wire import sign_edge_vitals
+        key = 'clave-nodo-uno-de-prueba-0123456789abcdef'
+        cfg = svc_cfg(udp={'enabled': True, 'bind': '127.0.0.1', 'port': 50550,
+                           'auth': {'required': True,
+                                    'node_secrets': {'1': 'csi-nodo-1'}}})
+        with mock.patch.dict(os.environ, {'LAZARILLO_CSI_NODO_1': key}):
+            keys = service._load_csi_node_keys(
+                service.validate_service_config(cfg)['udp'])
+        core = service.ServiceCore(make_product(), {'no_data_s': 10}, {},
+                                   csi_node_keys=keys)
+        self.assertFalse(core.handle_udp(udp_packet(ts=2000), '127.0.0.1', 1.0))
+        self.assertTrue(core.handle_udp(
+            sign_edge_vitals(key, udp_packet(ts=2000)), '127.0.0.1', 2.0))
+        self.assertEqual((core.accepted, core.rejected), (1, 1))
+
+    def test_sim_default_unchanged(self):
+        cfg = service.validate_service_config(svc_cfg())
+        self.assertNotIn('auth', cfg['mqtt'])
+        self.assertNotIn('auth', cfg['udp'])
+
 class LiveParityTest(unittest.TestCase):
     """Sesion en vivo limpia (hilo real, broker simulado + UDP loopback) ->
     registro -> (a) replay del servicio: identico; (b) lazarillo.py offline
