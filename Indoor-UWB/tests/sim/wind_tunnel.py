@@ -31,6 +31,8 @@ RATES_HZ = (1, 2, 5, 10, 15)
 DEFAULT_Z = 1.2
 FALL_SECONDS = 0.6
 MIN_Z_SPAN = 0.10
+MAX_TRAJECTORY_SAMPLES = 1_000_000
+MAX_SEEDS = 10_000
 _WALK_ZONE_WORDS = (
     "salon", "living", "pasillo", "hall", "corridor", "comedor", "sala",
     "estancia",
@@ -484,6 +486,14 @@ def generate_trajectory(house, kind="static", duration=60.0, rate_hz=5.0,
         raise ValueError("rate_hz must be positive")
     if speed <= 0.0:
         raise ValueError("speed must be positive")
+    # Fail closed on absurd sizes instead of allocating/hanging: the API
+    # accepted any positive duration/rate (duration=1e9 at rate=1e6 is a
+    # 1e15-sample trajectory). 1e6 samples is ~18 h at 15 Hz, far beyond
+    # any harness run; raise rather than silently truncating the run.
+    if duration * rate_hz > MAX_TRAJECTORY_SAMPLES:
+        raise ValueError(
+            f"duration*rate_hz={duration * rate_hz:.0f} samples exceeds "
+            f"the {MAX_TRAJECTORY_SAMPLES} sample cap")
     n_samples = max(1, int(round(duration * rate_hz)))
     times = np.arange(n_samples, dtype=float) / rate_hz
     ceiling = house["ceiling_m"]
@@ -1031,6 +1041,8 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
                     prior=None, collect_fixes=False, solver=None, sweep_ms=0.0):
     house = ensure_house(house)
     seed_list = _parse_seeds(seeds)
+    if len(seed_list) > MAX_SEEDS:
+        raise ValueError(f"seeds count {len(seed_list)} exceeds the {MAX_SEEDS} cap")
     traj = generate_trajectory(
         house, kind=trajectory, duration=duration, rate_hz=rate_hz,
         speed=speed, static_position=static_position, z=z)
