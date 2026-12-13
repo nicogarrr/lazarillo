@@ -64,6 +64,10 @@ def flag_source(rel):
         return "static let registrationEnabled = false\n"
     if rel.endswith("RemoteVolumeCard.swift"):
         return "static let enabled = false\n"
+    if rel.endswith("retention-worker/index.ts"):
+        # Dos flags en el mismo fichero: la fuente lleva ambos patrones.
+        return ('const drain = truthy(env("PHOTO_ORPHAN_DRAIN"));\n'
+                'const retention = truthy(env("DATA_RETENTION_ENABLED"));\n')
     if rel.endswith("LazarilloStore.java"):
         return ('return prefs(c).getBoolean("remote_volume_enabled", false);\n'
                 'return prefs(c).getBoolean("internet_enabled", false);\n')
