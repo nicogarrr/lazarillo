@@ -39,6 +39,7 @@ PROVENANCE = (
 SKIP_DIRS = {
     ".git", "node_modules", "build", "dist", ".gradle", ".idea",
     "DerivedData", "Pods", "__pycache__", ".venv", "venv", "target",
+    ".toolchain",  # SDKs de terceros regenerables (bootstrap, gitignored)
 }
 BINARY_EXT = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".apk",
