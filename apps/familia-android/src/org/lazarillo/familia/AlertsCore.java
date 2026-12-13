@@ -176,6 +176,18 @@ public final class AlertsCore {
         return o.toString();
     }
 
+    /** Cuerpo de rpc/lazarillo_confirm_alert (migración 022): voy/llamo/no_puedo/resuelto. */
+    public static String confirmBody(long messageId, String kind) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("p_message_id", messageId);
+            o.put("p_kind", kind == null ? "" : kind);
+        } catch (JSONException ignored) {
+            // números y textos nunca fallan
+        }
+        return o.toString();
+    }
+
     /**
      * «Atendido por ti», «Atendido por un familiar» o «Resuelto», con la fecha
      * local tras un punto medio si se entiende; "" si sigue pendiente.
