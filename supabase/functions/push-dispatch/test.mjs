@@ -55,14 +55,16 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   if (u.includes("/rest/v1/elders")) {
     return new Response(
-      JSON.stringify(modo.sinElder ? [] : [{ family_id: "fam-1" }]),
+      JSON.stringify(
+        modo.sinElder ? [] : [{ family_id: "fam-1", device_user_id: modo.deviceUserId ?? "user" }],
+      ),
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }
   if (u.includes("/rest/v1/family_members")) {
-    if (u.includes("select=id")) {
+    if (u.includes("select=role")) {
       return new Response(
-        JSON.stringify(modo.sinMembresia ? [] : [{ id: 7 }]),
+        JSON.stringify(modo.sinMembresia ? [] : [{ role: modo.rol ?? "admin" }]),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     }
@@ -118,7 +120,7 @@ globalThis.fetch = async (url, opts = {}) => {
   throw new Error(`fetch inesperado: ${u}`);
 };
 
-await import(pathToFileURL(join(here, "index.ts")).href);
+const pushModule = await import(pathToFileURL(join(here, "index.ts")).href);
 const handler = globalThis.__pushHandler;
 
 const BASE = {
@@ -144,6 +146,7 @@ function req(body, jwt = "user-jwt", extraHeaders = {}) {
 function reset() {
   modo = {};
   calls.length = 0;
+  pushModule.resetPushDispatchForTests();
 }
 
 const providerCalls = () =>
@@ -403,6 +406,7 @@ n++; ok("15. usuario de la familia: tokens desde la BD, payload ignorado");
 // 16. Usuario autenticado pero ajeno a la familia -> 403 sin enviar.
 reset();
 modo.sinMembresia = true;
+modo.deviceUserId = "otro-device";
 r = await handler(req({
   ...BASE,
   idempotency_key: "ajeno-1",
@@ -472,5 +476,60 @@ assert.equal(j.flag_off, true);
 assert.equal(providerCalls().length, 0);
 env.set("PUSH_REAL_CHANNEL", "1");
 n++; ok("20. flag canal real apagado: dry_run simulado, cero envios");
+
+// 21. Un viewer de la familia NO dispara avisos (CRITICO falso / estafa):
+// ni es el device del mayor ni admin.
+reset();
+modo.rol = "viewer";
+modo.deviceUserId = "otro-device";
+r = await handler(req({ ...BASE, idempotency_key: "viewer-1" }));
+assert.equal(r.status, 403);
+assert.equal(providerCalls().length, 0);
+n++; ok("21a. viewer no dispara avisos: 403, cero envios");
+
+// 21b. Admin si puede (rol admin, sin ser device).
+reset();
+modo.rol = "admin";
+modo.deviceUserId = "otro-device";
+r = await handler(req({ ...BASE, idempotency_key: "admin-1" }));
+assert.equal(r.status, 200);
+n++; ok("21b. admin de la familia puede disparar el aviso de prueba");
+
+// 22. Nivel/accion fuera del enum cerrado -> 400 sin enviar.
+reset();
+r = await handler(req({ ...BASE, idempotency_key: "nivel-1", level: "URGENTISIMO" }));
+assert.equal(r.status, 400);
+assert.equal(providerCalls().length, 0);
+r = await handler(req({ ...BASE, idempotency_key: "accion-1", action: "llamar_112" }));
+assert.equal(r.status, 400);
+assert.equal(providerCalls().length, 0);
+n++; ok("22. level/action fuera de enum: 400, cero envios");
+
+// 23. data minimizada: claves reservadas y valores enormes no salen.
+reset();
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "data-1",
+  data: { elder_id: "otro", token: "secreto", nota: "x".repeat(500), "Clave Mala": "y" },
+}));
+assert.equal(r.status, 200);
+{
+  const body = String(providerCalls()[0].opts.body);
+  assert.ok(!body.includes("secreto"), "data.token no sale");
+  assert.ok(!body.includes("Clave Mala"), "clave insegura no sale");
+  assert.ok(!body.includes("x".repeat(201)), "valor de data recortado a 200");
+  assert.ok(body.includes('"elder_id":"carmen-a1b2c3"'), "elder_id real, no el de data");
+}
+n++; ok("23. data minimizada antes de salir al webhook");
+
+// 24. Rate limit por llamante+mayor: el envio 11 en un minuto da 429.
+reset();
+for (let i = 0; i < 10; i++) {
+  r = await handler(req({ ...BASE, idempotency_key: `rate-${i}` }));
+  assert.equal(r.status, 200, `envio ${i + 1} dentro del limite`);
+}
+r = await handler(req({ ...BASE, idempotency_key: "rate-10" }));
+assert.equal(r.status, 429);
+n++; ok("24. rate limit: 10/min por llamante+mayor, el 11 da 429");
 
 console.log(`TODOS LOS ENSAYOS DE push-dispatch OK (${n})`);
