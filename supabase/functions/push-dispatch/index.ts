@@ -41,6 +41,11 @@
 // family_members.apns_push_token de esa familia, nunca del payload. El
 // campo targets solo se honra para la service_role (triggers de servidor).
 // No registra tokens, claves ni el cuerpo de la peticion.
+//
+// FLAG DEL CANAL REAL: sin PUSH_REAL_CHANNEL=1 (defecto) ningun envio sale
+// de verdad aunque haya adaptadores configurados: la respuesta es dry_run
+// con channel="simulado" y flag_off=true. Encender el canal real es una
+// decision de piloto (docs/CANAL-AVISO-REAL.md), no un efecto de desplegar.
 
 import {
   bearer,
@@ -84,6 +89,8 @@ interface Delivery {
 interface PushResponse {
   ok: boolean;
   dry_run: boolean;
+  channel: "real" | "simulado";
+  flag_off: boolean;
   deduplicated: boolean;
   deliveries: Delivery[];
 }
@@ -702,7 +709,9 @@ Deno.serve(async (req: Request) => {
     ),
   };
 
-  const dryRun = truthy(env("PUSH_DRY_RUN")) || body.dry_run === true;
+  const realChannel = truthy(env("PUSH_REAL_CHANNEL"));
+  const dryRun = !realChannel || truthy(env("PUSH_DRY_RUN")) ||
+    body.dry_run === true;
   const timeout = timeoutMs();
   const deliveries: Delivery[] = [];
   if (dryRun) {
@@ -717,6 +726,8 @@ Deno.serve(async (req: Request) => {
   const response: PushResponse = {
     ok: deliveries.every((d) => d.ok),
     dry_run: dryRun,
+    channel: realChannel && !dryRun ? "real" : "simulado",
+    flag_off: !realChannel,
     deduplicated: false,
     deliveries,
   };
