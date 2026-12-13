@@ -14,15 +14,27 @@ ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).reso
 NEEDLE = "ab" + "uel"
 ALLOW = {"LICENSE.apps", "NOTICE"}
 ALLOW_DIRS = ("LICENSES/",)
-# Lineas de procedencia MIT: importado/adaptado de, copyright de contribuidores,
-# ruta del aviso de licencia y origen del repositorio importado.
+# Lineas de procedencia/comparacion con el upstream importado (MIT): el nombre
+# anterior solo puede aparecer refiriendose a ese proyecto de terceros, nunca
+# como marca propia. Marcadores de contexto, no el nombre a secas.
+_UP = NEEDLE + "oos"
 PROVENANCE = (
     "importado de " + NEEDLE,
+    "importadas de " + NEEDLE,
+    "importacion " + _UP,
+    "importaci\u00f3n " + _UP,
     "adaptado de " + NEEDLE,
     "copyright (c) 2026 " + NEEDLE,
     "copyright: \u00a9 2026 " + NEEDLE,
     "licenses/" + NEEDLE,
     "movil-" + NEEDLE + "os",
+    "origen: " + _UP,
+    _UP + " v0.3.0",
+    "de " + _UP,
+    "sobre " + _UP,
+    _UP + " confiaba",
+    _UP + " usa ",
+    _UP + " tal cual",
 )
 SKIP_DIRS = {
     ".git", "node_modules", "build", "dist", ".gradle", ".idea",
