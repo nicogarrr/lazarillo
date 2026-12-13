@@ -80,6 +80,8 @@ indicados. Este NOTICE no sustituye a esas licencias.
 - Copyright: © 2026 AbueloOS contributors.
 - Origen: `htsecurity/movil-abuelos` (AbueloOS) v0.3.0, commit `0f4425b`.
 - Rutas importadas y adaptadas: reglas puras de medicinas a varias horas y
-  volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests.
+  volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`), primitivas de
+  rendimiento (`CoalescedRunner`, `StreamLimitCache`, `MicBusy`), comprobaciones
+  en segundo plano y permisos condicionados por nivel de API, y sus tests.
 - Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
   cada fichero importado.
