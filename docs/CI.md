@@ -76,7 +76,10 @@ bash scripts/ci_local.sh --guards
 SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
 ```
 
-Variables: `SKIP_ANDROID`, `SKIP_SUPABASE`, `SKIP_IOS` con `1`, `true` o `yes`.
+Variables: `SKIP_QUICK`, `SKIP_ANDROID`, `SKIP_SUPABASE`, `SKIP_IOS` con `1`, `true` o `yes`.
+`SKIP_QUICK=1` permite correr Android/Supabase sin cargo. El ensayo SQL
+respeta `TMPDIR` (útil si `/tmp` es un tmpfs pequeño) y `PG_BIN` puede
+traer `psql`+initdb juntos sin estar en PATH (Postgres embebido).
 
 Para un diagnóstico rápido (YAML/BOM de workflows, marca, secretos, iOS
 estático y estado informativo de `gh run list`) sin lanzar los bancos pesados:
