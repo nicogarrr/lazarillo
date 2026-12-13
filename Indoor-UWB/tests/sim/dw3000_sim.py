@@ -22,6 +22,10 @@ Modelo por anchor y ciclo (todas las fuentes son opcionales y combinables):
   - cuerpo humano: si un "cuerpo" (punto movil) cruza la linea tag-anchor,
               atenuacion + sesgo positivo extra U(0.1, 0.3) m
   - RSSI:     rssi = -78 - 20*log10(d_medida) + N(0, 1) [-5 NLOS] [-8 cuerpo]
+  - barrido secuencial (positions=): el firmware no mide las 6 anclas a la
+    vez, las recorre dentro del slot TDMA (33 ms); con el tag en movimiento
+    cada rango pertenece a una posicion distinta. positions[i] es la
+    posicion verdadera del tag cuando se midio el ancla i.
 
 El DW3000 real NO se emula (SPI, timestamps de 15.65 ps, TDMA en el aire):
 solo el dato que el firmware consume tras convertToCM()/getSignalStrength().
@@ -80,8 +84,12 @@ class RangeSim:
         cx, cy = px + t * vx, py + t * vy
         return math.hypot(bx - cx, by - cy) < br
 
-    def cycle(self, px, py, pz):
-        """Devuelve (d[6], s[6], r[6]) para una posicion verdadera."""
+    def cycle(self, px, py, pz, positions=None):
+        """Devuelve (d[6], s[6], r[6]) para una posicion verdadera.
+
+        positions (opcional): posicion verdadera por ancla, para el barrido
+        secuencial; sin el, todas comparten (px, py, pz) como siempre y la
+        secuencia RNG no cambia."""
         d = [0.0] * len(self.anchors)
         s = [-120.0] * len(self.anchors)
         r = [0] * len(self.anchors)
@@ -94,11 +102,12 @@ class RangeSim:
                 continue
             if self.rng.random() < self.p_drop:
                 continue
-            true_d = math.sqrt((px-ax)**2 + (py-ay)**2 + (pz-az)**2)
-            el = math.atan2(abs(pz - az), math.hypot(px-ax, py-ay) + 1e-9)
+            qx, qy, qz = positions[i] if positions is not None else (px, py, pz)
+            true_d = math.sqrt((qx-ax)**2 + (qy-ay)**2 + (qz-az)**2)
+            el = math.atan2(abs(qz - az), math.hypot(qx-ax, qy-ay) + 1e-9)
             bias = self.bias_anchor[i] + self._drift + self.k_el * el
             nlos = self.rng.random() < self.p_nlos
-            body = self._body_blocks((px, py, pz), (ax, ay, az))
+            body = self._body_blocks((qx, qy, qz), (ax, ay, az))
             if nlos:
                 # sesgo positivo; mayor cuanto peor la potencia (Shalaby 2022)
                 b0 = self.rng.uniform(*self.nlos_bias)
