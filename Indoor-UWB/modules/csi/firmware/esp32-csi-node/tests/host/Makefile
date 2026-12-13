@@ -29,7 +29,7 @@ FEATURE_STATE_SRCS := $(MAIN_DIR)/rv_feature_state.c
 # before including the .c. The decide() body itself has no ESP-IDF deps.
 # Simpler: just recompile decide() here via a small shim.
 
-TESTS := test_adaptive_controller test_rv_feature_state test_rv_mesh
+TESTS := test_adaptive_controller test_rv_feature_state test_rv_mesh test_csi_auth
 
 all: $(TESTS)
 
@@ -46,12 +46,19 @@ test_rv_mesh: test_rv_mesh.c $(MAIN_DIR)/rv_mesh.c $(MAIN_DIR)/rv_mesh.h $(FEATU
 	    test_rv_mesh.c $(MAIN_DIR)/rv_mesh.c $(FEATURE_STATE_SRCS) \
 	    -o $@ $(LDLIBS)
 
+# CSI vitals signer: pure C, mirror of modules/fusion/csi_wire.py.
+test_csi_auth: test_csi_auth.c $(MAIN_DIR)/csi_auth.c $(MAIN_DIR)/csi_auth.h
+	$(CC) $(CFLAGS) -DCSI_AUTH_HOST_TEST=1 \
+	    test_csi_auth.c $(MAIN_DIR)/csi_auth.c -o $@ $(LDLIBS)
+
 check: all
 	./test_adaptive_controller
 	@echo ""
 	./test_rv_feature_state
 	@echo ""
 	./test_rv_mesh
+	@echo ""
+	./test_csi_auth
 
 clean:
 	rm -f $(TESTS) *.o

@@ -19,6 +19,7 @@
  */
 
 #include "edge_processing.h"
+#include "csi_auth.h"
 #include "nvs_config.h"
 #include "csi_collector.h"  /* csi_collector_get_node_id() - defensive #390 */
 #include "mmwave_sensor.h"
@@ -988,6 +989,29 @@ static void send_vitals_packet(void)
     s_latest_pkt = pkt;
     s_pkt_valid = true;
 
+    /* Node auth (mirror of the service verifier, csi_wire.py): with a
+     * provisioned key only the signed 48-byte envelope goes out, so the
+     * mmWave fused packet (different magic, unsigned) is suppressed in
+     * favour of signed vitals the service can verify. A provisioned but
+     * invalid key suppresses vitals entirely -- never downgrade to the
+     * unsigned legacy packet. No key: legacy behaviour below, unchanged. */
+    if (csi_auth_state() == CSI_AUTH_INVALID) {
+        static bool s_auth_invalid_logged;
+        if (!s_auth_invalid_logged) {
+            s_auth_invalid_logged = true;
+            ESP_LOGE(TAG, "CSI auth key invalid: vitals suppressed "
+                          "(fail-closed, no unsigned downgrade)");
+        }
+        return;
+    }
+    if (csi_auth_state() == CSI_AUTH_READY) {
+        uint8_t envelope[CSI_AUTH_ENVELOPE_SIZE];
+        if (csi_auth_sign_vitals((const uint8_t *)&pkt, envelope)) {
+            stream_sender_send(envelope, sizeof(envelope));
+        }
+        return;
+    }
+
     /* ADR-063: If mmWave is active, send fused 48-byte packet instead. */
     mmwave_state_t mw;
     if (mmwave_sensor_get_state(&mw) && mw.detected) {
@@ -1648,6 +1672,11 @@ esp_err_t edge_processing_init(const edge_config_t *cfg)
 
     /* Store config. */
     s_cfg = *cfg;
+
+    /* Decide the vitals signing posture once, before the DSP task can
+     * send: ABSENT = legacy unsigned, READY = signed envelope,
+     * INVALID = suppress (see csi_auth.h). */
+    (void)csi_auth_load_from_nvs();
 
     ESP_LOGI(TAG, "Initializing edge processing (tier=%u, top_k=%u, "
              "vital_interval=%ums, presence_thresh=%.3f)",

@@ -37,6 +37,10 @@ CFLAGS   = -fsanitize=fuzzer,address,undefined -g -O1 \
            -Wno-unused-function
 
 STUBS_SRC = stubs/esp_stubs.c
+# edge_processing.c signs vitals via csi_auth.c; link it wherever the
+# stubs go so host tests keep the production send path (stub NVS ->
+# no key -> legacy unsigned, exactly as before).
+STUBS_SRC += $(MAIN_DIR)/csi_auth.c
 MAIN_DIR  = ../main
 CJSON_DIR ?= $(if $(wildcard $(IDF_PATH)/components/json/cJSON/cJSON.h),$(IDF_PATH)/components/json/cJSON,$(MAIN_DIR)/../managed_components/espressif__cjson/cJSON)
 

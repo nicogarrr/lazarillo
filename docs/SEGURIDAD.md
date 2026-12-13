@@ -47,7 +47,7 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 | Servicio local | Acción destructiva por rol bajo | Cambio de config por un dispositivo o lector | Matriz rol→acción, deny-by-default, acción desconocida denegada | MEDIDO en tests host |
 | Broker MQTT | Cliente anónimo publica telemetría falsa o lee zonas | Posiciones falsas → zonas falsas → reglas eldercare engañadas | `allow_anonymous false` + password_file + ACL por principal; tag solo escribe sus tópicos; el servicio ya sabe autenticarse (`mqtt.auth`, principal `servicio` solo-lectura) | Cliente MEDIDO en loopback (broker de prueba); Mosquitto real NO PROBADO |
 | Broker MQTT | Tráfico espiado en LAN | Lectura de presencia/hábitos | TLS en el listener y cliente del servicio con verificación completa (`mqtt.tls`, sin modo inseguro; auth sin TLS rechazada salvo opt-in explícito loopback) | Cliente MEDIDO con CA local de ensayo; broker real NO PROBADO |
-| UDP CSI | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | IP de nodo conocido + auth HMAC-SHA256 por nodo opt-in (`udp.auth`): con claves, solo entra el sobre firmado de 48B de ese nodo; la CSI no tiene autoridad de alarma por diseño | Host MEDIDO en tests; el firmware ESP32 aún no firma (pendiente) |
+| UDP CSI | Paquetes falsos inyectados | Avisos CSI inventados (nunca supresión de alarmas) | IP de nodo conocido + auth HMAC-SHA256 por nodo opt-in (`udp.auth`): con claves, solo entra el sobre firmado de 48B de ese nodo; la CSI no tiene autoridad de alarma por diseño | Host MEDIDO en tests; firmware firmante compilado y probado en host (vector dorado compartido), placa NO PROBADA |
 | Repo / releases | Secreto comiteado (precedente real: contraseña wifi en historial) | Compromiso de credenciales del hogar | Escáner `secretos.py` + política de secretos fuera del repo + rotación cuando hay hallazgo | MEDIDO el escáner local (heurístico, 0 hallazgos); CI NO EJECUTADO |
 | Repo / releases | Artefacto de release manipulado o sin procedencia | Instalar algo que no es lo auditado | Tags firmados + SHA256SUMS firmados + SBOM por release | DISEÑO; ceremonia NO ENSAYADA |
 | Dependencias | Vulnerabilidad en paho/numpy/crates | Riesgo heredado | SBOM por release; versiones declaradas, no resueltas | SBOM GENERADO; análisis de CVEs NO HECHO |
@@ -241,9 +241,22 @@ acepta el sobre firmado de 48B (trama de 32B + HMAC-SHA256 truncado a 16B,
 dominio propio, clave ≥32 caracteres por nodo; `csi_wire.sign/verify_edge_vitals`)
 y sigue exigiendo la IP de la allowlist; la trama legacy sin firmar se
 rechaza. Sin `udp.auth`, simulación/replay aceptan la trama de 32B como
-siempre. **Pendiente honesto:** el firmware ESP32 CSI aún no firma; activar
-`udp.auth` antes de que el nodo firme deja fuera a ese nodo (fail-closed
-deliberado). La CSI sigue sin autoridad de alarma con o sin auth.
+siempre. El firmware ESP32 CSI ya firma el mismo sobre
+(`main/csi_auth.c`, espejo byte a byte de `csi_wire.py` con vector dorado
+compartido en ambos tests): la clave se aprovisiona por USB con
+`provision.py --csi-auth-key-file` a NVS `security/csi_auth_key` (32–128
+caracteres ASCII imprimibles, el mismo secreto que el servicio carga
+fuera del repo; nunca se cachea en el estado del provisionador y hay que
+re-suministrarla en cada reescritura de NVS o borrarla con
+`--clear-csi-auth-key`). Sin clave en el nodo, vitals legacy de 32B;
+con clave válida, solo el sobre firmado de 48B (el paquete fusionado
+mmWave sin firmar se suprime en ese modo); con clave presente pero
+inválida, el nodo **no envía vitals** — nunca degrada en silencio a sin
+firmar. Orden de encendido: aprovisionar la clave en el nodo y el mismo
+secreto en el servicio, y solo entonces activar `udp.auth`; al revés, el
+nodo queda fuera (fail-closed deliberado). Compilado y probado en host;
+en placa real, NO PROBADO. La CSI sigue sin autoridad de alarma con o
+sin auth.
 
 ## Política de secretos
 

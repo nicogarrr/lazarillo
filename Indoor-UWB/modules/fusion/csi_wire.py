@@ -86,7 +86,8 @@ def _node_key_bytes(key):
 
 def sign_edge_vitals(key, packet):
     """Firma una trama de 32B -> sobre de 48B. Para el nodo/simulador que
-    emite; el firmware ESP32 aun no firma (ver docs/SEGURIDAD.md)."""
+    emite; el firmware ESP32 firma igual (main/csi_auth.c, espejo byte a
+    byte con el mismo vector dorado en ambos tests)."""
     if len(packet) != SIZE:
         raise ValueError('UDP length')
     tag = hmac.new(_node_key_bytes(key), _AUTH_DOMAIN + bytes(packet),
