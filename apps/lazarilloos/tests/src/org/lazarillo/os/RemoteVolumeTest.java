@@ -9,7 +9,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * Volumen mínimo remoto (PR3, migración 022): suelo de emergencia, rechazo
+ * Volumen mínimo remoto (PR3, migración 026): suelo de emergencia, rechazo
  * entero bajo suelo, solo-sube, silencio temporal y aviso de forzado
  * deduplicado por grupo/día. Lógica pura de RemoteVolume + VolumeLevels.
  */
