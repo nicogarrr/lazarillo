@@ -68,6 +68,8 @@ def flag_source(rel):
         # Dos flags en el mismo fichero: la fuente lleva ambos patrones.
         return ('const drain = truthy(env("PHOTO_ORPHAN_DRAIN"));\n'
                 'const retention = truthy(env("DATA_RETENTION_ENABLED"));\n')
+    if rel.endswith("consumer.py"):
+        return "ble_band_enabled=False\n"
     if rel.endswith("LazarilloStore.java"):
         return ('return prefs(c).getBoolean("remote_volume_enabled", false);\n'
                 'return prefs(c).getBoolean("internet_enabled", false);\n')
