@@ -77,7 +77,13 @@ class ReleaseGuardTests(unittest.TestCase):
             '      - path: PrivacyInfo.xcprivacy\n', encoding="utf-8")
         (ios / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps({
             "NSPrivacyTracking": False,
-            "NSPrivacyCollectedDataTypes": [{"NSPrivacyCollectedDataType": "x"}],
+            "NSPrivacyCollectedDataTypes": [
+                {"NSPrivacyCollectedDataType": kind,
+                 "NSPrivacyCollectedDataTypeLinked": True,
+                 "NSPrivacyCollectedDataTypeTracking": False,
+                 "NSPrivacyCollectedDataTypePurposes": [
+                     "NSPrivacyCollectedDataTypePurposeAppFunctionality"]}
+                for kind in guard.REQUIRED_PRIVACY_TYPES],
             "NSPrivacyAccessedAPITypes": [{
                 "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
                 "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]}],
@@ -87,6 +93,15 @@ class ReleaseGuardTests(unittest.TestCase):
             "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
         }))
         (root / ".gitignore").write_text(GITIGNORE, encoding="utf-8")
+        docs = root / "docs"
+        docs.mkdir()
+        (docs / "DISTRIBUCION.md").write_text(
+            "| LazarilloOS (mayor, Android) | 2.0 / code 2 |\n"
+            "| LazarilloOS Familia (Android) | 2.0 / code 2 |\n"
+            "| LazarilloOS Familia (iOS) | 2.0 / build 1 |\n",
+            encoding="utf-8")
+        (docs / "ETIQUETAS-PRIVACIDAD-TIENDAS.md").write_text(
+            "\n".join(guard.REQUIRED_PRIVACY_TYPES), encoding="utf-8")
         installer = root / "apps/lazarilloos/web-installer"
         installer.mkdir(parents=True)
         (installer / "official-release.json").write_text(
@@ -116,6 +131,40 @@ class ReleaseGuardTests(unittest.TestCase):
             "CFBundleVersion": "1",
         }))
         self.assert_error(root, "CFBundleShortVersionString")
+
+    def test_privacidad_sin_audio_de_voz(self):
+        # La voz grabada para la medicina se sube al Supabase familiar:
+        # sin AudioData la etiqueta de App Store miente.
+        root = self.make_repo()
+        path = root / "apps/familia-ios/PrivacyInfo.xcprivacy"
+        data = plistlib.loads(path.read_bytes())
+        data["NSPrivacyCollectedDataTypes"] = [
+            e for e in data["NSPrivacyCollectedDataTypes"]
+            if not e["NSPrivacyCollectedDataType"].endswith("AudioData")]
+        path.write_bytes(plistlib.dumps(data))
+        self.assert_error(root, "AudioData")
+
+    def test_privacidad_con_tracking(self):
+        root = self.make_repo()
+        path = root / "apps/familia-ios/PrivacyInfo.xcprivacy"
+        data = plistlib.loads(path.read_bytes())
+        data["NSPrivacyCollectedDataTypes"][0][
+            "NSPrivacyCollectedDataTypeTracking"] = True
+        path.write_bytes(plistlib.dumps(data))
+        self.assert_error(root, "Tracking debe ser false")
+
+    def test_bump_sin_actualizar_tabla_distribucion(self):
+        root = self.make_repo()
+        path = root / "apps/familia-android/AndroidManifest.xml"
+        path.write_text(path.read_text().replace(
+            'android:versionName="2.0"', 'android:versionName="2.1"'))
+        self.assert_error(root, "tabla de versiones")
+
+    def test_etiquetas_tienda_incompletas(self):
+        root = self.make_repo()
+        path = root / "docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md"
+        path.write_text(path.read_text().replace("AudioData", "Audio"))
+        self.assert_error(root, "ETIQUETAS-PRIVACIDAD-TIENDAS")
 
     def test_build_sin_release_fail_closed(self):
         root = self.make_repo()
