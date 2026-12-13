@@ -18,7 +18,13 @@ Comprueba lo que hoy solo se descubre al instalar en un movil real:
   forma exacta que valida release.js, con la version del manifest.
 - Familia Android e iOS a la misma version visible; manifiestos con
   allowBackup=false y usesCleartextTraffic=false; PrivacyInfo.xcprivacy
-  iOS presente y coherente (sin tracking, razon CA92.1).
+  iOS presente y coherente (sin tracking, razon CA92.1) y con TODAS las
+  categorias que la app recoge de verdad (incluida la voz grabada para
+  los avisos de medicina: AudioData faltaba y Apple lo rechaza/miente la
+  etiqueta si no esta), ligadas a la cuenta y solo para funcionalidad.
+- La tabla de versiones de docs/DISTRIBUCION.md y las etiquetas de
+  tienda de docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md cuadran con los
+  manifiestos y con PrivacyInfo (un bump sin tocar la doc = rojo).
 - Ningun fichero de firma/artefacto versionado (via git ls-files si hay
   .git; un keystore local sin versionar es legitimo y no debe fallar).
 
@@ -61,6 +67,21 @@ GITIGNORE_REQUIRED = [
 ]
 TRACKED_FORBIDDEN = (".jks", ".keystore", ".p12", ".mobileprovision",
                      ".aab", ".ipa", ".apk")
+# Categorias que Familia iOS recoge de verdad (cuenta Supabase, contactos,
+# fotos de caras/cajas, medicinas, ubicacion del mayor, agenda y la voz
+# grabada del familiar). Si una deja de recogerse se retira de aqui, de
+# PrivacyInfo.xcprivacy y de docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md a la vez.
+REQUIRED_PRIVACY_TYPES = (
+    "NSPrivacyCollectedDataTypeEmailAddress",
+    "NSPrivacyCollectedDataTypeName",
+    "NSPrivacyCollectedDataTypePhoneNumber",
+    "NSPrivacyCollectedDataTypePhotosorVideos",
+    "NSPrivacyCollectedDataTypeHealth",
+    "NSPrivacyCollectedDataTypePreciseLocation",
+    "NSPrivacyCollectedDataTypeOtherUserContent",
+    "NSPrivacyCollectedDataTypeAudioData",
+    "NSPrivacyCollectedDataTypeUserID",
+)
 
 
 def _read(root: Path, rel: Path, errors: list[str]) -> str | None:
@@ -272,12 +293,66 @@ def _check_privacy_and_manifest_flags(root: Path, infos: dict,
         return
     if privacy.get("NSPrivacyTracking") is not False:
         errors.append("PrivacyInfo.xcprivacy: NSPrivacyTracking debe ser false")
-    if not privacy.get("NSPrivacyCollectedDataTypes"):
+    collected = {
+        entry.get("NSPrivacyCollectedDataType"): entry
+        for entry in privacy.get("NSPrivacyCollectedDataTypes", [])
+        if isinstance(entry, dict)}
+    if not collected:
         errors.append("PrivacyInfo.xcprivacy: sin NSPrivacyCollectedDataTypes")
+    for kind in REQUIRED_PRIVACY_TYPES:
+        entry = collected.get(kind)
+        if entry is None:
+            errors.append(
+                f"PrivacyInfo.xcprivacy: falta {kind} (la app lo recoge; "
+                "la etiqueta de App Store mentiria sin el)")
+            continue
+        if entry.get("NSPrivacyCollectedDataTypeLinked") is not True:
+            errors.append(f"PrivacyInfo.xcprivacy: {kind} debe ir ligado "
+                          "a la cuenta (Linked=true)")
+        if entry.get("NSPrivacyCollectedDataTypeTracking") is not False:
+            errors.append(f"PrivacyInfo.xcprivacy: {kind} Tracking debe "
+                          "ser false (sin rastreo)")
+        if entry.get("NSPrivacyCollectedDataTypePurposes") != [
+                "NSPrivacyCollectedDataTypePurposeAppFunctionality"]:
+            errors.append(f"PrivacyInfo.xcprivacy: {kind} solo debe "
+                          "declarar AppFunctionality")
     reasons = [r for entry in privacy.get("NSPrivacyAccessedAPITypes", [])
                for r in entry.get("NSPrivacyAccessedAPITypeReasons", [])]
     if "CA92.1" not in reasons:
         errors.append("PrivacyInfo.xcprivacy: falta razon CA92.1 (UserDefaults)")
+
+
+def _check_store_docs(root: Path, infos: dict, errors: list[str]) -> None:
+    dist = _read(root, Path("docs/DISTRIBUCION.md"), errors)
+    labels = _read(root, Path("docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md"),
+                   errors)
+    if dist is not None:
+        project = _read(root, IOS_DIR / "project.yml", errors) or ""
+        rows = (
+            ("LazarilloOS (mayor, Android)",
+             infos["lazarilloos"].get("versionName"),
+             "code", infos["lazarilloos"].get("versionCode")),
+            ("LazarilloOS Familia (Android)",
+             infos["familia-android"].get("versionName"),
+             "code", infos["familia-android"].get("versionCode")),
+            ("LazarilloOS Familia (iOS)",
+             _yaml_scalar(project, "MARKETING_VERSION"),
+             "build", _yaml_scalar(project, "CURRENT_PROJECT_VERSION")),
+        )
+        for app, version, kind, number in rows:
+            want = f"| {app} | {version} / {kind} {number} |"
+            if version and number and want not in dist:
+                errors.append(
+                    f"docs/DISTRIBUCION.md: tabla de versiones sin "
+                    f"{want!r} (bump sin actualizar la doc)")
+    if labels is not None:
+        for kind in REQUIRED_PRIVACY_TYPES:
+            short = kind.removeprefix("NSPrivacyCollectedDataType")
+            if short not in labels:
+                errors.append(
+                    "docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md: sin la "
+                    f"categoria {short} de PrivacyInfo (etiquetas de "
+                    "tienda incompletas)")
 
 
 def check(root: Path) -> list[str]:
@@ -286,6 +361,7 @@ def check(root: Path) -> list[str]:
              for name, cfg in APPS.items()}
     _check_ios(root, infos["familia-android"].get("package"), errors)
     _check_privacy_and_manifest_flags(root, infos, errors)
+    _check_store_docs(root, infos, errors)
     _check_gitignore(root, errors)
     _check_official_release(
         root, infos["lazarilloos"].get("versionName"), errors)

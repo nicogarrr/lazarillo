@@ -12,9 +12,9 @@ privacidad iOS presente, sin material de firma en el repo). Está cableada en
 
 | App | Versión | Dónde |
 |---|---|---|
-| LazarilloOS (mayor, Android) | 2.0 / code 2 | `apps/lazarilloos/AndroidManifest.xml` |
-| LazarilloOS Familia (Android) | 2.0 / code 2 | `apps/familia-android/AndroidManifest.xml` |
-| LazarilloOS Familia (iOS) | 2.0 / build 1 | `project.yml` (`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`); `Info.plist` los referencia, no los duplica |
+| LazarilloOS (mayor, Android) | 2.1 / code 3 | `apps/lazarilloos/AndroidManifest.xml` |
+| LazarilloOS Familia (Android) | 2.1 / code 3 | `apps/familia-android/AndroidManifest.xml` |
+| LazarilloOS Familia (iOS) | 2.1 / build 2 | `project.yml` (`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`); `Info.plist` los referencia, no los duplica |
 
 Al publicar: subir `versionCode`/`CURRENT_PROJECT_VERSION` en cada subida a
 tienda (aunque sea el mismo `versionName`), y Familia Android/iOS siempre a
@@ -38,7 +38,10 @@ la misma versión visible (la guarda lo exige).
 - **Familia Android**: solo INTERNET + notificaciones + boot; viable en Play
   con ficha, política de privacidad pública (URL) y formulario Data Safety
   coherente con Supabase (cuenta, contactos, fotos, salud/recordatorios,
-  ubicación del mayor).
+  ubicación del mayor). Etiquetas ya preparadas contra el código en
+  `docs/ETIQUETAS-PRIVACIDAD-TIENDAS.md` (Play Data Safety + Apple, con lo
+  condicional de push y el borrado de cuenta que Play exige y hoy no
+  existe); la guarda exige que cuadren con `PrivacyInfo.xcprivacy`.
 
 ## iOS
 
@@ -85,6 +88,30 @@ de guardas, iOS estatico y web-installer, sin cargo ni JDK.
   declarar oficial esa clave: revisar la huella antes de commitearlo. Hoy
   es `null` y el instalador no instala nada.
 
+Checklist de firma (antes de la primera release, y en cada rotacion):
+
+- [ ] Clave de release Android generada UNA vez fuera del repo (nunca por
+      un build de desarrollo): kiosco y Familia con claves distintas, para
+      que comprometer una no obligue a reinstalar la otra.
+- [ ] Huella SHA-256 de cada firmante anotada en sitio publico del repo
+      (no es secreta) y pasada como `*_EXPECTED_SIGNER_SHA256` en cada
+      build release; huella distinta = parar, no firmar.
+- [ ] Copia cifrada de keystores + contrasenas en dos sitios
+      independientes (gestor de secretos + copia offline), probada
+      restaurando en otra maquina: una copia sin probar no es copia.
+      Perder la del kiosco = reinstalar y reprovisionar device-owner en
+      cada movil; perder la de Familia en Play con Play App Signing =
+      pedir reset de upload key a Google (solo si se activo).
+- [ ] Si Familia va a Play: activar Play App Signing y custodiar la
+      upload key aparte de la clave del kiosco.
+- [ ] iOS: certificado de distribucion y perfiles con fecha de caducidad
+      anotada y aviso antes de que caduquen; `ExportOptions.plist` real
+      fuera del repo, team ID solo en local.
+- [ ] Ningun material de firma en el repo ni en logs de CI (la guarda y
+      `.gitignore` lo cubren); rotar = clave nueva solo donde la tienda
+      lo permite, nunca en el kiosco ya provisionado.
+- [ ] Firmado por: ______  Fecha: ______  Huellas verificadas: ______
+
 Checklist por version:
 
 1. Subir `versionCode`/`versionName` (Android) o
@@ -114,7 +141,7 @@ Checklist por version:
 4. **Cuentas**: Google Play Console y Apple Developer (de pago, a su nombre),
    con sus fichas, privacidad y declaraciones de permisos.
 5. **Firma Android de release**: crear y custodiar la clave (ver arriba).
-6. **Supabase real**: proyecto staging/producción, aplicar 001-026 con
+6. **Supabase real**: proyecto staging/producción, aplicar 001-030 con
    `scripts/supabase_remote_check.sh --apply`, Edge Functions desplegadas y
    canal push real (FCM/APNs) con credenciales suyas.
 7. **Prueba real**: móvil del mayor + Familia en Android/iOS reales contra
