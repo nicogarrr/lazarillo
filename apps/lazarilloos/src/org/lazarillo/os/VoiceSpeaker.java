@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.util.Log;
 
@@ -19,14 +20,27 @@ public final class VoiceSpeaker {
     private static TextToSpeech tts;
     private static boolean ttsReady = false;
     private static String pendingText = null;
+    /** Aviso al terminar la frase (agenda: spoken_at solo si la voz acabó, §3). */
+    private static Runnable pendingDone = null;
+    private static long utteranceSeq = 0L;
 
     private VoiceSpeaker() {}
 
     public static synchronized void speak(Context c, String text) {
+        speakWithCallback(c, text, null);
+    }
+
+    /**
+     * Como speak, pero {@code onDone} solo se llama si la frase terminó de
+     * decirse entera. Si el TTS no arranca o la frase se corta, no se
+     * llama: nadie marca «dicho en voz alta» sin que sonara.
+     */
+    public static synchronized void speakWithCallback(Context c, String text, Runnable onDone) {
         if (text == null || text.trim().isEmpty()) return;
         Context app = c.getApplicationContext();
         if (tts == null) {
             pendingText = humanizePhoneNumbersForSpeech(text);
+            pendingDone = onDone;
             LazarilloCoreService.enforceSafeState(app, "tts_init");
             tts = new TextToSpeech(app, status -> {
                 synchronized (VoiceSpeaker.class) {
@@ -36,19 +50,61 @@ public final class VoiceSpeaker {
                         selectWarmestSpanishVoice(tts);
                         tts.setSpeechRate(0.91f);
                         tts.setPitch(0.98f);
+                        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override public void onStart(String id) {}
+                            @Override public void onDone(String id) { fireDone(id); }
+                            @Override public void onError(String id) { dropDone(id); }
+                        });
                         ttsReady = true;
                         if (pendingText != null) {
-                            tts.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null, "lazarillo_utt");
+                            String textToSpeak = pendingText;
+                            Runnable done = pendingDone;
                             pendingText = null;
+                            pendingDone = null;
+                            speakNow(textToSpeak, done);
                         }
                     }
                 }
             });
         } else if (ttsReady) {
             LazarilloCoreService.enforceSafeState(app, "tts_speak");
-            tts.speak(humanizePhoneNumbersForSpeech(text), TextToSpeech.QUEUE_FLUSH, null, "lazarillo_utt");
+            speakNow(humanizePhoneNumbersForSpeech(text), onDone);
         } else {
             pendingText = humanizePhoneNumbersForSpeech(text);
+            pendingDone = onDone;
+        }
+    }
+
+    /** Última locución con callback: solo su onDone cuenta. */
+    private static String doneUtteranceId = null;
+    private static Runnable doneCallback = null;
+
+    private static synchronized void speakNow(String text, Runnable onDone) {
+        String id = "lazarillo_utt_" + (++utteranceSeq);
+        doneUtteranceId = onDone == null ? null : id;
+        doneCallback = onDone;
+        int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+        if (result != TextToSpeech.SUCCESS) {
+            doneUtteranceId = null;
+            doneCallback = null;
+        }
+    }
+
+    private static void fireDone(String id) {
+        Runnable done;
+        synchronized (VoiceSpeaker.class) {
+            if (id == null || !id.equals(doneUtteranceId)) return;
+            done = doneCallback;
+            doneUtteranceId = null;
+            doneCallback = null;
+        }
+        if (done != null) done.run();
+    }
+
+    private static synchronized void dropDone(String id) {
+        if (id != null && id.equals(doneUtteranceId)) {
+            doneUtteranceId = null;
+            doneCallback = null;
         }
     }
 
