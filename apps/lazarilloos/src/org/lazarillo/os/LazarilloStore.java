@@ -330,6 +330,106 @@ public final class LazarilloStore {
         prefs(c).edit().putLong("quiet_until_ms", until).apply();
     }
 
+    // ---- Volumen mínimo remoto (PR3, migración 022) ----
+    // Tras flag APAGADO por defecto: con el flag apagado el móvil sigue
+    // poniendo todo al 100 % como hasta ahora. Encenderlo exige la 022
+    // aplicada en la nube y prueba en un móvil real (docs/VOLUMEN_REMOTO.md).
+
+    public static boolean remoteVolumeEnabled(Context c) {
+        return prefs(c).getBoolean("remote_volume_enabled", false);
+    }
+
+    public static void setRemoteVolumeEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("remote_volume_enabled", enabled).apply();
+    }
+
+    /** Mínimos guardados (último estado bueno); sin fila de la familia, 100/100/100. */
+    public static VolumeLevels volumeLevels(Context c) {
+        SharedPreferences p = prefs(c);
+        VolumeLevels levels = VolumeLevels.of(
+                p.getInt("volume_ring_pct", 100),
+                p.getInt("volume_call_pct", 100),
+                p.getInt("volume_media_pct", 100));
+        return levels != null ? levels : VolumeLevels.DEFAULTS;
+    }
+
+    /**
+     * Guarda unos mínimos de la nube solo si son más nuevos que los últimos
+     * vistos; devuelve true si son nuevos (quedan pendientes de aplicar
+     * exactos una vez, también tras un reinicio o un silencio temporal).
+     */
+    public static boolean setVolumeLevelsIfNewer(Context c, VolumeLevels levels, long updatedAtMs) {
+        if (levels == null) return false;
+        SharedPreferences p = prefs(c);
+        if (updatedAtMs <= p.getLong("volume_updated_at_ms", 0L)) return false;
+        p.edit()
+                .putInt("volume_ring_pct", levels.ring)
+                .putInt("volume_call_pct", levels.call)
+                .putInt("volume_media_pct", levels.media)
+                .putLong("volume_updated_at_ms", updatedAtMs)
+                .putBoolean("volume_apply_pending", true)
+                .apply();
+        return true;
+    }
+
+    public static long volumeUpdatedAtMs(Context c) {
+        return prefs(c).getLong("volume_updated_at_ms", 0L);
+    }
+
+    public static boolean volumeApplyPending(Context c) {
+        return prefs(c).getBoolean("volume_apply_pending", false);
+    }
+
+    public static void setVolumeApplyPending(Context c, boolean pending) {
+        prefs(c).edit().putBoolean("volume_apply_pending", pending).apply();
+    }
+
+    /**
+     * Registra un forzado de un grupo hoy y lo encola para subirlo como
+     * aviso (elder_volume_notices). Devuelve el contador del día: 1 la
+     * primera vez, más si se repite (un solo aviso por grupo y día).
+     */
+    public static int recordVolumeForced(Context c, int group, String dayIso, String timeHm) {
+        SharedPreferences p = prefs(c);
+        String key = RemoteVolume.GROUP_KEYS[group];
+        int count = dayIso.equals(p.getString("volume_forced_" + key + "_day", ""))
+                ? p.getInt("volume_forced_" + key + "_count", 0) + 1 : 1;
+        String queue = p.getString("volume_notice_queue", "");
+        String entry = "forced|" + key + "|" + dayIso + "|" + count + "|" + timeHm;
+        StringBuilder next = new StringBuilder();
+        for (String e : queue.split(";")) {
+            if (!e.isEmpty() && !e.startsWith("forced|" + key + "|" + dayIso + "|")) {
+                if (next.length() > 0) next.append(';');
+                next.append(e);
+            }
+        }
+        if (next.length() > 0) next.append(';');
+        next.append(entry);
+        p.edit()
+                .putString("volume_forced_" + key + "_day", dayIso)
+                .putInt("volume_forced_" + key + "_count", count)
+                .putString("volume_notice_queue", next.toString())
+                .apply();
+        return count;
+    }
+
+    /** Avisos de volumen pendientes de subir: "forced|grupo|día|contador|HH:MM" separados por ;. */
+    public static String pendingVolumeNotices(Context c) {
+        return prefs(c).getString("volume_notice_queue", "");
+    }
+
+    public static void clearVolumeNotice(Context c, String entry) {
+        SharedPreferences p = prefs(c);
+        StringBuilder next = new StringBuilder();
+        for (String e : p.getString("volume_notice_queue", "").split(";")) {
+            if (!e.isEmpty() && !e.equals(entry)) {
+                if (next.length() > 0) next.append(';');
+                next.append(e);
+            }
+        }
+        p.edit().putString("volume_notice_queue", next.toString()).apply();
+    }
+
     /** True while a family technician unlocked the phone via the 4-second clock hold (auto-relocks after timeout). */
     public static boolean isMaintenanceModeActive(Context c) {
         return System.currentTimeMillis() < prefs(c).getLong("maintenance_until_ms", 0L);
