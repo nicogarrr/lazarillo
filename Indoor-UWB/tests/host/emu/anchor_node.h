@@ -18,11 +18,12 @@ struct AnchorNode {
   // ===== estado global del sketch (VERBATIM, extraido; miembros) =====
   int rx_status = 0;  // = 0: zero-init de global en el sketch
   int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
+  const long long MAX_DELTA_TS40 = 511182108LL; // 8 ms / 15.65 ps
   int curr_stage = 0;
   unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
   int t_roundB = 0;
   int t_replyB = 0;
-  long long rx = 0;
+  long long rx = 0;       // poll RX timestamp, captured at acceptance (stage 0)
   long long tx = 0;
   unsigned long lastSuccessfulActivityTime = 0;
   unsigned long lastDebugOutput = 0;
@@ -33,6 +34,11 @@ struct AnchorNode {
   const int SILENCE_REARM_LIMIT = 3;
   int consecutive_silences = 0;
   int maint_stage = 0;              // 0 idle, 1 wait response, 2 send final, 3 wait report
+  long long rx_final = 0; // final-frame RX timestamp, captured at acceptance (stage 2)
+  int peer_sender = 0;    // sender byte of the accepted poll; echoed in response + RTInfo
+  bool maint_active = false;
+  const int MAINT_ID_BASE = 0xA0;
+  struct FrameHeader { int mode; int sender; int dest; int stage; };
   struct AnchorStats {
     unsigned long total_requests = 0;
     unsigned long successful_responses = 0;
@@ -55,9 +61,24 @@ struct AnchorNode {
 
 bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
   long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
-  if (d < 0 || d > 0x7FFFFFFFLL) return false;
+  if (d <= 0 || d > MAX_DELTA_TS40) return false;
   *out = (int)d;
   return true;
+}
+
+FrameHeader parseFrameHeader(uint32_t w) {
+  FrameHeader h;
+  h.mode = (int)(w & 0x7u);
+  h.sender = (int)((w >> 8) & 0xFFu);
+  h.dest = (int)((w >> 16) & 0xFFu);
+  h.stage = (int)((w >> 24) & 0x7u);
+  return h;
+}
+
+bool isValidPeerSender(int sender) {
+  if (sender == 0) return true;                       // legacy peer
+  if (sender >= 1 && sender <= 16) return true;       // tag IDs
+  return sender > MAINT_ID_BASE && sender <= MAINT_ID_BASE + 6; // maint anchors 1..6
 }
 
 void setStage(int stage) {
@@ -84,7 +105,11 @@ void manageActivity() {
 
   // Long silence: re-arm the receiver. Only restart the MCU when the radio
   // itself does not answer on SPI (a silent tag is normal, not a fault).
-  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
+  // Not during a maint session: a 100-round all-failing session lasts
+  // 150 s, so the 90 s ladder would re-init (or reboot) mid-session and
+  // silently eat rounds. The ladder resumes when the session ends.
+  if (!maint_active
+      && currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
     if (!radio.checkSPI()) {
       ser.println("[ERROR] DW3000 does not answer on SPI. Restarting MCU...");
       printPerformanceStats();
@@ -112,36 +137,47 @@ void handleStage0_AwaitRanging() {
     radio.clearSystemStatus();
 
     if (rx_status == 1) {
-      if (radio.ds_isErrorFrame()) {
-        ser.println("[WARNING] Error frame detected, returning to stage 0");
+      // Single header snapshot + capture the RX timestamp NOW. Reading it
+      // after the response TX (the old stage 1) leaves a whole loop
+      // iteration plus the TX for another frame to overwrite the RX
+      // timestamp register, corrupting t_replyB. No Serial prints on
+      // these paths: a line at 115200 baud blocks for milliseconds once
+      // the TX buffer fills, so foreign/error traffic could stall the
+      // responder; the counters in the periodic stats carry the signal.
+      FrameHeader h = parseFrameHeader(radio.read(0x12, 0x00));
+      if (h.mode == 7) { // error frame
         stats.error_frames++;
         resetToStage0();
         return;
       }
-
-      if (radio.getDestinationID() != ID_PONG) {
+      if (h.dest != ID_PONG) {
         // Not for this anchor: ignore it completely (do not count it either).
         radio.standardRX();
         return;
       }
-      stats.total_requests++; // only frames addressed to THIS anchor
-      
-      if (radio.ds_getStage() != 1) {
-        // Wrong stage for us: just go back to listening. We used to emit an
-        // error frame here, but that is extra airtime in someone else's TDMA
-        // slot, and the tag resolves a broken exchange with its own 3 ms
-        // timeout (it now ignores error frames anyway).
-        ser.printf("[WARNING] Incorrect stage received: %d\n", radio.ds_getStage());
+      if (!isValidPeerSender(h.sender)) {
+        // Unknown sender class: not a tag, not a maint anchor, not legacy.
+        // Answering would let any DW3000 in range drive this responder.
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
-      // Everything is correct, advance to stage 1
+      stats.total_requests++; // only frames addressed to THIS anchor
+      if (h.stage != 1) {
+        // Wrong stage for us: just go back to listening (no error frame:
+        // extra airtime in someone else's TDMA slot; the tag resolves a
+        // broken exchange with its own 3 ms timeout).
+        stats.error_frames++;
+        resetToStage0();
+        return;
+      }
+      peer_sender = h.sender;
+      rx = radio.readRXTimestamp();
+      // Respond in this same iteration: an extra loop pass (serial poll,
+      // stats check, maint step) only eats the tag's 3 ms budget.
       setStage(1);
-      
+      handleStage1_SendResponse();
     } else {
-      ser.println("[ERROR] Error in stage 0");
       stats.timeouts++;
       radio.clearSystemStatus();
       resetToStage0();
@@ -150,7 +186,11 @@ void handleStage0_AwaitRanging() {
 }
 
 void handleStage1_SendResponse() {
-  radio.setDestinationID(ID_PONG);
+  // Response identity: sender = this anchor, destination = the peer that
+  // polled. The old frame carried sender 0 / dest ID_PONG, so any tag in
+  // range could accept another tag's response as its own.
+  radio.setSenderID(ID_PONG);
+  radio.setDestinationID(peer_sender);
   if (!radio.ds_sendFrame(2)) {
     // TX never completed: without this check the anchor used to read stale
     // timestamps and wait in stage 2 for a frame nobody would send.
@@ -160,7 +200,7 @@ void handleStage1_SendResponse() {
     return;
   }
 
-  rx = radio.readRXTimestamp();
+  // rx was captured in stage 0 at poll acceptance.
   tx = radio.readTXTimestamp();
   if (!deltaTs40(tx, rx, &t_replyB)) {
     // 40-bit wrap or absurd delay: abort instead of sending garbage timings.
@@ -178,30 +218,32 @@ void handleStage2_AwaitSecondResponse() {
     radio.clearSystemStatus();
     
     if (rx_status == 1) {
-      if (radio.ds_isErrorFrame()) {
-        ser.println("[WARNING] Error frame in stage 2");
+      FrameHeader h = parseFrameHeader(radio.read(0x12, 0x00));
+      if (h.mode == 7) { // error frame (no hot-path print, see stage 0)
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
-      if (radio.getDestinationID() != ID_PONG) {
-        ser.println("[DEBUG] Destination different in stage 2, cleaning");
-        setStage(4); // Clean and return to stage 0
+      if (h.dest != ID_PONG) {
+        resetToStage0(); // was stage 4 next iteration: re-arm now
         return;
       }
-      
-      if (radio.ds_getStage() != 3) {
-        ser.printf("[WARNING] Incorrect stage in stage 2: %d\n", radio.ds_getStage());
+      if (h.stage != 3) {
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
+      if (h.sender != peer_sender) {
+        // Final from a different peer than the poll: mixing two exchanges
+        // would report timings that belong to neither.
+        stats.error_frames++;
+        resetToStage0();
+        return;
+      }
+      rx_final = radio.readRXTimestamp(); // capture at acceptance, see stage 0
       setStage(3);
-      
+      handleStage3_SendInfo();
     } else {
-      ser.println("[ERROR] Error in stage 2");
       stats.timeouts++;
       resetToStage0();
     }
@@ -209,14 +251,19 @@ void handleStage2_AwaitSecondResponse() {
 }
 
 void handleStage3_SendInfo() {
-  rx = radio.readRXTimestamp();
-  if (!deltaTs40(rx, tx, &t_roundB)) {
+  // rx_final was captured in stage 2 at final-frame acceptance.
+  if (!deltaTs40(rx_final, tx, &t_roundB)) {
     ser.println("[WARNING] t_roundB out of range, dropping exchange");
     stats.error_frames++;
     resetToStage0();
     return;
   }
 
+  // RTInfo wire identity: ds_sendRTInfo writes the destination variable
+  // into byte1 and sender into byte2, so set destination = this anchor
+  // and sender = the peer (see isValidPeerSender contract above).
+  radio.setDestinationID(ID_PONG);
+  radio.setSenderID(peer_sender);
   // Send timing information. Check the TX like stage 1 does: a failed final
   // TX used to count as a successful response (inflated stats) and refreshed
   // the activity clock, delaying the silence recovery by one exchange.
