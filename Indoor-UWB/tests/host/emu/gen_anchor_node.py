@@ -24,7 +24,9 @@ Robustez (carril 8):
     de posibles statics locales del cuerpo.
   - ID_PONG se extrae con su inicializador; los harness del emulador lo
     sobrescriben por nodo tras construirlo (verificado en scenarios.cpp,
-    multitag.cpp, emu_fall*.cpp).
+    multitag.cpp, emu_fall*.cpp). En el sketch es `static const int`
+    (una sola ancla por placa); en el nodo emulado se quita el `const`
+    para poder sobrescribirlo por nodo, sin cambiar el valor inicial.
 
 Uso: gen_anchor_node.py <anchor.ino> <out.h>
 """
@@ -38,7 +40,7 @@ from extract_core import mask_comments_and_literals, match_brace
 src = open(sys.argv[1]).read()
 masked = mask_comments_and_literals(src)
 
-FUNCS = ["deltaTs40", "setStage", "manageActivity", "handleStage0_AwaitRanging",
+FUNCS = ["deltaTs40", "parseFrameHeader", "isValidPeerSender", "setStage", "manageActivity", "handleStage0_AwaitRanging",
          "handleStage1_SendResponse", "handleStage2_AwaitSecondResponse",
          "handleStage3_SendInfo", "handleStage4_Cleanup", "handleUnknownStage",
          "resetToStage0", "printPerformanceStats", "reInitRadio"]
@@ -47,7 +49,8 @@ FUNCS = ["deltaTs40", "setStage", "manageActivity", "handleStage0_AwaitRanging",
 # Si una declaracion desaparece del sketch, la generacion FALLA (fail-loud).
 STATE_DECLS = [
     r"static int rx_status\s*;",
-    r"static int ID_PONG\s*=\s*\d+\s*;",
+    r"static const int ID_PONG\s*=\s*\d+\s*;",
+    r"static const long long MAX_DELTA_TS40\s*=\s*\d+LL\s*;",  # deltaTs40 lo usa
     r"static int curr_stage\s*=\s*\d+\s*;",
     r"static unsigned long stage_entered_ms\s*=\s*\d+\s*;",
     r"static int t_roundB\s*=\s*\d+\s*;",
@@ -67,6 +70,10 @@ STATE_DECLS = [
     # guarda de propiedad exclusiva, que referencia maint_stage. Se extrae
     # el estado para que la transcripcion siga siendo verbatim.
     r"static int maint_stage\s*=\s*\d+\s*;",
+    r"static long long rx_final\s*=\s*\d+\s*;",  # timestamp final capturado en stage 2
+    r"static int peer_sender\s*=\s*\d+\s*;",  # sender del poll aceptado (eco en resp/report)
+    r"static bool maint_active\s*=\s*false\s*;",  # guarda de manageActivity
+    r"static const int MAINT_ID_BASE\s*=\s*0x[0-9A-Fa-f]+\s*;",  # isValidPeerSender
 ]
 
 
@@ -91,11 +98,18 @@ def extract_state():
             raise SystemExit(f"no encuentro la declaracion de estado /{pat}/")
         decl = src[m.start():m.end()].strip()
         decl = re.sub(r"^static ", "", decl)  # miembro, no estatico
+        if decl.startswith("const int ID_PONG"):
+            decl = decl[len("const "):]  # harness lo sobrescribe por nodo
         if "=" not in decl:
             # global sin inicializador: en el sketch es zero-init; el miembro
             # necesita el = 0 explicito para no quedar indeterminado
             decl = decl[:-1].rstrip() + " = 0;  // = 0: zero-init de global en el sketch"
         members.append("  " + decl)
+    # struct FrameHeader {...};  (cabecera de trama, parseFrameHeader la devuelve)
+    m = re.search(r"^struct FrameHeader \{[^}]*\};", masked, re.MULTILINE)
+    if not m:
+        raise SystemExit("no encuentro struct FrameHeader")
+    members.append("  " + src[m.start():m.end()])
     # struct AnchorStats {...} stats;  (bloque con llaves balanceadas)
     m = re.search(r"^struct AnchorStats", masked, re.MULTILINE)
     if not m:
