@@ -18,6 +18,7 @@ import java.util.List;
  */
 final class AlertsNotifier {
     static final String CHANNEL_ID = "avisos";
+    static final String EMERGENCY_CHANNEL_ID = "emergencias";
     private static final int NOTIFICATION_ID = 6001;
 
     private AlertsNotifier() {}
@@ -30,6 +31,15 @@ final class AlertsNotifier {
                 NotificationManager.IMPORTANCE_DEFAULT);
         channel.setDescription("Avisos del móvil del mayor: escudo anti-estafa, SOS, pulsera y bienestar.");
         nm.createNotificationChannel(channel);
+        // Emergencias aparte: importancia alta y vibración para CRITICO, para
+        // que un SOS no suene igual que un aviso de bienestar. El usuario
+        // puede silenciar "Avisos" sin silenciar "Emergencias".
+        NotificationChannel emergency = new NotificationChannel(
+                EMERGENCY_CHANNEL_ID, "Emergencias",
+                NotificationManager.IMPORTANCE_HIGH);
+        emergency.setDescription("Emergencias del móvil del mayor: SOS y avisos críticos. Confirma si vas tú.");
+        emergency.enableVibration(true);
+        nm.createNotificationChannel(emergency);
     }
 
     /** Publica un resumen de los avisos nuevos; sin permiso en Android 13+ no hace nada. */
@@ -44,9 +54,15 @@ final class AlertsNotifier {
         if (nm == null) return;
         ensureChannel(c);
 
-        String title = alerts.size() == 1
-                ? "Nuevo aviso"
-                : alerts.size() + " avisos nuevos";
+        boolean emergency = false;
+        for (AlertsCore.AlertMsg a : alerts) {
+            if (AlertsCore.nivelRank(a.nivel) >= 3) emergency = true;
+        }
+        String title = emergency
+                ? "Emergencia: confirma si vas tú"
+                : alerts.size() == 1
+                        ? "Nuevo aviso"
+                        : alerts.size() + " avisos nuevos";
         StringBuilder all = new StringBuilder();
         for (int i = 0; i < alerts.size(); i++) {
             if (i > 0) all.append('\n');
@@ -61,14 +77,16 @@ final class AlertsNotifier {
         PendingIntent pending = PendingIntent.getActivity(c, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        Notification notification = new Notification.Builder(c, CHANNEL_ID)
+        Notification notification = new Notification.Builder(c,
+                emergency ? EMERGENCY_CHANNEL_ID : CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle(title)
                 .setContentText(first)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString()))
                 .setContentIntent(pending)
                 .setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_EVENT)
+                .setCategory(emergency ? Notification.CATEGORY_ALARM
+                        : Notification.CATEGORY_EVENT)
                 .build();
         try {
             nm.notify(NOTIFICATION_ID, notification);
