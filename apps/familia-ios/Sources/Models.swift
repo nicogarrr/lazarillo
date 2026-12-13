@@ -981,14 +981,27 @@ final class FamilyStore: ObservableObject {
 
         // 1. H6: la lista de mayores se descubre primero; es la fuente de la verdad.
         let (elderData, elderStatus, elderError) = await rawRequest(
-            "GET", "elders?select=*&order=created_at.asc,id.asc", body: nil)
+            "GET", "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms&order=created_at.asc,id.asc", body: nil)
         if let elderError { cloud = .failed(elderError); return }
         guard (200..<300).contains(elderStatus) else {
             cloud = .failed("HTTP \(elderStatus) al leer los mayores.")
             return
         }
 
-        if let first = Self.rows(elderData).first { cloudElderColumns = Set(first.keys) }
+        if let first = Self.rows(elderData).first {
+            // secret_family_word no viaja en la fila (025) pero sigue
+            // escribible por PATCH de admin.
+            cloudElderColumns = Set(first.keys).union(["secret_family_word"])
+        }
+        // Palabra secreta por RPC (025): solo admin la recibe; viewer {}.
+        // Si la RPC no existe (nube sin 025) se conserva el valor local.
+        let (wordsData, wordsStatus, _) = await rawRequest(
+            "POST", "rpc/lazarillo_secret_family_words", body: [:])
+        var secretWords: [String: String]? = nil
+        if (200..<300).contains(wordsStatus), let wordsData,
+           let parsed = (try? JSONSerialization.jsonObject(with: wordsData)) as? [String: String] {
+            secretWords = parsed
+        }
         let previous = Dictionary(elders.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         var discovered: [ElderProfile] = []
         for row in Self.rows(elderData) {
@@ -1001,6 +1014,9 @@ final class FamilyStore: ObservableObject {
                 morningCheckinDate: "", locationName: "", latitude: 0, longitude: 0,
                 telemetryUpdatedAt: nil, telemetryIsSample: true)
             Self.mergeElder(row: row, into: &elder, pending: pendingElderFields[id] ?? [:])
+            if let secretWords, pendingElderFields[id]?["secret_family_word"] == nil {
+                elder.secretFamilyWord = secretWords[id] ?? ""
+            }
             discovered.append(elder)
         }
         // Con filas se reemplaza/mezcla por id y fuera los seeds; sin filas, lista vacía.
@@ -1123,7 +1139,7 @@ final class FamilyStore: ObservableObject {
         // Avisos del AlertEngine (migración 006). Una nube sin la migración responde 404 y
         // no rompe el refresco: se conservan los avisos que ya hubiera.
         let (alertData, alertStatus, alertError) = await rawRequest(
-            "GET", "elder_alert_messages?select=*&order=occurred_at.desc&limit=50", body: nil)
+            "GET", "elder_alert_messages?select=id,elder_id,alerta_id,nivel,accion,destinatarios,texto,certeza,prioridad_csi,fall,evidencia_origen,occurred_at,received_at,acknowledged_at,acknowledged_by,resolved_at,resolved_by&order=occurred_at.desc&limit=50", body: nil)
         if alertError == nil && (200..<300).contains(alertStatus) {
             alerts = AlertMessage.parse(Self.rows(alertData))
         }
