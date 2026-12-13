@@ -665,7 +665,12 @@ def solve_position_robust(anchors, ranges, valid, prior, bounds=None,
     if idx.size < 4 or np.ptp(anchors[idx, 2]) < MIN_Z_SPAN:
         return prior.copy(), False, int(idx.size)
     start, started, _ = solve_position(anchors, ranges, valid, prior)
-    x = start.copy() if started else prior.copy()
+    # This unbounded solve also checks rank and conditioning. A tilted
+    # plane can pass MIN_Z_SPAN; refining the prior would pick one of
+    # two mirror solutions and report it as an observed 3D position.
+    if not started:
+        return prior.copy(), False, int(idx.size)
+    x = start.copy()
     used = anchors[idx]
     dist = ranges[idx]
     for _ in range(int(iterations)):
