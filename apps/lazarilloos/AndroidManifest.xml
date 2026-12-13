@@ -58,6 +58,10 @@
          pasarlos a setLockTaskPackages (sin esto, un paquete ausente puede
          hacer fallar la lista entera del kiosk). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- OTA del kiosco (OtaUpdater, flag apagado por defecto): instalar la
+         propia actualización con PackageInstaller. Sin el flag encendido por
+         provisionado (OtaConfigReceiver) no se descarga ni instala nada. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -360,5 +364,23 @@
             android:name=".SosAlarmReceiver"
             android:exported="false"
             android:directBootAware="true" />
+
+        <!-- OTA por USB solo (encender flag / comprobar): DUMP lo tiene el
+             shell de ADB y no las apps normales, como CloudConfigReceiver. -->
+        <receiver
+            android:name=".OtaConfigReceiver"
+            android:permission="android.permission.DUMP"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.lazarillo.os.SET_OTA" />
+                <action android:name="org.lazarillo.os.CHECK_OTA" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Resultado de la sesión PackageInstaller: NO exportado, solo el
+             PendingIntent explícito de OtaUpdater. -->
+        <receiver
+            android:name=".OtaInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>
