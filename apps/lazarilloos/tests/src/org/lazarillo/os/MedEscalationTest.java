@@ -56,4 +56,40 @@ public class MedEscalationTest {
         assertEquals(MedEscalation.Action.REWARN_ELDER,
                 MedEscalation.decide(361, false, false, false));
     }
+
+    @Test
+    public void window30EscalatesAt30WithoutRewarn() {
+        assertEquals(MedEscalation.Action.NONE,
+                MedEscalation.decide(29, false, false, false, 30));
+        assertEquals(MedEscalation.Action.ESCALATE_FAMILY,
+                MedEscalation.decide(30, false, false, false, 30));
+        // Ya avisada la familia: reaviso en el móvil, no otro aviso.
+        assertEquals(MedEscalation.Action.REWARN_ELDER,
+                MedEscalation.decide(90, false, false, true, 30));
+    }
+
+    @Test
+    public void window120RewarnsAt30AndEscalatesAt120() {
+        assertEquals(MedEscalation.Action.REWARN_ELDER,
+                MedEscalation.decide(30, false, false, false, 120));
+        assertEquals(MedEscalation.Action.REWARN_ELDER,
+                MedEscalation.decide(119, false, false, false, 120));
+        assertEquals(MedEscalation.Action.ESCALATE_FAMILY,
+                MedEscalation.decide(120, false, false, false, 120));
+        // El snooze suprime el reaviso pero nunca retrasa a la familia.
+        assertEquals(MedEscalation.Action.NONE,
+                MedEscalation.decide(45, false, true, false, 120));
+        assertEquals(MedEscalation.Action.ESCALATE_FAMILY,
+                MedEscalation.decide(130, false, true, false, 120));
+    }
+
+    @Test
+    public void invalidWindowFallsBackTo60() {
+        assertEquals(60, MedEscalation.normalizeWindow(45));
+        assertEquals(60, MedEscalation.normalizeWindow(0));
+        assertEquals(MedEscalation.Action.REWARN_ELDER,
+                MedEscalation.decide(45, false, false, false, 45));
+        assertEquals(MedEscalation.Action.ESCALATE_FAMILY,
+                MedEscalation.decide(60, false, false, false, 999));
+    }
 }

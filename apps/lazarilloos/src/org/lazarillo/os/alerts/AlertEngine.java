@@ -209,6 +209,10 @@ public final class AlertEngine {
         public Long stillS;        // opcional
         public Boolean csi;        // opcional; SOLO anota prioridad
         public String label;       // evidencia de origen opcional
+        /** Solo fuente "medicina": regla por toma ("medicina:<id>|<fecha>|<hora>"),
+         *  para que cada toma dedupee y se cierre por separado. El resto de
+         *  fuentes ignora este campo: su regla la fija map(). */
+        public String regla;
     }
 
     /** Mensaje para personas, entregado al sink. */
@@ -537,6 +541,23 @@ public final class AlertEngine {
             if ("fence_exit".equals(ev.type)) return new String[]{"abrir", "fence", AVISO, "OBSERVADO"};
             if ("fence_enter".equals(ev.type)) return new String[]{"resolver", "fence", null, null};
             throw new IllegalArgumentException("tipo movil desconocido: " + ev.type);
+        } else if ("medicina".equals(ev.source)) {
+            // Toma sin confirmar (MedEscalationRunner, tras flag de familia):
+            // el móvil DECLARA que pasó la ventana sin confirmación; el motor
+            // no infiere que no se la tomó. AVISO: la familia recibe el aviso
+            // por la vía de siempre (cola → elder_alert_messages → sondeo de
+            // Familia + webhook si está configurado) y el escalado AVISO de
+            // siempre reavisa si nadie acusa. Nunca CRITICO ni 112 por una
+            // medicina sin confirmar.
+            String regla = ev.regla != null && ev.regla.startsWith("medicina:")
+                    ? ev.regla : "medicina";
+            if ("sin_confirmar".equals(ev.type))
+                return new String[]{"abrir", regla, AVISO, "OBSERVADO"};
+            if ("confirmada".equals(ev.type))
+                return new String[]{"cerrar_resuelta", regla, null, null};
+            if ("caducada".equals(ev.type))
+                return new String[]{"cerrar_expirada", regla, null, null};
+            throw new IllegalArgumentException("tipo medicina desconocido: " + ev.type);
         } else if ("escudo".equals(ev.source)) {
             // Escudo anti-estafa del propio móvil (ScamShieldCore): certeza
             // NOT_INFERRED porque el móvil no infiere estafas; informa de
@@ -709,6 +730,14 @@ public final class AlertEngine {
                 if (msg != null) salida.add(msg);
             }
             cerrar(a, DESCARTADA);
+        } else if ("cerrar_expirada".equals(accion)) {
+            // Medicina sin confirmar pasadas 6 h: se cierra por antigüedad,
+            // nunca como si se la hubiera tomado (mismo criterio que el TTL).
+            if (a.msgs > 0 && a.pendiente == null) {
+                Message msg = enviar(a, "expirar", t, null, INFO, true, null);
+                if (msg != null) salida.add(msg);
+            }
+            cerrar(a, EXPIRADA);
         } else {
             if (a.msgs > 0 && a.pendiente == null) {
                 Message msg = enviar(a, "cerrar_datos_ok".equals(accion) ? "abrir" : "resolver",
@@ -789,7 +818,11 @@ public final class AlertEngine {
             if (a.ultimoMotor == null) a.ultimoMotor = motor;
             if (a.aperturaMotor == null) a.aperturaMotor = motor;
             if (a.criticoT != null && a.criticoMotor == null) a.criticoMotor = motor;
-            if (!a.regla.startsWith("bano_") && motor - a.ultimoMotor > cfg.ttlS) {
+            // Medicina tampoco caduca por TTL genérico: su cierre lo declara
+            // MedEscalationRunner a las 6 h (confirmada o caducada), no la
+            // falta de datos de una fuente.
+            if (!a.regla.startsWith("bano_") && !a.regla.startsWith("medicina")
+                    && motor - a.ultimoMotor > cfg.ttlS) {
                 // la fuente calló: caduca por FALTA DE DATOS, no por mejoría
                 if (a.msgs > 0) {
                     Message msg = enviar(a, "expirar", t, null, INFO, true, null);
@@ -986,6 +1019,11 @@ public final class AlertEngine {
                 if ("bano_permanencia".equals(regla))
                     return nivel + ": " + quien + " lleva mucho tiempo seguido en el baño"
                             + " (aviso de bienestar, no urgente). Conviene comprobar cómo está.";
+                if (regla.startsWith("medicina"))
+                    return nivel + ": " + quien + " no ha confirmado su medicina"
+                            + (a.label != null && !a.label.isEmpty() ? " (" + a.label + ")" : "")
+                            + ". Puede que se la haya tomado y no lo haya marcado;"
+                            + " conviene llamarle y preguntarle.";
                 String nota = a.notaExtra == null ? "" : " " + a.notaExtra;
                 if ("escudo_smishing".equals(regla))
                     return nivel + ": el escudo anti-estafa del móvil de " + quien
@@ -1015,6 +1053,10 @@ public final class AlertEngine {
                 }
                 if (a.regla.equals("sos") || a.regla.equals("boton"))
                     return nivel + ": " + quien + " sigue sin confirmar que está bien" + donde + ".";
+                if (a.regla.startsWith("medicina"))
+                    return nivel + ": " + quien + " sigue sin confirmar su medicina"
+                            + (a.label != null && !a.label.isEmpty() ? " (" + a.label + ")" : "")
+                            + ". Conviene llamarle.";
                 return nivel + ": el aviso de " + regla + " de " + quien + donde + " sigue sin acuse.";
             case "silenciada":
                 return nivel + ": aviso de " + regla + " de " + quien + donde + " (diferido por tormenta).";
@@ -1026,6 +1068,10 @@ public final class AlertEngine {
                     return INFO + ": " + quien + " ha usado el baño; se cierra el aviso de bienestar.";
                 if ("bano_permanencia".equals(regla))
                     return INFO + ": " + quien + " ha salido del baño; se cierra el aviso de bienestar.";
+                if (regla.startsWith("medicina"))
+                    return INFO + ": " + quien + " ya confirmó su medicina"
+                            + (a.label != null && !a.label.isEmpty() ? " (" + a.label + ")" : "")
+                            + "; se cierra el aviso.";
                 return INFO + ": el aviso de " + regla + " de " + quien + " se ha resuelto en origen.";
             case "descartar":
                 return INFO + ": la posible caída de " + quien + " quedó descartada por la fuente.";
@@ -1035,6 +1081,10 @@ public final class AlertEngine {
                         || "inmovilidad".equals(regla) || "boton".equals(regla))
                     return INFO + ": sin datos recientes de la pulsera de " + quien
                             + "; el aviso de " + regla + " se cierra por falta de datos, no por mejoría.";
+                if (regla.startsWith("medicina"))
+                    return INFO + ": el aviso de medicina sin confirmar de " + quien
+                            + (a.label != null && !a.label.isEmpty() ? " (" + a.label + ")" : "")
+                            + " se cierra por antigüedad, sin confirmación registrada.";
                 // Reglas que no son de pulsera (escudo, sos, bienestar):
                 // texto genérico y verdadero; se cierra por tiempo, no por mejoría.
                 return INFO + ": el aviso de " + regla + " de " + quien

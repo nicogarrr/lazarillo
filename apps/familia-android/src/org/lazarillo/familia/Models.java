@@ -73,6 +73,13 @@ final class Models {
         boolean allowElderAlarms = true;
         /** How many alarms she may set herself (1..5). */
         int maxElderAlarms = 2;
+        /**
+         * Escalado de medicinas sin confirmar (migración 027): APAGADO por
+         * defecto. Solo un admin lo enciende; con él apagado el móvil del
+         * mayor no reavisa a los 30 min ni avisa a la familia al pasar la
+         * ventana de cada toma.
+         */
+        boolean medEscalationEnabled = false;
         /** Epoch ms until which unknown callers are let through; 0 = closed. */
         long doctorWindowUntil;
         /** Back to the home screen when the screen turns off: "off", "immediate" or "delayed". */
@@ -156,6 +163,7 @@ final class Models {
             o.put("block_unknown_callers", blockUnknownCallers);
             o.put("allow_elder_alarms", allowElderAlarms);
             o.put("max_elder_alarms", maxElderAlarms);
+            o.put("med_escalation_enabled", medEscalationEnabled);
             o.put("doctor_window_until", doctorWindowUntil);
             o.put("profile", profile);
             o.put("profile_overrides", profileOverrides);
@@ -195,6 +203,7 @@ final class Models {
             e.blockUnknownCallers = o.optBoolean("block_unknown_callers", true);
             e.allowElderAlarms = o.optBoolean("allow_elder_alarms", true);
             e.maxElderAlarms = o.optInt("max_elder_alarms", 2);
+            e.medEscalationEnabled = o.optBoolean("med_escalation_enabled", false);
             e.doctorWindowUntil = o.optLong("doctor_window_until", 0);
             e.profile = o.optString("profile", "esencial");
             JSONObject po = o.optJSONObject("profile_overrides");
@@ -331,6 +340,8 @@ final class Models {
         String createdBy = "family";
         /** Epoch ms when she switched the alarm off (confirmed_at); 0 = unknown. */
         long confirmedAt;
+        /** Ventana de escalado a la familia en minutos: 30/60/120 (027). */
+        int medWindowMin = MedConfirmPolicy.DEFAULT_WINDOW_MIN;
 
         boolean isAlarm() {
             return KIND_ALARM.equals(kind);
@@ -366,6 +377,7 @@ final class Models {
             r.isFastingAlert = isFastingAlert; r.hasBoxPhoto = hasBoxPhoto;
             r.confirmedDate = confirmedDate; r.isSample = isSample;
             r.kind = kind; r.createdBy = createdBy; r.confirmedAt = confirmedAt;
+            r.medWindowMin = medWindowMin;
             return r;
         }
 
@@ -379,6 +391,7 @@ final class Models {
             r.elderId = elderId; r.timeHm = otherTimeHm; r.title = title;
             r.isFastingAlert = isFastingAlert;
             r.kind = kind; r.createdBy = createdBy;
+            r.medWindowMin = medWindowMin;
             return r;
         }
 
@@ -396,6 +409,12 @@ final class Models {
                 o.put("kind", kind);
                 o.put("created_by", createdBy);
             }
+            // Ventana 30/60/120 (027): viaja siempre en medicinas, también
+            // al volver a 60 (omitirla en un upsert no resetearía la nube).
+            // Exige la 027 aplicada, como el select de elders con el flag.
+            if (!isAlarm() && !isFastingAlert) {
+                o.put("med_window_min", MedConfirmPolicy.normalizeWindow(medWindowMin));
+            }
             return o;
         }
 
@@ -408,6 +427,7 @@ final class Models {
             o.put("kind", kind);
             o.put("created_by", createdBy);
             o.put("confirmed_at", confirmedAt);
+            o.put("med_window_min", MedConfirmPolicy.normalizeWindow(medWindowMin));
             return o;
         }
 
@@ -424,6 +444,8 @@ final class Models {
             r.kind = o.optString("kind", KIND_MEDICATION);
             r.createdBy = o.optString("created_by", "family");
             r.confirmedAt = o.optLong("confirmed_at", 0);
+            r.medWindowMin = MedConfirmPolicy.normalizeWindow(
+                    o.optInt("med_window_min", MedConfirmPolicy.DEFAULT_WINDOW_MIN));
             return r;
         }
     }

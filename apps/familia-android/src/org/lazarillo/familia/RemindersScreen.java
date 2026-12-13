@@ -123,7 +123,10 @@ final class RemindersScreen {
             page.addView(foot, flp);
         }
 
-        // 3. Wake-up alarms, apart from the medicines
+        // 3. Escalado de medicinas sin confirmar (027, apagado por defecto)
+        addMedEscalationSection(a, page, e, live);
+
+        // 4. Wake-up alarms, apart from the medicines
         addAlarmsSection(a, page, e, live);
 
         ScrollView scroll = Ui.scroll(a, page);
@@ -238,7 +241,7 @@ final class RemindersScreen {
         return row;
     }
 
-    /** Today's state of this dose, on the default escalation window (MedConfirmPolicy). */
+    /** Today's state of this dose, on its own escalation window (MedConfirmPolicy). */
     private static MedConfirmPolicy.State doseState(Models.Reminder r) {
         long nowMin = System.currentTimeMillis() / 60000L;
         java.util.Calendar cal = java.util.Calendar.getInstance();
@@ -250,7 +253,39 @@ final class RemindersScreen {
         long scheduledMin = cal.getTimeInMillis() / 60000L + hm[0] * 60L + hm[1];
         boolean confirmed = Models.todayString().equals(r.confirmedDate);
         return MedConfirmPolicy.state(scheduledMin, nowMin, confirmed, r.isFastingAlert,
-                MedConfirmPolicy.DEFAULT_WINDOW_MIN);
+                r.medWindowMin);
+    }
+
+    // ---- Escalado de medicinas (027) ---------------------------------------------------------
+
+    /**
+     * Interruptor del escalado: apagado por defecto, solo se ofrece con la
+     * migración 027 en la nube (sin la columna, enviarlo haría fallar el
+     * resto de ajustes). Encenderlo es decisión de la familia: a los 30 min
+     * su móvil le reavisa y al pasar la ventana de cada toma (30/60/120, se
+     * elige en cada medicina) la familia recibe el aviso por Avisos.
+     */
+    private static void addMedEscalationSection(MainActivity a, LinearLayout page,
+                                                Models.Elder e, boolean live) {
+        FamilyStore store = a.store();
+        if (!live || !store.cloudHasElderColumn("med_escalation_enabled")) return;
+        page.addView(Ui.sectionHeader(a, "Si no confirma una medicina"));
+        LinearLayout card = Ui.card(a, 0);
+        card.addView(Ui.switchRow(a, R.drawable.ic_warning, Ui.ORANGE,
+                "Avisar a la familia si no confirma",
+                e.medEscalationEnabled
+                        ? "Su móvil le reavisa a los 30 minutos y, si sigue sin "
+                                + "confirmar, os llega un aviso a Avisos."
+                        : "Apagado: nadie recibe aviso si una toma queda sin confirmar.",
+                e.medEscalationEnabled,
+                (btn, on) -> store.setElderField(e.id, "med_escalation_enabled", on)));
+        page.addView(card);
+        TextView foot = Ui.footer(a, "La espera de cada medicina (30, 60 o 120 minutos) "
+                + "se elige tocando la medicina. Confirmar tarde cierra el aviso. "
+                + "Nunca llama al 112 ni a teleasistencia.");
+        LinearLayout.LayoutParams flp = Ui.matchWrap();
+        flp.bottomMargin = Ui.dp(a, 12);
+        page.addView(foot, flp);
     }
 
     // ---- Wake-up alarms ----------------------------------------------------------------------
@@ -524,6 +559,35 @@ final class RemindersScreen {
         fflp.bottomMargin = Ui.dp(a, 18);
         body.addView(fastFooter, fflp);
 
+        // Ventana de escalado de esta toma (30/60/120): solo tiene efecto con
+        // el interruptor de escalado encendido en la pestaña Medicinas.
+        body.addView(Ui.sectionHeader(a, "Si no la confirma, avisar a la familia en"));
+        LinearLayout windowCard = Ui.card(a, 0);
+        List<String> windowLabels = Arrays.asList("30 min", "60 min", "120 min");
+        LinearLayout windowHolder = Ui.vertical(a);
+        Runnable[] renderWindow = new Runnable[1];
+        renderWindow[0] = () -> {
+            windowHolder.removeAllViews();
+            String selectedWindow = MedConfirmPolicy.normalizeWindow(r.medWindowMin) + " min";
+            android.widget.HorizontalScrollView windowChips =
+                    Ui.chipRow(a, windowLabels, selectedWindow, label -> {
+                        r.medWindowMin = MedConfirmPolicy.normalizeWindow(
+                                Integer.parseInt(label.replace(" min", "")));
+                        renderWindow[0].run();
+                    });
+            windowChips.setPadding(Ui.dp(a, 16), Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10));
+            windowChips.setClipToPadding(false);
+            windowHolder.addView(windowChips);
+        };
+        renderWindow[0].run();
+        windowCard.addView(windowHolder);
+        LinearLayout.LayoutParams wlp = Ui.matchWrap();
+        wlp.bottomMargin = 0;
+        body.addView(windowCard, wlp);
+        body.addView(footerWithGap(a, "Su móvil le reavisa a los 30 minutos. Pasada esta "
+                + "espera sin confirmar, la familia recibe un aviso (si el escalado está "
+                + "encendido en Medicinas). En ayunas nunca se escala."));
+
         // Aids (optional): photo of the box. No voice note on Android (no microphone permission).
         body.addView(Ui.sectionHeader(a, "Ayudas (opcional)"));
         LinearLayout aidsCard = Ui.card(a, 0);
@@ -740,7 +804,9 @@ final class RemindersScreen {
 
     private static boolean sameFields(Models.Reminder a, Models.Reminder b) {
         return a.title.equals(b.title) && MedTimes.normalize(a.timeHm).equals(MedTimes.normalize(b.timeHm))
-                && a.isFastingAlert == b.isFastingAlert;
+                && a.isFastingAlert == b.isFastingAlert
+                && MedConfirmPolicy.normalizeWindow(a.medWindowMin)
+                        == MedConfirmPolicy.normalizeWindow(b.medWindowMin);
     }
 
     /**
