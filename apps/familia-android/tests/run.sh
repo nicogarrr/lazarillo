@@ -32,7 +32,7 @@ else
   "$BT/aapt2" compile --dir "$OUT/res-gen-empty" -o "$OUT/res-gen.zip"
 fi
 "$BT/aapt2" link -I "$JAR" --manifest ../AndroidManifest.xml --java "$GEN" \
-  --min-sdk-version 28 --target-sdk-version 36 -o "$RES_APK" "$OUT/res.zip" "$OUT/res-gen.zip"
+  --min-sdk-version 26 --target-sdk-version 36 -o "$RES_APK" "$OUT/res.zip" "$OUT/res-gen.zip"
 
 # 2. Compile app sources + tests.
 if ! compgen -G "$TESTLIB/*.jar" >/dev/null; then
