@@ -16,8 +16,8 @@ condicionado, estado con acks/refusals, regla de texto §5 antes de
 mandar); sin red no finge guardado ni encola todavía (la cola offline de
 §4 y las borradas/refusals por revisar quedan como siguiente paso).
 Faltan los avisos y la voz en su móvil y la pestaña iOS, que deben
-cumplir este contrato. La migración `022` queda reservada para el
-volumen mínimo remoto.
+cumplir este contrato. El volumen mínimo remoto es la migración `026`
+(nació como `022` y se renumeró: la `022` es el escalado de avisos).
 
 La familia apunta una cita, un cumpleaños o una visita. Su móvil le avisa la
 víspera y el mismo día con una tarjeta bajo el reloj y en voz alta, y le
@@ -439,7 +439,7 @@ sustituye a la de la víspera):
 ## 10. Pruebas
 
 ```
-bash supabase/tests/run_local_tests.sh   # cadena 001-023 + tests, incl. test_023_elder_events.sql
+bash supabase/tests/run_local_tests.sh   # cadena 001-026 + tests, incl. test_023_elder_events.sql
 ```
 
 El test 023 cubre: anon sin acceso; admin crea y viewer/device/otra familia
