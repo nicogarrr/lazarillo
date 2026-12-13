@@ -332,6 +332,28 @@ struct AlertMessage: Identifiable, Equatable {
     }
 }
 
+/// Confirmación con significado de un aviso (migración 022): «voy» y
+/// «llamo» detienen el escalado, «no_puedo» lo acelera. Espejo de
+/// AlertsCore.confirmBody + FamilyStore.confirmAlert (Android).
+enum AlertConfirm {
+    static let kinds = ["voy", "llamo", "no_puedo"]
+
+    static func isValid(_ kind: String) -> Bool { kinds.contains(kind) }
+
+    /// Cuerpo de rpc/lazarillo_confirm_alert: p_message_id y p_kind.
+    static func args(messageId: Int64, kind: String) -> [String: Any] {
+        ["p_message_id": messageId, "p_kind": kind]
+    }
+
+    static func toast(kind: String) -> String {
+        switch kind {
+        case "voy": return "Confirmado: vas tú."
+        case "llamo": return "Confirmado: llamas tú."
+        default: return "Confirmado: no puedes. Se avisa al siguiente."
+        }
+    }
+}
+
 struct Toast: Identifiable, Equatable {
     enum Kind { case success, info, warning }
     let id = UUID()
@@ -396,6 +418,12 @@ private struct Snapshot: Codable {
     var reminders: [ElderReminder]
     var geofences: [QuietGeofence]
     var pendingDeletes: [PendingDelete]
+    /// Columnas de `elders` editadas aquí y aún no aceptadas por la
+    /// nube, como JSON (elderId -> columna -> valor). Opcional para
+    /// que una foto guardada por una versión anterior siga
+    /// decodificando; sin esto, un cambio sin enviar se perdía al
+    /// cerrar la app (paridad con Android).
+    var pendingElderFieldsJson: String?
 }
 
 // MARK: - Store
@@ -420,6 +448,24 @@ final class FamilyStore: ObservableObject {
     @Published private(set) var agendaRefusals: [AgendaCore.Refusal] = []
     /// "" sin leer, "loaded", "unavailable" (sin migración 023) o "error".
     @Published private(set) var agendaStatus = ""
+    /// Cola offline de agenda (§4): cambios guardados en este iPhone
+    /// que la nube aún no ha aceptado, y avisos de conflicto/rechazo
+    /// hasta que se leen. Se persisten aparte, atados a la identidad
+    /// de la nube (url + cuenta), como en Android.
+    @Published private(set) var agendaQueue: [AgendaQueue.Op] = []
+    @Published private(set) var agendaNotices: [AgendaQueue.Notice] = []
+    private var agendaInFlight: Set<String> = []
+    private var agendaFlushing = false
+    /// Volumen mínimo (026, docs/VOLUMEN_REMOTO.md), tras
+    /// RemoteVolumeCard.enabled=false: con el flag apagado ni se lee.
+    @Published private(set) var volumeLevels:
+        [String: RemoteVolumeCard.Levels] = [:]
+    @Published private(set) var volumeNoticeTexts: [String: [String]] = [:]
+    /// "" sin leer, "loaded", "unavailable" (sin 026) o "error".
+    @Published private(set) var volumeStatus = ""
+    private var cloudIdentityGeneration = 0
+    /// Avisos con un acuse/confirmación en vuelo (no lanzar la RPC 2 veces).
+    private var alertsBeingAcknowledged: Set<Int64> = []
 
     private func clearExpiredNotices() {
         noticeCloudGeneration += 1
@@ -429,6 +475,10 @@ final class FamilyStore: ObservableObject {
         agendaAcks = []
         agendaRefusals = []
         agendaStatus = ""
+        volumeLevels = [:]
+        volumeNoticeTexts = [:]
+        volumeStatus = ""
+        cloudIdentityGeneration += 1
     }
 
     @Published var alerts: [AlertMessage] = []
@@ -452,7 +502,11 @@ final class FamilyStore: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var elderPushTasks: [String: Task<Void, Never>] = [:]
     /// Columns edited here and not yet sent, per grandparent. refresh() leaves them alone.
+    /// Persistidas en la foto local: sobreviven al cierre de la app.
     private var pendingElderFields: [String: [String: Any]] = [:]
+    /// Columns being sent right now, per grandparent. refresh() leaves
+    /// them alone too, and the snapshot keeps them as unsent.
+    private var inFlightElderFields: [String: [String: Any]] = [:]
     private var imageCache: [String: UIImage] = [:]
 
     init() {
@@ -464,7 +518,8 @@ final class FamilyStore: ObservableObject {
         authPassword = Keychain.read("auth_password", migratingFrom: .standard) ?? ""
         cloud = (url.isEmpty || key.isEmpty) ? .notConfigured : .untested
 
-        if let snap = Self.loadSnapshot() {
+        let snapshot = Self.loadSnapshot()
+        if let snap = snapshot {
             elders = snap.elders
             contacts = snap.contacts
             reminders = snap.reminders
@@ -488,6 +543,18 @@ final class FamilyStore: ObservableObject {
         for i in elders.indices where elders[i].telemetryIsSample {
             elders[i].morningCheckinDate = today
         }
+        // Cambios de ajustes sin enviar de la sesión anterior: se
+        // reintentan en el próximo refresco, como en Android. Solo de
+        // mayores que siguen en la foto local.
+        if let snap = snapshot,
+           let restored = Self.decodePendingElderFields(
+               snap.pendingElderFieldsJson) {
+            let known = Set(elders.map(\.id))
+            pendingElderFields = restored.filter {
+                known.contains($0.key) && !$0.value.isEmpty
+            }
+        }
+        loadAgendaQueue()
     }
 
     var isCloudConfigured: Bool { !supabaseUrl.isEmpty && !supabaseKey.isEmpty }
@@ -590,20 +657,96 @@ final class FamilyStore: ObservableObject {
         pendingElderFields[elderId, default: [:]][column] = value
         elderPushTasks[elderId]?.cancel()
         lastElderSync = nil
+        // Persistido ya: si la app se cierra antes de enviar, el
+        // cambio sigue pendiente al volver (paridad con Android).
+        scheduleSave()
         elderPushTasks[elderId] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled, let self,
-                  let fields = self.pendingElderFields[elderId], !fields.isEmpty else { return }
-            // Taken out before sending so edits made meanwhile are kept for the next push.
-            self.pendingElderFields[elderId] = nil
-            let outcome = await self.send("PATCH", "elders?id=eq.\(elderId)", body: fields, mustMatch: true)
-            if case .failed = outcome {
-                for (k, v) in fields where self.pendingElderFields[elderId]?[k] == nil {
-                    self.pendingElderFields[elderId, default: [:]][k] = v
+            guard !Task.isCancelled, let self else { return }
+            await self.pushElderFields(elderId)
+        }
+    }
+
+    /// Envía las columnas pendientes de un mayor. Mientras viajan
+    /// cuentan como no enviadas (refresh no las pisa y la foto local
+    /// las guarda); si la nube las rechaza vuelven a pendientes sin
+    /// pisar ediciones más nuevas hechas entretanto.
+    private func pushElderFields(_ elderId: String) async {
+        elderPushTasks[elderId] = nil
+        // Sin nube no se da por enviado: queda pendiente (persistido)
+        // para cuando se conecte; refresh lo descarta si el mayor ya
+        // no está en esa nube.
+        guard isCloudConfigured else { return }
+        // Taken out before sending so edits made meanwhile are kept
+        // for the next push.
+        guard let fields = pendingElderFields[elderId],
+              !fields.isEmpty else { return }
+        pendingElderFields[elderId] = nil
+        for (k, v) in fields {
+            inFlightElderFields[elderId, default: [:]][k] = v
+        }
+        scheduleSave()
+        let outcome = await send("PATCH", "elders?id=eq.\(elderId)",
+                                 body: fields, mustMatch: true)
+        for k in fields.keys {
+            inFlightElderFields[elderId]?[k] = nil
+        }
+        if inFlightElderFields[elderId]?.isEmpty == true {
+            inFlightElderFields[elderId] = nil
+        }
+        if case .failed = outcome {
+            for (k, v) in fields
+            where pendingElderFields[elderId]?[k] == nil {
+                pendingElderFields[elderId, default: [:]][k] = v
+            }
+        }
+        lastElderSync = outcome
+        // Guardado para que un cambio fallido se reintente también
+        // tras reiniciar la app.
+        scheduleSave()
+    }
+
+    /// Columnas que refresh() no debe pisar: pendientes + en vuelo.
+    private func blockedElderFields(_ elderId: String) -> [String: Any] {
+        var blocked = inFlightElderFields[elderId] ?? [:]
+        for (k, v) in pendingElderFields[elderId] ?? [:] {
+            blocked[k] = v
+        }
+        return blocked
+    }
+
+    /// Esperando + enviándose ahora, por mayor (esperando gana: es
+    /// más nuevo). Es lo que guarda la foto local.
+    private func unsentElderFields() -> [String: [String: Any]] {
+        var all: [String: [String: Any]] = [:]
+        for source in [inFlightElderFields, pendingElderFields] {
+            for (elderId, fields) in source {
+                for (k, v) in fields {
+                    all[elderId, default: [:]][k] = v
                 }
             }
-            self.lastElderSync = outcome
         }
+        return all
+    }
+
+    private static func encodePendingElderFields(
+        _ fields: [String: [String: Any]]) -> String? {
+        let clean = fields.filter { !$0.value.isEmpty }
+        guard !clean.isEmpty,
+              JSONSerialization.isValidJSONObject(clean),
+              let data = try? JSONSerialization.data(
+                withJSONObject: clean, options: [.sortedKeys])
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func decodePendingElderFields(
+        _ json: String?) -> [String: [String: Any]]? {
+        guard let json, let data = json.data(using: .utf8),
+              let parsed = (try? JSONSerialization.jsonObject(
+                with: data)) as? [String: [String: Any]]
+        else { return nil }
+        return parsed
     }
 
     // MARK: Perfil de simplificación (diseño v2.5, migración 007)
@@ -1057,12 +1200,30 @@ final class FamilyStore: ObservableObject {
         }
     }
 
-    /// Crear o cambiar una cita (docs/AGENDA.md §4): crear es POST con
-    /// ignore-duplicates (si la respuesta se perdió, no se pisa); cambiar es
-    /// PATCH condicionado al updated_at leído, con versión estrictamente
-    /// mayor. Cero filas = la nube cambió antes: se recarga y se dice, nunca
-    /// se pisa sin mirar. Sin red no se finge guardado: se avisa y no queda
-    /// pendiente silencioso (la cola offline de §4 queda como siguiente paso).
+    /// Cambios de agenda pendientes de enviar para este mayor.
+    func agendaPendingFor(_ elderId: String) -> [AgendaQueue.Op] {
+        AgendaQueue.forElder(agendaQueue, elderId: elderId)
+    }
+
+    /// Último cambio pendiente de esta cita, o nil si no hay ninguno.
+    func agendaPendingForEvent(_ eventId: String) -> AgendaQueue.Op? {
+        AgendaQueue.lastFor(agendaQueue, eventId: eventId)
+    }
+
+    /// Avisos de agenda sin leer (conflicto/rechazo) de este mayor.
+    func agendaNoticesFor(_ elderId: String) -> [AgendaQueue.Notice] {
+        agendaNotices.filter { $0.elderId == elderId }
+    }
+
+    /// Crear o cambiar una cita (docs/AGENDA.md §4). El cambio se
+    /// apunta primero en la cola de este iPhone (persistida) y se
+    /// intenta enviar enseguida: crear es POST con ignore-duplicates
+    /// (si la respuesta se perdió, no se pisa); cambiar es PATCH
+    /// condicionado al updated_at leído, con versión estrictamente
+    /// mayor que la de la nube, la pendiente y la del refusal. Sin
+    /// red queda pendiente y se dice tal cual: nunca se finge
+    /// guardado. Cero filas = la nube cambió antes: conflicto con
+    /// aviso, nunca se pisa. Espejo de Android (#267).
     func saveAgendaEvent(_ draft: AgendaCore.Event, isNew: Bool) {
         guard isCloudConfigured else {
             showToast("Conecta la nube para apuntar citas: sin ella su móvil no las vería.",
@@ -1073,12 +1234,8 @@ final class FamilyStore: ObservableObject {
         if isNew && event.id.isEmpty {
             event.id = AgendaCore.newId(elderId: event.elderId)
         }
-        let version = AgendaCore.nextVersion(
-            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
-            previousVersionAt: event.versionAt)
-        let body: [String: Any]
         do {
-            body = try AgendaCore.eventPayload(event, versionAt: version)
+            _ = try AgendaCore.eventPayload(event, versionAt: 1)
         } catch let problem as AgendaProblem {
             showToast(problem.message, kind: .warning)
             return
@@ -1086,67 +1243,749 @@ final class FamilyStore: ObservableObject {
             showToast("No se pudo preparar la cita.", kind: .warning)
             return
         }
-        let path = isNew ? AgendaCore.createPath()
-            : AgendaCore.patchPath(eventId: event.id, updatedAtRead: event.updatedAt)
+        let beforeSave = agendaQueue
+        let result = AgendaQueue.enqueueSave(
+            queue: &agendaQueue, draft: event, isNew: isNew,
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            knownVersionAt: knownAgendaVersion(event.id),
+            inFlightOpIds: Array(agendaInFlight),
+            newOpId: UUID().uuidString.lowercased())
+        if result.action == .full {
+            showToast("Hay demasiados cambios de agenda pendientes de enviar ("
+                      + "\(AgendaQueue.maxPending)). Conéctate para que salgan antes de apuntar más.",
+                      kind: .warning)
+            return
+        }
+        if !persistAgendaQueue() {
+            agendaQueue = beforeSave
+            showToast("No se pudo guardar el cambio en este móvil, así que no ha quedado apuntado.",
+                      kind: .warning)
+            return
+        }
+        flushAgendaQueueSoon()
+    }
+
+    /// Borrar = tombstone preparado al pulsar, encolado y enviado
+    /// tal cual (§4).
+    func deleteAgendaEvent(_ event: AgendaCore.Event) {
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para borrar citas.",
+                      kind: .warning)
+            return
+        }
+        let beforeDelete = agendaQueue
+        let result = AgendaQueue.enqueueDelete(
+            queue: &agendaQueue, event: event,
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            knownVersionAt: knownAgendaVersion(event.id),
+            inFlightOpIds: Array(agendaInFlight),
+            newOpId: UUID().uuidString.lowercased())
+        if result.action == .full {
+            showToast("Hay demasiados cambios de agenda pendientes de enviar ("
+                      + "\(AgendaQueue.maxPending)). Conéctate para que salgan antes de borrar más.",
+                      kind: .warning)
+            return
+        }
+        if !persistAgendaQueue() {
+            agendaQueue = beforeDelete
+            showToast("No se pudo guardar el borrado en este móvil, así que no ha quedado apuntado.",
+                      kind: .warning)
+            return
+        }
+        if result.action == .droppedCreate {
+            showToast("Cita descartada: aún no había salido de este móvil.")
+            return
+        }
+        if result.action == .alreadyDeleting {
+            showToast(AgendaQueue.queuedToast(.delete), kind: .info)
+            return
+        }
+        flushAgendaQueueSoon()
+    }
+
+    /// Mayor version_at conocido fuera de la cola: nube y refusal (§4).
+    private func knownAgendaVersion(_ eventId: String) -> Int64 {
+        var known: Int64 = 0
+        for event in agendaEvents where event.id == eventId {
+            known = max(known, event.versionAt)
+        }
+        if let refusal = agendaRefusalFor(eventId) {
+            known = max(known, refusal.versionAt)
+        }
+        return known
+    }
+
+    /// Descarta un cambio pendiente (y los encadenados tras él de la
+    /// misma cita).
+    func discardAgendaPending(_ opId: String) {
+        guard let target = agendaQueue.first(where: { $0.opId == opId })
+        else { return }
+        if agendaInFlight.contains(opId) {
+            showToast("Ese cambio se está enviando ahora mismo; espera a que termine.",
+                      kind: .info)
+            return
+        }
+        let eventId = target.event.id
+        var seen = false
+        agendaQueue.removeAll { op in
+            if op.opId == opId { seen = true }
+            return seen && op.event.id == eventId
+        }
+        _ = persistAgendaQueue()
+        showToast("Cambio pendiente descartado. No se ha enviado nada.",
+                  kind: .info)
+    }
+
+    func dismissAgendaNotice(_ noticeId: String) {
+        agendaNotices.removeAll { $0.noticeId == noticeId }
+        _ = persistAgendaQueue()
+    }
+
+    // MARK: Envío de la cola: en orden, parando al primer fallo de red
+
+    private struct AgendaSendOutcome {
+        let opId: String
+        let kind: AgendaQueue.Kind
+        let title: String
+        let elderId: String
+        let eventId: String
+        var verdict: AgendaQueue.Verdict = .keepRetry
+        var noticeMessage = ""
+
+        init(_ op: AgendaQueue.Op) {
+            opId = op.opId
+            kind = op.kind
+            title = op.event.title
+            elderId = op.event.elderId
+            eventId = op.event.id
+        }
+    }
+
+    func flushAgendaQueueSoon() {
+        Task { await flushAgendaQueue() }
+    }
+
+    /// Intenta enviar los pendientes en orden. Se llama al apuntar un
+    /// cambio y en cada refresco (antes de leer, para que la lectura
+    /// ya lo refleje).
+    func flushAgendaQueue() async {
+        guard !agendaFlushing, !agendaQueue.isEmpty,
+              isCloudConfigured else { return }
+        agendaFlushing = true
+        defer { agendaFlushing = false }
+        var batch: [AgendaQueue.Op] = []
+        for index in agendaQueue.indices {
+            // Marcar intentado antes de salir: si la app muere con la
+            // respuesta en el aire, al volver no se fusionará encima
+            // de una escritura que pudo llegar (se encadenará, §4).
+            agendaQueue[index].attempted = true
+            agendaQueue[index].attemptedVersionAt =
+                agendaQueue[index].versionAt
+            batch.append(agendaQueue[index])
+            agendaInFlight.insert(agendaQueue[index].opId)
+        }
+        _ = persistAgendaQueue()
+        let identity = cloudIdentityGeneration
+        let url = supabaseUrl
+        var outcomes: [AgendaSendOutcome] = []
+        for op in batch {
+            let outcome = await sendAgendaOp(op)
+            outcomes.append(outcome)
+            // Sin red o sin la 023, el resto esperaría lo mismo:
+            // parar aquí (un solo timeout por intento).
+            if outcome.verdict == .keepOffline
+                || outcome.verdict == .keepUnavailable {
+                break
+            }
+        }
+        for op in batch { agendaInFlight.remove(op.opId) }
+        if identity != cloudIdentityGeneration || url != supabaseUrl {
+            // La nube cambió mientras se enviaba: la cola ya es de
+            // otra identidad (o se limpió); no aplicar resultados
+            // viejos.
+            return
+        }
+        let (progress, needRefresh) =
+            applyAgendaSendOutcomes(outcomes)
+        if needRefresh && !isRefreshing {
+            await refresh()
+        }
+        // Encadenados que esperaban a un op que acaba de salir.
+        if progress && !agendaQueue.isEmpty {
+            agendaFlushing = false
+            await flushAgendaQueue()
+            agendaFlushing = true
+        }
+    }
+
+    private func applyAgendaSendOutcomes(
+        _ outcomes: [AgendaSendOutcome]) -> (progress: Bool,
+                                             needRefresh: Bool) {
+        var progress = false
+        var needRefresh = false
+        for outcome in outcomes {
+            guard let index = agendaQueue.firstIndex(
+                where: { $0.opId == outcome.opId }) else {
+                continue // descartado mientras se enviaba
+            }
+            agendaQueue[index].attempted = true
+            agendaQueue[index].attemptedVersionAt =
+                agendaQueue[index].versionAt
+            switch outcome.verdict {
+            case .done:
+                agendaQueue.remove(at: index)
+                progress = true
+                needRefresh = true
+                showToast(AgendaQueue.sentToast(outcome.kind))
+            case .rejected:
+                agendaQueue.remove(at: index)
+                progress = true
+                needRefresh = true
+                addAgendaNotice(outcome)
+                showToast("«\(outcome.title)»: \(outcome.noticeMessage)",
+                          kind: .warning)
+            case .keepUnavailable:
+                agendaStatus = "unavailable"
+                announcePending(at: index)
+            case .keepOffline, .keepRetry:
+                announcePending(at: index)
+            }
+        }
+        // Todo lo que sigue pendiente merece el aviso la primera
+        // vez: también lo que ni se intentó (tras parar por red/023)
+        // y lo apuntado mientras este lote estaba en vuelo.
+        for index in agendaQueue.indices {
+            announcePending(at: index)
+        }
+        _ = persistAgendaQueue()
+        return (progress, needRefresh)
+    }
+
+    private func announcePending(at index: Int) {
+        guard agendaQueue.indices.contains(index),
+              !agendaQueue[index].announcedPending else { return }
+        agendaQueue[index].announcedPending = true
+        showToast(AgendaQueue.queuedToast(agendaQueue[index].kind),
+                  kind: .info)
+    }
+
+    private func addAgendaNotice(_ outcome: AgendaSendOutcome) {
+        var notice = AgendaQueue.Notice()
+        notice.noticeId = UUID().uuidString.lowercased()
+        notice.elderId = outcome.elderId
+        notice.eventId = outcome.eventId
+        notice.title = outcome.title
+        notice.message = outcome.noticeMessage
+        notice.atMs = Int64(Date().timeIntervalSince1970 * 1000)
+        agendaNotices.append(notice)
+        while agendaNotices.count > 50 { agendaNotices.removeFirst() }
+    }
+
+    /// Red: manda un op y clasifica. Nunca pisa sin mirar (§4).
+    private func sendAgendaOp(
+        _ op: AgendaQueue.Op) async -> AgendaSendOutcome {
+        var outcome = AgendaSendOutcome(op)
+        if op.kind == .create {
+            let body: [String: Any]
+            do {
+                body = try AgendaCore.eventPayload(
+                    op.event, versionAt: op.versionAt)
+            } catch let problem as AgendaProblem {
+                outcome.verdict = .rejected
+                outcome.noticeMessage =
+                    "El cambio pendiente no se puede enviar: "
+                    + problem.message
+                return outcome
+            } catch {
+                outcome.verdict = .rejected
+                outcome.noticeMessage =
+                    "El cambio pendiente no se puede enviar."
+                return outcome
+            }
+            let (data, status, error) = await rawRequest(
+                "POST", AgendaCore.createPath(), body: body,
+                prefer: AgendaCore.createPrefer)
+            outcome.verdict = AgendaQueue.classify(
+                status: error != nil ? 0 : status,
+                body: Self.bodyString(data))
+            if outcome.verdict == .done && Self.rows(data).isEmpty {
+                // Ya existía (respuesta perdida): solo vale si es
+                // esta versión con este contenido; si no, conflicto.
+                guard let row = await fetchAgendaRow(op.event.id) else {
+                    outcome.verdict = .keepRetry
+                    return outcome
+                }
+                if Self.int64(row["version_at"]) == op.versionAt
+                    && Self.agendaRowMatches(row, op.event) {
+                    outcome.verdict = .done
+                } else {
+                    outcome.verdict = .rejected
+                    outcome.noticeMessage =
+                        AgendaQueue.conflictMessage(op.kind)
+                }
+            }
+            if outcome.verdict == .rejected
+                && outcome.noticeMessage.isEmpty {
+                outcome.noticeMessage = AgendaQueue.rejectionMessage(
+                    code: AgendaQueue.errorCode(Self.bodyString(data)),
+                    status: status,
+                    cloudMessage: Self.cloudMessage(data))
+            }
+            return outcome
+        }
+        // UPDATE / DELETE: PATCH condicionado. Encadenado (sin
+        // updated_at leído): primero leer la fila y exigir la
+        // versión esperada.
+        var baseUpdatedAt = op.baseUpdatedAt
+        if baseUpdatedAt.isEmpty {
+            guard let row = await fetchAgendaRow(op.event.id) else {
+                outcome.verdict = .keepRetry
+                return outcome
+            }
+            if let settled = settleAgainstRow(op, outcome, row) {
+                return settled
+            }
+            if Self.int64(row["version_at"]) != op.baseVersionAt {
+                outcome.verdict = .rejected
+                outcome.noticeMessage =
+                    AgendaQueue.conflictMessage(op.kind)
+                return outcome
+            }
+            baseUpdatedAt = row["updated_at"] as? String ?? ""
+        }
+        return await patchAgendaOp(op, outcome,
+                                   baseUpdatedAt: baseUpdatedAt,
+                                   mayRetryOwnWrite: true)
+    }
+
+    private func patchAgendaOp(
+        _ op: AgendaQueue.Op, _ outcomeIn: AgendaSendOutcome,
+        baseUpdatedAt: String,
+        mayRetryOwnWrite: Bool) async -> AgendaSendOutcome {
+        var outcome = outcomeIn
+        let body: [String: Any]
+        if op.kind == .delete {
+            body = AgendaCore.deletePayload(versionAt: op.versionAt)
+        } else {
+            do {
+                body = try AgendaCore.eventPayload(
+                    op.event, versionAt: op.versionAt)
+            } catch let problem as AgendaProblem {
+                outcome.verdict = .rejected
+                outcome.noticeMessage =
+                    "El cambio pendiente no se puede enviar: "
+                    + problem.message
+                return outcome
+            } catch {
+                outcome.verdict = .rejected
+                outcome.noticeMessage =
+                    "El cambio pendiente no se puede enviar."
+                return outcome
+            }
+        }
+        let path = AgendaCore.patchPath(eventId: op.event.id,
+                                        updatedAtRead: baseUpdatedAt)
+        let (data, status, error) = await rawRequest(
+            "PATCH", path, body: body, prefer: "return=representation")
+        outcome.verdict = AgendaQueue.classify(
+            status: error != nil ? 0 : status,
+            body: Self.bodyString(data))
+        if outcome.verdict == .rejected {
+            outcome.noticeMessage = AgendaQueue.rejectionMessage(
+                code: AgendaQueue.errorCode(Self.bodyString(data)),
+                status: status,
+                cloudMessage: Self.cloudMessage(data))
+            return outcome
+        }
+        guard outcome.verdict == .done else { return outcome }
+        let rows = Self.rows(data)
+        if rows.count == 1 {
+            let row = rows[0]
+            let deletedOk = op.kind != .delete
+                || !(row["active"] as? Bool ?? true)
+            if Self.int64(row["version_at"]) == op.versionAt
+                && deletedOk {
+                outcome.verdict = .done
+            } else {
+                // Respondió una fila pero no es la que mandamos.
+                outcome.verdict = .keepRetry
+            }
+            return outcome
+        }
+        // Cero filas: la fila cambió antes (o nuestra respuesta se
+        // perdió).
+        guard let row = await fetchAgendaRow(op.event.id) else {
+            outcome.verdict = .keepRetry
+            return outcome
+        }
+        if let settled = settleAgainstRow(op, outcome, row) {
+            return settled
+        }
+        if mayRetryOwnWrite && op.attemptedVersionAt > 0
+            && op.attemptedVersionAt < op.versionAt
+            && Self.int64(row["version_at"]) == op.attemptedVersionAt
+            && (row["active"] as? Bool ?? true) {
+            // Es nuestra propia escritura anterior (se fusionó un
+            // cambio más encima): reintentar condicionado a la fila
+            // que hay ahora.
+            return await patchAgendaOp(
+                op, outcome,
+                baseUpdatedAt: row["updated_at"] as? String ?? "",
+                mayRetryOwnWrite: false)
+        }
+        outcome.verdict = .rejected
+        outcome.noticeMessage = AgendaQueue.conflictMessage(op.kind)
+        return outcome
+    }
+
+    /// Si la fila de la nube ya refleja este op (respuesta perdida)
+    /// o ya no existe, devuelve el resultado cerrado; si no, nil.
+    private func settleAgainstRow(
+        _ op: AgendaQueue.Op, _ outcomeIn: AgendaSendOutcome,
+        _ row: [String: Any]) -> AgendaSendOutcome? {
+        var outcome = outcomeIn
+        if row.isEmpty {
+            outcome.verdict = .rejected
+            outcome.noticeMessage = AgendaQueue.goneMessage(op.kind)
+            return outcome
+        }
+        let rowVersion = Self.int64(row["version_at"])
+        let active = row["active"] as? Bool ?? true
+        if op.kind == .delete && !active
+            && rowVersion >= op.versionAt {
+            outcome.verdict = .done
+            return outcome
+        }
+        if op.kind == .update && active
+            && rowVersion == op.versionAt
+            && Self.agendaRowMatches(row, op.event) {
+            outcome.verdict = .done
+            return outcome
+        }
+        if !active && op.kind == .update {
+            outcome.verdict = .rejected
+            outcome.noticeMessage = AgendaQueue.goneMessage(op.kind)
+            return outcome
+        }
+        return nil
+    }
+
+    /// Lee una fila de elder_events (también borrada); nil si no se
+    /// pudo, [:] si no existe.
+    private func fetchAgendaRow(
+        _ eventId: String) async -> [String: Any]? {
+        let (data, status, error) = await rawRequest(
+            "GET",
+            "elder_events?id=eq.\(eventId)"
+                + "&select=id,elder_id,title,place,event_date,"
+                + "event_time,repeat,remind_day_before,remind_same_day,"
+                + "lead_minutes,version_at,updated_at,active&limit=1",
+            body: nil)
+        guard error == nil, (200..<300).contains(status) else {
+            return nil
+        }
+        return Self.rows(data).first ?? [:]
+    }
+
+    private static func agendaRowMatches(
+        _ row: [String: Any], _ event: AgendaCore.Event) -> Bool {
+        let rowTime = AgendaCore.timeHmFromRow(
+            row["event_time"] as? String)
+        return (row["elder_id"] as? String ?? "") == event.elderId
+            && (row["title"] as? String ?? "")
+                == event.title.trimmingCharacters(
+                    in: .whitespacesAndNewlines)
+            && (row["place"] as? String ?? "")
+                == event.place.trimmingCharacters(
+                    in: .whitespacesAndNewlines)
+            && (row["event_date"] as? String ?? "") == event.dateIso
+            && rowTime == event.timeHm
+            && (row["repeat"] as? String ?? "") == event.repeatKind
+            && (row["remind_day_before"] as? Bool ?? true)
+                == event.remindDayBefore
+            && (row["remind_same_day"] as? Bool ?? true)
+                == event.remindSameDay
+            && ((row["lead_minutes"] as? NSNumber)?.intValue ?? 60)
+                == event.leadMinutes
+    }
+
+    private static func int64(_ value: Any?) -> Int64 {
+        (value as? NSNumber)?.int64Value ?? 0
+    }
+
+    private static func bodyString(_ data: Data?) -> String {
+        guard let data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// «: mensaje» de un error de PostgREST, acortado, o "".
+    private static func cloudMessage(_ data: Data?) -> String {
+        guard let data,
+              let object = (try? JSONSerialization.jsonObject(
+                with: data)) as? [String: Any],
+              var message = (object["message"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+              !message.isEmpty
+        else { return "" }
+        if message.hasSuffix(".") { message.removeLast() }
+        if message.count > 80 {
+            message = String(message.prefix(79)) + "…"
+        }
+        return ": " + message
+    }
+
+    // MARK: Persistencia de la cola (atada a la identidad de la nube)
+
+    private var agendaIdentity: String {
+        supabaseUrl + "|" + authEmail
+    }
+
+    /// Guarda cola y avisos ahora mismo; false si no se pudo.
+    @discardableResult
+    private func persistAgendaQueue() -> Bool {
+        let root: [String: Any] = [
+            "identity": agendaIdentity,
+            "ops": agendaQueue.map(Self.agendaOpToJson),
+            "notices": agendaNotices.map { notice in
+                [
+                    "notice_id": notice.noticeId,
+                    "elder_id": notice.elderId,
+                    "event_id": notice.eventId,
+                    "title": notice.title,
+                    "message": notice.message,
+                    "at_ms": NSNumber(value: notice.atMs),
+                ] as [String: Any]
+            },
+        ]
+        guard JSONSerialization.isValidJSONObject(root),
+              let data = try? JSONSerialization.data(withJSONObject: root)
+        else { return false }
+        UserDefaults.standard.set(data, forKey: "agenda_queue")
+        return true
+    }
+
+    private static func agendaOpToJson(
+        _ op: AgendaQueue.Op) -> [String: Any] {
+        let event = op.event
+        return [
+            "op_id": op.opId,
+            "kind": op.kind.rawValue,
+            "version_at": NSNumber(value: op.versionAt),
+            "base_updated_at": op.baseUpdatedAt,
+            "base_version_at": NSNumber(value: op.baseVersionAt),
+            "queued_at_ms": NSNumber(value: op.queuedAtMs),
+            "attempted": op.attempted,
+            "attempted_version_at":
+                NSNumber(value: op.attemptedVersionAt),
+            "announced_pending": op.announcedPending,
+            "event": [
+                "id": event.id,
+                "elder_id": event.elderId,
+                "title": event.title,
+                "place": event.place,
+                "event_date": event.dateIso,
+                "event_time": event.timeHm.map { $0 as Any }
+                    ?? NSNull(),
+                "repeat": event.repeatKind,
+                "remind_day_before": event.remindDayBefore,
+                "remind_same_day": event.remindSameDay,
+                "lead_minutes": event.leadMinutes,
+                "version_at": NSNumber(value: event.versionAt),
+                "updated_at": event.updatedAt,
+            ] as [String: Any],
+        ]
+    }
+
+    private func loadAgendaQueue() {
+        agendaQueue = []
+        agendaNotices = []
+        guard let data = UserDefaults.standard.data(
+            forKey: "agenda_queue") else { return }
+        if !isCloudConfigured {
+            // Nube desconectada: los pendientes quedan guardados,
+            // ocultos, para cuando se vuelva a conectar la misma
+            // cuenta.
+            return
+        }
+        guard let root = (try? JSONSerialization.jsonObject(
+            with: data)) as? [String: Any] else { return }
+        if agendaIdentity != (root["identity"] as? String ?? "") {
+            // Otra nube u otra cuenta: esos cambios no son de esta
+            // familia.
+            UserDefaults.standard.removeObject(forKey: "agenda_queue")
+            return
+        }
+        for raw in (root["ops"] as? [[String: Any]] ?? [])
+        where agendaQueue.count < AgendaQueue.maxPending {
+            if let op = Self.agendaOpFromJson(raw),
+               AgendaQueue.opLooksValid(op) {
+                agendaQueue.append(op)
+            }
+        }
+        for raw in root["notices"] as? [[String: Any]] ?? [] {
+            var notice = AgendaQueue.Notice()
+            notice.noticeId = raw["notice_id"] as? String ?? ""
+            notice.elderId = raw["elder_id"] as? String ?? ""
+            notice.eventId = raw["event_id"] as? String ?? ""
+            notice.title = raw["title"] as? String ?? ""
+            notice.message = raw["message"] as? String ?? ""
+            notice.atMs = Self.int64(raw["at_ms"])
+            if !notice.noticeId.isEmpty && !notice.message.isEmpty {
+                agendaNotices.append(notice)
+            }
+        }
+    }
+
+    private static func agendaOpFromJson(
+        _ raw: [String: Any]) -> AgendaQueue.Op? {
+        guard let kind = AgendaQueue.kindFromName(
+                raw["kind"] as? String ?? ""),
+              let ev = raw["event"] as? [String: Any]
+        else { return nil }
+        var op = AgendaQueue.Op()
+        op.opId = raw["op_id"] as? String ?? ""
+        op.kind = kind
+        op.versionAt = int64(raw["version_at"])
+        op.baseUpdatedAt = raw["base_updated_at"] as? String ?? ""
+        op.baseVersionAt = int64(raw["base_version_at"])
+        op.queuedAtMs = int64(raw["queued_at_ms"])
+        op.attempted = raw["attempted"] as? Bool ?? false
+        op.attemptedVersionAt = int64(raw["attempted_version_at"])
+        op.announcedPending = raw["announced_pending"] as? Bool ?? false
+        var event = AgendaCore.Event()
+        event.id = ev["id"] as? String ?? ""
+        event.elderId = ev["elder_id"] as? String ?? ""
+        event.title = ev["title"] as? String ?? ""
+        event.place = ev["place"] as? String ?? ""
+        event.dateIso = ev["event_date"] as? String ?? ""
+        event.timeHm = ev["event_time"] as? String
+        event.repeatKind = ev["repeat"] as? String ?? "none"
+        event.remindDayBefore = ev["remind_day_before"] as? Bool ?? true
+        event.remindSameDay = ev["remind_same_day"] as? Bool ?? true
+        event.leadMinutes =
+            (ev["lead_minutes"] as? NSNumber)?.intValue ?? 60
+        event.versionAt = int64(ev["version_at"])
+        event.updatedAt = ev["updated_at"] as? String ?? ""
+        op.event = event
+        return op
+    }
+
+    /// Limpia cola y avisos (otra identidad o vuelta a ejemplo).
+    @discardableResult
+    private func clearAgendaQueue() -> Int {
+        let dropped = agendaQueue.count
+        agendaQueue = []
+        agendaNotices = []
+        UserDefaults.standard.removeObject(forKey: "agenda_queue")
+        return dropped
+    }
+
+    // MARK: Volumen mínimo (026, tras flag apagado)
+
+    func volumeLevelsFor(
+        _ elderId: String) -> RemoteVolumeCard.Levels? {
+        volumeLevels[elderId]
+    }
+
+    func volumeNoticesFor(_ elderId: String) -> [String] {
+        volumeNoticeTexts[elderId] ?? []
+    }
+
+    /// Lectura en el refresco, solo con el flag encendido: apagado,
+    /// ni se pide (docs/VOLUMEN_REMOTO.md). Sin la 026, 404 y el
+    /// estado queda «unavailable», sin romper nada.
+    private func refreshVolume(ids: String,
+                               realIds: Set<String>) async {
+        guard RemoteVolumeCard.enabled else { return }
+        let (data, status, error) = await rawRequest(
+            "GET",
+            "elder_volume_settings?elder_id=in.(\(ids))"
+                + "&select=elder_id,ring_pct,call_pct,media_pct,updated_at",
+            body: nil)
+        if status == 404 {
+            volumeStatus = "unavailable"
+            return
+        }
+        guard error == nil, (200..<300).contains(status) else {
+            volumeStatus = "error"
+            return
+        }
+        volumeStatus = "loaded"
+        volumeLevels = [:]
+        for row in Self.rows(data) {
+            guard let elderId = row["elder_id"] as? String,
+                  realIds.contains(elderId),
+                  let levels = RemoteVolumeCard.levelsFromRow(
+                    ring: (row["ring_pct"] as? NSNumber)?.intValue ?? 100,
+                    call: (row["call_pct"] as? NSNumber)?.intValue ?? 100,
+                    media: (row["media_pct"] as? NSNumber)?.intValue
+                        ?? 100)
+            else { continue }
+            volumeLevels[elderId] = levels
+        }
+        volumeNoticeTexts = [:]
+        let (noticeData, noticeStatus, noticeError) = await rawRequest(
+            "GET",
+            "elder_volume_notices?elder_id=in.(\(ids))&kind=eq.forced"
+                + "&select=elder_id,kind,grp,day,count"
+                + "&order=day.desc&limit=60",
+            body: nil)
+        if noticeError == nil, (200..<300).contains(noticeStatus) {
+            for row in Self.rows(noticeData) {
+                guard let elderId = row["elder_id"] as? String,
+                      !elderId.isEmpty else { continue }
+                var texts = volumeNoticeTexts[elderId] ?? []
+                if texts.count < 5 {
+                    texts.append(RemoteVolumeCard.forcedNoticeText(
+                        grp: row["grp"] as? String ?? "",
+                        count: (row["count"] as? NSNumber)?.intValue
+                            ?? 1))
+                    volumeNoticeTexts[elderId] = texts
+                }
+            }
+        }
+    }
+
+    /// Guarda los mínimos de volumen (upsert elder_volume_settings,
+    /// solo admin por RLS). Con el flag apagado no se envía nada.
+    func saveVolumeLevels(elderId: String,
+                          levels: RemoteVolumeCard.Levels) {
+        guard RemoteVolumeCard.enabled else { return }
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para cambiar el volumen mínimo.",
+                      kind: .warning)
+            return
+        }
+        guard let body = RemoteVolumeCard.settingsBody(
+            elderId: elderId, levels: levels) else {
+            showToast("Esos niveles están bajo el suelo de seguridad.",
+                      kind: .warning)
+            return
+        }
         Task {
             let (data, status, error) = await rawRequest(
-                isNew ? "POST" : "PATCH", path, body: body,
-                prefer: isNew ? AgendaCore.createPrefer : "return=representation")
+                "POST", "elder_volume_settings?on_conflict=elder_id",
+                body: body,
+                prefer: "resolution=merge-duplicates,return=minimal")
             if let error {
-                showToast("No se pudo guardar la cita: \(error)", kind: .warning)
+                showToast("No se pudo guardar el volumen: \(error)",
+                          kind: .warning)
                 return
             }
             if status == 404 {
-                agendaStatus = "unavailable"
-                showToast("La agenda aún no está en esta nube (falta la migración 023).",
+                volumeStatus = "unavailable"
+                showToast("El volumen mínimo aún no está en esta nube (falta la migración 026).",
                           kind: .warning)
                 return
             }
             guard (200..<300).contains(status) else {
-                showToast("La nube no aceptó la cita: HTTP \(status).", kind: .warning)
+                showToast("La nube no aceptó el volumen: HTTP \(status)"
+                          + Self.cloudMessage(data)
+                          + ". Solo un admin de la familia puede cambiarlo.",
+                          kind: .warning)
                 return
             }
-            if !isNew && Self.rows(data).isEmpty {
-                showToast("La cita cambió en la nube antes de guardar. "
-                          + "Mira la versión nueva y vuelve a intentarlo.", kind: .warning)
-                await refresh()
-                return
-            }
-            showToast(isNew ? "Cita apuntada. Su móvil la recoge en unos minutos."
-                            : "Cita cambiada. Su móvil la recoge en unos minutos.")
-            await refresh()
-        }
-    }
-
-    /// Borrar = tombstone con versión nueva, condicionado a la fila leída (§4).
-    func deleteAgendaEvent(_ event: AgendaCore.Event) {
-        guard isCloudConfigured else {
-            showToast("Conecta la nube para borrar citas.", kind: .warning)
-            return
-        }
-        let version = AgendaCore.nextVersion(
-            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
-            previousVersionAt: event.versionAt)
-        let path = AgendaCore.patchPath(eventId: event.id, updatedAtRead: event.updatedAt)
-        Task {
-            let (data, status, error) = await rawRequest(
-                "PATCH", path, body: AgendaCore.deletePayload(versionAt: version),
-                prefer: "return=representation")
-            if let error {
-                showToast("No se pudo borrar la cita: \(error)", kind: .warning)
-                return
-            }
-            guard (200..<300).contains(status) else {
-                showToast("La nube no aceptó el borrado: HTTP \(status).", kind: .warning)
-                return
-            }
-            if Self.rows(data).isEmpty {
-                showToast("La cita cambió en la nube antes de borrar. "
-                          + "Mira la versión nueva y vuelve a intentarlo.", kind: .warning)
-                await refresh()
-                return
-            }
-            showToast("Cita borrada. Dejará de avisarle.")
+            showToast("Volumen mínimo guardado. Su móvil lo recoge en unos minutos.")
             await refresh()
         }
     }
@@ -1192,6 +2031,14 @@ final class FamilyStore: ObservableObject {
         if trimmed != supabaseUrl || e != authEmail {
             // El token registrado era de la nube/cuenta anterior (028).
             UserDefaults.standard.removeObject(forKey: "push_token_hash")
+            // Otra nube u otra cuenta: los pendientes de agenda son
+            // de la familia anterior y no deben salir hacia esta.
+            let droppedAgenda = clearAgendaQueue()
+            if droppedAgenda > 0 {
+                showToast("Se descartaron \(droppedAgenda) cambios de agenda pendientes "
+                          + "de la cuenta anterior: no se han enviado a esta nube.",
+                          kind: .warning)
+            }
         }
         supabaseUrl = trimmed
         supabaseKey = newKey
@@ -1202,6 +2049,11 @@ final class FamilyStore: ObservableObject {
         UserDefaults.standard.set(supabaseKey, forKey: "supabase_key")
         UserDefaults.standard.set(authEmail, forKey: "auth_email")
         Keychain.write(authPassword, account: "auth_password", clearingDefaults: .standard)
+        // Pendientes guardados de esta misma cuenta (p. ej. tras
+        // desconectar).
+        if agendaQueue.isEmpty && agendaNotices.isEmpty {
+            loadAgendaQueue()
+        }
         // Cambiar el login invalida la sesión guardada: la próxima llamada entra de nuevo.
         if loginChanged { signOutAuthSession() }
         guard isCloudConfigured else { cloud = .notConfigured; return }
@@ -1282,6 +2134,18 @@ final class FamilyStore: ObservableObject {
         defer { isRefreshing = false }
         let noticeGeneration = noticeCloudGeneration
 
+        // Pendientes de agenda primero: el envío sale antes que la
+        // lectura y esta ya lo refleja (§4).
+        await flushAgendaQueue()
+        // Ajustes que no llegaron a la nube (fallo anterior o
+        // guardados antes de reiniciar) van antes de leer; mientras
+        // tanto refresh no los pisa (blockedElderFields).
+        for elderId in Array(pendingElderFields.keys)
+        where elders.contains(where: { $0.id == elderId }) {
+            elderPushTasks[elderId]?.cancel()
+            await pushElderFields(elderId)
+        }
+
         // Reintenta lo que quedó a medias antes de leer: ninguna escritura de este iPhone
         // debe perderse porque la nube aún no la tenía.
         await uploadLocalWork()
@@ -1320,8 +2184,8 @@ final class FamilyStore: ObservableObject {
                 doctorWindowUntil: nil, batteryPercent: 0, isCharging: false, inQuietMode: false,
                 morningCheckinDate: "", locationName: "", latitude: 0, longitude: 0,
                 telemetryUpdatedAt: nil, telemetryIsSample: true)
-            Self.mergeElder(row: row, into: &elder, pending: pendingElderFields[id] ?? [:])
-            if let secretWords, pendingElderFields[id]?["secret_family_word"] == nil {
+            Self.mergeElder(row: row, into: &elder, pending: blockedElderFields(id))
+            if let secretWords, blockedElderFields(id)["secret_family_word"] == nil {
                 elder.secretFamilyWord = secretWords[id] ?? ""
             }
             discovered.append(elder)
@@ -1332,6 +2196,13 @@ final class FamilyStore: ObservableObject {
             selectedElderId = elders.first?.id ?? ""
         }
         let realIds = Set(elders.map(\.id))
+        // Pendientes de mayores que ya no están en esta nube: fuera,
+        // para no reintentarlos contra otra familia.
+        let pendingBefore = pendingElderFields.count
+        pendingElderFields = pendingElderFields.filter {
+            realIds.contains($0.key)
+        }
+        if pendingElderFields.count != pendingBefore { scheduleSave() }
         contacts.removeAll { $0.isSample || !realIds.contains($0.elderId) }
         reminders.removeAll { $0.isSample || !realIds.contains($0.elderId) }
         geofences.removeAll { $0.isSample || !realIds.contains($0.elderId) }
@@ -1342,6 +2213,9 @@ final class FamilyStore: ObservableObject {
             agendaAcks = []
             agendaRefusals = []
             agendaStatus = ""
+            volumeLevels = [:]
+            volumeNoticeTexts = [:]
+            volumeStatus = ""
             alerts = []
             cloud = .ok(Date())
             return
@@ -1476,6 +2350,7 @@ final class FamilyStore: ObservableObject {
         }
 
         await refreshAgenda(ids: ids, realIds: realIds)
+        await refreshVolume(ids: ids, realIds: realIds)
 
         cloud = .ok(Date())
     }
@@ -1709,6 +2584,9 @@ final class FamilyStore: ObservableObject {
             showToast("Conecta la nube para avisar a la familia.", kind: .warning)
             return
         }
+        guard alertsBeingAcknowledged.insert(alert.messageId).inserted
+        else { return }
+        defer { alertsBeingAcknowledged.remove(alert.messageId) }
         let r = await rpc("lazarillo_ack_alert", [
             "p_message_id": alert.messageId, "p_resolve": resolve
         ])
@@ -1721,6 +2599,41 @@ final class FamilyStore: ObservableObject {
             return
         }
         showToast(resolve ? "Aviso resuelto." : "Te has encargado del aviso.")
+        await refresh()
+    }
+
+    /// Confirmación con significado (migración 022): «voy»/«llamo»
+    /// detienen el escalado, «no_puedo» lo acelera. Mismo patrón que
+    /// acknowledgeAlert; espejo de Android.
+    func confirmAlert(_ alert: AlertMessage, kind: String) async {
+        guard alert.messageId > 0 else {
+            showToast("Ese aviso no se puede confirmar: la nube no le dio número.",
+                      kind: .info)
+            return
+        }
+        guard AlertConfirm.isValid(kind) else { return }
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para avisar a la familia.",
+                      kind: .warning)
+            return
+        }
+        guard alertsBeingAcknowledged.insert(alert.messageId).inserted
+        else { return }
+        defer { alertsBeingAcknowledged.remove(alert.messageId) }
+        let r = await rpc("lazarillo_confirm_alert",
+                          AlertConfirm.args(messageId: alert.messageId,
+                                            kind: kind))
+        if let error = r.error {
+            showToast(error, kind: .warning)
+            return
+        }
+        guard (200..<300).contains(r.status) else {
+            showToast(FamilyLinkText.describeError(status: r.status,
+                                                   body: r.body),
+                      kind: .warning)
+            return
+        }
+        showToast(AlertConfirm.toast(kind: kind))
         await refresh()
     }
 
@@ -1811,6 +2724,9 @@ final class FamilyStore: ObservableObject {
         for (_, task) in elderPushTasks { task.cancel() }
         elderPushTasks = [:]
         pendingElderFields = [:]
+        inFlightElderFields = [:]
+        clearAgendaQueue()
+        clearExpiredNotices()
         pendingDeletes = []
         imageCache = [:]
         alerts = []
@@ -1915,7 +2831,10 @@ final class FamilyStore: ObservableObject {
         let snap = Snapshot(version: Self.snapshotVersion, selectedElderId: selectedElderId,
                             elders: elders, contacts: contacts,
                             reminders: reminders, geofences: geofences,
-                            pendingDeletes: Array(pendingDeletes))
+                            pendingDeletes: Array(pendingDeletes),
+                            pendingElderFieldsJson:
+                                Self.encodePendingElderFields(
+                                    unsentElderFields()))
         if let data = try? JSONEncoder().encode(snap) {
             try? data.write(to: Self.fileURL("family.json"), options: .atomic)
         }
@@ -1924,6 +2843,10 @@ final class FamilyStore: ObservableObject {
     /// Puts the sample family back (keeps the cloud connection).
     func resetToSample() {
         clearExpiredNotices()
+        clearAgendaQueue()
+        for (_, task) in elderPushTasks { task.cancel() }
+        elderPushTasks = [:]
+        inFlightElderFields = [:]
         for name in (try? FileManager.default.contentsOfDirectory(atPath: Self.dataDirectory.path)) ?? [] {
             try? FileManager.default.removeItem(at: Self.fileURL(name))
         }
