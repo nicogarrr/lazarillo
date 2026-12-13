@@ -65,6 +65,8 @@ final class FamilyStore {
     private static final String KEY_SNAPSHOT = "snapshot";
     private static final String KEY_ALERT_BASELINE = "alert_baseline";
     private static final String KEY_AGENDA_QUEUE = "agenda_queue";
+    /** Hash del ultimo token push registrado en esta nube (028), nunca el token. */
+    private static final String KEY_PUSH_TOKEN_HASH = "push_token_hash";
     private static final int SNAPSHOT_VERSION = 1;
 
     private static final String T_CONTACTS = "elder_contacts";
@@ -193,6 +195,8 @@ final class FamilyStore {
         // Sample telemetry should look like "today", not like the day it was seeded.
         String today = Models.todayString();
         for (Models.Elder e : elders) if (e.telemetryIsSample) e.morningCheckinDate = today;
+        // Registro de token push (028) tras flag apagado: hoy no-op.
+        maybeRegisterPushToken();
     }
 
     // ==========================================================================================
@@ -1966,6 +1970,57 @@ final class FamilyStore {
                 });
     }
 
+    /**
+     * Registro del token FCM (migracion 028) tras flag apagado
+     * (PushTokenCore.REGISTRATION_ENABLED): con el flag apagado, sin nube,
+     * sin sesion o sin token (aun no hay SDK de Firebase) no hace nada y
+     * el canal sigue siendo el sondeo. Con el flag encendido sube el token
+     * una vez por token y nube; el envio real exige ademas
+     * PUSH_REAL_CHANNEL en el servidor.
+     */
+    void maybeRegisterPushToken() {
+        registerPushToken(PushTokenRegistrar.currentToken());
+    }
+
+    /** Punto de entrada para onNewToken cuando exista Firebase. */
+    void registerPushToken(String token) {
+        String lastHash = prefs.getString(KEY_PUSH_TOKEN_HASH, "");
+        if (!PushTokenCore.shouldRegister(PushTokenCore.REGISTRATION_ENABLED,
+                isCloudConfigured(),
+                !authEmail.isEmpty() && !authPassword.isEmpty(),
+                token, lastHash)) {
+            return;
+        }
+        String url = supabaseUrl, key = supabaseKey;
+        String body = PushTokenCore.registerBody(token);
+        String hash = PushTokenCore.tokenHash(token.trim());
+        background(() -> CloudClient.request(url, key, "POST",
+                        "rpc/lazarillo_register_push_token", body, null),
+                r -> {
+                    if (r != null && r.ok()) {
+                        prefs.edit().putString(KEY_PUSH_TOKEN_HASH, hash).apply();
+                    }
+                    // Si falla (sin 028, sin red) se reintenta en el
+                    // siguiente arranque: el hash no se guarda.
+                });
+    }
+
+    /** Borra el token de esta nube al desconectar (solo con flag encendido). */
+    private void unregisterPushToken() {
+        String hash = prefs.getString(KEY_PUSH_TOKEN_HASH, "");
+        prefs.edit().remove(KEY_PUSH_TOKEN_HASH).apply();
+        String token = PushTokenRegistrar.currentToken();
+        if (!PushTokenCore.REGISTRATION_ENABLED || hash.isEmpty()
+                || !isCloudConfigured() || !PushTokenCore.isValidFcmToken(token)) {
+            return;
+        }
+        String url = supabaseUrl, key = supabaseKey;
+        String body = PushTokenCore.unregisterBody(token);
+        background(() -> CloudClient.request(url, key, "POST",
+                        "rpc/lazarillo_unregister_push_token", body, null),
+                r -> { });
+    }
+
     interface DataResult {
         void done(boolean ok, String body, String error);
     }
@@ -2097,6 +2152,9 @@ final class FamilyStore {
         String newKey = key == null ? "" : key.trim();
         if (loginChanged || !newKey.equals(supabaseKey)) clearExpiredNotices();
         if (!u.equals(supabaseUrl) || !e.equals(authEmail)) {
+            // Otra nube u otra cuenta: el token push registrado era de la
+            // anterior; se olvida el hash para registrar en esta (028).
+            prefs.edit().remove(KEY_PUSH_TOKEN_HASH).apply();
             // Otra nube u otra cuenta: los pendientes de agenda son de la
             // familia anterior y no deben salir hacia esta.
             int droppedAgenda = clearAgendaQueue();
@@ -2127,6 +2185,7 @@ final class FamilyStore {
         }
         cloudState = CLOUD_UNTESTED;
         notifyOnly();
+        maybeRegisterPushToken();
         // Con nube ya hay algo que sondear: arranca la cadena con la app cerrada.
         AlertsPollScheduler.scheduleNext(app);
         testConnection(cloudIds -> {
@@ -2140,6 +2199,7 @@ final class FamilyStore {
 
     /** Forgets the cloud address and key. The data shown stays as it is. */
     void disconnectCloud() {
+        unregisterPushToken();
         clearExpiredNotices();
         supabaseUrl = "";
         supabaseKey = "";
