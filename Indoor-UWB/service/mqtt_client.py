@@ -2,8 +2,13 @@
 """Cliente MQTT 3.1.1 minimo para el servicio en vivo (brecha 2).
 
 Alcance HONESTO (todo lo demas queda fuera y se etiqueta):
-- Solo QoS0, solo loopback (127.0.0.1 / ::1 / localhost), sin auth ni TLS:
-  la identidad/ACL/TLS del broker es la brecha 3 (security), no esta capa.
+- Solo QoS0 y solo loopback (127.0.0.1 / ::1 / localhost). Auth MQTT
+  (usuario/contrasena en CONNECT) y TLS verificado son OPT-IN tras
+  configuracion segura del servicio (service.py): sin configurar, el
+  comportamiento es el historico anonimo en claro sobre loopback
+  (simulacion); configurados, no hay modo inseguro: TLS exige CA y
+  hostname verificados (sin equivalente a setInsecure) y un fallo de
+  handshake nunca degrada a texto claro ni filtra el CONNECT.
 - Solo ingreso: SUBSCRIBE de uwb/tag/+/status y (LEGACY/TEST-ONLY, sin
   productor de firmware) lazarillo/csi/+/activity y PUBLISH entrantes. NO
   publica nada de negocio: solo CONNECT/SUBSCRIBE/PINGREQ/DISCONNECT.
@@ -13,6 +18,7 @@ Alcance HONESTO (todo lo demas queda fuera y se etiqueta):
   broker de Nico ni contra hardware. No hay nada medido en placa aqui.
 """
 import socket
+import ssl
 import struct
 import sys
 import threading
@@ -84,7 +90,8 @@ class MqttClient:
 
     def __init__(self, host, port, client_id, filters, on_message, on_state=None,
                  keepalive_s=30, backoff_initial_s=0.2, backoff_max_s=5.0,
-                 io_timeout_s=0.5):
+                 io_timeout_s=0.5, username=None, password=None,
+                 tls_ca_file=None, tls_server_hostname=None):
         require_loopback(host)  # AuthError (ValueError) si no es loopback
         if not (isinstance(port, int) and 1 <= port <= 65535):
             raise ValueError('puerto invalido')
@@ -97,6 +104,19 @@ class MqttClient:
             raise ValueError('backoff_max_s >= backoff_initial_s')
         if int(keepalive_s) > 65535:
             raise ValueError('keepalive_s cabe en uint16 MQTT')
+        if password is not None and not username:
+            raise ValueError('mqtt password sin username')
+        if username is not None and not (isinstance(username, str) and username):
+            raise ValueError('mqtt username invalido')
+        if password is not None and not isinstance(password, str):
+            raise ValueError('mqtt password invalida')
+        if tls_server_hostname is not None and not tls_ca_file:
+            raise ValueError('tls_server_hostname sin tls_ca_file')
+        if tls_ca_file is not None and not Path(tls_ca_file).is_file():
+            raise ValueError('tls_ca_file inexistente: %s' % tls_ca_file)
+        self.username, self.password = username, password
+        self.tls_ca_file = tls_ca_file
+        self.tls_server_hostname = tls_server_hostname
         self.host, self.port = host, port
         self.client_id = client_id
         self.filters = list(filters)
@@ -142,7 +162,9 @@ class MqttClient:
         while not self._stop.is_set():
             try:
                 self._connect()
-                self.on_state('CONNECTED', {'host': self.host, 'port': self.port})
+                self.on_state('CONNECTED', {'host': self.host, 'port': self.port,
+                                            'tls': bool(self.tls_ca_file),
+                                            'auth': bool(self.username)})
                 backoff = self.bo0
                 self._read_loop()
             except socket.timeout as e:
@@ -168,11 +190,37 @@ class MqttClient:
         except socket.timeout:
             raise MqttError('timeout esperando respuesta del broker')
 
+    def _tls_context(self):
+        # Verificacion completa siempre: CA explicita, hostname, TLS>=1.2.
+        # No existe opcion de no verificar (fail-closed por construccion).
+        ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH,
+                                         cafile=self.tls_ca_file)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        return ctx
+
     def _connect(self):
-        self._sock = socket.create_connection((self.host, self.port), timeout=5)
-        self._sock.settimeout(self.io_timeout)
-        vh = _enc_utf('MQTT') + bytes([4, 0x02]) + struct.pack('!H', self.keepalive)
-        self._send(0x10, vh + _enc_utf(self.client_id))  # CONNECT clean session
+        raw = socket.create_connection((self.host, self.port), timeout=5)
+        raw.settimeout(self.io_timeout)
+        if self.tls_ca_file:
+            try:
+                raw = self._tls_context().wrap_socket(
+                    raw, server_hostname=self.tls_server_hostname or self.host)
+            except (ssl.SSLError, OSError):
+                raw.close()
+                raise
+        self._sock = raw
+        flags = 0x02  # clean session
+        payload = _enc_utf(self.client_id)
+        if self.username:
+            flags |= 0x80
+            payload += _enc_utf(self.username)
+            if self.password is not None:
+                flags |= 0x40
+                payload += _enc_utf(self.password)
+        vh = _enc_utf('MQTT') + bytes([4, flags]) + struct.pack('!H', self.keepalive)
+        self._send(0x10, vh + payload)  # CONNECT
         t, _f, body = self._blocking_packet()
         if t != 2 or len(body) != 2:
             raise MqttError('CONNACK esperado')
