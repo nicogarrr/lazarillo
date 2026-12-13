@@ -15,9 +15,21 @@ Agenda de familia Android ya existe (`AgendaScreen` + núcleo puro
 condicionado, estado con acks/refusals, regla de texto §5 antes de
 mandar); sin red no finge guardado ni encola todavía (la cola offline de
 §4 y las borradas/refusals por revisar quedan como siguiente paso).
-Faltan los avisos y la voz en su móvil y la pestaña iOS, que deben
-cumplir este contrato. El volumen mínimo remoto es la migración `026`
-(nació como `022` y se renumeró: la `022` es el escalado de avisos).
+En su móvil la agenda ya existe tras **flag apagado por defecto**
+(`agenda_enabled`, solo lo enciende la familia en el panel con PIN;
+apagarlo borra las copias locales): descarga con la sesión `device`,
+regla de texto §5 a 40 caracteres como la 023 y `AgendaCore` (el
+quiosco admitía 80 en `AgendaRules` y se alineó a 40), tarjeta bajo el
+reloj y pantalla AVISO con ENTENDIDO/REPÍTELO, avisos víspera/día con
+voz, noche sin voz, reintentos +10/+30 con tope de 3 y acks/refusals
+encolados sin cobertura. Con el flag apagado no se descarga, no sale
+tarjeta, no se arma alarma y no se dice nada. Pendientes honestos: la
+confirmación por voz «TOCA Y DI QUE SÍ» (regla cerrada probada en
+`AgendaRules`, falta abrir el micrófono tras el toque con su permiso),
+la pestaña iOS y la validación en un móvil real Android 9-13 (nada de
+esto está probado en dispositivo). El volumen mínimo remoto es la
+migración `026` (nació como `022` y se renumeró: la `022` es el
+escalado de avisos).
 
 La familia apunta una cita, un cumpleaños o una visita. Su móvil le avisa la
 víspera y el mismo día con una tarjeta bajo el reloj y en voz alta, y le
@@ -31,7 +43,7 @@ pide confirmación («ENTENDIDO» tocando o diciendo «sí» tras tocar el botó
 |---|---|
 | tablas, reglas y límites | `supabase/migrations/023_elder_events.sql` |
 | prueba de las reglas y del RLS | `supabase/tests/test_023_elder_events.sql` (en `run_local_tests.sh`) |
-| móvil: reglas, almacén, avisos, voz | PR posterior (`Event*` adaptado de AbueloOS) |
+| móvil: reglas, almacén, avisos, voz | `AgendaRules`/`AgendaStore`/`AgendaScheduler`/`AgendaActivity` tras flag apagado |
 | familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore` (adaptado de AbueloOS) |
 | familia iOS: pestaña Agenda | PR posterior (`Agenda*` adaptado de AbueloOS) |
 

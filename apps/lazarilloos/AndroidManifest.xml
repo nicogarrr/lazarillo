@@ -227,6 +227,22 @@
             android:excludeFromRecents="true"
             android:screenOrientation="portrait" />
 
+        <!-- 9b. AGENDA (023): apagada por defecto, solo la enciende la familia
+             con PIN. NO exportada: solo se entra desde la tarjeta de Inicio. -->
+        <activity
+            android:name=".AgendaActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait" />
+
+        <!-- Alarma exacta de agenda: receptor propio, NO exportado. -->
+        <receiver
+            android:name=".AgendaAlarmReceiver"
+            android:exported="false"
+            android:directBootAware="true" />
+
         <!-- 10. Zero-Scroll Missed Call & Spoken SMS Full-Screen Card -->
         <activity
             android:name=".NoticeActivity"
@@ -309,6 +325,8 @@
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
             </intent-filter>
         </receiver>
