@@ -369,6 +369,19 @@ final class Models {
             return r;
         }
 
+        /**
+         * A new row for the same medicine at another time (several times a day, «Copiar a otra
+         * hora»): new id, not confirmed yet, no box photo of its own until one is set for it.
+         * Each time confirms and escalates on its own (MedConfirmPolicy).
+         */
+        Reminder newRowAt(String otherTimeHm) {
+            Reminder r = new Reminder();
+            r.elderId = elderId; r.timeHm = otherTimeHm; r.title = title;
+            r.isFastingAlert = isFastingAlert;
+            r.kind = kind; r.createdBy = createdBy;
+            return r;
+        }
+
         /** Body sent to the cloud (POST elder_reminders?on_conflict=id). */
         JSONObject payload() throws JSONException {
             JSONObject o = new JSONObject();
