@@ -27,7 +27,8 @@ g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.
 g++ -std=c++17 -Wall -Wextra -pthread -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o "$BUILDDIR/test_rtinfo"
 g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
-awk '/static bool deltaTs40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
+# deltaTs40 usa MAX_DELTA_TS40 (linea anterior en el sketch): extraer ambos
+awk '/static const long long MAX_DELTA_TS40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
 LIBCPP="$HOST/DW3000/src/DW3000.cpp"
 awk '/^int DW3000Class::ds_processRTInfo\(/,/^}/' "$LIBCPP" | sed 's/^int DW3000Class::ds_processRTInfo(/static int ds_real(/' > ds_real.inc
 [ -s ds_real.inc ] || { echo "ds_processRTInfo not found in lib"; exit 1; }
