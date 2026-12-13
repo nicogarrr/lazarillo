@@ -55,8 +55,10 @@ python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --out base.json
 python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --offline A5 --out sin-a5.json
 python3 Indoor-UWB/tests/sim/houses/mapa_uwb.py --offline A5 A6 --out sin-bajas.json
 python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_mapa_uwb.py'
+python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_escena_blender.py'
 
-# Opcional: Blender con NumPy y Cycles (probado en 4.3.2). No abrir otro proyecto.
+# Opcional: Blender >= 4.3 con NumPy y Cycles (probado en 4.3.2).
+# No abrir otro proyecto; la salida se reserva sin sobrescribir nada.
 blender -b --factory-startup --python-exit-code 1 \
   --python Indoor-UWB/tests/sim/houses/mapa_uwb.py -- --layout es_t2_65 --offline A5 --out sin-a5.blend
 blender -b sin-a5.blend -o //sin-a5- -f 1
