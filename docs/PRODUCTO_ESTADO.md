@@ -12,7 +12,7 @@ cifras actuales.
 Estado en una frase: kiosco LazarilloOS + Familia Android/iOS +
 Supabase existen como código con evidencia local ejecutada (#265:
 kiosco 393/393, Familia 145/150 con 5 rojos de red loopback de la VM,
-SQL 001-028 + 22 tests en PostgreSQL local), pero **ningún aviso llega
+SQL 001-029 + 23 tests en PostgreSQL local), pero **ningún aviso llega
 a una persona** (canal real tras `PUSH_REAL_CHANNEL` apagado, sin
 credenciales FCM/APNs; registro de tokens y worker de escalado cableados tras flag en la 028, sin desplegar), iOS está
 escrito **sin compilar**, y no hay placa del HEAD, móvil real,
@@ -23,7 +23,7 @@ Supabase real, CI remota (muerta desde el 8-dic) ni piloto.
 | Kiosco LazarilloOS (Android) | Agenda tras `agenda_enabled`, escalado de medicinas tras flag (027), volumen remoto (026), navegador tras `internet_enabled`, onboarding y letra del sistema | Móvil real (OEM, Device Owner, escapes, TalkBack real); flags apagados |
 | Familia Android | Pestaña Agenda con cola offline (#267), Voy/Llamo/No puedo (022), tarjeta de volumen pintada tras `ENABLED=false`, confirmaciones de medicinas, registro de token FCM tras flag apagado (028) | Push/FCM real (proyecto Firebase + SDK); contraseña precargada en `FamilyLinkDialog`; móvil real |
 | Familia iOS | Pestaña Agenda con cola offline §4 (#266 + espejo de #267), medicinas a varias horas con ventana 30/60/120 y flag 027, Voy/Llamo/No puedo (022), tarjeta de volumen tras `enabled=false` (026), `pendingElderFields` persistido; login Supabase + Keychain; tests escritos | Compilar y correr XCTest (sin macOS); token APNs real; móvil/Supabase reales |
-| Supabase | Cadena 001-028 única/contigua (colisión `022` resuelta, volumen=026), RLS, exposición por columnas 024-025, tokens push + complete/fail escalado (028), 22 tests SQL locales | Supabase real; políticas anon heredadas (002) por re-auditar; objetos huérfanos de Storage (013) |
+| Supabase | Cadena 001-029 única/contigua (colisión `022` resuelta, volumen=026), RLS, exposición por columnas 024-025, tokens push + complete/fail escalado (028), seguridad local (029: barrido anon 002, viewer sin GPS tras flag, cola de huérfanos Storage, RGPD completo), 23 tests SQL locales | Supabase real; cliente que vacíe la cola de huérfanos; retención sin definir |
 | Avisos | Motor + escalado + acuse/resolución en BD y Android; push-dispatch y escalation-worker (claim en bucle) probados con fetch simulado; registro de tokens tras flag | Worker desplegado/programado (cron), credenciales y tokens reales, acuse real de una persona; 112 sigue simbólico/apagado |
 | Indoor UWB/CSI | Host/simulación y contratos en verde; identidad anchor/tag coordinada (#258); TFG 2025 medido 5/1 | Placa del HEAD (6/1, 2 tags, `z`, fusión CSI): sin captura real |
 | CI / distribución | Guarda local única `ci_local.sh`, firma fail-closed, puerta de piloto/rollback | Actions/billing + scope `workflow`; cuentas Play/Apple, marca, licencia original, OTA del kiosco |
@@ -36,10 +36,10 @@ para regenerarlo tras tocar tests, migraciones o flags):
 <!-- docs-drift:begin -->
 | clave | valor |
 |---|---|
-| migraciones | 001-028 |
-| migraciones_total | 28 |
-| proxima_migracion_libre | 029 |
-| tests_sql_ficheros | 22 |
+| migraciones | 001-029 |
+| migraciones_total | 29 |
+| proxima_migracion_libre | 030 |
+| tests_sql_ficheros | 23 |
 | tests_java_kiosco | 392 |
 | tests_java_familia_android | 168 |
 | tests_xctest_ios | 69 |
@@ -97,7 +97,7 @@ Origen MIT en [INTEGRACION.md](../INTEGRACION.md).
 |---|---|---|---|
 | PIN offline | **CORREGIDO**: el provisionado acepta solo PIN; el panel técnico queda bloqueado sin PIN. Test host añadido; sin móvil real |
 | App Familia (Android) | 46 `@Test` presentes (conteo estático; ejecución no re-verificada aquí) | 5 pestañas (Estado, Contactos, Medicinas, Su móvil, Avisos) + bus + fotos + Keystore | contraseña precargada en `FamilyLinkDialog`; notifica avisos solo con la app viva; sin push/FCM; sin dispositivo real |
-| App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de mayores | compilación y UI sin verificar; contraseña precargada en `CloudSettingsView`; `pendingElderFields` no se persiste; no notifica avisos |
+| App Familia (iOS) | 6 XCTest escritos y NO ejecutados; SIN COMPILAR aquí (sin Xcode/toolchain Swift) | 5 pestañas (una de ellas Avisos) + login Supabase + Keychain + descubrimiento de mayores | compilación y UI sin verificar; contraseña ya no precargada (029, sin compilar); `pendingElderFields` no se persiste; no notifica avisos |
 | Supabase (multi-familia) | MEDIDO migraciones 001-016 + RLS en Postgres local (12 ficheros SQL de test, Docker en verde) | Auth email/contraseña, RLS por familia, device por mayor (011), invitaciones (012), fotos (013), bus (014), log de alertas (006) | sin despliegue real; huecos P0/P1 de RLS, device, invitaciones, Storage y GDPR (abajo) |
 | Edge Function `push-dispatch` | 14 tests Node con fetch simulado (FCM access token/service account, APNs .p8, webhook, dry-run, idempotencia, timeout) | contrato POST + adaptadores por variables de entorno; no guarda claves ni tokens | no desplegada ni probada contra FCM/APNs reales; registro de tokens cableado tras flag apagado (028) y worker de escalado escrito, sin desplegar/programar |
 | Edge Function `emtusa-bus` | **EXPERIMENTAL, no MVP**; DISEÑO + SIMULADO si faltan secrets | proxy a EMTUSA con verificación de usuario Supabase; credenciales en secrets del servidor | no es necesidad central del MVP; no desplegada ni probada contra EMTUSA real; expansión nacional fuera de esta rama |
