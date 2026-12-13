@@ -9,9 +9,10 @@ package org.lazarillo.familia;
 
 /**
  * Tarjeta familia «Volumen mínimo» (PR3): modelo puro tras flag, sin
- * Android, probado en RemoteVolumeCardTest. La vista que la pinte en
- * StatusScreen/PhoneScreen llega cuando se encienda el flag; hasta
- * entonces ENABLED=false y nada de esto se muestra ni se envía.
+ * Android, probado en RemoteVolumeCardTest. La vista que la pinta es
+ * StatusScreen.volumeCard; sigue tras ENABLED=false hasta aplicar la 022
+ * y probar en un móvil real (orden de activación en docs/VOLUMEN_REMOTO.md),
+ * y con el flag apagado nada de esto se muestra ni se envía.
  *
  * La familia elige mínimos por grupo con pasos de 10; los controles nunca
  * ofrecen valores bajo el suelo de emergencia (timbre 50, llamadas 40,
