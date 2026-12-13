@@ -52,6 +52,8 @@ def _norm_name(value):
 
 
 def _finite_float(value, label):
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a number, got {value!r}")
     try:
         result = float(value)
     except (TypeError, ValueError):
@@ -141,8 +143,14 @@ def _parse_zones(raw):
         raise ValueError("house.zones must be an object or a list")
     for i, (name, value) in enumerate(items):
         zone = _zone_from_value(name, value, i)
-        if zone is not None:
-            zones[zone["name"]] = zone
+        if zone is None:
+            # Fail closed: a declared zone that does not parse (degenerate
+            # rect, unknown shape) must not silently vanish from the house.
+            raise ValueError(
+                f"zones[{name!r}] is not a valid non-degenerate polygon/rect")
+        if zone["name"] in zones:
+            raise ValueError(f"duplicate zone name {zone['name']!r}")
+        zones[zone["name"]] = zone
     return zones
 
 
@@ -203,9 +211,14 @@ def _parse_walls(raw):
         raise ValueError("house.walls must be a list")
     for i, value in enumerate(raw):
         points = _parse_wall_points(value, f"walls[{i}]")
-        for p0, p1 in zip(points, points[1:]):
-            if p0 != p1:
-                walls.append((p0, p1))
+        segments = [(p0, p1) for p0, p1 in zip(points, points[1:])
+                    if p0 != p1]
+        if not segments:
+            # Fail closed: a declared wall that yields no segment (junk
+            # entry, zero-length segment) must not silently vanish.
+            raise ValueError(
+                f"walls[{i}] does not describe a non-degenerate segment")
+        walls.extend(segments)
     return walls
 
 
@@ -312,6 +325,13 @@ def normalize_house(raw, source="<memory>"):
         ceiling_m = _finite_float(ceiling_raw, "house.ceiling_m")
     if ceiling_m <= 0.0:
         raise ValueError("house.ceiling_m must be positive")
+    if len(set(anchors)) != len(anchors):
+        raise ValueError("house.anchors contains duplicate positions")
+    for i, (_, _, anchor_z) in enumerate(anchors):
+        if anchor_z < 0.0 or anchor_z > ceiling_m:
+            raise ValueError(
+                f"anchors[{i}].z={anchor_z} outside [0, ceiling_m="
+                f"{ceiling_m}]")
     return {
         "_normalized": True,
         "name": str(raw.get("name", os.path.basename(str(source)))),
@@ -370,9 +390,15 @@ def example_house():
     }
 
 
+def _is_walk_zone(zone):
+    # Whole-token match: substring matching made e.g. "ensalada" a walk
+    # zone because it contains "sala".
+    return any(word in zone["norm"].split() for word in _WALK_ZONE_WORDS)
+
+
 def _preferred_zone_center(house):
     for zone in house["zones"].values():
-        if any(word in zone["norm"] for word in _WALK_ZONE_WORDS):
+        if _is_walk_zone(zone):
             return zone["center"]
     xmin, ymin, xmax, ymax = house["bounds"]
     return ((xmin + xmax) / 2.0, (ymin + ymax) / 2.0)
@@ -400,7 +426,7 @@ def _rect_waypoints(bounds, inset_ratio=0.15):
 
 def _walk_waypoints(house):
     preferred = [zone for zone in house["zones"].values()
-                 if any(word in zone["norm"] for word in _WALK_ZONE_WORDS)]
+                 if _is_walk_zone(zone)]
     if len(preferred) >= 2:
         points = [zone["center"] for zone in preferred]
         points.append(points[0])
@@ -465,11 +491,26 @@ def generate_trajectory(house, kind="static", duration=60.0, rate_hz=5.0,
     if static_position is None:
         cx, cy = _preferred_zone_center(house)
         static_position = (cx, cy, base_z)
-    elif len(static_position) == 2:
+    elif isinstance(static_position, np.ndarray):
+        static_position = static_position.tolist()
+    if (not isinstance(static_position, (list, tuple))
+            or len(static_position) not in (2, 3)):
+        raise ValueError(
+            "static_position must be (x, y) or (x, y, z), got "
+            f"{static_position!r}")
+    if len(static_position) == 2:
         static_position = (static_position[0], static_position[1], base_z)
     sx = _finite_float(static_position[0], "static_position.x")
     sy = _finite_float(static_position[1], "static_position.y")
     sz = _finite_float(static_position[2], "static_position.z")
+    if kind != "walk":
+        # Ground truth outside the house only produces held-prior metrics;
+        # reject it instead of reporting a meaningless fix_rate=0 run.
+        xmin, ymin, xmax, ymax = house["bounds"]
+        if not (xmin <= sx <= xmax and ymin <= sy <= ymax):
+            raise ValueError(
+                f"static_position ({sx}, {sy}) outside house bounds "
+                f"{house['bounds']}")
     if z is not None:
         sz = _clamp_height(z, ceiling, "z")
     positions = np.zeros((n_samples, 3), dtype=float)
@@ -524,12 +565,35 @@ def generate_trajectory(house, kind="static", duration=60.0, rate_hz=5.0,
                       positions=positions)
 
 
+def _solution_in_limits(solution, bounds, ceiling_m):
+    if ceiling_m is not None:
+        if solution[2] < -0.25 or solution[2] > ceiling_m + 0.25:
+            return False
+    if bounds is not None:
+        xmin, ymin, xmax, ymax = bounds
+        if (solution[0] < xmin - 0.5 or solution[0] > xmax + 0.5 or
+                solution[1] < ymin - 0.5 or solution[1] > ymax + 0.5):
+            return False
+    return True
+
+
 def solve_position(anchors, ranges, valid, prior, bounds=None, ceiling_m=None,
                    min_anchors=4):
     anchors = np.asarray(anchors, dtype=float)
     ranges = np.asarray(ranges, dtype=float)
     valid = np.asarray(valid, dtype=bool)
-    prior = np.asarray(prior, dtype=float).reshape(3)
+    prior = np.asarray(prior, dtype=float)
+    if anchors.ndim != 2 or anchors.shape[1] != 3:
+        raise ValueError(f"anchors must have shape (N, 3), got {anchors.shape}")
+    if ranges.shape != (anchors.shape[0],) or valid.shape != ranges.shape:
+        raise ValueError(
+            "ranges and valid must have one entry per anchor, got "
+            f"{ranges.shape} and {valid.shape} for {anchors.shape[0]} anchors")
+    if prior.shape != (3,) or not np.all(np.isfinite(prior)):
+        raise ValueError(f"prior must be a finite (x, y, z), got {prior!r}")
+    if isinstance(min_anchors, bool) or int(min_anchors) != min_anchors \
+            or min_anchors < 4:
+        raise ValueError("min_anchors must be an integer >= 4 for a 3D fix")
     candidates = valid & np.isfinite(ranges) & (ranges > 0.0)
     idx = np.flatnonzero(candidates)
     if idx.size < min_anchors:
@@ -554,22 +618,80 @@ def solve_position(anchors, ranges, valid, prior, bounds=None, ceiling_m=None,
     tol = 1e-4 * max(float(singular[0]), 1.0)
     if float(singular[-1]) <= tol:
         return prior.copy(), False, int(idx.size)
-    if ceiling_m is not None:
-        if solution[2] < -0.25 or solution[2] > ceiling_m + 0.25:
-            return prior.copy(), False, int(idx.size)
-    if bounds is not None:
-        xmin, ymin, xmax, ymax = bounds
-        if (solution[0] < xmin - 0.5 or solution[0] > xmax + 0.5 or
-                solution[1] < ymin - 0.5 or solution[1] > ymax + 0.5):
-            return prior.copy(), False, int(idx.size)
+    if not _solution_in_limits(solution, bounds, ceiling_m):
+        return prior.copy(), False, int(idx.size)
     return solution, True, int(idx.size)
+
+
+def solve_position_robust(anchors, ranges, valid, prior, bounds=None,
+                          ceiling_m=None, rssi=None, huber_delta_m=0.10,
+                          iterations=12):
+    """Nonlinear Huber Gauss-Newton refinement of the linearized fix.
+
+    The linearized solver squares the ranges, which amplifies noise when
+    the vertical geometry is weak: harness conclusions about anchor
+    geometry are then confounded by solver artefacts (measured: with the
+    low anchor dead, linearized RMSE z was ~0.70 m vs ~0.06 m here on the
+    same simulated channel). This solver starts from the linearized
+    solution *without* the bounds/ceiling gate (so a fix the linearized
+    step throws outside can still converge back inside), refines the true
+    range residuals with Huber weights (outlier/NLOS anchors are
+    down-weighted, not trusted), and only then applies the same
+    bounds/ceiling gate as solve_position. Coplanar geometry still
+    returns no fix. It is a harness solver, not the firmware solver, and
+    says nothing about physical fidelity.
+    """
+    anchors = np.asarray(anchors, dtype=float)
+    ranges = np.asarray(ranges, dtype=float)
+    valid = np.asarray(valid, dtype=bool)
+    prior = np.asarray(prior, dtype=float)
+    if prior.shape != (3,) or not np.all(np.isfinite(prior)):
+        raise ValueError(f"prior must be a finite (x, y, z), got {prior!r}")
+    delta = _finite_float(huber_delta_m, "huber_delta_m")
+    if delta <= 0.0:
+        raise ValueError("huber_delta_m must be positive")
+    candidates = valid & np.isfinite(ranges) & (ranges > 0.0)
+    idx = np.flatnonzero(candidates)
+    if idx.size < 4 or np.ptp(anchors[idx, 2]) < MIN_Z_SPAN:
+        return prior.copy(), False, int(idx.size)
+    start, started, _ = solve_position(anchors, ranges, valid, prior)
+    x = start.copy() if started else prior.copy()
+    used = anchors[idx]
+    dist = ranges[idx]
+    for _ in range(int(iterations)):
+        diff = x[None, :] - used
+        norm = np.maximum(np.linalg.norm(diff, axis=1), 1e-9)
+        residual = norm - dist
+        jac = diff / norm[:, None]
+        weight = np.where(np.abs(residual) <= delta, 1.0,
+                          delta / np.maximum(np.abs(residual), 1e-9))
+        root_w = np.sqrt(weight)
+        jac_w = jac * root_w[:, None]
+        try:
+            step = np.linalg.solve(
+                jac_w.T @ jac_w + 1e-9 * np.eye(3),
+                -(jac_w.T @ (residual * root_w)))
+        except np.linalg.LinAlgError:
+            break
+        if not np.all(np.isfinite(step)):
+            break
+        step_norm = float(np.linalg.norm(step))
+        if step_norm > 1.0:
+            step = step / step_norm
+        x = x + step
+        if step_norm < 1e-7:
+            break
+    if not np.all(np.isfinite(x)) or not _solution_in_limits(
+            x, bounds, ceiling_m):
+        return prior.copy(), False, int(idx.size)
+    return x, True, int(idx.size)
 
 
 def _expand_bias_anchor(value, n_anchors):
     if value is None:
         return [0.0] * n_anchors
     if np.isscalar(value):
-        return [float(value)] * n_anchors
+        return [_finite_float(value, "bias_anchor")] * n_anchors
     values = list(value)
     if len(values) != n_anchors:
         raise ValueError(
@@ -585,21 +707,73 @@ def _validate_probability(value, label):
 
 
 def _parse_body(value):
+    """Fixed body obstacle (x, y, radius); it does not move with the tag.
+
+    A bare radius places the obstacle at (0, 0) -- that is the RangeSim
+    contract, kept for compatibility, and is declared in the run output
+    warnings so it is never mistaken for wearer body shadowing.
+    """
     if value is None:
         return None
     if isinstance(value, np.ndarray):
         value = value.tolist()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return (0.0, 0.0, _finite_float(value, "body radius"))
-    if isinstance(value, (list, tuple)):
-        if len(value) == 2:
-            return (_finite_float(value[0], "body.x"),
-                    _finite_float(value[1], "body.y"), 0.35)
-        if len(value) >= 3:
-            return (_finite_float(value[0], "body.x"),
-                    _finite_float(value[1], "body.y"),
-                    _finite_float(value[2], "body radius"))
-    raise ValueError("body must be null, a radius, or (x, y[, radius])")
+        parsed = (0.0, 0.0, _finite_float(value, "body radius"))
+    elif isinstance(value, (list, tuple)) and len(value) == 2:
+        parsed = (_finite_float(value[0], "body.x"),
+                  _finite_float(value[1], "body.y"), 0.35)
+    elif isinstance(value, (list, tuple)) and len(value) == 3:
+        parsed = (_finite_float(value[0], "body.x"),
+                  _finite_float(value[1], "body.y"),
+                  _finite_float(value[2], "body radius"))
+    else:
+        raise ValueError("body must be null, a radius, or (x, y[, radius])")
+    if parsed[2] <= 0.0:
+        raise ValueError("body radius must be positive")
+    return parsed
+
+
+def _validate_dead(dead, n_anchors):
+    if dead is None:
+        return frozenset()
+    if isinstance(dead, (str, bytes)) or not hasattr(dead, "__iter__"):
+        raise ValueError("dead must be an iterable of anchor indices")
+    result = set()
+    for value in dead:
+        if isinstance(value, bool) or not isinstance(
+                value, (int, np.integer)):
+            raise ValueError(
+                f"dead anchor index must be an integer, got {value!r}")
+        if not 0 <= int(value) < n_anchors:
+            raise ValueError(
+                f"dead anchor index {int(value)} outside "
+                f"[0, {n_anchors})")
+        result.add(int(value))
+    return frozenset(result)
+
+
+def _validate_nlos_bias(value):
+    if isinstance(value, (str, bytes)) or not hasattr(value, "__len__") \
+            or len(value) != 2:
+        raise ValueError("nlos_bias must be (min, max)")
+    low = _finite_float(value[0], "nlos_bias[0]")
+    high = _finite_float(value[1], "nlos_bias[1]")
+    if low < 0.0 or high < low:
+        raise ValueError(
+            "nlos_bias must satisfy 0 <= min <= max (NLOS bias is "
+            f"positive in this model), got ({low}, {high})")
+    return (low, high)
+
+
+def _resolve_solver(solver):
+    """Return (callable_or_None_for_ls, name)."""
+    if solver is None or solver == "ls":
+        return None, "ls"
+    if solver == "robust":
+        return solve_position_robust, "robust"
+    if callable(solver):
+        return solver, "custom"
+    raise ValueError("solver must be None, 'ls', 'robust' or a callable")
 
 
 def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
@@ -626,13 +800,11 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
     p_drop = _validate_probability(p_drop, "p_drop")
     p_out = _validate_probability(p_out, "p_out")
     k_el = _finite_float(k_el, "k_el")
-    if len(nlos_bias) != 2:
-        raise ValueError("nlos_bias must be (min, max)")
-    nlos_bias = (_finite_float(nlos_bias[0], "nlos_bias[0]"),
-                 _finite_float(nlos_bias[1], "nlos_bias[1]"))
+    nlos_bias = _validate_nlos_bias(nlos_bias)
     biases = _expand_bias_anchor(bias_anchor, len(anchors))
     body = _parse_body(body)
-    dead = frozenset(int(i) for i in (dead or ()))
+    dead = _validate_dead(dead, len(anchors))
+    solver_fn, solver_name = _resolve_solver(solver)
     prior_value = _default_prior(house) if prior is None else np.asarray(
         prior, dtype=float).reshape(3)
     if not np.all(np.isfinite(prior_value)):
@@ -648,6 +820,7 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
     estimates = np.zeros_like(truth)
     valid_flags = np.zeros(n_samples, dtype=bool)
     used_counts = np.zeros(n_samples, dtype=int)
+    available_counts = np.zeros(n_samples, dtype=int)
     anchor_residuals = [[] for _ in range(len(anchors))]
     last = prior_value.copy()
     fixes = []
@@ -657,21 +830,31 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
         measured, rssi, responded = sim.cycle(px, py, pz)
         valid = [bool(responded[i]) and math.isfinite(measured[i])
                  and measured[i] > 0.0 for i in range(len(anchors))]
-        if solver is None:
+        if solver_fn is None:
             solution, fixed, n_used = solve_position(
                 anchors, measured, valid, last, bounds=house["bounds"],
                 ceiling_m=house["ceiling_m"])
         else:
-            solution, fixed, n_used = solver(
+            solution, fixed, n_used = solver_fn(
                 anchors, measured, valid, last, bounds=house["bounds"],
                 ceiling_m=house["ceiling_m"], rssi=rssi)
+        solution = np.asarray(solution, dtype=float)
+        if solution.shape != (3,) or (fixed and not np.all(
+                np.isfinite(solution))):
+            raise ValueError(
+                "solver must return a finite (x, y, z) when it claims a fix")
+        if isinstance(n_used, bool) or int(n_used) != n_used or n_used < 0:
+            raise ValueError("solver must return a nonnegative n_used")
         if fixed:
             last = solution.copy()
             estimates[k] = solution
         else:
             estimates[k] = last
         valid_flags[k] = fixed
-        used_counts[k] = n_used
+        # "used" counts anchors in accepted fixes only; rejected samples
+        # used none, however many ranges were available.
+        used_counts[k] = int(n_used) if fixed else 0
+        available_counts[k] = int(n_used)
         true_ranges = np.linalg.norm(anchors - truth[k][None, :], axis=1)
         for i in range(len(anchors)):
             if valid[i]:
@@ -691,12 +874,32 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
             })
 
     err = estimates - truth
-    rmse_xy = float(np.sqrt(np.mean(err[:, 0] ** 2 + err[:, 1] ** 2)))
+    err_xy = np.sqrt(err[:, 0] ** 2 + err[:, 1] ** 2)
+    rmse_xy = float(np.sqrt(np.mean(err_xy ** 2)))
     rmse_z = float(np.sqrt(np.mean(err[:, 2] ** 2)))
     bias_z = float(np.mean(err[:, 2]))
+    p95_xy = float(np.percentile(err_xy, 95.0))
     p95_z = float(np.percentile(np.abs(err[:, 2]), 95.0))
+    # Legacy metrics above include held-prior estimates on no-fix samples.
+    # The *_valid metrics score accepted fixes only (None when there are
+    # none) so geometry/channel comparisons are not polluted by the prior.
+    if np.any(valid_flags):
+        verr = err[valid_flags]
+        verr_xy = err_xy[valid_flags]
+        valid_metrics = {
+            "rmse_xy_valid": float(np.sqrt(np.mean(verr_xy ** 2))),
+            "rmse_z_valid": float(np.sqrt(np.mean(verr[:, 2] ** 2))),
+            "bias_z_valid": float(np.mean(verr[:, 2])),
+            "p95_xy_valid": float(np.percentile(verr_xy, 95.0)),
+            "p95_z_valid": float(np.percentile(np.abs(verr[:, 2]), 95.0)),
+        }
+    else:
+        valid_metrics = {key: None for key in (
+            "rmse_xy_valid", "rmse_z_valid", "bias_z_valid",
+            "p95_xy_valid", "p95_z_valid")}
     for name, value in (("rmse_xy", rmse_xy), ("rmse_z", rmse_z),
-                        ("bias_z", bias_z), ("p95_z", p95_z)):
+                        ("bias_z", bias_z), ("p95_xy", p95_xy),
+                        ("p95_z", p95_z)):
         if not math.isfinite(value):
             raise RuntimeError(f"metric {name} is not finite")
 
@@ -708,29 +911,38 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
             "anchor": [float(anchor[0]), float(anchor[1]), float(anchor[2])],
             "n": int(residuals.size),
             "bias": float(np.mean(residuals)) if residuals.size else None,
-            "sigma": float(np.std(residuals)) if residuals.size else None,
+            # Sample sigma; undefined (None) below 2 residuals instead of
+            # a misleading 0.0 from a single sample.
+            "sigma": float(np.std(residuals, ddof=1))
+            if residuals.size > 1 else None,
         })
 
     result = {
         "seed": int(seed),
+        "solver": solver_name,
         "trajectory": trajectory.kind,
         "rate_hz": float(trajectory.rate_hz),
         "n_samples": int(n_samples),
         "n_valid": int(np.sum(valid_flags)),
         "fix_rate": float(np.mean(valid_flags)),
         "mean_anchors_used": float(np.mean(used_counts)),
+        "mean_anchors_available": float(np.mean(available_counts)),
         "rmse_xy": rmse_xy,
         "rmse_z": rmse_z,
         "bias_z": bias_z,
+        "p95_xy": p95_xy,
         "p95_z": p95_z,
         "per_anchor": per_anchor,
     }
+    result.update(valid_metrics)
     if collect_fixes:
         result["fixes"] = fixes
     return result
 
 
 def _parse_seeds(value):
+    if isinstance(value, bool):
+        raise ValueError("seeds must be a count, a list or 'a,b,c'")
     if isinstance(value, (int, np.integer)):
         if value <= 0:
             raise ValueError("seeds must be positive")
@@ -740,19 +952,36 @@ def _parse_seeds(value):
         if not text:
             raise ValueError("seeds must not be empty")
         if "," in text:
-            return [int(part.strip()) for part in text.split(",") if part.strip()]
-        count = int(text)
-        if count <= 0:
-            raise ValueError("seeds must be positive")
-        return list(range(count))
-    seeds = [int(seed) for seed in value]
+            parts = [part.strip() for part in text.split(",")]
+            if any(not part for part in parts):
+                raise ValueError(f"seeds list has an empty entry: {value!r}")
+            seeds = [int(part) for part in parts]
+        else:
+            count = int(text)
+            if count <= 0:
+                raise ValueError("seeds must be positive")
+            return list(range(count))
+    elif isinstance(value, (list, tuple, np.ndarray)):
+        seeds = []
+        for seed in value:
+            if isinstance(seed, bool) or not isinstance(
+                    seed, (int, np.integer)):
+                raise ValueError(f"seed must be an integer, got {seed!r}")
+            seeds.append(int(seed))
+    else:
+        raise ValueError("seeds must be a count, a list or 'a,b,c'")
     if not seeds:
         raise ValueError("seeds must not be empty")
+    if len(set(seeds)) != len(seeds):
+        # Duplicated seeds would double-count one run in the summary.
+        raise ValueError(f"seeds contains duplicates: {seeds}")
     return seeds
 
 
 def _summary(results):
-    fields = ("rmse_xy", "rmse_z", "bias_z", "p95_z", "fix_rate")
+    fields = ("rmse_xy", "rmse_z", "bias_z", "p95_xy", "p95_z", "fix_rate",
+              "rmse_xy_valid", "rmse_z_valid", "bias_z_valid",
+              "p95_xy_valid", "p95_z_valid")
     summary = {"n_seeds": len(results)}
     for field in fields:
         values = [float(r[field]) for r in results
@@ -761,9 +990,13 @@ def _summary(results):
             summary[field] = {
                 "mean": float(np.mean(values)),
                 "std": float(np.std(values)),
+                "min": float(np.min(values)),
+                "max": float(np.max(values)),
+                "n": len(values),
             }
         else:
-            summary[field] = {"mean": None, "std": None}
+            summary[field] = {"mean": None, "std": None, "min": None,
+                              "max": None, "n": 0}
     return summary
 
 
@@ -786,13 +1019,58 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
             bias_anchor=bias_anchor, body=body, dead=dead, p_out=p_out,
             clock_drift=clock_drift, k_el=k_el, prior=prior,
             collect_fixes=collect_fixes, solver=solver))
+    _, solver_name = _resolve_solver(solver)
+    dead_set = _validate_dead(dead, len(house["anchors"]))
+    warnings = []
+    if house["walls"]:
+        warnings.append(
+            "walls_not_modelled: house walls are parsed and counted but "
+            "the RangeSim channel ignores them; NLOS is the random "
+            "p_nlos process, not wall geometry")
+    if body is not None:
+        warnings.append(
+            "body_fixed_obstacle: body is a fixed (x, y, radius) obstacle "
+            "and does not move with the tag; it is not wearer shadowing")
+    if len(house["anchors"]) < 4:
+        warnings.append(
+            "fewer_than_4_anchors: a 3D fix is impossible, fix_rate "
+            "will be 0")
+    anchor_z = [anchor[2] for anchor in house["anchors"]]
+    if max(anchor_z) - min(anchor_z) < MIN_Z_SPAN:
+        warnings.append(
+            "low_z_span: anchors are (near-)coplanar, z is not "
+            "observable and fixes are rejected")
+    xmin, ymin, xmax, ymax = house["bounds"]
+    if any(not (xmin <= ax <= xmax and ymin <= ay <= ymax)
+           for ax, ay, _ in house["anchors"]):
+        warnings.append("anchors_outside_bounds: at least one anchor "
+                        "lies outside the house bounds")
+    if dead_set:
+        warnings.append(f"dead_anchors: {sorted(dead_set)}")
     return {
         "schema_version": SCHEMA_VERSION,
+        # Evidence label per docs/TUNEL_VIENTO.md: this harness is
+        # simulated end to end; it is not HIL, field or clinical data.
+        "source": "SIMULADO",
+        "solver": solver_name,
+        "model_limitations": [
+            "RangeSim channel + harness solver; no firmware, radio, SPI, "
+            "FreeRTOS or Wi-Fi timing is modelled",
+            "walls and zones do not affect the channel (zones only "
+            "place trajectories); NLOS/body are parametric processes, "
+            "not a measured room",
+            "no physical fidelity is claimed: numbers compare harness "
+            "configurations under the stated model only",
+        ],
+        "warnings": warnings,
         "house": {
             "name": house["name"],
             "source": house["source"],
             "n_anchors": len(house["anchors"]),
+            "anchors": [[float(v) for v in anchor]
+                        for anchor in house["anchors"]],
             "n_zones": len(house["zones"]),
+            "zones": sorted(house["zones"]),
             "n_walls": len(house["walls"]),
             "bounds": [float(v) for v in house["bounds"]],
             "ceiling_m": float(house["ceiling_m"]),
@@ -803,17 +1081,21 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
             "rate_hz": float(traj.rate_hz),
             "n_samples": int(traj.positions.shape[0]),
             "speed_mps": float(speed),
+            "static_position": (
+                [float(v) for v in static_position]
+                if static_position is not None else None),
+            "z": float(z) if z is not None else None,
         },
         "channel": {
             "sigma_los": float(sigma_los),
             "p_nlos": float(p_nlos),
-            "nlos_bias": [float(v) for v in nlos_bias],
+            "nlos_bias": [float(v) for v in _validate_nlos_bias(nlos_bias)],
             "sigma_nlos": float(sigma_nlos),
             "p_drop": float(p_drop),
             "bias_anchor": _expand_bias_anchor(bias_anchor,
                                               len(house["anchors"])),
             "body": list(_parse_body(body)) if body is not None else None,
-            "dead": sorted(int(v) for v in (dead or ())),
+            "dead": sorted(dead_set),
             "p_out": float(p_out),
             "clock_drift": bool(clock_drift),
             "k_el": float(k_el),
@@ -837,10 +1119,15 @@ def _json_safe(value):
         return float(value)
     if isinstance(value, (np.bool_,)):
         return bool(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"non-finite value in result: {value!r}")
     return value
 
 
 def write_fixes_csv(path, result):
+    if not any(item.get("fixes") for item in result.get("results", [])):
+        raise ValueError(
+            "no fixes to write: run with collect_fixes=True first")
     directory = os.path.dirname(os.path.abspath(path))
     if directory:
         os.makedirs(directory, exist_ok=True)
@@ -864,10 +1151,19 @@ def _parse_optional_float_list(text, label):
 
 
 def _parse_dead(text):
-    values = _parse_optional_float_list(text, "dead")
-    if values is None:
+    if text is None or not str(text).strip():
         return None
-    return [int(value) for value in values]
+    # Strict integers: "1.5" must not silently truncate to anchor 1.
+    return [int(part.strip()) for part in str(text).split(",")]
+
+
+def _parse_nlos_bias_cli(text):
+    if text is None:
+        return (0.10, 0.50)
+    values = _parse_optional_float_list(text, "nlos_bias")
+    if values is None or len(values) != 2:
+        raise ValueError("--nlos-bias must be 'min,max' in metres")
+    return _validate_nlos_bias(values)
 
 
 def _parse_body_cli(text):
@@ -898,8 +1194,13 @@ def build_parser():
                         help="altura fija (o altura de pie en fall)")
     parser.add_argument("--static-x", type=float, default=None)
     parser.add_argument("--static-y", type=float, default=None)
+    parser.add_argument("--solver", choices=("ls", "robust"), default="ls",
+                        help="ls = linearized (historical baseline); "
+                             "robust = nonlinear Huber refinement")
     parser.add_argument("--sigma-los", type=float, default=0.10)
     parser.add_argument("--p-nlos", type=float, default=0.0)
+    parser.add_argument("--nlos-bias", default=None,
+                        help="sesgo NLOS 'min,max' en metros")
     parser.add_argument("--sigma-nlos", type=float, default=0.15)
     parser.add_argument("--p-drop", type=float, default=0.0)
     parser.add_argument("--p-out", type=float, default=0.0)
@@ -941,7 +1242,9 @@ def main(argv=None):
             z=args.z,
             sigma_los=args.sigma_los,
             p_nlos=args.p_nlos,
+            nlos_bias=_parse_nlos_bias_cli(args.nlos_bias),
             sigma_nlos=args.sigma_nlos,
+            solver=args.solver,
             p_drop=args.p_drop,
             p_out=args.p_out,
             bias_anchor=_parse_optional_float_list(args.bias_anchor,
