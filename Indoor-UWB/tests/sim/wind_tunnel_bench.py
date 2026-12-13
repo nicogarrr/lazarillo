@@ -841,20 +841,53 @@ def _tolerance_check(key, now, base):
 
 
 def check_against_baseline(report, baseline):
-    """Compara celdas presentes en ambos informes. Fail-closed."""
+    """Exige la matriz del informe; --quick solo cubre parte del baseline."""
+    cells = report.get("cells")
+    if not isinstance(cells, dict) or not cells:
+        return ["informe sin celdas: no se pudo comparar"]
+    base_cells = baseline.get("cells")
+    if not isinstance(base_cells, dict) or not base_cells:
+        return ["baseline sin celdas: no se pudo comparar"]
+
+    selection = report.get("matrix")
+    try:
+        expected = {
+            f"{house}/{kind}/{float(rate)}"
+            for house, kind, rate in itertools.product(
+                selection["houses"], selection["trajectories"],
+                selection["rates_hz"])
+        }
+    except (KeyError, TypeError, ValueError):
+        return ["matriz del informe incompleta o invalida"]
+    if not expected:
+        return ["matriz del informe vacia"]
+
     problems = []
-    base_cells = baseline.get("cells", {})
-    for cell, data in report.get("cells", {}).items():
+    for cell in sorted(expected - cells.keys()):
+        problems.append(f"{cell}: falta en informe")
+    for cell in sorted(cells.keys() - expected):
+        problems.append(f"{cell}: fuera de la matriz del informe")
+    for cell in sorted(expected & cells.keys()):
+        data = cells[cell]
         base = base_cells.get(cell)
         if base is None:
             problems.append(f"{cell}: falta en baseline")
             continue
+        if not isinstance(data, dict) or not isinstance(base, dict):
+            problems.append(f"{cell}: celda invalida")
+            continue
+        has_metrics = False
         for key in CHECK_KEYS:
             now = data.get(key, {}).get("mean")
             old = base.get(key, {}).get("mean")
+            if now is None and old is None:
+                continue  # p.ej., tiempo de asentamiento fuera de una caida
+            has_metrics = True
             ok, message = _tolerance_check(key, now, old)
             if not ok:
                 problems.append(f"{cell}: {message}")
+        if not has_metrics:
+            problems.append(f"{cell}: sin metricas comparables")
     return problems
 
 
