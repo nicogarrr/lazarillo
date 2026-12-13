@@ -78,6 +78,9 @@ KNOWN_FLAGS = (
     ("PushTokenCore.registrationEnabled=false",
      "apps/familia-ios/Sources/PushTokenCore.swift",
      r"static let registrationEnabled = false"),
+    ("ble_band_enabled",
+     "Indoor-UWB/modules/fusion/consumer.py",
+     r"ble_band_enabled=False"),
 )
 
 JAVA_TEST = re.compile(r"^\s*@Test\b", re.M)
