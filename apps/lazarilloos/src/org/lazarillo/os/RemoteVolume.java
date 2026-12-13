@@ -3,7 +3,7 @@
  * bajo licencia MIT. Copyright (c) 2026 AbueloOS contributors.
  * Ver NOTICE y LICENSES/AbueloOS-MIT.txt. Adaptado a LazarilloOs: sin canal
  * de órdenes firmadas (elder_commands no existe aquí); los mínimos llegan
- * por elder_volume_settings con RLS (migración 022) y esto es solo la
+ * por elder_volume_settings con RLS (migración 026) y esto es solo la
  * lógica pura de aplicarlos.
  */
 package org.lazarillo.os;
@@ -78,7 +78,7 @@ final class RemoteVolume {
     /**
      * Lee los tres porcentajes de la nube. Fail-closed: cualquier valor bajo
      * el suelo, fuera de paso o imposible rechaza la fila entera (el móvil
-     * conserva sus mínimos anteriores); la migración 022 ya lo impide en
+     * conserva sus mínimos anteriores); la migración 026 ya lo impide en
      * SQL, esto es la segunda capa por si la fila viene de otro sitio.
      */
     static Row fromRow(int ring, int call, int media, long updatedAtMs, long lastSeenMs) {
