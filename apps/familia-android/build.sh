@@ -16,6 +16,10 @@ JAR="$SDK/platforms/android-36/android.jar"
 KS="keystore/familia.jks"
 PASS_FILE="keystore/familia.pass"
 OUT="familia.apk"
+# Release fail-closed (docs/DISTRIBUCION.md): con FAMILIA_RELEASE=1 nunca
+# se genera clave ni contrasena nuevas; sin la clave de siempre, parar.
+RELEASE=0
+case "${FAMILIA_RELEASE:-0}" in 1|true|TRUE|yes|YES) RELEASE=1 ;; esac
 
 [ -f "$JAR" ] || { echo "missing $JAR" >&2; exit 1; }
 [ -x "$BT/aapt2" ] || { echo "missing $BT (build-tools 35.0.0)" >&2; exit 1; }
@@ -36,6 +40,11 @@ if [ -z "${FAMILIA_KS_PASS:-}" ]; then
     echo "Do not delete the keystore: phones with this app only accept updates signed with it." >&2
     exit 1
   fi
+  if [ "$RELEASE" = "1" ]; then
+    echo "RELEASE: falta la contrasena de firma y no se genera una nueva." >&2
+    echo "Restaura keystore/familia.jks + familia.pass de la copia." >&2
+    exit 1
+  fi
   mkdir -p keystore
   chmod 700 keystore
   FAMILIA_KS_PASS="$(openssl rand -hex 16)"
@@ -45,6 +54,10 @@ if [ -z "${FAMILIA_KS_PASS:-}" ]; then
 fi
 export FAMILIA_KS_PASS
 if [ ! -f "$KS" ]; then
+  if [ "$RELEASE" = "1" ]; then
+    echo "RELEASE: falta $KS y no se genera una clave nueva." >&2
+    exit 1
+  fi
   mkdir -p keystore
   keytool -genkeypair -keystore "$KS" -alias familia -keyalg RSA -keysize 3072 -validity 10000 \
     -storepass:env FAMILIA_KS_PASS -keypass:env FAMILIA_KS_PASS -dname "CN=LazarilloOS Familia" >/dev/null
@@ -67,4 +80,16 @@ if command -v zip >/dev/null 2>&1; then (cd build/dex && zip -q -j ../with-dex.a
 "$BT/zipalign" -p -f 4 build/with-dex.apk build/aligned.apk
 "$APKSIGNER" sign --ks "$KS" --ks-key-alias familia --ks-pass env:FAMILIA_KS_PASS \
   --key-pass env:FAMILIA_KS_PASS --out "$OUT" build/aligned.apk
-"$APKSIGNER" verify "$OUT" && echo "BUILT $(pwd)/$OUT ($(du -h "$OUT" | cut -f1))"
+"$APKSIGNER" verify "$OUT"
+SIGNER_SHA256="$("$APKSIGNER" verify --print-certs "$OUT" \
+  | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | tr -d ': ' | tr 'A-F' 'a-f')"
+echo "Signer SHA-256: ${SIGNER_SHA256:-desconocida}"
+if [ -n "${FAMILIA_EXPECTED_SIGNER_SHA256:-}" ]; then
+  EXPECTED="$(printf '%s' "$FAMILIA_EXPECTED_SIGNER_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')"
+  if [ "$SIGNER_SHA256" != "$EXPECTED" ]; then
+    echo "ERROR: firmante $SIGNER_SHA256 != esperado $EXPECTED. No distribuir." >&2
+    exit 1
+  fi
+  echo "Firmante verificado contra FAMILIA_EXPECTED_SIGNER_SHA256."
+fi
+echo "BUILT $(pwd)/$OUT ($(du -h "$OUT" | cut -f1))"
