@@ -212,6 +212,23 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         CloudSettingsDialog.show(this);
     }
 
+    /** Paso de onboarding que falta ahora mismo (OnboardingCore), con mayores reales. */
+    OnboardingCore.Step onboardingStep() {
+        int real = 0;
+        for (Models.Elder e : store.elders()) if (!e.isSample) real++;
+        return OnboardingCore.next(store.isCloudConfigured(),
+                !store.authEmail().isEmpty(), real);
+    }
+
+    /** Abre el diálogo que resuelve el paso de onboarding pendiente. */
+    void openOnboardingNext() {
+        if (OnboardingCore.opensCloudSettings(onboardingStep())) {
+            openCloudSettings();
+        } else {
+            FamilyLinkDialog.show(this);
+        }
+    }
+
     /** Pulls from the cloud now (the spinner in the top bar shows while it runs). */
     void refreshNow() {
         store.refresh();
