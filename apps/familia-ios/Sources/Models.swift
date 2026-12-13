@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import UserNotifications
 
 // MARK: - Data
 
@@ -1188,6 +1189,10 @@ final class FamilyStore: ObservableObject {
         let loginChanged = trimmed != supabaseUrl || e != authEmail || p != authPassword
         let newKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if loginChanged || newKey != supabaseKey { clearExpiredNotices() }
+        if trimmed != supabaseUrl || e != authEmail {
+            // El token registrado era de la nube/cuenta anterior (028).
+            UserDefaults.standard.removeObject(forKey: "push_token_hash")
+        }
         supabaseUrl = trimmed
         supabaseKey = newKey
         cloudElderColumns = nil // puede ser otra nube: se reaprende en el próximo refresco
@@ -1200,6 +1205,7 @@ final class FamilyStore: ObservableObject {
         // Cambiar el login invalida la sesión guardada: la próxima llamada entra de nuevo.
         if loginChanged { signOutAuthSession() }
         guard isCloudConfigured else { cloud = .notConfigured; return }
+        maybeRegisterPushToken()
         if case .ok = await testConnection() {
             await uploadLocalWork(announce: true)
             await refresh()
@@ -1207,6 +1213,7 @@ final class FamilyStore: ObservableObject {
     }
 
     func disconnectCloud() {
+        UserDefaults.standard.removeObject(forKey: "push_token_hash")
         clearExpiredNotices()
         supabaseUrl = ""
         supabaseKey = ""
@@ -1715,6 +1722,44 @@ final class FamilyStore: ObservableObject {
         }
         showToast(resolve ? "Aviso resuelto." : "Te has encargado del aviso.")
         await refresh()
+    }
+
+    // MARK: Token push APNs (028, tras flag apagado)
+
+    /// Con el flag apagado (defecto) no pide permiso ni se registra en
+    /// APNs: iOS sigue sin notificar hasta que haya cuenta/entitlement.
+    /// Encendido, pide permiso y registra; el token llega al AppDelegate
+    /// y vuelve por registerPushToken(hexToken:).
+    func maybeRegisterPushToken() {
+        guard PushTokenCore.registrationEnabled, isCloudConfigured,
+              !authEmail.isEmpty, !authPassword.isEmpty else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let granted = (try? await center.requestAuthorization(
+                options: [.alert, .sound, .badge])) ?? false
+            guard granted else { return }
+            await MainActor.run {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    /// Sube el token APNs una vez por token y nube (hash en UserDefaults,
+    /// nunca el token). Si la RPC falla se reintenta al siguiente arranque.
+    func registerPushToken(hexToken: String) async {
+        let lastHash = UserDefaults.standard.string(forKey: "push_token_hash")
+        guard PushTokenCore.shouldRegister(
+            enabled: PushTokenCore.registrationEnabled,
+            cloudConfigured: isCloudConfigured,
+            hasSession: !authEmail.isEmpty && !authPassword.isEmpty,
+            token: hexToken, lastRegisteredHash: lastHash) else { return }
+        let r = await rpc("lazarillo_register_push_token",
+                          PushTokenCore.registerArgs(token: hexToken))
+        if r.error == nil, (200..<300).contains(r.status) {
+            UserDefaults.standard.set(
+                PushTokenCore.tokenHash(hexToken.lowercased()),
+                forKey: "push_token_hash")
+        }
     }
 
     /// Llama a rpc/lazarillo_export_my_data y devuelve el jsonb legible para compartir/guardar.
