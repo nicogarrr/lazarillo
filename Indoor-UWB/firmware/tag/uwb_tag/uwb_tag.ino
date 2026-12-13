@@ -1905,6 +1905,11 @@ void TaskUWB(void *pvParameters) {
     int t_roundA = 0, t_replyA = 0;
     long long rx = 0, tx = 0;
     int clock_offset = 0;
+    int report_t_roundB = 0, report_t_replyB = 0; // captured at report detection (stage 3)
+    float report_rssi = -120.0f, report_fp = -120.0f;
+#ifdef UWB_DIAG_RAW
+    DW3000RawDiag report_diag = {};
+#endif
     int ranging_time = 0;
     bool waitingForResponse = false;
     bool foreign_grace_used = false; // one extra window when someone else's frame ate ours
@@ -2069,6 +2074,10 @@ void TaskUWB(void *pvParameters) {
                                 bool expected = isExpectedRangingFrame(rx_status, 2, ID_PONG[ii]);
                                 RxWaitAction act = rxWaitAction(expected, foreign_grace_used);
                                 if (act == RX_WAIT_ACCEPT) {
+                                    // Capture RX_TIME at detection: the next
+                                    // frame heard overwrites it, and stage 2
+                                    // runs a loop iteration later.
+                                    rx = DW3000.readRXTimestamp();
                                     curr_stage = 2; waitingForResponse = false;
                                 } else {
                                     // Trama ajena o error RX: el DW3000 ha
@@ -2084,7 +2093,7 @@ void TaskUWB(void *pvParameters) {
                             }
                             break;
                         case 2: // Send Final
-                            rx = DW3000.readRXTimestamp();
+                            // rx captured in stage 1 at detection.
                             DW3000.clearSystemStatus();  // idem poll: TXFRS fresco
                             if (!DW3000.ds_sendFrame(3)) {
                                 // FINAL never left the chip: the anchor times
@@ -2115,7 +2124,20 @@ void TaskUWB(void *pvParameters) {
                                 bool expected = isExpectedReportFrame(rx_status, ID_PONG[ii]);
                                 RxWaitAction act = rxWaitAction(expected, foreign_grace_used);
                                 if (act == RX_WAIT_ACCEPT) {
-                                    clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
+                                    // Capture the whole report NOW: RX buffer
+                                    // and CIA diagnostics belong to the last
+                                    // frame heard, so a foreign frame landing
+                                    // before stage 4 would silently swap the
+                                    // deltas/RSSI/FP paired with this exchange.
+                                    clock_offset = DW3000.getRawClockOffset();
+                                    report_t_roundB = DW3000.read(0x12, 0x04);
+                                    report_t_replyB = DW3000.read(0x12, 0x08);
+                                    report_rssi = DW3000.getSignalStrength();
+                                    report_fp = DW3000.getFirstPathSignalStrength();
+#ifdef UWB_DIAG_RAW
+                                    DW3000.readRawDiag(&report_diag);
+#endif
+                                    curr_stage = 4; waitingForResponse = false;
                                 } else {
                                     DW3000.standardRX();  // rearmar: ver etapa 1
                                     if (act == RX_WAIT_REARM_GRACE) {
@@ -2135,11 +2157,11 @@ void TaskUWB(void *pvParameters) {
                             // la racha que dispara el re-init completo.
                             any_report_received = true;
                             consecutive_timeouts = 0;
-                            ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
+                            ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, report_t_roundB, report_t_replyB, clock_offset);
                             float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
-                            local_pot_sig[ii] = DW3000.getSignalStrength();
+                            local_pot_sig[ii] = report_rssi;
 #ifdef UWB_DIAG_RAW
-                            local_raw_m[ii] = distance_meters; DW3000.readRawDiag(&local_diag[ii]); local_diag_ok[ii] = true;
+                            local_raw_m[ii] = distance_meters; local_diag[ii] = report_diag; local_diag_ok[ii] = true;
 #endif
 
                             if (isPlausibleDistance(distance_meters)) {
@@ -2148,7 +2170,7 @@ void TaskUWB(void *pvParameters) {
                                 consecutive_timeouts = 0;
 
                                 // NLOS quality for the solver + telemetry
-                                float fp_dbm = (float)DW3000.getFirstPathSignalStrength();
+                                float fp_dbm = report_fp; // captured with the report in stage 3
                                 local_anchor_fp[ii] = fp_dbm;
                                 local_anchor_nlos[ii] = isLikelyNLOS(local_pot_sig[ii], fp_dbm);
                                 local_anchor_quality[ii] = rangingQuality(local_pot_sig[ii], fp_dbm);
