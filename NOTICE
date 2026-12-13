@@ -80,6 +80,9 @@ indicados. Este NOTICE no sustituye a esas licencias.
 - Copyright: © 2026 AbueloOS contributors.
 - Origen: `htsecurity/movil-abuelos` (AbueloOS) v0.3.0, commit `0f4425b`.
 - Rutas importadas y adaptadas: reglas puras de medicinas a varias horas y
-  volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests.
+  volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests;
+  medicinas a varias horas en familia Android (editor y «Copiar a otra hora»
+  de `RemindersScreen`, `Models.Reminder.newRowAt`, alta en lote
+  `FamilyStore.addReminders`).
 - Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
   cada fichero importado.
