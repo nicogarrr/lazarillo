@@ -1,8 +1,10 @@
-# Lazarillo + LazarilloOS
+# Lazarillo
 
-**Cuidar en casa sin convertir la casa en un hospital.** Lazarillo es un
-sistema de cuidado domiciliario para personas mayores que viven solas, en dos
-mitades que se refuerzan:
+**Cuidar en casa sin convertir la casa en un hospital.** Lazarillo es el
+producto completo de cuidado domiciliario para personas mayores que viven
+solas: localización indoor y sensores en la casa, el sistema LazarilloOS en
+el móvil del mayor, apps para la familia y la nube que los conecta, en un
+solo producto.
 
 - **Lazarillo (localización indoor y sensores):** sabe en qué habitación está
   la persona y si algo va mal, con anclas y tag UWB (DW3000), WiFi CSI como
@@ -13,8 +15,8 @@ mitades que se refuerzan:
   apps de familia en Android e iOS, y una nube Supabase con seguridad por
   familia (RLS) que los conecta.
 
-> **Estado honesto, 13-dic-2026:** repositorio privado de investigación y
-> prototipo avanzado, **no un producto validado ni sanitario**. El TFG 2025
+> **Estado honesto, 13-dic-2026:** producto completo en fase de validación de
+> piloto, **todavía no validado como producto sanitario**. El TFG 2025
 > midió localización UWB en hardware real (5 anclas + 1 tag, futsal, P95
 > 27,6 cm). El HEAD actual —6 anclas/1 tag, firmware de 2 tags, CSI, apps y
 > nube— está probado en host, emulador y simulación, **no validado en placa,
