@@ -127,6 +127,24 @@ public final class ReminderScheduler {
         return best;
     }
 
+    /**
+     * Qué toca con una medicina sin confirmar (MedEscalation): reaviso en el
+     * móvil o aviso a la familia. Las alarmas de despertar no escalan.
+     */
+    public static MedEscalation.Action escalationFor(Context c, LazarilloStore.ReminderItem r,
+                                                     boolean alreadyEscalated) {
+        if (r.isAlarm()) return MedEscalation.Action.NONE;
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        if (r.isOneDayOnly() && !today.equals(r.dateIso)) return MedEscalation.Action.NONE;
+        int targetMins = parseHmToMinutes(r.timeHm);
+        if (targetMins < 0) return MedEscalation.Action.NONE;
+        Calendar now = Calendar.getInstance();
+        int nowMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        boolean snoozed = LazarilloStore.snoozedUntil(c, r.id) > System.currentTimeMillis();
+        return MedEscalation.decide(nowMins - targetMins, today.equals(r.confirmedDate),
+                snoozed, alreadyEscalated);
+    }
+
     public static void snoozeMinutes(Context c, String reminderId, int minutes) {
         long at = System.currentTimeMillis() + minutes * 60_000L;
         LazarilloStore.setSnoozedUntil(c, reminderId, at);
