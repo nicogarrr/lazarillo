@@ -4,6 +4,7 @@
 # banco imprime su propia salida y este script devuelve != 0 si algo falla.
 #
 #   bash scripts/ci_local.sh
+#   bash scripts/ci_local.sh --guards   # solo guardas rapidas (sin cargo/JDK)
 #   SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
 #
 # Variables: SKIP_ANDROID, SKIP_SUPABASE, SKIP_IOS (1/true/yes para omitir).
@@ -30,6 +31,15 @@ need() {
   command -v "$1" >/dev/null 2>&1 || die "falta '$1' en PATH. Instalalo o usa la variable SKIP_* correspondiente si el banco no aplica."
 }
 
+GUARDS_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --guards) GUARDS_ONLY=1 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) printf 'ERROR: argumento desconocido: %s\n' "$arg" >&2; exit 2 ;;
+  esac
+done
+
 SKIPPED=()
 if is_skip "${SKIP_ANDROID:-0}"; then SKIPPED+=("Android"); fi
 if is_skip "${SKIP_SUPABASE:-0}"; then SKIPPED+=("Supabase"); fi
@@ -37,10 +47,10 @@ if is_skip "${SKIP_IOS:-0}"; then SKIPPED+=("iOS"); fi
 
 step "Dependencias base"
 need python3
-need cargo
+if [ "$GUARDS_ONLY" = "0" ]; then need cargo; fi
 need node
 python3 --version
-cargo --version
+if [ "$GUARDS_ONLY" = "0" ]; then cargo --version; fi
 node --version
 
 step "Escaner anti-secretos"
@@ -60,6 +70,24 @@ bash scripts/test_edge_functions.sh
 
 step "Tests de los guardas (scripts/tests)"
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
+step "iOS estatico (project.yml/Info.plist, sin Xcode)"
+if python3 -c 'import yaml' >/dev/null 2>&1; then
+  python3 scripts/check_ios_project.py .
+else
+  echo "SKIP: falta PyYAML (python3 -m pip install pyyaml); no es un PASS."
+  SKIPPED+=("iOS-estatico-sin-PyYAML")
+fi
+
+step "Web-installer (node --test, sin red)"
+(cd apps/lazarilloos/web-installer && node --test)
+
+if [ "$GUARDS_ONLY" = "1" ]; then
+  printf '\n== Resumen (--guards)\n'
+  echo "Guardas rapidas OK. NO ejecutados: banco quick, Android, Supabase, iOS."
+  if [ ${#SKIPPED[@]} -gt 0 ]; then printf 'Omitidos: %s\n' "${SKIPPED[*]}"; fi
+  exit 0
+fi
 
 step "Banco rapido (scripts/test_lazarillo.sh quick)"
 bash scripts/test_lazarillo.sh quick
