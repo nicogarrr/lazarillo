@@ -376,5 +376,41 @@ class WindTunnelHardeningTest(unittest.TestCase):
             wt.write_fixes_csv(os.path.join(self.tmp, "fixes.csv"), result)
 
 
+class WindTunnelSweepTest(unittest.TestCase):
+    """Barrido secuencial de anclas (slot TDMA) en el tunel."""
+
+    def test_sweep_ms_zero_is_legacy_and_static_is_unaffected(self):
+        house = wt.example_house()
+        base = wt.run_wind_tunnel(house, trajectory="walk", duration=10,
+                                  rate_hz=5, seeds=[7], sigma_los=0.05)
+        zero = wt.run_wind_tunnel(house, trajectory="walk", duration=10,
+                                  rate_hz=5, seeds=[7], sigma_los=0.05,
+                                  sweep_ms=0.0)
+        self.assertEqual(base["results"][0]["rmse_xy"],
+                         zero["results"][0]["rmse_xy"])
+        still_a = wt.run_wind_tunnel(house, trajectory="static", duration=10,
+                                     rate_hz=5, seeds=[7], sigma_los=0.0)
+        still_b = wt.run_wind_tunnel(house, trajectory="static", duration=10,
+                                     rate_hz=5, seeds=[7], sigma_los=0.0,
+                                     sweep_ms=33.0)
+        self.assertAlmostEqual(still_a["results"][0]["rmse_xy"],
+                               still_b["results"][0]["rmse_xy"], places=9)
+
+    def test_sweep_ms_adds_motion_skew_without_noise(self):
+        house = wt.example_house()
+        errs = {}
+        for sweep in (0.0, 33.0, 132.0):
+            res = wt.run_wind_tunnel(house, trajectory="walk", duration=20,
+                                     rate_hz=10, seeds=[7], sigma_los=0.0,
+                                     speed=1.0, sweep_ms=sweep)
+            errs[sweep] = res["results"][0]["rmse_xy"]
+            self.assertEqual(res["channel"]["sweep_ms"], sweep)
+        self.assertLess(errs[0.0], 0.01)
+        self.assertGreater(errs[33.0], errs[0.0])
+        self.assertGreater(errs[132.0], errs[33.0])
+        with self.assertRaises(ValueError):
+            wt.run_wind_tunnel(house, trajectory="walk", duration=2,
+                               rate_hz=5, seeds=[7], sweep_ms=-1.0)
+
 if __name__ == "__main__":
     unittest.main()
