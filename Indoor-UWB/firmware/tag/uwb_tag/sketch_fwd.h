@@ -14,3 +14,8 @@ struct AnchorCfgSnapshot;
 struct AnchorCfgRecord;
 struct AnchorCfgUpload;
 struct TdmaTick;
+// RxWaitAction se devuelve POR VALOR en rxWaitAction(): un forward-declare
+// de enum sin tipo subyacente fijo no basta para el prototipo generado, asi
+// que la definicion completa vive aqui (verificado compilando con
+// arduino-cli/esp32 2.0.17: sin esto, "'RxWaitAction' does not name a type").
+enum RxWaitAction { RX_WAIT_ACCEPT, RX_WAIT_REARM_GRACE, RX_WAIT_REARM_ONLY };
