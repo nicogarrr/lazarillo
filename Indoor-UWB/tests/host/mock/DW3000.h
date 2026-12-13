@@ -56,6 +56,7 @@ struct MockDW3000Class {
     void setChannel(uint8_t c) { channel_set = c; }
     void setPreambleCode(uint8_t p) { preamble_set = p; }
     void setDestinationID(int d) { tx_dest = d; }
+    void setSenderID(int d) { tx_sender = d; }
 
     void clearSystemStatus() { clearStatus_calls++; pending = 0; }
     void standardRX() { standardRX_calls++; }
@@ -67,9 +68,10 @@ struct MockDW3000Class {
         if (tag_mode && tag_resp_pending && mock_millis >= tag_resp_at) {
             tag_resp_pending = false; delivered++;
             current.status = 1; current.dest = tag_resp_dest; current.stage = tag_resp_stage; current.error = tag_resp_err;
-            // ds_sendRTInfo swaps the IDs: the report's byte 0x12:0x01 (getSenderID())
-            // carries the anchor's own destination = ID_PONG; other stages carry 0.
-            current.sender = (tag_resp_stage == 4) ? cur_anchor : 0;
+            // Coordinated identity (anchor.ino + uwb_tag.ino): both the
+            // stage-2 response and the stage-4 report carry sender = anchor
+            // ID and destination = the peer that polled (this tag).
+            current.sender = cur_anchor;
             pending = 1;
         }
         return pending;
@@ -84,23 +86,51 @@ struct MockDW3000Class {
         if (tx_fail_next > 0) { tx_fail_next--; tx_fails_simulated++; return false; } // chip wedged: TX never completes (issue #16)
         if (stage == 3 && fail_next_final) { fail_next_final = false; tx_fails_simulated++; return false; }
         if (tag_mode && send_ok) {
-            if (stage == 1) { // poll -> anchor response (dest = anchor id, protocol quirk)
+            if (stage == 1) { // poll -> anchor response addressed back to this tag
                 cur_anchor = tx_dest; polls[cur_anchor]++;
                 TagAnchor& a = tag_script[cur_anchor];
-                if (a.respond) tag_schedule(2, cur_anchor, a.err, 0);
-            } else if (stage == 3) { // final -> RT info (dest 0 by library design)
+                if (a.respond) tag_schedule(2, tx_sender, a.err, 0);
+            } else if (stage == 3) { // final -> RT info addressed back to this tag
                 TagAnchor& a = tag_script[cur_anchor];
-                if (a.respond) tag_schedule(4, 0, a.err || a.err_rtinfo, 0);
+                if (a.respond) tag_schedule(4, tx_sender, a.err || a.err_rtinfo, 0);
             }
         }
         return send_ok;
     }
-    bool ds_sendRTInfo(int a, int b) { sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b; return sendRTInfo_ok; }
+    bool ds_sendRTInfo(int a, int b) {
+        sendRTInfo_called = true; last_t_roundB = a; last_t_replyB = b;
+        // Wire bytes ds_sendRTInfo writes: 0x01 = destination var (anchor ID),
+        // 0x02 = sender var (peer ID). Recorded so tests can assert identity.
+        rtinfo_byte1 = tx_dest; rtinfo_byte2 = tx_sender;
+        return sendRTInfo_ok;
+    }
     unsigned long long readRXTimestamp() { if (tag_mode) { tag_ts += tag_ts_absurd ? -5000000 : 100000; return (unsigned long long)tag_ts; } return (unsigned long long)rx_timestamp; }
     unsigned long long readTXTimestamp() { if (tag_mode) { tag_ts += 100000; return (unsigned long long)tag_ts; } return (unsigned long long)tx_timestamp; }
     // tag-only API surface
     void setDestinationID_tagmode() {}
-    int read(int, int) { return 50000; }
+    // RX buffer model: anchor.ino reads the whole header in ONE 32-bit read
+    // of 0x12:0x00 (byte0 mode, byte1 sender, byte2 dest, byte3 stage) and
+    // the RTInfo deltas at 0x12:0x04/0x08. Returning a constant here (the
+    // old mock) made every injected frame parse as garbage and broke 34
+    // anchor host checks when the single-read header landed.
+    int rtinfo_wire_roundB = 50000, rtinfo_wire_replyB = 50000;
+    int rtinfo_byte1 = -1, rtinfo_byte2 = -1;
+    int read(int base, int sub) {
+        if (base != 0x12) return 50000;
+        if (sub == 0x00) {
+            int mode = current.error ? 7 : 1;
+            return (int)(((uint32_t)(current.stage & 0x7) << 24)
+                       | ((uint32_t)(current.dest & 0xFF) << 16)
+                       | ((uint32_t)(current.sender & 0xFF) << 8)
+                       | (uint32_t)mode);
+        }
+        if (sub == 0x01) return current.sender & 0xFF;
+        if (sub == 0x02) return current.dest & 0xFF;
+        if (sub == 0x03) return current.stage & 0x7;
+        if (sub == 0x04) return rtinfo_wire_roundB;
+        if (sub == 0x08) return rtinfo_wire_replyB;
+        return 50000;
+    }
     int getRawClockOffset() { return 0; }
     int ds_processRTInfo(int, int, int, int, int) { return (int)(tag_script[cur_anchor].distance_m * 100.0f); }
     float convertToCM(int x) { return (float)x; } // distance = value/100 m (tag mode)
@@ -114,6 +144,7 @@ struct MockDW3000Class {
     struct TagAnchor { bool respond = true; float distance_m = 2.0f; float rssi = -60.0f; float fp = -63.0f; bool err = false; bool err_rtinfo = false; uint32_t cir = 200, pac = 100; uint8_t dgc = 2; uint32_t f1 = 4000, f2 = 3000, f3 = 2000; };
     TagAnchor tag_script[9];       // indexed by anchor ID (1..NUM_ANCHORS)
     int tx_dest = -1;              // setDestinationID records here
+    int tx_sender = 0;             // setSenderID records here
     int cur_anchor = 0;            // anchor of the in-flight exchange
     bool tag_resp_pending = false;
     unsigned long tag_resp_at = 0;
