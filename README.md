@@ -172,10 +172,10 @@ alerta inmediata.
 ### Nube Supabase
 
 Auth + Postgres con **RLS multi-familia**: cada familia ve solo a su mayor.
-Migraciones `001-026`: device por mayor, invitaciones, fotos en bucket
+Migraciones `001-027`: device por mayor, invitaciones, fotos en bucket
 privado, bus EMTUSA, seguridad/ack/GDPR, alta multi-familia, alarmas,
 modo exterior, escalado de avisos (022), agenda con tombstones y topes
-anti-abuso (023), exposición por columnas (024) y volumen remoto (026). Cadena verificada en
+anti-abuso (023), exposición por columnas (024), volumen remoto (026) y escalado de medicinas tras flag (027). Cadena verificada en
 PostgreSQL 16 local con tests SQL verdes e idempotencia; **sin probar
 contra un Supabase real** (Auth/GoTrue, Storage y Edge Functions).
 
@@ -267,7 +267,7 @@ declarado, no garantía médica ni de instalación.
 | XCTest iOS | 6 escritos, no ejecutados |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |
-| SQL | 20 ficheros de test; cadena 001-026 verificada en PostgreSQL 16 local |
+| SQL | 21 ficheros de test; cadena 001-027 verificada en PostgreSQL 16 local |
 | Firmware ESP32 | Tests host ASan/UBSan verdes; sin toolchain ni placa |
 | Túnel de viento | 20 tests, cobertura 81,5 % en simulación |
 | CI remota | 4 workflows (`ci`, `android-tests`, `ios-build`, `supabase-tests`) definidos; **sin jobs desde el 8-dic** |
@@ -304,7 +304,7 @@ Lazarillo LLC y riesgo de confusión de marca; decisión en
 |---|---|
 | `apps/lazarilloos/` | App Android del mayor: kiosco, SOS, medicinas, agenda, bus, anti-estafa |
 | `apps/familia-android/` · `apps/familia-ios/` | Apps de familia |
-| `supabase/` | Migraciones 001-026, tests SQL y Edge Function EMTUSA |
+| `supabase/` | Migraciones 001-027, tests SQL y Edge Function EMTUSA |
 | `Indoor-UWB/firmware/` | Firmware ESP32 de ancla y tag DW3000 |
 | `Indoor-UWB/modules/csi/` | Nodo WiFi CSI, vitales y fusión Rust |
 | `Indoor-UWB/product/` · `service/` | Entrada offline integrada y servicio local loopback |
