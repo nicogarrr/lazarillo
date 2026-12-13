@@ -1,4 +1,7 @@
 """Regresiones del mapa sintético. No importan Blender."""
+import contextlib
+import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -43,10 +46,29 @@ class MapaUwbTest(unittest.TestCase):
             self.assertNotEqual(subprocess.run(cmd, capture_output=True, cwd=d).returncode, 0)
             self.assertEqual(data, out.read_bytes())
 
+    def test_cli_blend_without_blender_and_bad_paths_fail_fast(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "mapa.blend"
+            if importlib.util.find_spec("bpy") is None:
+                cmd = [sys.executable, "-B", str(mapa.HERE / "mapa_uwb.py"),
+                       "--out", str(out)]
+                result = subprocess.run(cmd, capture_output=True, text=True, cwd=d)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Blender", result.stderr)
+                self.assertFalse(out.exists())
+            for bad in (Path(d) / "mapa.txt", Path(d) / "sin-carpeta" / "mapa.json"):
+                with self.subTest(out=bad), contextlib.redirect_stderr(io.StringIO()), \
+                        self.assertRaises(SystemExit) as raised:
+                    mapa.main(["--out", str(bad)])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertFalse(bad.exists())
+
     def test_unknown_layout_or_anchor_fails_closed(self):
         for name, ids in [("real", []), ("es_t2_78", ["A0"]), ("es_t3_88", ["A5", "A5"])]:
             with self.subTest(layout=name, ids=ids), self.assertRaises(ValueError):
                 mapa.simulate(name, ids)
+        with self.assertRaises(ValueError):
+            mapa.simulate("es_t2_65", "A5")  # Un ID suelto no es una colección.
 
 
 if __name__ == "__main__":
