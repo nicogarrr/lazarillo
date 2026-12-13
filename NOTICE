@@ -83,8 +83,13 @@ indicados. Este NOTICE no sustituye a esas licencias.
   volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests;
   medicinas a varias horas en familia Android (editor y «Copiar a otra hora»
   de `RemindersScreen`, `Models.Reminder.newRowAt`, alta en lote
-  `FamilyStore.addReminders`); primitivas de rendimiento (`CoalescedRunner`,
-  `StreamLimitCache`, `MicBusy`), comprobaciones en segundo plano y permisos
-  condicionados por nivel de API, y sus tests.
+  `FamilyStore.addReminders`); agenda (`docs/AGENDA.md`,
+  `supabase/migrations/023_elder_events.sql` y
+  `supabase/tests/test_023_elder_events.sql`, adaptados de su
+  `docs/AGENDA.md`, su migración `014_elder_events.sql` y su
+  `elder_events_check.sql` al modelo Auth+RLS de Lazarillo); primitivas de
+  rendimiento (`CoalescedRunner`, `StreamLimitCache`, `MicBusy`),
+  comprobaciones en segundo plano y permisos condicionados por nivel de API,
+  y sus tests.
 - Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
   cada fichero importado.
