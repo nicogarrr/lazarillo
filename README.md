@@ -327,6 +327,7 @@ Lazarillo LLC y riesgo de confusión de marca; decisión en
 | [Instalación](docs/INSTALACION-SIN-ORDENADOR.md) · [QR](docs/QR-PROVISIONING.md) · [Integración](INTEGRACION.md) | Provisionado del móvil |
 | [Guía de arranque](docs/GUIA_ARRANQUE.md) · [Mapa de módulos](docs/MAPA_MODULOS.md) | Banco sin hardware y procedencia por directorio |
 | [Validación indoor](Indoor-UWB/docs/RESUMEN_VALIDACION.md) | Medido, simulado y pendiente en el núcleo |
+| [Protocolo de validación](docs/VALIDACION-PILOTO.md) | Placa, móvil y Supabase: métricas y criterios pasa/no pasa |
 
 Si un documento histórico contradice a `ESTADO-2026-12.md`, prevalece el
 estado fechado y con evidencia.

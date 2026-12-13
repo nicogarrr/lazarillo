@@ -390,7 +390,7 @@ public class HomeActivity extends Activity {
         noticeTitle.setGravity(Gravity.CENTER);
         noticeTitle.setMaxLines(1);
         noticeTitle.setEllipsize(TextUtils.TruncateAt.END);
-        noticeTitle.setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1, TypedValue.COMPLEX_UNIT_DIP);
+        noticeTitle.setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1, TypedValue.COMPLEX_UNIT_SP);
         noticeAction = Ui.text(this, "", 17, R.color.danger_dark, Ui.WEIGHT_HEAVY);
         noticeAction.setGravity(Gravity.CENTER);
         noticeAction.setMaxLines(1);

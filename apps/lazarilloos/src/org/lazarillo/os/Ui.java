@@ -54,7 +54,12 @@ public final class Ui {
     public static TextView text(Context c, CharSequence s, float sizeDp, int colorRes, int weight) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDp);
+        // Accesibilidad: el ajuste «Tamaño de letra» del sistema escala el
+        // texto (antes DIP lo ignoraba), acotado por FontScaleCore para que
+        // las tarjetas fijas no recorten.
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, FontScaleCore.textPx(sizeDp,
+                c.getResources().getDisplayMetrics().density,
+                c.getResources().getConfiguration().fontScale));
         t.setTextColor(c.getColor(colorRes));
         t.setTypeface(Typeface.create(Typeface.DEFAULT, weight, false));
         t.setIncludeFontPadding(false);
@@ -203,6 +208,7 @@ public final class Ui {
     public static TextView buildHomeButton(Activity activity) {
         TextView btn = text(activity, "🏠  " + activity.getString(R.string.btn_home),
                 22, R.color.on_band, WEIGHT_HEAVY);
+        btn.setContentDescription(activity.getString(R.string.btn_home));
         btn.setGravity(Gravity.CENTER);
         int pad = dp(activity, 14);
         btn.setPadding(pad, pad, pad, pad + dp(activity, 4));

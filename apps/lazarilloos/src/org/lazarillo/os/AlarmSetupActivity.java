@@ -137,7 +137,7 @@ public final class AlarmSetupActivity extends Activity {
         TextView time = Ui.text(this, "", 88, R.color.ink, Ui.WEIGHT_HEAVY);
         time.setGravity(Gravity.CENTER);
         time.setMaxLines(1);
-        time.setAutoSizeTextTypeUniformWithConfiguration(48, 88, 2, TypedValue.COMPLEX_UNIT_DIP);
+        time.setAutoSizeTextTypeUniformWithConfiguration(48, 88, 2, TypedValue.COMPLEX_UNIT_SP);
         box.addView(time, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 104)));
         TextView period = Ui.text(this, "", 24, R.color.ink_muted, Ui.WEIGHT_BOLD);
         period.setGravity(Gravity.CENTER);

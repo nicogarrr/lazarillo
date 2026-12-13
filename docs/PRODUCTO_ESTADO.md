@@ -10,6 +10,23 @@ mercado; no se duplica aquí), [SEGURIDAD.md](SEGURIDAD.md) (amenazas y nube) y
 [ARQUITECTURA-LAZARILLOOS.md](ARQUITECTURA-LAZARILLOOS.md). El diario de
 integración está en [INTEGRACION.md](../INTEGRACION.md).
 
+> **Actualización 2026-12-13 (esta foto es del 9-dic; lo de abajo manda).**
+> Desde `22852e00` entraron, entre otras: migraciones 017-024 (volver a
+> inicio, despertador, avisos caducados, modo exterior, escalado y
+> confirmaciones de familia tras flag, volumen mínimo remoto, agenda
+> `elder_events` y cierre de exposición de `invite_code`/tokens APNs),
+> medicinas a varias horas con confirmación/escalado, canal de aviso real
+> **tras flag apagado** (sin credenciales FCM/APNs probadas: sigue
+> SIMULADO para el usuario), Familia Android con confirmaciones
+> Voy/Llamo/No puedo, canal Emergencias y TalkBack, importación AbueloOS
+> v0.3.0 (agenda, medicinas, volumen, navegador tras flag) y auditoría
+> ESP32 anchor/tag. Conteos estáticos a 13-dic: 503 `@Test` Java
+> (365 kiosco + 138 Familia, con los de accesibilidad/onboarding de esta
+> ronda) y 25 ficheros de migración (hay dos `022`). Sigue sin probarse:
+> placa del HEAD, móvil real, Supabase real, iOS compilado y canal de
+> aviso con acuse. El protocolo para probarlo, con métricas y criterios
+> pasa/no pasa, está en [VALIDACION-PILOTO.md](VALIDACION-PILOTO.md).
+
 Etiquetas de evidencia: **MEDIDO** (campaña de hardware del TFG 2025, tests o
 ejecución local con alcance declarado), **SIMULADO** (datos o sistema simulado
 detrás), **DISEÑO** (escrito, no ejecutado contra el sistema real), **NO

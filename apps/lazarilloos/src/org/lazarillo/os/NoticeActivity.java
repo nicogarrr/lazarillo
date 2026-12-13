@@ -165,7 +165,7 @@ public final class NoticeActivity extends Activity {
         msg.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         msg.setMaxLines(9);
         msg.setEllipsize(TextUtils.TruncateAt.END);
-        msg.setAutoSizeTextTypeUniformWithConfiguration(18, 32, 2, TypedValue.COMPLEX_UNIT_DIP);
+        msg.setAutoSizeTextTypeUniformWithConfiguration(18, 32, 2, TypedValue.COMPLEX_UNIT_SP);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         mlp.topMargin = Ui.dp(this, 12);

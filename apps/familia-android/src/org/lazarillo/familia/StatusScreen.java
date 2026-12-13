@@ -60,14 +60,14 @@ final class StatusScreen {
         Models.Elder e = store.currentElder();
         LinearLayout page = Ui.page(a);
         if (e == null || store.elders().isEmpty()) {
-            LinearLayout card = Ui.card(a);
-            card.addView(Ui.emptyState(a, R.drawable.ic_person, "Sin mayores",
-                    "Cuando la nube tenga a alguien dado de alta saldrá aquí.", null, null));
-            page.addView(card);
+            page.addView(onboardingCard(a));
             return Ui.scroll(a, page);
         }
         List<Models.Geofence> zones = store.geofencesFor(e.id);
 
+        // Primeros pasos visibles hasta que haya un mayor real enlazado: el
+        // modo prueba con datos de ejemplo no debe parecer «ya está».
+        if (a.onboardingStep() != OnboardingCore.Step.LISTO) page.addView(onboardingCard(a));
         if (!store.hasLiveData()) page.addView(demoNotice(a, store));
         page.addView(heroCard(a, store, e));
         page.addView(bandCard(a, store, e));
@@ -104,6 +104,24 @@ final class StatusScreen {
 
     // ==========================================================================================
     // Modo prueba
+
+    /** Tarjeta «Primeros pasos»: qué falta y un botón que abre justo ese paso. */
+    static View onboardingCard(MainActivity a) {
+        OnboardingCore.Step step = a.onboardingStep();
+        LinearLayout card = Ui.card(a);
+        card.addView(Ui.caption(a, "Primeros pasos · paso "
+                + (OnboardingCore.completed(step) + 1) + " de 3"));
+        TextView t = Ui.title(a, OnboardingCore.title(step));
+        t.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 4));
+        card.addView(t);
+        card.addView(Ui.body(a, OnboardingCore.body(step)));
+        TextView b = Ui.primaryButton(a, OnboardingCore.actionLabel(step), Ui.ACCENT,
+                v -> a.openOnboardingNext());
+        LinearLayout.LayoutParams blp = Ui.wrap();
+        blp.topMargin = Ui.dp(a, 12);
+        card.addView(b, blp);
+        return card;
+    }
 
     private static View demoNotice(MainActivity a, FamilyStore store) {
         LinearLayout card = Ui.tintedCard(a, Ui.ORANGE);
