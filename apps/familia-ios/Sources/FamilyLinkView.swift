@@ -68,7 +68,7 @@ struct FamilyLinkView: View {
             }
             .task {
                 email = store.authEmail
-                password = store.authPassword
+                password = "" // nunca precargar la guardada (029)
                 if store.isCloudConfigured && !store.authEmail.isEmpty && !store.authPassword.isEmpty {
                     await load()
                 }

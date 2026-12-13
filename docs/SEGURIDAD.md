@@ -150,8 +150,12 @@ Huecos de identidad del device (P0):
 - **Estado**: DISEÑO + test SQL local con esquema `storage` SIMULADO. NO
   PROBADO contra un Supabase real. Nada en la base liga `photo_url` con el
   objeto real: si se borra el objeto o se guarda una ruta sin subir la foto,
-  el kiosk debe tratar la descarga fallida como “sin foto”. No hay limpieza
-  de objetos huérfanos en el bucket.
+  el kiosk debe tratar la descarga fallida como “sin foto”. Desde la 029 los
+  huérfanos (borrar contacto, cambiar foto, borrar familia, objetos sin
+  referencia) entran en la cola `elder_photo_orphans`: un admin o
+  `service_role` los lista (`lazarillo_photo_orphans()`), los borra por la
+  Storage API y confirma (`lazarillo_photo_orphan_done()`). Aún sin cliente
+  que lo llame: la cola los hace visibles, no los borra sola.
 
 ### Edge Function `emtusa-bus` (014)
 
@@ -173,16 +177,23 @@ Huecos de identidad del device (P0):
 - iOS: `Keychain.swift` guarda contraseña y tokens con
   `AfterFirstUnlockThisDeviceOnly`; migra valores antiguos de `UserDefaults`.
   Sin compilar ni ejecutar aquí.
-- Riesgo abierto: la contraseña se precarga en los campos de login de ambas
-  apps; el cifrado en reposo no protege de una mirada a la pantalla.
+- La contraseña ya no se precarga en los campos de login (Android antes;
+  iOS desde la 029, en blanco usa la guardada solo con el mismo email).
 
 ### GDPR y borrado
 
-- Exportación y borrado de datos propios existen desde la 015
-  (`lazarillo_export_my_data` sin credenciales, `lazarillo_delete_my_data`);
-  borrar el usuario Auth sigue exigiendo `service_role` en servidor.
-- Sin retención definida ni limpieza de objetos huérfanos de Storage:
-  hueco P1 antes de usuarios reales.
+- Exportación y borrado de datos propios existen desde la 015 y la 029 los
+  completa: la exportación incluye avisos caducados, confirmaciones, volumen
+  y metadatos (nunca el valor) de los tokens push propios; el borrado quita
+  los tokens push y encola las fotos de la familia borrada como huérfanos.
+  Borrar el usuario Auth sigue exigiendo `service_role` en servidor.
+- Viewer sin GPS tras flag (029): `elders.viewer_can_see_gps` (defecto true,
+  comportamiento anterior) en false quita telemetría/geocercas al viewer y
+  las coordenadas de su exportación. Residual: `band_state.room` (interior)
+  sigue visible para viewer.
+- Anon cerrado del todo (029): barrido de políticas `pilot_*` de la 002 y de
+  grants a `anon`/`public` en todo `public`, defaults revocados.
+- Sin retención definida: hueco P1 antes de usuarios reales.
 
 ## Auth del servicio local y del broker
 
