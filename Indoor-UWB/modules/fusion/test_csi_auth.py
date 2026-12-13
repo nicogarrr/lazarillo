@@ -36,6 +36,15 @@ class WireAuthTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_edge_vitals(KEY1, packet())  # legacy no es sobre
 
+    def test_golden_envelope_shared_with_firmware(self):
+        # Mismo vector que tests/host/test_csi_auth.c del firmware: si un
+        # lado cambia dominio/tag/clave, el otro test tambien cae.
+        signed = sign_edge_vitals(KEY1, packet())
+        self.assertEqual(
+            signed.hex(),
+            '020011c50101b00460ae0a00ce010000cdcccc3d00004040'
+            'e803000000000000e219ba7fc393d1514730ee1e91c4e409')
+
     def test_short_key_rejected(self):
         with self.assertRaises(ValueError):
             sign_edge_vitals('corta', packet())
