@@ -53,7 +53,9 @@ final class ContactsScreen {
         if (e == null || store.elders().isEmpty()) {
             LinearLayout card = Ui.card(a);
             card.addView(Ui.emptyState(a, R.drawable.ic_person, "Sin mayores",
-                    "Cuando la nube tenga a algún mayor, aquí podrás cambiar sus contactos.", null, null));
+                    "Cuando des de alta a un mayor, aquí podrás cambiar sus contactos.",
+                    OnboardingCore.actionLabel(a.onboardingStep()),
+                    v -> a.openOnboardingNext()));
             page.addView(card);
             return Ui.scroll(a, page);
         }
