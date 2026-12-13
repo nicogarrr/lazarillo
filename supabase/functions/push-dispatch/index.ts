@@ -36,11 +36,15 @@
 //
 // Seguridad: exige JWT de usuario real o la service_role (para triggers de
 // servidor). Autorizacion: el elder_id se resuelve contra la BD con
-// service_role; un usuario normal debe pertenecer a la familia del mayor
-// (family_members) o recibe 403, y los tokens de destino se leen de
-// family_members.apns_push_token de esa familia, nunca del payload. El
-// campo targets solo se honra para la service_role (triggers de servidor).
-// No registra tokens, claves ni el cuerpo de la peticion.
+// service_role; un usuario normal solo puede disparar avisos si es el
+// device enlazado a ese mayor o un admin de su familia (un viewer no: con
+// el canal real encendido, cualquier miembro podria mandar un CRITICO
+// falso o un texto de estafa a toda la familia). Los tokens de destino se
+// leen de family_members.apns_push_token de esa familia, nunca del
+// payload. El campo targets solo se honra para la service_role. Nivel y
+// accion son enums cerrados, texto/titulo tienen tope, `data` se minimiza
+// (claves seguras, valores cortos, sin claves reservadas) y hay un limite
+// de envios por llamante+mayor. No registra tokens, claves ni el cuerpo.
 //
 // FLAG DEL CANAL REAL: sin PUSH_REAL_CHANNEL=1 (defecto) ningun envio sale
 // de verdad aunque haya adaptadores configurados: la respuesta es dry_run
@@ -124,6 +128,53 @@ const idempotencyCache = new Map<
   string,
   { expiresAt: number; body: PushResponse }
 >();
+const rateCache = new Map<string, number[]>();
+
+const LEVELS = new Set(["INFO", "VIGILANCIA", "AVISO", "CRITICO"]);
+const ACTIONS = new Set([
+  "abrir", "subir", "escalar", "silenciada", "resolver", "descartar",
+  "expirar",
+]);
+const RESERVED_DATA_KEYS = new Set([
+  "alert_id", "elder_id", "action", "level", "occurred_at", "aps",
+  "title", "text", "token",
+]);
+
+function rateLimitPerMin(): number {
+  const n = Number(env("PUSH_RATE_LIMIT_PER_MIN"));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 600) : 10;
+}
+
+/** Ventana deslizante de 60 s por llamante+mayor (memoria del aislado). */
+function rateLimited(key: string, nowMs: number): boolean {
+  const hits = (rateCache.get(key) ?? []).filter((t) => nowMs - t < 60_000);
+  if (hits.length >= rateLimitPerMin()) {
+    rateCache.set(key, hits);
+    return true;
+  }
+  hits.push(nowMs);
+  rateCache.set(key, hits);
+  if (rateCache.size > 1000) {
+    for (const [k, v] of rateCache) {
+      if (!v.length || nowMs - v[v.length - 1] >= 60_000) rateCache.delete(k);
+    }
+  }
+  return false;
+}
+
+/** data minimizada: max 8 claves seguras, valores cortos, sin reservadas. */
+function minimizeData(
+  raw: Record<string, string> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw ?? {})) {
+    if (Object.keys(out).length >= 8) break;
+    if (typeof v !== "string") continue;
+    if (!/^[a-z0-9_]{1,32}$/.test(k) || RESERVED_DATA_KEYS.has(k)) continue;
+    out[k] = v.slice(0, 200);
+  }
+  return out;
+}
 let fcmToken = "";
 let fcmTokenExpMs = 0;
 let apnsJwt = "";
@@ -515,38 +566,44 @@ function serviceHeaders(serviceKey: string): HeadersInit {
   };
 }
 
-/** elder_id -> family_id con service_role (null si el mayor no existe). */
+/** elder_id -> familia y device enlazado (null si el mayor no existe). */
 async function familyOfElder(
   baseUrl: string,
   serviceKey: string,
   elderId: string,
-): Promise<string | null> {
-  const url = `${baseUrl}/rest/v1/elders?select=family_id&id=eq.${
-    encodeURIComponent(elderId)
-  }&limit=1`;
+): Promise<{ familyId: string; deviceUserId: string } | null> {
+  const url =
+    `${baseUrl}/rest/v1/elders?select=family_id,device_user_id&id=eq.${
+      encodeURIComponent(elderId)
+    }&limit=1`;
   const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
   if (!res.ok) throw new Error(`elders HTTP ${res.status}`);
   const rows = await res.json().catch(() => null) as
-    | { family_id?: string }[]
+    | { family_id?: string; device_user_id?: string | null }[]
     | null;
   const fam = rows?.[0]?.family_id;
-  return typeof fam === "string" && fam ? fam : null;
+  if (typeof fam !== "string" || !fam) return null;
+  const dev = rows?.[0]?.device_user_id;
+  return { familyId: fam, deviceUserId: typeof dev === "string" ? dev : "" };
 }
 
-/** Pertenencia del usuario a la familia del mayor (family_members). */
-async function isFamilyMember(
+/** Rol del usuario en la familia del mayor (null si no es miembro). */
+async function familyRole(
   baseUrl: string,
   serviceKey: string,
   familyId: string,
   userId: string,
-): Promise<boolean> {
-  const url = `${baseUrl}/rest/v1/family_members?select=id&family_id=eq.${
+): Promise<string | null> {
+  const url = `${baseUrl}/rest/v1/family_members?select=role&family_id=eq.${
     encodeURIComponent(familyId)
   }&user_id=eq.${encodeURIComponent(userId)}&limit=1`;
   const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
   if (!res.ok) throw new Error(`family_members HTTP ${res.status}`);
-  const rows = await res.json().catch(() => null);
-  return Array.isArray(rows) && rows.length > 0;
+  const rows = await res.json().catch(() => null) as
+    | { role?: string }[]
+    | null;
+  const role = rows?.[0]?.role;
+  return typeof role === "string" && role ? role : null;
 }
 
 /** Tokens APNs guardados de los dispositivos de la familia (sin duplicados). */
@@ -617,6 +674,17 @@ Deno.serve(async (req: Request) => {
   if (!alertId) return errRes("falta alert_id", 400);
   if (!elderId) return errRes("falta elder_id", 400);
   if (!text) return errRes("falta text", 400);
+  const level = (body.level ?? "").trim().toUpperCase();
+  const action = (body.action ?? "").trim().toLowerCase();
+  if (level && !LEVELS.has(level)) return errRes("level no valido", 400);
+  if (action && !ACTIONS.has(action)) return errRes("action no valida", 400);
+  if (alertId.length > 128 || elderId.length > 128) {
+    return errRes("identificador demasiado largo", 400);
+  }
+  if (text.length > 1000) return errRes("text demasiado largo", 400);
+  if ((body.title ?? "").trim().length > 120) {
+    return errRes("title demasiado largo", 400);
+  }
 
   const headerKey = (req.headers.get("Idempotency-Key") ?? "").trim();
   const rawKey = headerKey || (body.idempotency_key ?? "").trim() ||
@@ -637,30 +705,38 @@ Deno.serve(async (req: Request) => {
   //   2. Un usuario normal debe ser miembro de esa familia (403 si no).
   //   3. Los tokens se leen de family_members.apns_push_token; el campo
   //      targets del payload solo se honra para la service_role.
-  let familyId: string | null;
+  let elder: { familyId: string; deviceUserId: string } | null;
   try {
-    familyId = await familyOfElder(baseUrl, serviceKey, elderId);
+    elder = await familyOfElder(baseUrl, serviceKey, elderId);
   } catch (e) {
     console.error("elders lookup fallo", (e as Error)?.name ?? "Error");
     return errRes("autorizacion no disponible", 503);
   }
-  if (!familyId) {
+  if (!elder) {
     return isService
       ? errRes("mayor no encontrado", 404)
       : errRes("sin acceso a este mayor", 403);
   }
+  const familyId = elder.familyId;
   if (!isService) {
-    let member = false;
-    try {
-      member = await isFamilyMember(baseUrl, serviceKey, familyId, userId);
-    } catch (e) {
-      console.error(
-        "family_members lookup fallo",
-        (e as Error)?.name ?? "Error",
-      );
-      return errRes("autorizacion no disponible", 503);
+    // Solo el device de este mayor o un admin disparan avisos a la familia.
+    let allowed = elder.deviceUserId !== "" && elder.deviceUserId === userId;
+    if (!allowed) {
+      try {
+        allowed = await familyRole(baseUrl, serviceKey, familyId, userId) ===
+          "admin";
+      } catch (e) {
+        console.error(
+          "family_members lookup fallo",
+          (e as Error)?.name ?? "Error",
+        );
+        return errRes("autorizacion no disponible", 503);
+      }
     }
-    if (!member) return errRes("sin acceso a este mayor", 403);
+    if (!allowed) return errRes("sin acceso a este mayor", 403);
+  }
+  if (rateLimited(`${callerScope}:${elderId}`, nowMs)) {
+    return errRes("demasiados avisos seguidos, espera un minuto", 429);
   }
 
   let targets: PushTarget[];
@@ -699,14 +775,12 @@ Deno.serve(async (req: Request) => {
   const message: Message = {
     alertId,
     elderId,
-    action: (body.action ?? "").trim(),
-    level: (body.level ?? "").trim(),
+    action,
+    level,
     title: (body.title ?? "Aviso de Lazarillo").trim() || "Aviso de Lazarillo",
     text,
     occurredAt: (body.occurred_at ?? new Date().toISOString()).trim(),
-    data: Object.fromEntries(
-      Object.entries(body.data ?? {}).filter(([, v]) => typeof v === "string"),
-    ),
+    data: minimizeData(body.data),
   };
 
   const realChannel = truthy(env("PUSH_REAL_CHANNEL"));
@@ -748,6 +822,7 @@ Deno.serve(async (req: Request) => {
 
 export function resetPushDispatchForTests(): void {
   idempotencyCache.clear();
+  rateCache.clear();
   fcmToken = "";
   fcmTokenExpMs = 0;
   apnsJwt = "";

@@ -19,7 +19,8 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 - Sin claims clínicos ni validación médica.
 - Ninguna alerta sale hacia personas reales sin autorización de Nico; el
   producto offline no notifica a nadie y el canal de LazarilloOS sigue
-  SIMULADO (sin push/FCM, 112 y teleasistencia como etiquetas).
+  tras flag apagado por defecto (sin push/FCM reales, 112 y
+  teleasistencia como etiquetas guiadas por una persona).
 - Sin egreso de red por defecto en el pipeline indoor; el servicio y el
   broker solo loopback. Las apps LazarilloOS sí hablan con Supabase cuando se
   configuran: ahí la frontera es Auth + RLS.
@@ -54,7 +55,7 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 La seguridad física de tags/ánclas, el hardening del SO anfitrión y el
 despliegue real del broker quedan fuera de esta página.
 
-## Nube LazarilloOS: Auth, RLS 001-024 y device por elder
+## Nube LazarilloOS: Auth, RLS 001-025 y device por elder
 
 La nube es Supabase (Postgres + Auth + Storage + Edge Functions). La clave
 `anon` puede viajar en las apps; no da acceso por sí sola desde la 004. La
@@ -90,9 +91,40 @@ Huecos de identidad del device (P0):
   device anterior ya fue expulsado; no hay transacción que lo corrija.
 - ~~`family_members` muestra los tokens APNs a cualquier miembro~~: cerrado
   en la 024 (columnas fuera de select/insert/update; registro propio con
-  `lazarillo_set_my_push_tokens`). Residual: `elders.secret_family_word`
-  sigue legible por la familia porque las apps usan `select=*`; cerrarlo
-  exige lista explicita de columnas en las 3 apps + RPC admin/device.
+  `lazarillo_set_my_push_tokens`).
+- ~~`elders.secret_family_word` legible por toda la familia~~: cerrado en
+  la 025. Las 3 apps piden columnas explicitas (ya no hay `select=*` sobre
+  elders ni avisos) y la palabra se lee con
+  `lazarillo_secret_family_words()` solo si eres admin de la familia o el
+  device de ese mayor; un viewer recibe `{}`. Tambien salen del select
+  `profile_chosen_by`/`consent_by`. Residual declarado:
+  `elders.device_user_id` sigue legible por la familia (uid sin
+  credencial; los ensayos de canje lo leen con sesion de usuario).
+- ~~El device podia insertar un aviso ya acusado/resuelto o con el
+  escalado manipulado~~: cerrado en la 025 (insert por columnas, solo lo
+  que produce el motor; acuse/resolucion/escalado los pone la BD o la
+  familia). La subida del kiosco pasa a `ignore-duplicates`: la tabla es
+  append-only y `merge-duplicates` exigia un UPDATE que no existe, asi que
+  el reintento idempotente habria fallado en un Supabase real.
+- El escalado ahora arranca en BD (025): un `abrir` CRITICO/AVISO nace con
+  `next_escalation_at` a +2/+15 min; resolver del motor o acusar un AVISO
+  lo detiene, acusar un CRITICO no (hace falta voy/llamo). Sigue sin haber
+  proceso servidor desplegado que reclame vencidos: eso es despliegue.
+- `push-dispatch` (tras flag, apagado por defecto): un usuario solo
+  dispara avisos si es el device de ese mayor o admin de su familia (un
+  viewer ya no puede mandar un CRITICO falso a la familia); nivel/accion
+  son enums cerrados, texto/titulo con tope, `data` minimizada y limite
+  de 10 envios/min por llamante+mayor. Probado con fetch simulado.
+- Privacidad mayor/familia, decisiones de producto declaradas (no
+  cerradas por codigo): un viewer ve contactos con telefono, geocercas y
+  telemetria con GPS del mayor. Es el sentido de la app Familia, pero
+  exige consentimiento informado del mayor (existe `consent_at`) y poder
+  revocar el rol viewer; si una familia quiere un viewer sin GPS, hace
+  falta un rol nuevo, decision de Nicolas.
+- Canal webhook/ntfy del kiosco: el tema ntfy es un secreto de facto en
+  un servicio publico. Debe ser largo y aleatorio (no `lazarillo-<nombre>`)
+  y el texto del aviso viaja a ese tercero; para datos de salud se
+  recomienda webhook propio. Sin configurar, no sale nada.
 
 ### Invitaciones, códigos y seed
 
@@ -215,9 +247,13 @@ validar la config contra el Mosquitto real con autorización de Nico.
   evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
-- Nube real: desplegar 001-024, probar Auth/RLS/Storage/Edge en un proyecto
-  real, cerrar `secret_family_word` por columnas y definir retención.
-- Aviso real a personas: no existe canal autorizado; todo sigue SIMULADO.
+- Nube real: desplegar 001-025, probar Auth/RLS/Storage/Edge en un proyecto
+  real y definir retención (los avisos y la telemetria no caducan solos:
+  sin politica de retencion aprobada no se borra nada por defecto).
+- Aviso real a personas: canal construido tras flag `PUSH_REAL_CHANNEL`
+  (apagado) + sondeo Familia; encenderlo para una familia piloto es
+  decision de Nicolas con onboarding (docs/CANAL-AVISO-REAL.md). Sin
+  movil/Supabase reales sigue sin medirse la entrega.
 - Rol SMS del escudo: `provision_phone.sh` lo pide como best effort; sin
   `ROLE_SMS` el filtro puede no ver todos los SMS. Es un P0 de producto, no
   una frontera de la nube.
