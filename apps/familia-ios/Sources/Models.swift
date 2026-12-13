@@ -21,6 +21,10 @@ struct ElderProfile: Identifiable, Codable, Equatable {
     var allowElderAlarms: Bool?
     /// How many of her own alarms she may have at once (1...5).
     var maxElderAlarms: Int?
+    /// Escalado de medicinas sin confirmar (migración 027, apagado por
+    /// defecto). Opcional para que los datos guardados por una versión
+    /// anterior sigan decodificando; el accesor da el default de la nube.
+    var medEscalationEnabled: Bool?
     var doctorWindowUntil: Date?
 
     // Volver al inicio al apagar la pantalla y cómo abre WhatsApp (migración 017).
@@ -87,6 +91,10 @@ struct ElderProfile: Identifiable, Codable, Equatable {
         get { maxElderAlarms ?? 2 }
         set { maxElderAlarms = newValue }
     }
+    var medEscalationEnabledValue: Bool {
+        get { medEscalationEnabled ?? false }
+        set { medEscalationEnabled = newValue }
+    }
 
     // Live telemetry written by the phone (elder_telemetry)
     var batteryPercent: Int
@@ -150,7 +158,32 @@ struct ElderReminder: Identifiable, Codable, Equatable {
     var createdBy: String?
     /// When she pressed «¡YA ME HE LEVANTADO!» (alarms only).
     var confirmedAt: Date?
+    /// Ventana de escalado a la familia en minutos: 30/60/120
+    /// (migración 027). Opcional para que los datos guardados por una
+    /// versión anterior sigan decodificando.
+    var medWindowMin: Int? = nil
     var isSample: Bool = false
+
+    var medWindowMinValue: Int {
+        get { MedConfirmPolicy.normalizeWindow(medWindowMin ?? MedConfirmPolicy.defaultWindowMin) }
+        set { medWindowMin = MedConfirmPolicy.normalizeWindow(newValue) }
+    }
+
+    /// Una fila nueva para la misma medicina a otra hora (varias veces
+    /// al día, «Copiar a otra hora»): id nuevo, aún sin confirmar, sin
+    /// foto de caja ni voz propias hasta que se le pongan. Cada hora
+    /// confirma y escala por separado (MedConfirmPolicy).
+    func newRow(at otherTimeHm: String) -> ElderReminder {
+        var r = self
+        r.id = UUID().uuidString.lowercased()
+        r.timeHm = otherTimeHm
+        r.hasVoiceNote = false
+        r.hasBoxPhoto = false
+        r.confirmedDate = ""
+        r.confirmedAt = nil
+        r.isSample = false
+        return r
+    }
 
     enum Status { case taken, late, upcoming }
 
@@ -542,6 +575,16 @@ final class FamilyStore: ObservableObject {
         )
     }
 
+    /// Interruptor del escalado de medicinas (027) para el mayor de la
+    /// pantalla que lo pide, nunca «el seleccionado ahora»: una
+    /// pantalla vieja no puede escribir en otro mayor. Solo la columna
+    /// del flag viaja a la nube, con la pausa de siempre.
+    func setMedEscalationEnabled(_ on: Bool, elderId: String) {
+        guard let i = elders.firstIndex(where: { $0.id == elderId }) else { return }
+        elders[i].medEscalationEnabledValue = on
+        queueElderField(elderId, column: "med_escalation_enabled", value: on)
+    }
+
     private func queueElderField(_ elderId: String, column: String, value: Any) {
         pendingElderFields[elderId, default: [:]][column] = value
         elderPushTasks[elderId]?.cancel()
@@ -706,6 +749,56 @@ final class FamilyStore: ObservableObject {
 
     /// Adds a new reminder or replaces an existing one with the same id.
     func saveReminder(_ reminder: ElderReminder, boxPhoto: UIImage?, voiceFile: URL?) {
+        let r = putReminder(reminder, boxPhoto: boxPhoto, voiceFile: voiceFile)
+        let elderName = name(of: r.elderId)
+        Task {
+            let outcome = await upsert("elder_reminders", Self.payload(r))
+            report(outcome, what: "\(r.isAlarm ? "Despertador" : "Aviso") de las \(r.timeHm) guardado", elder: elderName)
+        }
+    }
+
+    /// Añade varias filas de una medicina de una vez (varias horas al
+    /// día, «Copiar a otra hora»): cada fila es su propia fila
+    /// `elder_reminders` con el mismo título, y la familia oye un solo
+    /// resultado honesto para todo el lote, no un aviso por hora. La
+    /// foto de la caja y la voz (si las hay) se quedan en este iPhone,
+    /// copiadas a cada fila.
+    func addReminders(_ rows: [ElderReminder], boxPhoto: UIImage?, voiceFile: URL?) {
+        guard !rows.isEmpty else { return }
+        var saved: [ElderReminder] = []
+        for row in rows {
+            saved.append(putReminder(row, boxPhoto: boxPhoto, voiceFile: voiceFile))
+        }
+        let first = saved[0]
+        let what = MedTimes.savedWhat(title: first.title, times: saved.map(\.timeHm))
+        let elderName = name(of: first.elderId)
+        Task {
+            var worst: SyncOutcome = .sent
+            var failedTimes: [String] = []
+            for r in saved {
+                let outcome = await upsert("elder_reminders", Self.payload(r))
+                if case .failed = outcome {
+                    worst = outcome
+                    failedTimes.append(r.timeHm)
+                } else if outcome == .local, worst == .sent {
+                    worst = .local
+                }
+            }
+            if case .failed = worst, failedTimes.count < saved.count {
+                showToast("\(what) en este iPhone, pero "
+                          + MedTimes.failedPart(failedTimes: failedTimes,
+                                                total: saved.count)
+                          + ". Se reintentará.", kind: .warning)
+            } else {
+                report(worst, what: what, elder: elderName)
+            }
+        }
+    }
+
+    /// Añade el aviso aquí o reemplaza el de su id; se queda la foto de
+    /// la caja y la voz (si las hay) en este iPhone.
+    private func putReminder(_ reminder: ElderReminder, boxPhoto: UIImage?,
+                             voiceFile: URL?) -> ElderReminder {
         var r = reminder
         r.isSample = false
         if let boxPhoto {
@@ -724,11 +817,7 @@ final class FamilyStore: ObservableObject {
         } else {
             reminders.append(r)
         }
-        let elderName = name(of: r.elderId)
-        Task {
-            let outcome = await upsert("elder_reminders", Self.payload(r))
-            report(outcome, what: "\(r.isAlarm ? "Despertador" : "Aviso") de las \(r.timeHm) guardado", elder: elderName)
-        }
+        return r
     }
 
     /// `kind` and `created_by` go only for alarms, so medicines still save on a cloud
@@ -739,6 +828,12 @@ final class FamilyStore: ObservableObject {
         if r.isAlarm {
             body["kind"] = "alarm"
             body["created_by"] = r.createdBy ?? "family"
+        }
+        // Ventana 30/60/120 (027): viaja siempre en medicinas, también
+        // al volver a 60 (omitirla en un upsert no resetearía la nube).
+        // Exige la 027 aplicada, como el select de elders con el flag.
+        if !r.isAlarm && !r.isFastingAlert {
+            body["med_window_min"] = r.medWindowMinValue
         }
         return body
     }
@@ -1186,7 +1281,7 @@ final class FamilyStore: ObservableObject {
 
         // 1. H6: la lista de mayores se descubre primero; es la fuente de la verdad.
         let (elderData, elderStatus, elderError) = await rawRequest(
-            "GET", "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms&order=created_at.asc,id.asc", body: nil)
+            "GET", "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms,med_escalation_enabled&order=created_at.asc,id.asc", body: nil)
         if let elderError { cloud = .failed(elderError); return }
         guard (200..<300).contains(elderStatus) else {
             cloud = .failed("HTTP \(elderStatus) al leer los mayores.")
@@ -1288,6 +1383,10 @@ final class FamilyStore: ObservableObject {
                 reminders[i].confirmedAt = confirmedAt
                 if let v = row["kind"] as? String { reminders[i].kind = v }
                 if let v = row["created_by"] as? String { reminders[i].createdBy = v }
+                // Ventana 30/60/120 (027); sin la columna, queda la de aquí.
+                if let v = row["med_window_min"] as? Int {
+                    reminders[i].medWindowMinValue = v
+                }
             } else if let eid = row["elder_id"] as? String {
                 let kind = row["kind"] as? String
                 reminders.append(ElderReminder(
@@ -1297,7 +1396,8 @@ final class FamilyStore: ObservableObject {
                     isFastingAlert: row["is_fasting_alert"] as? Bool ?? false,
                     hasVoiceNote: false, hasBoxPhoto: false,
                     confirmedDate: row["confirmed_date"] as? String ?? "",
-                    kind: kind, createdBy: row["created_by"] as? String, confirmedAt: confirmedAt))
+                    kind: kind, createdBy: row["created_by"] as? String, confirmedAt: confirmedAt,
+                    medWindowMin: row["med_window_min"] as? Int))
             }
         }
         // Alarms she removed on her phone are switched off in the cloud: drop them here too.
@@ -1389,6 +1489,9 @@ final class FamilyStore: ObservableObject {
         // Si la nube no tiene la migración 018 estas columnas no llegan y quedan los defaults.
         take("allow_elder_alarms", \.allowElderAlarmsValue)
         take("max_elder_alarms", \.maxElderAlarmsValue)
+        // Si la nube no tiene la migración 027 esta columna no llega y
+        // el escalado queda apagado, como en la nube.
+        take("med_escalation_enabled", \.medEscalationEnabledValue)
         take("auto_speakerphone", \.autoSpeakerphone)
         take("block_unknown_callers", \.blockUnknownCallers)
         // Si la nube no tiene la migración 017 estas columnas no llegan y quedan los defaults.

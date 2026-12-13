@@ -166,7 +166,7 @@ panel de control: vinculación por invitación de 128 bits con caducidad y
 cuotas, estado, contactos y fotos, medicinas con confirmación visible,
 agenda, avisos, bus, volumen mínimo y descubrimiento de mayores. Android
 con Keystore; iOS con Keychain, **escrita y sin compilar** aquí (sin Xcode;
-6 XCTest sin ejecutar). Sin push/FCM todavía: la familia lee, no recibe
+40 XCTest sin ejecutar). Sin push/FCM todavía: la familia lee, no recibe
 alerta inmediata.
 
 ### Nube Supabase
@@ -264,7 +264,7 @@ declarado, no garantía médica ni de instalación.
 | Banco | Alcance |
 |---|---|
 | Java `@Test` | 554 definidos (392 app del mayor + 162 Familia Android); ejecución local 13-dic en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md), sin re-ejecutar tras #266/#267 |
-| XCTest iOS | 22 escritos, no ejecutados (sin macOS/Xcode) |
+| XCTest iOS | 40 escritos, no ejecutados (sin macOS/Xcode) |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |
 | SQL | 21 ficheros de test; cadena 001-027 verificada en PostgreSQL 16 local |

@@ -16,12 +16,12 @@ salvo que alguien abriera la app y mirara la pestaña Medicinas.
 
 | Pieza | Dónde | Estado |
 |---|---|---|
-| Flag por mayor, apagado por defecto | `elders.med_escalation_enabled` (027), interruptor en Familia → Medicinas | nuevo |
-| Ventana por toma 30/60/120 (defecto 60) | `elder_reminders.med_window_min` (027), selector en el editor de cada medicina | nuevo |
+| Flag por mayor, apagado por defecto | `elders.med_escalation_enabled` (027), interruptor en Familia → Medicinas (Android e iOS) | nuevo |
+| Ventana por toma 30/60/120 (defecto 60) | `elder_reminders.med_window_min` (027), selector en el editor de cada medicina (Android e iOS) | nuevo |
 | Decisión pura | `MedEscalation.decide(min, confirmada, snooze, yaAvisada, ventana)` | existía, gana ventana |
 | Ejecutor | `MedEscalationRunner.tick()` desde el tick de 30 s de `LazarilloCoreService` | nuevo |
 | Reaviso a los 30 min | la pantalla de confirmación de siempre (`ReminderActivity`) | existía |
-| Aviso a la familia | evento `medicina/sin_confirmar` en el `AlertEngine` de siempre (AVISO) → cola → `elder_alert_messages` → sondeo de Familia Android (60 s/5 min) + webhook/ntfy si el aprovisionamiento lo configuró | vía existente, sin canal nuevo |
+| Aviso a la familia | evento `medicina/sin_confirmar` en el `AlertEngine` de siempre (AVISO) → cola → `elder_alert_messages` → sondeo de Familia Android (60 s/5 min), refresco de Avisos en Familia iOS + webhook/ntfy si el aprovisionamiento lo configuró | vía existente, sin canal nuevo |
 | Re-escalado si nadie acusa | escalado AVISO de siempre (+30 s pantalla, +15,5 min familia 1+2) y claim en BD de la 022/025 (+15 min) | existía |
 | Confirmación tardía | cierra la misma alerta («ya confirmó su medicina») desde `ReminderActivity` y como respaldo en el tick | nuevo |
 | Caducidad | pasadas 6 h sin confirmar, la alerta se cierra por antigüedad, nunca como si se la hubiera tomado; nunca se escala tarde | nuevo |
@@ -45,7 +45,17 @@ Reglas:
   marcado; conviene llamarle», porque eso es lo que se sabe.
 - El push real sigue tras `PUSH_REAL_CHANNEL` (apagado, ver
   `docs/CANAL-AVISO-REAL.md`): hoy el aviso llega por sondeo de Familia
-  Android y, si está configurado, webhook/ntfy. iOS sigue sin notificar.
+  Android, al refrescar Avisos en Familia iOS y, si está configurado,
+  webhook/ntfy. Ninguna de las dos apps recibe push real todavía.
+- Paridad iOS (Familia): medicinas a varias horas con las mismas
+  reglas que Android (`MedTimes.swift`, espejo de `MedTimes.java`:
+  máximo 6 horas por medicina contando las filas que ya tenga, hueco
+  de 120 min entre tomas, ayunas una sola hora, «Copiar a otra hora»
+  y «También a las…»), ventana 30/60/120 por toma
+  (`MedConfirmPolicy.swift`) e interruptor del flag en Medicinas,
+  solo con la 027 en la nube y el mayor en vivo, como en Android. El
+  estado de cada fila usa su ventana: dentro de ella «Pendiente de
+  confirmar», pasada ella «Sin confirmar»; ayunas no lleva píldora.
 
 ## Seguridad (027)
 
@@ -63,6 +73,10 @@ Reglas:
 - Sin móvil real ni Supabase real: código + tests locales (SQL en
   Postgres local, cadena 001-027 y reaplicación; política espejada en
   local por falta de JDK, JUnit/Robolectric escritos para CI).
+- iOS sin compilar ni ejecutar (sin macOS/Xcode aquí): verificación
+  estática del proyecto y espejo de los vectores de Android en
+  `MedTimesTests`/`MedConfirmPolicyTests`, escritos para CI/macOS.
+  iPhone real contra Supabase con la 027 sigue sin probar.
 - La entrega real depende del sondeo de Familia (batería/Doze) y de que
   el móvil del mayor esté encendido y con cobertura: si está apagado
   durante toda la ventana y más de 6 h, no se escala tarde.

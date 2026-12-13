@@ -22,7 +22,7 @@ Supabase real, CI remota (muerta desde el 8-dic) ni piloto.
 |---|---|---|
 | Kiosco LazarilloOS (Android) | Agenda tras `agenda_enabled`, escalado de medicinas tras flag (027), volumen remoto (026), navegador tras `internet_enabled`, onboarding y letra del sistema | Móvil real (OEM, Device Owner, escapes, TalkBack real); flags apagados |
 | Familia Android | Pestaña Agenda con cola offline (#267), Voy/Llamo/No puedo (022), tarjeta de volumen pintada tras `ENABLED=false`, confirmaciones de medicinas | Push/FCM y registro de tokens; contraseña precargada en `FamilyLinkDialog`; móvil real |
-| Familia iOS | Pestaña Agenda (#266) y núcleo de agenda con tests escritos; login Supabase + Keychain | Compilar y correr XCTest (sin macOS); paridad: volumen, ventana de medicinas, Voy/Llamo/No puedo, token APNs, persistir `pendingElderFields` |
+| Familia iOS | Pestaña Agenda (#266), medicinas a varias horas con ventana de escalado 30/60/120 e interruptor del flag 027 (paridad MedTimes/MedConfirmPolicy, tests escritos); login Supabase + Keychain | Compilar y correr XCTest (sin macOS); paridad: volumen, Voy/Llamo/No puedo, token APNs, persistir `pendingElderFields` |
 | Supabase | Cadena 001-027 única/contigua (colisión `022` resuelta, volumen=026), RLS, exposición por columnas 024-025, 21 tests SQL locales | Supabase real; políticas anon heredadas (002) por re-auditar; objetos huérfanos de Storage (013) |
 | Avisos | Motor + escalado + acuse/resolución en BD y Android; push-dispatch probado con fetch simulado | Proceso de claim/escalado desplegado, credenciales y tokens, acuse real de una persona; 112 sigue simbólico/apagado |
 | Indoor UWB/CSI | Host/simulación y contratos en verde; identidad anchor/tag coordinada (#258); TFG 2025 medido 5/1 | Placa del HEAD (6/1, 2 tags, `z`, fusión CSI): sin captura real |
@@ -42,10 +42,10 @@ para regenerarlo tras tocar tests, migraciones o flags):
 | tests_sql_ficheros | 21 |
 | tests_java_kiosco | 392 |
 | tests_java_familia_android | 162 |
-| tests_xctest_ios | 22 |
+| tests_xctest_ios | 40 |
 | workflows | 4 |
 | flags_apagados | PUSH_REAL_CHANNEL, agenda_enabled, med_escalation_enabled, remote_volume_enabled, RemoteVolumeCard.ENABLED=false, internet_enabled |
-| prs_fusionadas_hasta | 267 |
+| prs_fusionadas_hasta | 268 |
 <!-- docs-drift:end -->
 
 Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (foto
