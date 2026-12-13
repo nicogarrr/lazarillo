@@ -1705,7 +1705,7 @@ static bool isExpectedReportFrame(int rx_status, int expected_anchor) {
 // gracia anterior solo extendia el timeout SIN rearmar: esperaba con la
 // radio apagada y la respuesta real se perdia igual. Rearmar siempre que
 // lo recibido no sea lo esperado; la gracia (una extension) es aparte.
-enum RxWaitAction { RX_WAIT_ACCEPT, RX_WAIT_REARM_GRACE, RX_WAIT_REARM_ONLY };
+// RxWaitAction esta definido en sketch_fwd.h (prototipos generados).
 static RxWaitAction rxWaitAction(bool is_expected, bool grace_used) {
     if (is_expected) return RX_WAIT_ACCEPT;
     return grace_used ? RX_WAIT_REARM_ONLY : RX_WAIT_REARM_GRACE;
