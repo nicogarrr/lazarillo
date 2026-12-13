@@ -1,5 +1,5 @@
 -- 017: volver al inicio al apagar la pantalla y modo de apertura de WhatsApp.
--- Port de htsecurity/movil-abuelos#5 (migración 004 upstream) al esquema de Lazarillo.
+-- Port de la migración 004 upstream (migración 004 upstream) al esquema de Lazarillo.
 --
 -- return_home_mode      'off'       se queda en la app que estaba usando (comportamiento anterior)
 --                       'immediate' vuelve a la pantalla de inicio nada más apagarse la pantalla
