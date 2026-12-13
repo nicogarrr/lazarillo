@@ -6,8 +6,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.sun.net.httpserver.HttpServer;
-
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
@@ -16,20 +14,28 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * HTTP falso local: demuestra a qué endpoint llama la app y que un fallo del
- * servidor se queda en una Response con status/error, sin excepción. No toca
- * EMTUSA, Storage ni ninguna nube real (hacen falta credenciales).
+ * Transporte HTTP fake en proceso (CloudClient.transport): demuestra a qué
+ * endpoint llama la app y que un fallo del servidor se queda en una Response
+ * con status/error, sin excepción y sin socket. Antes era un HttpServer en
+ * loopback, bloqueado por el sentinel de la VM del banco local (5 rojos
+ * ajenos al código); el fake captura método/ruta/cabeceras/cuerpo igual.
+ * No prueba red real ni TLS, ni toca EMTUSA, Storage ni ninguna nube real
+ * (hacen falta credenciales).
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
 public class CloudClientHttpTest {
-    private HttpServer server;
     private String base;
     private volatile int status;
     private volatile String responseBody;
@@ -40,9 +46,49 @@ public class CloudClientHttpTest {
     private final AtomicReference<String> contentType = new AtomicReference<>();
     private final AtomicReference<byte[]> requestBody = new AtomicReference<>();
     private CloudClient.BearerProvider previousBearer;
+    private CloudClient.Transport previousTransport;
+
+    /** Conexión fake: captura la petición y devuelve status/cuerpo fijados. */
+    private final class FakeConnection extends HttpURLConnection {
+        private final ByteArrayOutputStream sent = new ByteArrayOutputStream();
+
+        FakeConnection(URL url) {
+            super(url);
+        }
+
+        @Override public void connect() {}
+        @Override public void disconnect() {}
+        @Override public boolean usingProxy() { return false; }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return sent;
+        }
+
+        @Override
+        public int getResponseCode() {
+            CloudClientHttpTest.this.method.set(getRequestMethod());
+            path.set(getURL().getPath());
+            authorization.set(getRequestProperty("Authorization"));
+            apiKey.set(getRequestProperty("apikey"));
+            contentType.set(getRequestProperty("Content-Type"));
+            requestBody.set(sent.toByteArray());
+            return status;
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            return new ByteArrayInputStream(responseBody.getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return new ByteArrayInputStream(responseBody.getBytes(StandardCharsets.UTF_8));
+        }
+    }
 
     @Before
-    public void start() throws Exception {
+    public void start() {
         status = 200;
         responseBody = "{}";
         method.set(null);
@@ -51,23 +97,9 @@ public class CloudClientHttpTest {
         apiKey.set(null);
         contentType.set(null);
         requestBody.set(null);
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            method.set(exchange.getRequestMethod());
-            path.set(exchange.getRequestURI().getPath());
-            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            apiKey.set(exchange.getRequestHeaders().getFirst("apikey"));
-            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
-            requestBody.set(exchange.getRequestBody().readAllBytes());
-            byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, out.length);
-            try (OutputStream os = exchange.getResponseBody()) {
-                os.write(out);
-            }
-        });
-        server.start();
-        base = "http://127.0.0.1:" + server.getAddress().getPort();
+        base = "http://fake.invalid";
+        previousTransport = CloudClient.transport;
+        CloudClient.transport = FakeConnection::new;
         previousBearer = CloudClient.bearerProvider;
         CloudClient.bearerProvider = () -> "test-bearer";
     }
@@ -75,7 +107,7 @@ public class CloudClientHttpTest {
     @After
     public void stop() {
         CloudClient.bearerProvider = previousBearer;
-        if (server != null) server.stop(0);
+        CloudClient.transport = previousTransport;
     }
 
     @Test
