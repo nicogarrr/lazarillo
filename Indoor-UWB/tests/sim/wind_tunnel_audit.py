@@ -273,7 +273,8 @@ def run_case(house_name, trajectory_kind, rate_hz, seed, profile_name,
         else:
             estimates[k] = last
         fixed_flags[k] = bool(fixed)
-        used_counts[k] = int(n_used)
+        # Match run_seed: a retained prior is not an accepted fix.
+        used_counts[k] = int(n_used) if fixed else 0
 
     err = estimates - truth
     exy = np.hypot(err[:, 0], err[:, 1])
