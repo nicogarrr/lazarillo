@@ -2,6 +2,7 @@
 """Tests del servicio en vivo (brecha 2). Todo SIMULADO en loopback/proceso;
 nada toca hardware, brokers reales, HA real ni personas."""
 import json
+import queue
 import socket
 import struct
 import subprocess
@@ -435,8 +436,41 @@ class SecureConfigTest(unittest.TestCase):
         self.assertNotIn('auth', cfg['mqtt'])
         self.assertNotIn('auth', cfg['udp'])
 
+class FakeUdpSocket:
+    """Transporte UDP fake en proceso: misma superficie que usa _udp_loop
+    (setsockopt/bind/settimeout/recvfrom/close) sin socket real, porque el
+    loopback UDP esta bloqueado en la VM del banco local. deliver() inyecta
+    el datagrama que en produccion llegaria por la red; no prueba la red."""
+
+    def __init__(self):
+        self._q = queue.Queue()
+        self.bound = None
+        self.timeout = None
+        self.closed = False
+
+    def setsockopt(self, *args):
+        pass
+
+    def bind(self, addr):
+        self.bound = addr
+
+    def settimeout(self, timeout):
+        self.timeout = timeout
+
+    def recvfrom(self, _bufsize):
+        try:
+            return self._q.get(timeout=self.timeout or 0.1)
+        except queue.Empty:
+            raise socket.timeout
+
+    def deliver(self, packet, src=('127.0.0.1', 50599)):
+        self._q.put((packet, src))
+
+    def close(self):
+        self.closed = True
+
 class LiveParityTest(unittest.TestCase):
-    """Sesion en vivo limpia (hilo real, broker simulado + UDP loopback) ->
+    """Sesion en vivo limpia (hilo real, broker simulado + UDP fake) ->
     registro -> (a) replay del servicio: identico; (b) lazarillo.py offline
     sobre las lineas mqtt extraidas: resultados byte a byte identicos."""
 
@@ -446,11 +480,12 @@ class LiveParityTest(unittest.TestCase):
             cfg = svc_cfg(udp={'enabled': True, 'bind': '127.0.0.1', 'port': UDP_PORT})
             product = make_product()
             product_cfg_path = product.base / 'config.json'
-            svc = service.LiveService(product, cfg, record_path=record)
+            udp_fake = FakeUdpSocket()
+            svc = service.LiveService(product, cfg, record_path=record,
+                                      udp_socket_factory=lambda: udp_fake)
             svc.start()
             try:
                 fw = svc.broker.connect('fw-sim')
-                udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 for i in range(4):
                     fw.publish('uwb/tag/7/status', json.dumps(
                         {'tag_id': 7, 'boot_id': 1, 'seq': i, 'units': 'm',
@@ -459,16 +494,17 @@ class LiveParityTest(unittest.TestCase):
                     time.sleep(0.03)
                 fw.publish('lazarillo/csi/1/activity',
                            json.dumps({'active': True, 'seq': 0, 'boot_id': 1}))
-                udp.sendto(udp_packet(ts=2000), ('127.0.0.1', UDP_PORT))
+                udp_fake.deliver(udp_packet(ts=2000))
                 time.sleep(0.05)
                 fw.publish('uwb/tag/7/status', json.dumps(
                     {'tag_id': 7, 'boot_id': 1, 'seq': 4, 'units': 'm',
                      'fix_valid': True, 'fix_age_ms': 10, 'z_clamped': False,
                      'position': {'x': 2.5, 'y': 2.2, 'z': 1.0}}))
                 time.sleep(0.3)
-                udp.close()
             finally:
                 svc.stop()
+            self.assertEqual(udp_fake.bound, ('127.0.0.1', UDP_PORT))
+            self.assertTrue(udp_fake.closed)
             live = svc.core
             self.assertEqual(live.rejected, 0)
             self.assertEqual(len(live.results), 6)  # 5 uwb + 1 csi advisory
