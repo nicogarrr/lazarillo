@@ -81,6 +81,14 @@ class TestScanner(unittest.TestCase):
         self.assertIn("pem-clave-privada", reglas)
         self.assertIn("github-token", reglas)
 
+    def test_detecta_supabase_y_jwt(self):
+        (self.root / "a.txt").write_text("sbp_" + "0123456789abcdef" * 2 + "01234567\n")
+        (self.root / "b.txt").write_text(
+            "eyJ" + "a" * 20 + "." + "b" * 20 + "." + "c" * 20 + "\n")
+        reglas = {f[2] for f in secretos.scan_tree(self.root)}
+        self.assertIn("supabase-token", reglas)
+        self.assertIn("jwt", reglas)
+
     def test_detecta_define_de_firmware(self):
         (self.root / "cfg.h").write_text('#define WIFI_' + 'PASSWORD "casa' + '12345"\n')
         findings = secretos.scan_tree(self.root)
