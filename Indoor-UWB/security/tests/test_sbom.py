@@ -1,6 +1,7 @@
 """Tests host de security/sbom.py (SIMULADO: sobre el árbol del repo)."""
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -46,6 +47,15 @@ class TestSbom(unittest.TestCase):
         nombres = {c["name"] for c in bom["components"]}
         self.assertNotIn("name", nombres)
         self.assertNotIn("harness", nombres)
+
+    def test_toolchain_ignorada(self):
+        # .toolchain (bootstrap) trae SDKs de terceros: fuera del SBOM.
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / ".toolchain" / "cargo"
+            d.mkdir(parents=True)
+            (d / "Cargo.toml").write_text(
+                '[dependencies]\nserde-tercero = "1.0"\n')
+            self.assertEqual(sbom.gather_components(tmp), [])
 
     def test_dev_deps_opcionales(self):
         bom = sbom.build_bom(revision="test-rev")
