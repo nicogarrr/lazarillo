@@ -24,6 +24,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -69,6 +70,27 @@ public final class LazarilloCoreService extends Service {
     };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /**
+     * The service's own safe-state checks (tick, broadcasts, settings changes, starts) run here,
+     * off the main thread and coalesced (CoalescedRunner, importado de AbueloOS v0.3.0): each
+     * check is a burst of calls into system services, and our own volume sets fire the receiver
+     * and the settings observer again, so one change used to queue several full checks on the
+     * main thread. Created in onCreate right after startInForeground, before the receiver,
+     * observer and tick that ask for checks are registered. Other classes still call the static
+     * enforceSafeState directly and synchronously (medication alarm, incoming call, TTS, volume
+     * keys): those paths do not change.
+     */
+    private HandlerThread safeStateThread;
+    private CoalescedRunner safeStateRunner;
+    /**
+     * Process-wide: stream limits are read once (StreamLimitCache), not on every background
+     * check. The call stream's min is read live: newer Android may move it while a Bluetooth
+     * call device comes and goes (AOSP main, not checked on Android 9-15). Only the service's
+     * own background checks use the cache; the synchronous static path reads max fresh, as
+     * before.
+     */
+    private static final StreamLimitCache STREAM_LIMITS =
+            new StreamLimitCache(AudioManager.STREAM_VOICE_CALL);
     private long lastCloudSyncAt = 0L;
     /** Newest fix this service asked for itself; last-known locations stay null on a phone
      *  where no other app requests positions, so without this the family never sees one. */
@@ -107,7 +129,7 @@ public final class LazarilloCoreService extends Service {
     private final Runnable periodicTick = new Runnable() {
         @Override
         public void run() {
-            enforceSafeState("tick");
+            requestSafeState();
             ensureLocationUpdates();
             // Pulsera (mejora 4/P1): si el aprovisionamiento trajo band_mac y
             // ya hay permisos BLE, arranca el puente; si no, queda inactivo.
@@ -141,7 +163,7 @@ public final class LazarilloCoreService extends Service {
             new android.database.ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override
                 public void onChange(boolean selfChange) {
-                    enforceSafeState("settings_observer");
+                    requestSafeState();
                 }
             };
 
@@ -159,7 +181,7 @@ public final class LazarilloCoreService extends Service {
             } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                 ReturnHome.onScreenOn(context);
             }
-            enforceSafeState(intent.getAction());
+            requestSafeState();
         }
     };
 
@@ -192,7 +214,18 @@ public final class LazarilloCoreService extends Service {
     public void onCreate() {
         super.onCreate();
         startInForeground();
-        LazarilloDeviceAdminReceiver.applyPoliciesIfOwner(this);
+        safeStateThread = new HandlerThread("lazarillo-safe-state");
+        safeStateThread.start();
+        final Handler safeStateHandler = new Handler(safeStateThread.getLooper());
+        safeStateRunner = new CoalescedRunner(safeStateHandler::post, this::runSafeState);
+        // Off the main thread and off the safe-state thread: each setPermissionGrantState waits
+        // for the permission controller (up to 20 s a call on Android 13+, AbueloOS v0.3.0),
+        // which made «executing service» ANRs at start-up when this ran in onCreate. Nothing
+        // below needs the grants at once: location is retried every tick, and Home sets the
+        // kiosk itself (enforceKioskShield) before startLockTask.
+        final Context app = getApplicationContext();
+        new Thread(() -> LazarilloDeviceAdminReceiver.applyPoliciesIfOwner(app),
+                "lazarillo-policies").start();
         // Un force-stop o un reinicio puede haber borrado la alarma del SOS:
         // si había un deadline pendiente, se rearma al arrancar el servicio.
         SosScheduler.rescheduleIfPending(this);
@@ -326,7 +359,7 @@ public final class LazarilloCoreService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        enforceSafeState("start");
+        requestSafeState();
         if (intent != null && ACTION_SYNC_NOW.equals(intent.getAction())) {
             startInForeground(); // answers this startForegroundService call even if already running
             lastCloudSyncAt = 0L;
@@ -338,6 +371,8 @@ public final class LazarilloCoreService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(periodicTick);
+        if (safeStateRunner != null) safeStateRunner.shutdown();
+        if (safeStateThread != null) safeStateThread.quitSafely();
         try {
             LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
             if (lm != null) lm.removeUpdates(fixListener);
@@ -402,7 +437,31 @@ public final class LazarilloCoreService extends Service {
         }
     }
 
+    /**
+     * Asks for one check on the service's own thread; a burst (its own volume sets fire the
+     * receiver and the settings observer again) folds into one run, and a request during a run
+     * gets exactly one more (CoalescedRunner). No-op before onCreate creates the runner.
+     */
+    private void requestSafeState() {
+        CoalescedRunner runner = safeStateRunner;
+        if (runner != null) runner.request();
+    }
+
+    /** One background check. Caught here: an uncaught throw on this thread would kill the launcher. */
+    private void runSafeState() {
+        try {
+            enforceSafeState(this, "service", true);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Safe state check failed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Synchronous check, as before: medication alarm, incoming call, TTS and volume keys. */
     public static void enforceSafeState(Context c, String reason) {
+        enforceSafeState(c, reason, false);
+    }
+
+    private static void enforceSafeState(Context c, String reason, boolean useStreamLimitCache) {
         AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
 
@@ -453,10 +512,14 @@ public final class LazarilloCoreService extends Service {
                         } catch (RuntimeException ignored) {}
                     }
                     if (LazarilloStore.remoteVolumeEnabled(c)) {
-                        enforceRemoteVolume(c, audio);
+                        enforceRemoteVolume(c, audio, useStreamLimitCache);
                     } else {
+                        VolumeLevels.Streams cachedLimits = useStreamLimitCache
+                                ? STREAM_LIMITS.over(new AndroidStreams(audio)) : null;
                         for (int stream : LOUD_STREAMS) {
-                            int max = audio.getStreamMaxVolume(stream);
+                            int max = cachedLimits != null
+                                    ? cachedLimits.max(stream)
+                                    : audio.getStreamMaxVolume(stream);
                             if (audio.getStreamVolume(stream) < max) {
                                 try {
                                     audio.setStreamVolume(stream, max, 0);
@@ -481,8 +544,36 @@ public final class LazarilloCoreService extends Service {
         }
     }
 
-    private void enforceSafeState(String reason) {
-        enforceSafeState(this, reason);
+    /** VolumeLevels.Streams on the real AudioManager; min and max go through STREAM_LIMITS. */
+    private static final class AndroidStreams implements VolumeLevels.Streams {
+        private final AudioManager audio;
+
+        AndroidStreams(AudioManager audio) {
+            this.audio = audio;
+        }
+
+        /** Lowest index Android allows for the stream (API 28+). Throws when it cannot say:
+         *  StreamLimitCache then uses 0 for this check and does not keep it. */
+        @Override public int min(int stream) {
+            return audio.getStreamMinVolume(stream);
+        }
+
+        @Override public int max(int stream) {
+            return audio.getStreamMaxVolume(stream);
+        }
+
+        @Override public int get(int stream) {
+            return audio.getStreamVolume(stream);
+        }
+
+        @Override public void set(int stream, int index) {
+            audio.setStreamVolume(stream, index, 0);
+        }
+
+        @Override public void failed(int stream, RuntimeException e) {
+            Log.w(TAG, "Volume not set for stream " + stream + ": "
+                    + e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -493,7 +584,13 @@ public final class LazarilloCoreService extends Service {
      * encola UN aviso por grupo y día para la familia. Solo se llama fuera
      * de silencio temporal (la rama de vibración de arriba manda).
      */
-    private static void enforceRemoteVolume(Context c, AudioManager audio) {
+    private static void enforceRemoteVolume(Context c, AudioManager audio,
+            boolean useStreamLimitCache) {
+        // Background checks serve min/max from STREAM_LIMITS (read once per process);
+        // the synchronous static path reads them fresh, as before PR6.
+        VolumeLevels.Streams streams = useStreamLimitCache
+                ? STREAM_LIMITS.over(new AndroidStreams(audio))
+                : new AndroidStreams(audio);
         VolumeLevels levels = LazarilloStore.volumeLevels(c);
         boolean pending = LazarilloStore.volumeApplyPending(c);
         int[][] groupStreams = {
@@ -507,25 +604,13 @@ public final class LazarilloCoreService extends Service {
             for (int stream : groupStreams[g]) {
                 try {
                     int pct = RemoteVolume.pctOf(
-                            audio.getStreamVolume(stream), audio.getStreamMaxVolume(stream));
+                            audio.getStreamVolume(stream), streams.max(stream));
                     if (pct >= 0 && (lowest < 0 || pct < lowest)) lowest = pct;
                 } catch (RuntimeException ignored) {}
             }
             currentPct[g] = lowest;
         }
         RemoteVolume.Plan plan = RemoteVolume.plan(levels, false, pending, currentPct);
-        VolumeLevels.Streams streams = new VolumeLevels.Streams() {
-            public int min(int stream) {
-                return android.os.Build.VERSION.SDK_INT >= 28
-                        ? audio.getStreamMinVolume(stream) : 0;
-            }
-            public int max(int stream) { return audio.getStreamMaxVolume(stream); }
-            public int get(int stream) { return audio.getStreamVolume(stream); }
-            public void set(int stream, int index) { audio.setStreamVolume(stream, index, 0); }
-            public void failed(int stream, RuntimeException e) {
-                Log.w(TAG, "volume stream " + stream + " refused: " + e.getMessage());
-            }
-        };
         VolumeLevels.enforce(streams, new VolumeLevels.Groups(
                 new int[]{AudioManager.STREAM_ALARM},
                 groupStreams[RemoteVolume.RING],
