@@ -93,3 +93,7 @@ indicados. Este NOTICE no sustituye a esas licencias.
   y sus tests.
 - Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
   cada fichero importado.
+- Navegador INTERNET (PR5): `WebRules`, `WebLookalike`, `WebShield`, `WebCalls`,
+  `WebPageMarks`, `WebToolbarGuard`, `res/raw/web_*` y test `WebRulesTest`,
+  con mejoras LazarilloOs (apagado por defecto, lista blanca familiar y
+  registro local de bloqueos sin contenido).

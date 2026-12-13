@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.telecom.Call;
@@ -28,6 +29,8 @@ public final class LazarilloInCallService extends InCallService {
     private static final String TAG = "LazarilloInCall";
     private static volatile LazarilloInCallService instance;
     private static volatile Call activeCall;
+    /** Fin de la última llamada propia (uptime): ventana antibanco web de 2 min. */
+    private static volatile long lastEndedAtUptime;
     private static final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -55,6 +58,10 @@ public final class LazarilloInCallService extends InCallService {
             notifyUi();
         }
     };
+
+    public static long lastEndedAtUptime() {
+        return lastEndedAtUptime;
+    }
 
     public static Call currentCall() {
         return activeCall;
@@ -126,6 +133,7 @@ public final class LazarilloInCallService extends InCallService {
     @Override
     public void onCallRemoved(Call call) {
         super.onCallRemoved(call);
+        lastEndedAtUptime = SystemClock.uptimeMillis();
         call.unregisterCallback(callCallback);
         stopLoudRinging();
         releaseProximityLock();

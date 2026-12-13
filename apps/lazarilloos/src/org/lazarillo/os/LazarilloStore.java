@@ -585,6 +585,47 @@ public final class LazarilloStore {
         setProfileOverrides(c, overrides);
     }
 
+    // ---- Navegador INTERNET (AbueloOS v0.3.0, mejora LazarilloOs) ----
+    // APAGADO por defecto siempre (instalación nueva y dispositivo desplegado):
+    // solo lo enciende la familia en el panel con PIN. Clave propia, fuera de
+    // tile_/perfiles, para que ningún perfil remoto lo encienda.
+
+    public static boolean internetEnabled(Context c) {
+        return prefs(c).getBoolean("internet_enabled", false);
+    }
+
+    public static void setInternetEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("internet_enabled", enabled).apply();
+    }
+
+    /** Modo lista blanca familiar (opcional, además del antibanco). */
+    public static boolean webAllowlistMode(Context c) {
+        return prefs(c).getBoolean("web_allowlist_mode", false);
+    }
+
+    public static void setWebAllowlistMode(Context c, boolean on) {
+        prefs(c).edit().putBoolean("web_allowlist_mode", on).apply();
+    }
+
+    public static java.util.Set<String> webAllowlist(Context c) {
+        java.util.Set<String> parsed = WebAllowlist.parse(
+                prefs(c).getString("web_allowlist", ""));
+        return parsed == null ? new java.util.LinkedHashSet<>() : parsed;
+    }
+
+    public static void setWebAllowlist(Context c, java.util.Set<String> entries) {
+        prefs(c).edit().putString("web_allowlist", WebAllowlist.join(entries)).apply();
+    }
+
+    /** Registro local de bloqueos sin contenido (WebBlockLog); nunca sale del móvil. */
+    public static String webBlockLog(Context c) {
+        return prefs(c).getString("web_block_log", "");
+    }
+
+    public static void setWebBlockLog(Context c, String encoded) {
+        prefs(c).edit().putString("web_block_log", encoded == null ? "" : encoded).apply();
+    }
+
     public static String supabaseUrl(Context c) {
         return prefs(c).getString("supabase_url", "");
     }
