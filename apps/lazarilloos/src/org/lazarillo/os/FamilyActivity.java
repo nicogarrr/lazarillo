@@ -197,6 +197,39 @@ public class FamilyActivity extends Activity {
             }
         }
 
+        // AGENDA (023, docs/AGENDA.md): apagada por defecto. Solo la
+        // familia la enciende aquí (panel con PIN), con explicación antes
+        // de confirmar. Apagarla borra las copias locales y cancela la
+        // alarma: sin flag no hay descarga, tarjeta ni voz de agenda.
+        boolean agendaOn = AgendaStore.enabled(this);
+        addBtn(col, (agendaOn ? "\u2705 " : "\u2b1c ") + "AGENDA en su m\u00f3vil (citas de la familia)", () -> {
+            if (agendaOn) {
+                AgendaStore.disableAndClear(this);
+                AgendaScheduler.cancel(this);
+                toast("AGENDA apagada y copias locales borradas.");
+                render();
+                return;
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("\u00bfEncender la AGENDA?")
+                    .setMessage("Las citas que apunt\u00e9is en la app Familia (migraci\u00f3n 023 "
+                            + "aplicada en la nube) saldr\u00e1n en una tarjeta bajo el reloj y "
+                            + "se le dir\u00e1n en voz alta la v\u00edspera a las 20:00 y el mismo "
+                            + "d\u00eda, pidi\u00e9ndole que toque ENTENDIDO. De noche no habla "
+                            + "salvo cita nocturna. Sin enlaces ni tel\u00e9fonos en las citas. "
+                            + "Pru\u00e9balo primero en un m\u00f3vil real antes de dej\u00e1rselo puesto.")
+                    .setPositiveButton("Encender", (d, w) -> {
+                        AgendaStore.setEnabled(this, true);
+                        AgendaScheduler.reschedule(this);
+                        new Thread(() -> FamilySyncClient.syncAll(
+                                getApplicationContext(), null, null)).start();
+                        toast("AGENDA encendida: bajando las citas de la familia.");
+                        render();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        });
+
         boolean quietOn = LazarilloStore.isTemporaryQuietActive(this);
         addBtn(col, quietOn ? "🔊 Quitar Modo Misa/Médico (Volver sonido 100%)" : "🤫 Probar Silencio 1 hora (Misa / Médico)", () -> {
             LazarilloStore.setTemporaryQuietMinutes(this, quietOn ? 0 : 60);
