@@ -20,7 +20,10 @@ while True:
         depth -= 1
         if depth == 0: break
     k += 1
-fn = src[i:k + 1]
+# Incluir la variante interna y ejecutar el bloque real de TaskComms sin hilos.
+fn = src[src.index("size_t getDataJson("):k + 1]
+start = src.index("// 3. WebSocket Broadcast")
+broadcast = src[start:src.index("vTaskDelay(1)", start)]
 def build(n_anchors):
     return f'''
 #include <cmath>
@@ -31,6 +34,7 @@ def build(n_anchors):
 #include "Arduino.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "ESPAsyncWebServer.h"
 #define NUM_ANCHORS {n_anchors}
 static int ID_PONG[NUM_ANCHORS];
 SemaphoreHandle_t dataMutex = nullptr;
@@ -39,6 +43,19 @@ bool global_anchor_nlos[NUM_ANCHORS]; bool global_anchor_resp[NUM_ANCHORS];
 float global_tagPositionX, global_tagPositionY, global_tagPositionZ; bool global_fix_valid;
 uint32_t global_seq, boot_id; float global_sigma[3]; unsigned long global_fix_age_ms; bool global_z_clamped;
 {fn}
+static AsyncWebSocket ws("/ws");
+static void tick(unsigned long now) {{
+    mock_millis = now;
+    static unsigned long lastWsSend = 0;
+    {broadcast}
+}}
+static void flush(const char* name) {{
+    printf("%s\\t[", name);
+    for (size_t i = 0; i < ws.sent.size(); i++)
+        printf("%s%s", i ? "," : "", ws.sent[i].c_str());
+    puts("]");
+    ws.sent.clear();
+}}
 static void scen(const char* name, float x, unsigned long age, bool fv, float d0, bool r0, uint32_t seq) {{
   for (int i = 0; i < NUM_ANCHORS; i++) {{ ID_PONG[i] = i + 1; global_anchor_distance[i] = 2.0f; global_pot_sig[i] = -80; global_anchor_fp[i] = -85; global_anchor_resp[i] = true; global_anchor_nlos[i] = false; }}
   global_anchor_distance[0] = d0; global_anchor_resp[0] = r0;
@@ -74,6 +91,18 @@ int main() {{
   // A short uncached response must not poison the next full response at this seq.
   global_seq = 51; char shortbuf[8]; getDataJson(shortbuf, sizeof shortbuf);
   char after[4096]; getDataJson(after, sizeof after); printf("after_short\\t%s\\n", after);
+  // No llega una secuencia nueva entre el fallo y el reintento.
+  ws.client_count = 1; global_seq = 52;
+  mock_sem_fail = true; tick(1000); flush("busy");
+  char busy[16]; getDataJson(busy, sizeof busy); printf("http_busy\\t%s\\n", busy);
+  mock_sem_fail = false; tick(1021); tick(1042); flush("unlocked");
+  global_seq = 53; ws.next_status = AsyncWebSocket::DISCARDED;
+  tick(1063); tick(1064); flush("throttled");
+  tick(1084); tick(1105); flush("recovered");
+  global_seq = 54; ws.next_status = AsyncWebSocket::PARTIALLY_ENQUEUED;
+  tick(1126); tick(1147); flush("partial");
+  global_seq = 55; ws.next_status = AsyncWebSocket::DISCARDED; tick(1168);
+  global_seq = 56; tick(1189); flush("latest");
   return 0;
 }}
 '''
@@ -99,6 +128,14 @@ check("W11 x NaN -> null, no 0.0", J["nan_pos"]["position"]["x"] is None and J["
 check("W11 normal: posicion y fix_valid presentes", J["normal"]["position"]["x"] == 4.0 and J["normal"]["fix_valid"] is True and J["normal"]["fix_age_ms"] == 60)
 check("W12 units: dist en cm (2.0 m -> 200)", J["normal"]["units"]["dist"] == "cm" and abs(J["normal"]["anchors"][1]["dist"] - 200.0) < 1e-3)
 check("JSON sin literales NaN/Infinity", not any(re.search(r"\bNaN\b|Infinity", v) for v in o.values()))
+check("HTTP: se conserva el fallback con mutex ocupado", J["http_busy"] == {})
+check("WS: no se emite {} con el mutex ocupado", J["busy"] == [])
+check("WS: tras el mutex se reintenta una sola vez", [d.get("seq") for d in J["unlocked"]] == [52])
+check("WS: descarte respeta el intervalo entre intentos", J["throttled"] == [])
+check("WS: un descarte total no consume la secuencia", [d.get("seq") for d in J["recovered"]] == [53])
+check("WS: sin duplicados al encolar parcialmente", [d.get("seq") for d in J["partial"]] == [54])
+check("WS: gana la muestra mas reciente", [d.get("seq") for d in J["latest"]] == [56])
 big = run(60)   # 60 anclas desbordan StaticJsonDocument<2048>
 check("overflow detectado -> error explicito, no JSON parcial", json.loads(big["normal"]) == {"error": "json_overflow"})
+check("WS: no emitir errores HTTP al desbordar", json.loads(big["latest"]) == [])
 print("WS JSON TESTS:", "TODO PASS" if not fails else "HAY FALLOS"); sys.exit(1 if fails else 0)

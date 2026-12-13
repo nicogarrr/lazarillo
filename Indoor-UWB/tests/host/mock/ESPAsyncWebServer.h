@@ -33,8 +33,16 @@ struct AsyncWebSocket {
     int client_count = 0;
     int count() { return client_count; }
     std::vector<std::string> sent;
-    void textAll(const char* s, size_t n) { sent.emplace_back(s, n); }
-    void textAll(const char* s) { sent.emplace_back(s); }
+    // ESP Async WebServer 3.12.1: el resultado es de encolado, no de entrega.
+    enum SendStatus { DISCARDED, ENQUEUED, PARTIALLY_ENQUEUED };
+    SendStatus next_status = ENQUEUED;
+    SendStatus textAll(const char* s, size_t n) {
+        const SendStatus status = next_status;
+        next_status = ENQUEUED;
+        if (status != DISCARDED) sent.emplace_back(s, n);
+        return status;
+    }
+    SendStatus textAll(const char* s) { return textAll(s, strlen(s)); }
     void cleanupClients() {}
 };
 struct AsyncWebServer {
