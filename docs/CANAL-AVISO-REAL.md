@@ -115,9 +115,10 @@ detienen el escalado; «resuelto» resuelve; «no puedo» adelanta el
 vencimiento a ahora. Idempotente por (aviso, persona, tipo). La familia lee
 las confirmaciones de su mayor por RLS; nadie escribe por API directa.
 
-Cliente: Familia Android ya tiene «Voy» / «Llamo» / «No puedo» en Avisos
-llamando a esta RPC; iOS sigue con «Me encargo»/«Resolver» vía 015
-(hueco declarado, junto al de notificaciones iOS).
+Cliente: Familia Android e iOS ya tienen «Voy» / «Llamo» / «No
+puedo» en Avisos llamando a esta RPC, junto a «Me encargo»/«Resolver»
+vía 015. En iOS está escrito sin compilar y sigue sin notificar
+(hueco declarado de notificaciones iOS).
 
 ## Registro de tokens push (028, tras flag apagado)
 
