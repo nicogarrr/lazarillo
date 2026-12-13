@@ -55,6 +55,18 @@ final class Models {
     // ------------------------------------------------------------------------------------------
     // Grandparent
 
+    /** La conexión pertenece a la familia; la procedencia y la fecha, a cada móvil. */
+    enum PhoneData {
+        EXAMPLE("Ejemplo"), MISSING("Sin datos"), SAVED("Copia guardada"), RECENT("");
+
+        final String label;
+        PhoneData(String label) { this.label = label; }
+
+        String batteryPlaceholder() {
+            return this == RECENT ? "Batería sin dato" : label;
+        }
+    }
+
     static final class Elder {
         String id = "";
         String name = "";
@@ -99,9 +111,9 @@ final class Models {
         long profileChosenAt;
 
         // Live telemetry written by the phone (elder_telemetry)
-        int batteryPercent = 100;
+        Integer batteryPercent; // null = sin lectura; 0 y 100 son porcentajes válidos
         boolean isCharging;
-        boolean inQuietMode;
+        Boolean inQuietMode;
         String morningCheckinDate = "";
         String locationName = "";
         double latitude;
@@ -129,6 +141,27 @@ final class Models {
          * Values are JSON scalars (String / Boolean / Number). Persisted in the snapshot.
          */
         JSONObject extras = new JSONObject();
+
+        void readPhoneValues(JSONObject row) {
+            double pct = row.optDouble("battery_percent", -1);
+            batteryPercent = pct >= 0 && pct <= 100 && pct == (int) pct ? (int) pct : null;
+            isCharging = row.optBoolean("is_charging", false);
+            Object quiet = row.opt("in_quiet_mode");
+            inQuietMode = quiet instanceof Boolean ? (Boolean) quiet : null;
+        }
+
+        boolean reliableReportTime(long nowMs) {
+            return telemetryUpdatedAt > 0 && telemetryUpdatedAt - nowMs <= FUTURO_SKEW_MS;
+        }
+
+        PhoneData phoneData(boolean cloudOk, long nowMs) {
+            if (isSample) return PhoneData.EXAMPLE;
+            if (telemetryIsSample) return PhoneData.MISSING;
+            // Una nube accesible no garantiza que el móvil haya informado recientemente.
+            if (!cloudOk || !reliableReportTime(nowMs) || nowMs - telemetryUpdatedAt > EXTERIOR_FRESCO_MS)
+                return PhoneData.SAVED;
+            return PhoneData.RECENT;
+        }
 
         boolean morningCheckinDone() {
             return todayString().equals(morningCheckinDate);
@@ -213,9 +246,7 @@ final class Models {
             e.returnHomeMode = o.optString("return_home_mode", "immediate");
             e.returnHomeDelayMin = o.optInt("return_home_delay_min", 5);
             e.whatsappOpenMode = o.optString("whatsapp_open_mode", "resume");
-            e.batteryPercent = o.optInt("battery_percent", 100);
-            e.isCharging = o.optBoolean("is_charging", false);
-            e.inQuietMode = o.optBoolean("in_quiet_mode", false);
+            e.readPhoneValues(o);
             e.morningCheckinDate = o.optString("morning_checkin_date", "");
             e.locationName = o.optString("location_name", "");
             e.latitude = o.optDouble("latitude", 0);

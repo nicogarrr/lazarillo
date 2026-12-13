@@ -55,8 +55,8 @@ final class OnboardingCore {
     static String body(Step step) {
         switch (step) {
             case CONECTAR_NUBE:
-                return "Sin nube, la app solo enseña datos de ejemplo. Guarda la dirección "
-                        + "y la clave pública de Supabase que te dé quien instala Lazarillo.";
+                return "Para recibir datos de los móviles, guarda la dirección y la clave pública "
+                        + "de Supabase que te dé quien instala Lazarillo.";
             case CUENTA_Y_FAMILIA:
                 return "Tu cuenta es la que te deja ver solo a tu familia. Crea la familia "
                         + "o únete con el código de quien ya esté dentro.";

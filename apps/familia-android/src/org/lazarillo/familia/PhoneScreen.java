@@ -507,7 +507,7 @@ final class PhoneScreen {
     }
 
     /** Night band with the big clock, the date and the battery, updated every minute. */
-    private static View clockBand(Context c, Models.Elder e) {
+    private static View clockBand(MainActivity c, Models.Elder e) {
         LinearLayout band = Ui.row(c);
         band.setBackgroundColor(Ui.NIGHT);
         band.setPadding(Ui.dp(c, 12), Ui.dp(c, 14), Ui.dp(c, 12), Ui.dp(c, 6));
@@ -523,7 +523,11 @@ final class PhoneScreen {
         date.setMaxLines(1);
         date.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(date);
-        TextView battery = dpText(c, (e.isCharging ? "Cargando " : "Batería ") + e.batteryPercent + " %", 10, 0xFF86EFAC);
+        Models.PhoneData data = e.phoneData(c.store().hasLiveData(), System.currentTimeMillis());
+        boolean known = data == Models.PhoneData.RECENT && e.batteryPercent != null;
+        String label = known ? (e.isCharging ? "Cargando " : "Batería ") + e.batteryPercent + " %"
+                : data.batteryPlaceholder();
+        TextView battery = dpText(c, label, 10, known ? 0xFF86EFAC : Color.WHITE);
         battery.setTypeface(Typeface.DEFAULT_BOLD);
         battery.setMaxLines(1);
         col.addView(battery);

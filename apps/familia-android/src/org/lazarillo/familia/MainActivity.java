@@ -67,6 +67,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     private boolean builtWhileRefreshing;
     private long builtAt;
     private int chipsRevision = -1;
+    private long chipsBuiltAt;
     private String chipsForElderId;
     private boolean touching;
     private long lastInteractionAt;
@@ -497,7 +498,10 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         titleView.setText(TAB_TITLES[tab]);
         refreshSpinner.setVisibility(store.isRefreshing() ? View.VISIBLE : View.INVISIBLE);
         updateCloudButton();
-        if (store.revision() != chipsRevision || !store.selectedElderId().equals(chipsForElderId)) {
+        long now = System.currentTimeMillis();
+        if (store.revision() != chipsRevision || !store.selectedElderId().equals(chipsForElderId)
+                || now - chipsBuiltAt >= MAX_CONTENT_AGE_MS || now < chipsBuiltAt) {
+            chipsBuiltAt = now;
             chipsRevision = store.revision();
             chipsForElderId = store.selectedElderId();
             updateChips();
@@ -538,8 +542,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         View selectedChip = null;
         for (Models.Elder e : store.elders()) {
             boolean isSel = e.id.equals(selected);
-            boolean noData = store.hasLiveData() && !store.isLive(e);
-            View chip = elderChip(e, isSel, noData);
+            View chip = elderChip(e, isSel, e.phoneData(store.hasLiveData(), chipsBuiltAt));
             LinearLayout.LayoutParams lp = Ui.wrap();
             lp.rightMargin = Ui.dp(this, 8);
             chipRow.addView(chip, lp);
@@ -557,7 +560,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         }
     }
 
-    private View elderChip(Models.Elder e, boolean selected, boolean noData) {
+    private View elderChip(Models.Elder e, boolean selected, Models.PhoneData data) {
         LinearLayout chip = Ui.row(this);
         chip.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
         int tint = e.tint();
@@ -569,7 +572,8 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         View avatar = Ui.avatar(this, e.name, tint, null, 38);
         avatarBox.addView(avatar, new FrameLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
         View dot = new View(this);
-        int dotColor = noData ? 0xFF9CA3AF : (e.morningCheckinDone() ? Ui.CALL_GREEN : Ui.ORANGE);
+        int dotColor = data != Models.PhoneData.RECENT ? 0xFF9CA3AF
+                : (e.morningCheckinDone() ? Ui.CALL_GREEN : Ui.ORANGE);
         android.graphics.drawable.GradientDrawable dd = Ui.oval(dotColor);
         dd.setStroke(Ui.dp(this, 2), Color.WHITE);
         dot.setBackground(dd);
@@ -585,13 +589,18 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         name.setMaxWidth(Ui.dp(this, 140));
         col.addView(name);
         LinearLayout info = Ui.row(this);
-        if (noData) {
-            info.addView(Ui.text(this, "Sin datos", 12, Ui.TEXT_SECONDARY, false));
+        String detail;
+        if (data != Models.PhoneData.RECENT || e.batteryPercent == null) {
+            String label = data.batteryPlaceholder();
+            info.addView(Ui.text(this, label, 12, Ui.TEXT_SECONDARY, false));
+            detail = label.toLowerCase(java.util.Locale.ROOT);
         } else {
+            detail = "batería " + e.batteryPercent + " por ciento";
             int bt = Ui.batteryTint(e.batteryPercent, e.isCharging);
             info.addView(Ui.icon(this, R.drawable.ic_battery, bt, 13));
             info.addView(Ui.text(this, " " + e.batteryPercent + " %", 12, Ui.TEXT_SECONDARY, false));
-            if (e.inQuietMode) {
+            if (Boolean.TRUE.equals(e.inQuietMode)) {
+                detail += ", en silencio";
                 ImageView bell = Ui.icon(this, R.drawable.ic_bell_off, Ui.QUIET, 13);
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 13), Ui.dp(this, 13));
                 blp.leftMargin = Ui.dp(this, 6);
@@ -601,9 +610,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         col.addView(info);
         chip.addView(col);
 
-        String desc = e.name + (noData ? ", sin datos" : ", batería " + e.batteryPercent + " por ciento"
-                + (e.inQuietMode ? ", en silencio" : "")) + (selected ? ", seleccionado" : "");
-        chip.setContentDescription(desc);
+        chip.setContentDescription(e.name + ", " + detail + (selected ? ", seleccionado" : ""));
         chip.setClickable(true);
         chip.setFocusable(true);
         chip.setForeground(new android.graphics.drawable.RippleDrawable(

@@ -68,10 +68,12 @@ final class StatusScreen {
         // Primeros pasos visibles hasta que haya un mayor real enlazado: el
         // modo prueba con datos de ejemplo no debe parecer «ya está».
         if (a.onboardingStep() != OnboardingCore.Step.LISTO) page.addView(onboardingCard(a));
-        if (!store.hasLiveData()) page.addView(demoNotice(a, store));
-        page.addView(heroCard(a, store, e));
+        Models.PhoneData data = e.phoneData(store.hasLiveData(), System.currentTimeMillis());
+        if (e.isSample || store.cloudState() == FamilyStore.CLOUD_FAILED)
+            page.addView(sourceNotice(a, store, e.isSample));
+        page.addView(heroCard(a, store, e, data));
         page.addView(bandCard(a, store, e));
-        page.addView(locationCard(a, store, e, zones));
+        page.addView(locationCard(a, e, zones, data));
         page.addView(callCard(a, store, e));
         if (store.isCloudConfigured() && !e.isSample) {
             page.addView(expiredNoticesCard(a, store.expiredNoticesFor(e.id), store.expiredNoticesStatus()));
@@ -200,7 +202,7 @@ final class StatusScreen {
         return card;
     }
 
-    private static View demoNotice(MainActivity a, FamilyStore store) {
+    private static View sourceNotice(MainActivity a, FamilyStore store, boolean example) {
         LinearLayout card = Ui.tintedCard(a, Ui.ORANGE);
         LinearLayout row = Ui.row(a);
         row.setGravity(Gravity.TOP);
@@ -210,22 +212,25 @@ final class StatusScreen {
         row.addView(Ui.icon(a, failed ? R.drawable.ic_cloud_off : R.drawable.ic_info, Ui.ORANGE, 26), ilp);
 
         LinearLayout col = Ui.vertical(a);
-        col.addView(Ui.title(a, "Modo prueba"));
+        col.addView(Ui.title(a, example ? "Modo prueba" : "No se pudo actualizar"));
         String msg;
         if (failed) {
             String why = store.cloudError() == null ? "" : store.cloudError().trim();
-            msg = "La nube no responde bien: " + why + (why.isEmpty() ? "" : " ") + "Lo que cambies se guarda en esta app.";
+            msg = (example ? "Ves datos de ejemplo. " : "") + "No se pudo consultar la nube."
+                    + (why.isEmpty() ? "" : " " + why);
         } else {
-            msg = "Batería, ubicación y medicinas son de ejemplo. Lo que cambies se guarda en esta app y "
-                    + "llegará a los móviles cuando conectes la nube.";
+            msg = "Este perfil y sus datos son de ejemplo. No muestran el estado de un móvil real.";
         }
         TextView m = Ui.caption(a, msg);
         m.setPadding(0, Ui.dp(a, 4), 0, 0);
         col.addView(m);
-        TextView b = Ui.secondaryButton(a, "Conectar la nube", Ui.ORANGE, v -> a.openCloudSettings());
-        LinearLayout.LayoutParams blp = Ui.wrap();
-        blp.topMargin = Ui.dp(a, 10);
-        col.addView(b, blp);
+        // Sin configuración ya hay una acción «Conectar la nube» en Primeros pasos.
+        if (failed && store.isCloudConfigured()) {
+            TextView b = Ui.secondaryButton(a, "Revisar conexión", Ui.ORANGE, v -> a.openCloudSettings());
+            LinearLayout.LayoutParams blp = Ui.wrap();
+            blp.topMargin = Ui.dp(a, 10);
+            col.addView(b, blp);
+        }
         row.addView(col, Ui.weight1());
         card.addView(row, Ui.matchWrap());
         return card;
@@ -239,7 +244,7 @@ final class StatusScreen {
     private static View bandCard(MainActivity a, FamilyStore store, Models.Elder e) {
         LinearLayout card = Ui.card(a);
         Models.BandState b = store.bandStateFor(e.id);
-        if (b == null) {
+        if (b == null || (b.isSample && !e.isSample)) {
             card.addView(Ui.cardHeader(a, "Pulsera", "Sin datos de pulsera todavía",
                     R.drawable.ic_clock, Ui.TEXT_SECONDARY));
             return card;
@@ -282,9 +287,7 @@ final class StatusScreen {
     // ==========================================================================================
     // Hero: name, battery, wake-up, ringer, freshness
 
-    private static View heroCard(MainActivity a, FamilyStore store, Models.Elder e) {
-        boolean live = store.isLive(e);
-        boolean cloudOK = store.hasLiveData();
+    private static View heroCard(MainActivity a, FamilyStore store, Models.Elder e, Models.PhoneData data) {
         LinearLayout card = Ui.card(a);
 
         LinearLayout top = Ui.row(a);
@@ -299,42 +302,49 @@ final class StatusScreen {
         top.addView(names, Ui.weight1());
         card.addView(top, Ui.matchWrap());
 
-        if (cloudOK && !live) {
-            LinearLayout wait = iconLine(a, R.drawable.ic_clock,
-                    "Su móvil todavía no ha enviado datos. Cuando lo haga verás aquí su batería, si se ha "
-                            + "levantado y dónde está.", 15);
+        if (data == Models.PhoneData.SAVED) {
+            String message = "Los datos del móvil pueden haber cambiado."
+                    + (e.batteryPercent == null ? "" : " Última batería registrada: " + e.batteryPercent + " %.");
             LinearLayout.LayoutParams lp = Ui.matchWrap();
             lp.topMargin = Ui.dp(a, 14);
-            card.addView(wait, lp);
-        } else {
+            card.addView(Ui.body(a, message), lp);
+        } else if (data != Models.PhoneData.MISSING) {
             LinearLayout tiles = Ui.row(a);
             tiles.setGravity(Gravity.TOP);
-            int pct = Math.max(0, Math.min(100, e.batteryPercent));
-            tiles.addView(Ui.statTile(a, R.drawable.ic_battery, pct + " %",
-                    e.isCharging ? "Cargando" : "Batería", Ui.batteryTint(pct, e.isCharging)), Ui.weight1());
+            Integer pct = e.batteryPercent;
+            tiles.addView(Ui.statTile(a, R.drawable.ic_battery, pct == null ? "Sin dato" : pct + " %",
+                    pct != null && e.isCharging ? "Cargando" : "Batería",
+                    pct == null ? Ui.TEXT_SECONDARY : Ui.batteryTint(pct, e.isCharging)), Ui.weight1());
             tiles.addView(Ui.hspace(a, 10));
             boolean awake = e.morningCheckinDone();
             tiles.addView(Ui.statTile(a, awake ? R.drawable.ic_sun : R.drawable.ic_moon,
                     awake ? "Despierto" : "Aún no", "Hoy", awake ? Ui.CALL_GREEN : Ui.ORANGE), Ui.weight1());
             tiles.addView(Ui.hspace(a, 10));
-            tiles.addView(Ui.statTile(a, e.inQuietMode ? R.drawable.ic_bell_off : R.drawable.ic_bell,
-                    e.inQuietMode ? "Vibración" : "Suena", "Timbre",
-                    e.inQuietMode ? Ui.QUIET : Ui.PHOTOS_BLUE), Ui.weight1());
+            boolean quiet = Boolean.TRUE.equals(e.inQuietMode);
+            String sound = e.inQuietMode == null ? "Sin dato" : quiet ? "Vibración" : "Suena";
+            tiles.addView(Ui.statTile(a, quiet ? R.drawable.ic_bell_off : R.drawable.ic_bell,
+                    sound, "Timbre", e.inQuietMode == null ? Ui.TEXT_SECONDARY
+                            : quiet ? Ui.QUIET : Ui.PHOTOS_BLUE), Ui.weight1());
             LinearLayout.LayoutParams lp = Ui.matchWrap();
             lp.topMargin = Ui.dp(a, 14);
             card.addView(tiles, lp);
-            tiles.setContentDescription("Batería " + pct + " por ciento" + (e.isCharging ? ", cargando" : "")
+            tiles.setContentDescription((e.isSample ? "Ejemplo. " : "") + "Batería "
+                    + (pct == null ? "sin dato" : pct + " por ciento" + (e.isCharging ? ", cargando" : ""))
                     + ". " + (awake ? "Hoy ya se ha levantado" : "Hoy aún no ha dicho que se ha levantado")
-                    + ". " + (e.inQuietMode ? "Su móvil está en vibración" : "Su móvil suena"));
+                    + ". Timbre: " + sound);
         }
 
         // Freshness line (+ "Actualizar" when there is a cloud to ask).
         String fresh;
-        if (!live) fresh = "Datos de ejemplo";
-        else if (e.telemetryUpdatedAt <= 0) fresh = "Recibido de su móvil";
-        else fresh = "Actualizado " + FamilyStore.relative(e.telemetryUpdatedAt);
+        if (data == Models.PhoneData.EXAMPLE) fresh = "Datos de ejemplo";
+        else if (data == Models.PhoneData.MISSING) fresh = "Todavía no hemos recibido datos de su móvil.";
+        else if (data == Models.PhoneData.SAVED) {
+            String age = e.reliableReportTime(System.currentTimeMillis())
+                    ? FamilyStore.relative(e.telemetryUpdatedAt) : "sin fecha fiable";
+            fresh = data.label + " · " + age;
+        } else fresh = "Actualizado " + FamilyStore.relative(e.telemetryUpdatedAt);
         LinearLayout foot = Ui.row(a);
-        foot.addView(iconLine(a, live ? R.drawable.ic_clock : R.drawable.ic_info, fresh, 13), Ui.weight1());
+        foot.addView(iconLine(a, R.drawable.ic_clock, fresh, 13), Ui.weight1());
         if (store.isCloudConfigured()) {
             boolean busy = store.isRefreshing();
             LinearLayout refresh = Ui.linkButton(a, R.drawable.ic_refresh, busy ? "Actualizando…" : "Actualizar",
@@ -367,13 +377,16 @@ final class StatusScreen {
     // ==========================================================================================
     // Location
 
-    private static View locationCard(MainActivity a, FamilyStore store, Models.Elder e, List<Models.Geofence> zones) {
-        boolean demo = !store.isCloudConfigured() && e.telemetryIsSample;
-        boolean show = (e.hasLiveLocation || demo) && validPoint(e.latitude, e.longitude);
+    private static View locationCard(MainActivity a, Models.Elder e, List<Models.Geofence> zones,
+                                     Models.PhoneData data) {
+        boolean demo = data == Models.PhoneData.EXAMPLE;
+        boolean saved = data == Models.PhoneData.SAVED;
+        boolean show = (demo || (data != Models.PhoneData.MISSING && e.hasLiveLocation))
+                && validPoint(e.latitude, e.longitude);
         if (!show) {
             LinearLayout card = Ui.card(a);
-            card.addView(Ui.cardHeader(a, "Ubicación", e.telemetryIsSample
-                    ? "Su móvil todavía no ha enviado dónde está. Saldrá aquí en cuanto se conecte y tenga posición."
+            card.addView(Ui.cardHeader(a, "Ubicación", saved || e.telemetryIsSample
+                    ? "No tenemos una posición actual de su móvil."
                     : "Su móvil no ha enviado su posición en la última media hora. Saldrá aquí en cuanto la tenga "
                     + "(unos minutos con wifi o GPS y la ubicación encendida).",
                     R.drawable.ic_location, Ui.TEXT_TERTIARY));
@@ -384,7 +397,8 @@ final class StatusScreen {
         String place = e.locationName == null || e.locationName.trim().isEmpty()
                 ? "Posición de su móvil" : e.locationName.trim();
         // A2: rótulo de exterior solo con telemetría fresca.
-        if (e.exteriorFresco(System.currentTimeMillis())) place = "Fuera de casa · GPS del móvil";
+        if (data == Models.PhoneData.RECENT && e.exteriorFresco(System.currentTimeMillis()))
+            place = "Fuera de casa · GPS del móvil";
 
         // Map
         TileMapView map = new TileMapView(a);
@@ -395,7 +409,9 @@ final class StatusScreen {
             if (validPoint(z.latitude, z.longitude)) circles.add(new double[]{z.latitude, z.longitude, z.radiusMeters});
         }
         map.setCircles(circles);
-        map.setContentDescription("Mapa con la posición de " + e.name + ": " + place + ". Toca para abrirlo en Mapas.");
+        String caption = demo ? "Ubicación de ejemplo"
+                : saved ? "Última posición guardada" : "Posición que envió su móvil";
+        map.setContentDescription(caption + " de " + e.name + ": " + place + ". Toca para abrirlo en Mapas.");
         FrameLayout mapFrame = mapWithAttribution(a, map, 210);
         Ui.makePressable(mapFrame, v -> openMaps(a, e.latitude, e.longitude, e.name));
         card.addView(mapFrame, Ui.matchWrap());
@@ -408,12 +424,9 @@ final class StatusScreen {
         row.addView(Ui.icon(a, R.drawable.ic_location, e.tint(), 22), ilp);
         LinearLayout col = Ui.vertical(a);
         col.addView(Ui.text(a, place, 15, Ui.TEXT, true));
-        String caption;
-        if (!e.hasLiveLocation) caption = "Ubicación de ejemplo";
-        else caption = store.hasLiveData() ? "Posición que envió su móvil" : "Última posición que envió su móvil";
         col.addView(Ui.caption(a, caption));
         Models.Geofence inside = zoneContaining(zones, e.latitude, e.longitude);
-        if (inside != null) {
+        if (inside != null && !saved) {
             LinearLayout pill = Ui.pill(a, R.drawable.ic_bell_off, "Dentro de «" + inside.name + "»", Ui.QUIET);
             LinearLayout.LayoutParams plp = Ui.wrap();
             plp.topMargin = Ui.dp(a, 6);
