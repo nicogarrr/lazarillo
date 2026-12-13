@@ -895,6 +895,67 @@ public class AlertEngineTest {
         assertTrue(eng.abiertas().isEmpty());
     }
 
+    private static Event med(String type, String regla, long evidenceT) {
+        Event e = ev("medicina", type, "7", evidenceT);
+        e.regla = regla;
+        e.label = "Pastilla de la tensión de las 09:00, sin confirmar tras 60 min";
+        return e;
+    }
+
+    @Test
+    public void medicinaSinConfirmarAbreAvisoALaFamiliaUnaVezPorToma() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        String regla = "medicina:r1|2026-12-13|09:00";
+        List<Message> first = eng.procesar(med("sin_confirmar", regla, 1000), 1000, 500);
+        assertEquals(1, first.size());
+        assertEquals(AlertEngine.AVISO, first.get(0).nivel);
+        assertEquals("abrir", first.get(0).accion);
+        assertEquals(Collections.singletonList("hija-ana"), first.get(0).destinatarios);
+        assertTrue(first.get(0).texto.contains("Carmen"));
+        assertTrue(first.get(0).texto.contains("no ha confirmado su medicina"));
+        assertTrue(first.get(0).texto.contains("Pastilla de la tensión"));
+        // La misma toma otra vez: dedupe, ningún aviso duplicado.
+        List<Message> again = eng.procesar(med("sin_confirmar", regla, 1060), 1060, 560);
+        assertTrue(again.isEmpty());
+        assertEquals(1, eng.abiertas().size());
+        // Otra toma (otra hora) es otra alerta: confirma y escala por separado.
+        eng.procesar(med("sin_confirmar", "medicina:r2|2026-12-13|21:00", 1060), 1060, 560);
+        assertEquals(2, eng.abiertas().size());
+    }
+
+    @Test
+    public void medicinaConfirmadaTardeCierraElAviso() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        String regla = "medicina:r1|2026-12-13|09:00";
+        eng.procesar(med("sin_confirmar", regla, 1000), 1000, 500);
+        List<Message> cierre = eng.procesar(med("confirmada", regla, 2000), 2000, 1500);
+        assertEquals(1, cierre.size());
+        assertEquals("resolver", cierre.get(0).accion);
+        assertEquals(AlertEngine.INFO, cierre.get(0).nivel);
+        assertTrue(cierre.get(0).texto.contains("ya confirmó su medicina"));
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
+    @Test
+    public void medicinaCaducadaCierraPorAntiguedadNoPorMejoria() {
+        SimulatedQueue q = new SimulatedQueue();
+        AlertEngine eng = new AlertEngine(cfg(), q);
+        String regla = "medicina:r1|2026-12-13|09:00";
+        eng.procesar(med("sin_confirmar", regla, 1000), 1000, 500);
+        // Sin TTL genérico: pasadas 2 h la alerta sigue abierta (la cierra
+        // el runner a las 6 h declarando caducada, no la falta de datos).
+        eng.tick(1000 + 7200, 500 + 7200);
+        assertEquals(1, eng.abiertas().size());
+        List<Message> cierre = eng.procesar(med("caducada", regla, 1000 + 21600),
+                1000 + 21600, 500 + 21600);
+        assertEquals(1, cierre.size());
+        assertEquals("expirar", cierre.get(0).accion);
+        assertTrue(cierre.get(0).texto.contains("sin confirmación registrada"));
+        assertTrue(eng.abiertas().isEmpty());
+    }
+
     @Test
     public void movilTipoDesconocidoLanza() {
         SimulatedQueue q = new SimulatedQueue();
