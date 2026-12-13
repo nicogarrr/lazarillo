@@ -266,7 +266,7 @@ declarado, no garantía médica ni de instalación.
 
 | Banco | Alcance |
 |---|---|
-| Java `@Test` | 570 definidos (402 app del mayor + 168 Familia Android); ejecución local 13-dic en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md), sin re-ejecutar tras #266/#267 |
+| Java `@Test` | 593 definidos (425 app del mayor + 168 Familia Android); ejecución local 13-dic: kiosco completo en verde (426 tests) con el micrófono de confirmación |
 | XCTest iOS | 69 escritos, no ejecutados (sin macOS/Xcode) |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |
@@ -326,6 +326,7 @@ Lazarillo LLC y riesgo de confusión de marca; decisión en
 | [Roadmap](docs/ROADMAP.md) · [Mercado](docs/MERCADO.md) · [Marca](docs/MARCA.md) | Prioridades, posicionamiento y riesgo de marca |
 | [Seguridad](docs/SEGURIDAD.md) · [Salud](docs/SALUD.md) · [112](docs/EMERGENCIAS-112.md) | Amenazas, límites clínicos y emergencias |
 | [Agenda](docs/AGENDA.md) · [Volumen remoto](docs/VOLUMEN_REMOTO.md) | Contratos importados de AbueloOS y reforzados |
+| [Micrófono de confirmación](docs/MICROFONO-CONFIRMACION.md) | «TOCA Y DI QUE SÍ»: un turno de escucha tras toque y permiso, sin escucha continua |
 | [Túnel de viento](docs/TUNEL_VIENTO.md) · [Plan del TFM](docs/TFM-PLAN.md) | Banco de pruebas y experimentos E1-E6 |
 | [Instalación](docs/INSTALACION-SIN-ORDENADOR.md) · [QR](docs/QR-PROVISIONING.md) · [Integración](INTEGRACION.md) | Provisionado del móvil |
 | [Guía de arranque](docs/GUIA_ARRANQUE.md) · [Mapa de módulos](docs/MAPA_MODULOS.md) | Banco sin hardware y procedencia por directorio |
