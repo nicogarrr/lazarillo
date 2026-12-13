@@ -35,11 +35,24 @@ struct CloudSettingsView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
-                    SecureField("Tu contraseña (login Supabase Auth)", text: $password)
+                    // La contraseña guardada NO se precarga en pantalla (029,
+                    // espejo de Android): en blanco con el mismo email usa
+                    // la guardada; con otro email hay que escribirla.
+                    SecureField(store.authPassword.isEmpty
+                                ? "Tu contraseña (login Supabase Auth)"
+                                : "Tu contraseña (en blanco: usa la guardada)",
+                                text: $password)
                     Button {
+                        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let resolved = password.isEmpty && trimmedEmail == store.authEmail
+                            ? store.authPassword : password
+                        if !trimmedEmail.isEmpty && resolved.isEmpty {
+                            store.showToast("Escribe la contraseña de ese email.", kind: .warning)
+                            return
+                        }
                         busy = true
                         Task {
-                            await store.saveCloudCredentials(url: url, key: key, email: email, password: password)
+                            await store.saveCloudCredentials(url: url, key: key, email: email, password: resolved)
                             if case .ok = store.cloud { await store.refresh() }
                             busy = false
                         }
@@ -125,7 +138,7 @@ struct CloudSettingsView: View {
                 url = store.supabaseUrl
                 key = store.supabaseKey
                 email = store.authEmail
-                password = store.authPassword
+                password = "" // nunca precargar la guardada (029)
             }
         }
     }
