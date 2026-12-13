@@ -11,12 +11,13 @@ from pathlib import Path
 from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, packet_node_id,
                       unpack_edge_vitals, verify_edge_vitals)
 from z_observability import assess_z
+from ble_band import validate_observation as validate_ble_observation
 _MQTT = Path(__file__).resolve().parents[2] / "mqtt"
 if str(_MQTT) not in sys.path:
     sys.path.insert(0, str(_MQTT))
 from lazarillo_topics import (  # noqa: E402
-    ALERTAS_TOPIC, CSI_ACTIVITY_FILTER, csi_activity_topic,
-    parse_csi_activity_topic)
+    ALERTAS_TOPIC, BAND_EVENT_FILTER, CSI_ACTIVITY_FILTER, csi_activity_topic,
+    parse_band_event_topic, parse_csi_activity_topic)
 def frame_key(raw):
     """Frame key u32 for the Rust IPC from an int or a stable string.
 
@@ -40,7 +41,8 @@ def frame_key(raw):
 
 class Consumer:
     def __init__(self, anchors, solver, zone_nodes, max_age_ms=1000, frame_id=None,
-                 csi_max_age_ms=2000, solver_timeout_s=2.0):
+                 csi_max_age_ms=2000, solver_timeout_s=2.0,
+                 ble_band_enabled=False, ble_max_age_ms=120000):
         if not (isinstance(max_age_ms,int) and not isinstance(max_age_ms,bool) and max_age_ms>0):
             raise ValueError('max_age_ms entero positivo requerido')
         if not (isinstance(csi_max_age_ms,int) and not isinstance(csi_max_age_ms,bool) and csi_max_age_ms>0):
@@ -54,6 +56,16 @@ class Consumer:
         # every CSI observation between packets. UWB freshness is unchanged.
         self.max_age_ms=max_age_ms; self.csi_max_age_ms=csi_max_age_ms
         self.solver_timeout_s=float(solver_timeout_s); self.frame_id=frame_id
+        # Pulsera BLE host: APAGADA por defecto (flag ble_band_enabled).
+        # No hay pulsera real; el unico productor es el simulado de
+        # ble_band.py y sus observaciones van etiquetadas SIMULATED. Con
+        # el flag apagado el topico se rechaza, no se traga en silencio.
+        if type(ble_band_enabled) is not bool:
+            raise ValueError('ble_band_enabled debe ser bool')
+        if not (isinstance(ble_max_age_ms,int) and not isinstance(ble_max_age_ms,bool) and ble_max_age_ms>0):
+            raise ValueError('ble_max_age_ms entero positivo requerido')
+        self.ble_band_enabled=ble_band_enabled; self.ble_max_age_ms=ble_max_age_ms
+        self.ble_band={}
         self.last={}; self.csi={};self.observations={}
     def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None,
                    node_keys=None):
@@ -105,6 +117,22 @@ class Consumer:
             key=('csi',node,boot)
             if seq<=self.last.get(key,-1):raise ValueError('reordered CSI')
             self.last[key]=seq;self.csi[node]=(now,d['active']);return None
+        band_tag=parse_band_event_topic(topic)
+        if band_tag is not None:
+            if not self.ble_band_enabled:
+                raise ValueError('pulsera BLE apagada (ble_band_enabled=false)')
+            obs=validate_ble_observation(d)
+            if obs['tag_id']!=band_tag:
+                raise ValueError('BLE identity: tag del topico != tag_id')
+            seq=obs['seq']
+            if seq is not None:
+                key=('ble',band_tag)
+                if seq<=self.last.get(key,-1):raise ValueError('reordered BLE')
+                self.last[key]=seq
+            # Advisory con frescura de recepcion: occurred_at es reloj de
+            # la pulsera (o del guion simulado), no prueba de captura.
+            self.ble_band[band_tag]=(now,obs)
+            return None
         m=re.fullmatch(r'uwb/tag/(\d+)/status',topic)
         if not m:raise ValueError('unsupported topic')
         tag=int(m[1]);seq=d.get('seq');boot=d.get('boot_id')
@@ -214,10 +242,13 @@ class Consumer:
                             z_valid=False
         self.last[key]=seq
         advisory={node:{'zone':self.zone_nodes[node],'active':active,'freshness':'RECEIVE_AGE_ONLY','max_age_ms':self.csi_max_age_ms,'device_boot':'UNKNOWN'} for node,(at,active) in list(self.csi.items()) if 0<=now-at<=self.csi_max_age_ms}
-        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'fix_valid':d.get('fix_valid'),'z_valid':z_valid,'z_clamped':z_clamped,'z_observability':z_obs,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_max_age_ms':self.csi_max_age_ms,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
+        # Pulsera: solo advisory fresco por edad de recepcion; nunca toca
+        # posicion, modo ni alarmas, y lo simulado se sigue viendo como tal.
+        ble_advisory={str(t):dict(obs,freshness='RECEIVE_AGE_ONLY',max_age_ms=self.ble_max_age_ms) for t,(at,obs) in list(self.ble_band.items()) if 0<=now-at<=self.ble_max_age_ms}
+        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'fix_valid':d.get('fix_valid'),'z_valid':z_valid,'z_clamped':z_clamped,'z_observability':z_obs,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_max_age_ms':self.csi_max_age_ms,'csi_person_association':'UNKNOWN','ble_band':ble_advisory,'ble_band_enabled':self.ble_band_enabled,'ble_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--solver',required=True);p.add_argument('--broker');p.add_argument('--udp-port',type=int);p.add_argument('--udp-bind',default='127.0.0.1');p.add_argument('--port',type=int,default=1883);a=p.parse_args()
-    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'),csi_max_age_ms=cfg.get('csi_max_age_ms',2000),solver_timeout_s=cfg.get('solver_timeout_s',2.0))
+    cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'),csi_max_age_ms=cfg.get('csi_max_age_ms',2000),solver_timeout_s=cfg.get('solver_timeout_s',2.0),ble_band_enabled=cfg.get('ble_band_enabled',False),ble_max_age_ms=cfg.get('ble_max_age_ms',120000))
     def handle(topic,payload):
         try:
             result=c.ingest(topic,payload)
@@ -239,6 +270,7 @@ def main():
             if reason==0:
                 client.subscribe('uwb/tag/+/status')
                 client.subscribe(CSI_ACTIVITY_FILTER)
+                if c.ble_band_enabled:client.subscribe(BAND_EVENT_FILTER)
         client.on_connect=connected
         def message(cl,ud,m):
             if m.retain:print('REJECTED retained message (capture age unknown)',file=sys.stderr);return
