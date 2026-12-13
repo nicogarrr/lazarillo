@@ -811,6 +811,56 @@ final class FamilyStore {
 
     /** Adds a new reminder or replaces the one with the same id. boxPhoto (may be null) stays here. */
     void saveReminder(Models.Reminder reminder, Bitmap boxPhoto) {
+        Models.Reminder r = putReminder(reminder, boxPhoto);
+        changed();
+        upsertRow(T_REMINDERS, r.id, payloadOrNull(r),
+                (r.isAlarm() ? "Despertador de las " : "Aviso de las ") + r.timeHm + " guardado", nameOf(r.elderId), true);
+    }
+
+    /**
+     * Adds several rows of one medicine at once (several times a day, «Copiar a otra hora»):
+     * each row is its own elder_reminders row with the same title, and the family hears one
+     * honest result for the whole batch, not one toast per time. boxPhoto (may be null) is
+     * kept here, copied to each row.
+     */
+    void addReminders(List<Models.Reminder> rows, Bitmap boxPhoto) {
+        if (rows.isEmpty()) return;
+        List<Models.Reminder> saved = new ArrayList<>();
+        List<String> times = new ArrayList<>();
+        for (Models.Reminder row : rows) {
+            Models.Reminder r = putReminder(row, boxPhoto);
+            saved.add(r);
+            times.add(r.timeHm);
+        }
+        changed();
+        Models.Reminder first = saved.get(0);
+        String what = MedTimes.savedWhat(first.title, times);
+        String elderName = nameOf(first.elderId);
+        final int[] left = {saved.size()};
+        final Models.Outcome[] worst = {Models.Outcome.OK};
+        final List<String> failedTimes = new ArrayList<>();
+        for (Models.Reminder r : saved) {
+            upsertRow(T_REMINDERS, r.id, payloadOrNull(r), null, elderName, false, outcome -> {
+                if (outcome.isFailed()) {
+                    worst[0] = outcome;
+                    failedTimes.add(r.timeHm);
+                } else if (outcome.kind == Models.Outcome.LOCAL && !worst[0].isFailed()) {
+                    worst[0] = outcome;
+                }
+                if (--left[0] == 0) {
+                    if (worst[0].isFailed() && failedTimes.size() < saved.size()) {
+                        showToast(what + " en esta app, pero " + MedTimes.failedPart(failedTimes, saved.size())
+                                + ". Se reintentará.", TOAST_WARNING);
+                    } else {
+                        report(worst[0], what, elderName);
+                    }
+                }
+            });
+        }
+    }
+
+    /** Adds the reminder here or replaces the one with its id; keeps boxPhoto (may be null). */
+    private Models.Reminder putReminder(Models.Reminder reminder, Bitmap boxPhoto) {
         Models.Reminder r = reminder.copy();
         r.isSample = false;
         if (boxPhoto != null) {
@@ -820,9 +870,7 @@ final class FamilyStore {
         int i = -1;
         for (int k = 0; k < reminders.size(); k++) if (reminders.get(k).id.equals(r.id)) i = k;
         if (i >= 0) reminders.set(i, r); else reminders.add(r);
-        changed();
-        upsertRow(T_REMINDERS, r.id, payloadOrNull(r),
-                (r.isAlarm() ? "Despertador de las " : "Aviso de las ") + r.timeHm + " guardado", nameOf(r.elderId), true);
+        return r;
     }
 
     /** Removes reminders here; in the cloud they are switched off (active=false), the phone drops them. */
