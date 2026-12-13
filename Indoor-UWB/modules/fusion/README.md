@@ -52,3 +52,20 @@ length/magic/numeric/source and increasing device uptime; reset/reorder/wrap
 requires operator restart. No boot ID exists on wire, so device_boot UNKNOWN.
 Freshness is receive age only, not proven device capture age. Retained MQTT is
 rejected to avoid treating historical values as current. No sockets used in tests.
+
+Refined z is gated by `z_observability.assess_z` before it can be used
+downstream: a finite solver number is not proof the height was measured.
+The gate uses only the anchors the solver actually used (rejected anchors
+excluded) and the declared per-range `uncertainty_m`: it rejects when the
+CRLB sigma_z exceeds 0.25 m (the proposed z RMSE threshold in
+`docs/PROTOCOLO_Z.md`, still pending real capture) or when near-coplanar
+anchors admit a mirror position inside the plausible tag-height band,
+even if sigma_z is small. A rejected z becomes `null` with
+`z_valid=false` and `z_observability` explaining why, while refined x/y is
+kept, exactly like `z_clamped`. Without experiment ranges there is no
+geometry to judge: `z_observability.status=UNKNOWN` and the firmware z is
+left as-is. `test_z_fusion_dataset.py` checks with a seeded Monte Carlo
+dataset that the classification predicts real estimator z error (mirror
+attraction included); simulation only, not hardware evidence. BLE has no
+host-fusion producer or contract yet (band bridge is simulated/not
+instantiated), so no BLE observation is fused or invented here.
