@@ -197,6 +197,18 @@
             android:excludeFromRecents="true"
             android:screenOrientation="portrait" />
 
+        <!-- 7c. INTERNET (AbueloOS v0.3.0): apagado por defecto, solo lo enciende
+             la familia con PIN. NO exportada y sin VIEW http/https a propósito:
+             no es el navegador por defecto, para que un enlace de otra app no
+             escape del quiosco; solo se entra desde la baldosa del inicio. -->
+        <activity
+            android:name=".InternetActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 8. Hidden Family Admin & Diagnostics Panel -->
         <activity
             android:name=".FamilyActivity"
