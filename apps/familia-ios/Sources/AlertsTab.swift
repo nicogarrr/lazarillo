@@ -58,9 +58,34 @@ struct AlertsTab: View {
                         }
                         .font(.footnote.weight(.semibold))
                         .buttonStyle(.bordered)
+                        // Confirmaciones con significado (022):
+                        // detienen o aceleran el escalado. Texto
+                        // llano: qué se espera de ti, sin siglas.
+                        HStack(spacing: 8) {
+                            Button("Voy yo") {
+                                Task { await store.confirmAlert(alert, kind: "voy") }
+                            }
+                            .tint(Brand.callGreen)
+                            Button("Llamo yo") {
+                                Task { await store.confirmAlert(alert, kind: "llamo") }
+                            }
+                            .tint(Brand.photosBlue)
+                            Button("No puedo") {
+                                Task { await store.confirmAlert(alert, kind: "no_puedo") }
+                            }
+                            .tint(.gray)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .buttonStyle(.bordered)
                     }
                 }
                 .padding(.vertical, 4)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(
+                    "Aviso \(alert.level). \(alert.text)"
+                        + (status.isEmpty
+                            ? ". Sin confirmar. Confirma si vas tú."
+                            : ". \(status)."))
             }
             .refreshable { await store.refresh() }
         }
