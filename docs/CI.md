@@ -93,11 +93,51 @@ bash scripts/ci_status.sh
 No afirma que la CI remota esté verde: solo resume lo que se puede comprobar
 en local y marca como bloqueado/no verificado lo que depende de Actions.
 
+### Bootstrap reproducible de la toolchain local
+
+La toolchain de bancos no debe rehacerse a mano cada ronda (la de la
+verificacion local de 2026-12-13 se borro al cerrar). Un comando instala
+versiones fijas con sha256 comprobado bajo `.toolchain/` (ignorado por git,
+sin tocar el sistema ni `$HOME`) y genera `.toolchain/env.sh`:
+
+```bash
+bash scripts/bootstrap_toolchain.sh check    # que hay / que falta
+bash scripts/bootstrap_toolchain.sh local    # python+deno+browser+android+rust+postgres+cjson
+bash scripts/bootstrap_toolchain.sh esp32    # + arduino-cli/core ESP32 y compila tag y ancla
+source .toolchain/env.sh
+REQUIRE_DENO=1 bash scripts/test_edge_functions.sh   # Deno real, sin shim Node
+bash Indoor-UWB/product-ui/tests/run_tests.sh        # navegador real, sin ALLOW_SKIP_BROWSER
+bash scripts/ci_local.sh --guards
+```
+
+Perfiles: `python` (venv con pyserial/PyYAML/Pillow/pgserver), `deno`,
+`browser` (Chrome for Testing; los tests de navegador aceptan `CHROME_BIN`),
+`android` (Temurin JDK 17, Maven, SDK platform-36 + build-tools 35,
+testlib y cache offline de Robolectric; si Java no tiene red, la testlib se
+resuelve con `scripts/fetch_android_testlib.py` leyendo el mismo POM),
+`rust`, `postgres` (servidor embebido zonky con pgcrypto + `psql` del venv,
+`PG_BIN`/`PSQL_BIN` en `env.sh`; `initdb` no corre como root), `cjson`
+(+ ArduinoJson para el banco quick),
+`esp32` (delega en `Indoor-UWB/tests/build/setup_esp32_toolchain.sh`) y
+`local`/`all`. `--dry-run` imprime sin descargar. iOS no tiene bootstrap:
+exige macOS/Xcode.
+
+Si el proxy del entorno lleva credenciales, arduino-cli/Go no lo usa y
+falla al descargar indices con errores TLS; el perfil `esp32` levanta
+entonces un puente local sin auth (`scripts/proxy_bridge.py`, solo
+127.0.0.1, credenciales leidas del entorno y nunca escritas en disco)
+durante la instalacion.
+
+Instalar no es verificar: la evidencia son los bancos corridos despues
+(Deno real con `REQUIRE_DENO=1`, product-ui en navegador sin
+`ALLOW_SKIP_BROWSER`, firmware ESP32 compilado y enlazado). Nada de esto
+prueba placa, movil real, Supabase real ni CI remota.
+
 ### Requisitos
 
 | Banco | Requisitos |
 |---|---|
-| Escáner + guarda + quick | `python3`, `cargo`, `node`; el test de navegador de `product-ui` exige `google-chrome` o `ALLOW_SKIP_BROWSER=1` explícito |
+| Escáner + guarda + quick | `python3`, `cargo`, `node`; el test de navegador de `product-ui` exige Chrome (`google-chrome` o `CHROME_BIN`) o `ALLOW_SKIP_BROWSER=1` explícito; `bootstrap_toolchain.sh browser` lo instala |
 | Android | `java`, `mvn`, `unzip`, Pillow, `ANDROID_SDK_ROOT` con `build-tools/35.0.0` y `platforms/android-36` |
 | Supabase | `psql` + `initdb` (o `PG_BIN` con `initdb`), o Docker con el demonio accesible |
 | iOS | macOS, Xcode, `xcodegen`, `xcrun` con un simulador de iPhone |

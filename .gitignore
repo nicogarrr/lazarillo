@@ -44,3 +44,7 @@ Indoor-UWB/hil/captures/
 # Credenciales locales (nube Supabase, usuario device, contraseña de firma).
 # NUNCA se suben (C5/R4, 9 dic).
 .env
+
+# Toolchain local de bancos (scripts/bootstrap_toolchain.sh): regenerable,
+# nunca al repo.
+.toolchain/

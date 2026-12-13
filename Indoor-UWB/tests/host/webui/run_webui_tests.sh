@@ -18,7 +18,8 @@ if ! command -v node >/dev/null; then
   exit 1
 fi
 
-if command -v google-chrome >/dev/null; then
+CHROME_BIN="${CHROME_BIN:-google-chrome}"; export CHROME_BIN
+if command -v "$CHROME_BIN" >/dev/null; then
   node test_ui_a11y.mjs "$SKETCH"
   node test_ui_scenarios.mjs "$SKETCH"
   MOBILE=1 VW=390 VH=844 node test_ui_scenarios.mjs "$SKETCH"

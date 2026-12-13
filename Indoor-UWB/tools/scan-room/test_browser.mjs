@@ -2,7 +2,7 @@
 import {spawn} from 'node:child_process';import {writeFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';
 const dir=mkdtempSync(tmpdir()+'/scan-test-');
 const server=spawn('python3',['-m','http.server','8766'],{stdio:'ignore'});
-const chrome=spawn('google-chrome',['--headless=new','--no-sandbox','--enable-unsafe-swiftshader','--remote-debugging-port=9437','--user-data-dir='+dir,'http://127.0.0.1:8766'],{stdio:'ignore'});
+const chrome=spawn(process.env.CHROME_BIN || 'google-chrome',['--headless=new','--no-sandbox','--enable-unsafe-swiftshader','--remote-debugging-port=9437','--user-data-dir='+dir,'http://127.0.0.1:8766'],{stdio:'ignore'});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));let ws;let fails=0;
 try{let target;for(let i=0;i<60&&!target;i++){await sleep(100);try{target=(await(await fetch('http://127.0.0.1:9437/json')).json()).find(x=>x.type==='page');}catch{}}
 if(!target)throw Error('Chrome startup');ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let seq=0;const pending=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);if(pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}};const cdp=(method,params={})=>new Promise(r=>{const id=++seq;pending.set(id,r);ws.send(JSON.stringify({id,method,params}));});const ev=async expression=>(await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.result.value;

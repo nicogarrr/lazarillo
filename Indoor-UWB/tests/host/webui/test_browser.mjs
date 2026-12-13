@@ -39,7 +39,7 @@ const f = path.join(dir, 'index.html'); writeFileSync(f, page);
 import { spawn } from 'child_process';
 import { openSync, existsSync } from 'fs';
 const errFd = openSync(path.join(dir, 'chrome.err'), 'w');
-const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', '--window-size=700,500',
+const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', '--window-size=700,500',
   '--remote-debugging-port=0', `--user-data-dir=${dir}/prof`, 'about:blank'],
   { stdio: ['ignore', 'ignore', errFd], detached: true });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

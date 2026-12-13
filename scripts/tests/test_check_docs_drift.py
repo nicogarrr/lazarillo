@@ -58,6 +58,12 @@ def flag_source(rel):
         return "add column med_escalation_enabled boolean not null default false;\n"
     if rel.endswith("RemoteVolumeCard.java"):
         return "static final boolean ENABLED = false;\n"
+    if rel.endswith("PushTokenCore.java"):
+        return "static final boolean REGISTRATION_ENABLED = false;\n"
+    if rel.endswith("PushTokenCore.swift"):
+        return "static let registrationEnabled = false\n"
+    if rel.endswith("RemoteVolumeCard.swift"):
+        return "static let enabled = false\n"
     if rel.endswith("LazarilloStore.java"):
         return ('return prefs(c).getBoolean("remote_volume_enabled", false);\n'
                 'return prefs(c).getBoolean("internet_enabled", false);\n')

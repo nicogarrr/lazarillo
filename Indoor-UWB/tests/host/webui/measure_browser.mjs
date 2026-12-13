@@ -55,7 +55,7 @@ for (const [name,sk] of [['old',sketchOld],['new',sketchNew]]) {
   writeFileSync(`/tmp/web_${name}.html`, harness(htmlOf(sk)));
   const {spawn} = await import('child_process');
   const port = 9223 + (name==='old'?0:1);
-  const chrome = spawn('google-chrome', ['--headless=new','--disable-gpu','--no-sandbox',`--remote-debugging-port=${port}`,'about:blank'], {stdio:'ignore'});
+  const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new','--disable-gpu','--no-sandbox',`--remote-debugging-port=${port}`,'about:blank'], {stdio:'ignore'});
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
   let ok=false;
   for (let i=0;i<40;i++){ try { await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); ok=true; break; } catch { await sleep(250); } }

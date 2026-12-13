@@ -266,7 +266,7 @@ declarado, no garantía médica ni de instalación.
 
 | Banco | Alcance |
 |---|---|
-| Java `@Test` | 560 definidos (392 app del mayor + 168 Familia Android); ejecución local 13-dic en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md), sin re-ejecutar tras #266/#267 |
+| Java `@Test` | 570 definidos (402 app del mayor + 168 Familia Android); ejecución local 13-dic en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md), sin re-ejecutar tras #266/#267 |
 | XCTest iOS | 46 escritos, no ejecutados (sin macOS/Xcode) |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |

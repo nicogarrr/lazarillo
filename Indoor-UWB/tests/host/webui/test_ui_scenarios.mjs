@@ -18,7 +18,7 @@ setInterval(() => { if (window.__cur && window.__ws) { window.__cur.seq = ++wind
 const dir = mkdtempSync(path.join(tmpdir(), 'ui-')); const f = path.join(dir, 'index.html');
 writeFileSync(f, html0.replace('<script>', pre + '<script>'));
 const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}/prof`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}/prof`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let target; for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch {} }
 if (!target) { chrome.kill(); console.log('FAIL: Chrome no arranco'); process.exit(2); }
