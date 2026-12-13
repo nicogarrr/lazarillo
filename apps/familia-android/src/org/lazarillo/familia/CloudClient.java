@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -30,6 +31,19 @@ final class CloudClient {
         String bearerToken() throws SupabaseAuth.AuthException;
     }
     static volatile BearerProvider bearerProvider;
+
+    /**
+     * Transporte HTTP inyectable (mismo patron que bearerProvider): en
+     * produccion abre la conexion real; los tests instalan un fake en
+     * proceso que captura metodo/ruta/cabeceras/cuerpo y devuelve
+     * status/cuerpo sin socket (el loopback Java esta bloqueado en la VM
+     * del banco local y un fake hace el banco verde sin asteriscos).
+     * El fake NO prueba la red real ni TLS: eso sigue sin evidencia local.
+     */
+    interface Transport {
+        HttpURLConnection open(URL url) throws IOException;
+    }
+    static volatile Transport transport = url -> (HttpURLConnection) url.openConnection();
 
     static final class Response {
         /** HTTP status, 0 when there was no answer. */
@@ -92,7 +106,7 @@ final class CloudClient {
             } catch (java.net.MalformedURLException e) {
                 return new Response(0, "", "la dirección de la nube no es válida.");
             }
-            conn = (HttpURLConnection) url.openConnection();
+            conn = transport.open(url);
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setUseCaches(false);
@@ -165,7 +179,7 @@ final class CloudClient {
             if (!"https".equals(url.getProtocol()) && !"http".equals(url.getProtocol())) {
                 return new Response(0, "", "la dirección de la nube no es válida.");
             }
-            conn = (HttpURLConnection) url.openConnection();
+            conn = transport.open(url);
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setUseCaches(false);
