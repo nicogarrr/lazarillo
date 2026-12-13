@@ -136,7 +136,8 @@ def gather_components(root=REPO_ROOT):
     root = Path(root)
     comps = []
     for path in sorted(root.rglob("*")):
-        if any(p in (".git", "node_modules", "target", "__pycache__") for p in path.parts):
+        if any(p in (".git", "node_modules", "target", "__pycache__",
+                     ".toolchain") for p in path.parts):  # SDKs de terceros
             continue
         if path.name == "requirements.txt":
             comps.extend(_parse_requirements(path, root))
