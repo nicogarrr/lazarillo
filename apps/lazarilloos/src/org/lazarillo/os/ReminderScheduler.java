@@ -129,11 +129,14 @@ public final class ReminderScheduler {
 
     /**
      * Qué toca con una medicina sin confirmar (MedEscalation): reaviso en el
-     * móvil o aviso a la familia. Las alarmas de despertar no escalan.
+     * móvil o aviso a la familia, con la ventana de la toma (30/60/120).
+     * Las alarmas de despertar y los avisos de ayunas no escalan: no son
+     * tomas (MedConfirmPolicy en Familia dice lo mismo). Lo ejecuta
+     * MedEscalationRunner tras el flag de familia.
      */
     public static MedEscalation.Action escalationFor(Context c, LazarilloStore.ReminderItem r,
                                                      boolean alreadyEscalated) {
-        if (r.isAlarm()) return MedEscalation.Action.NONE;
+        if (r.isAlarm() || r.fastingAlert) return MedEscalation.Action.NONE;
         String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         if (r.isOneDayOnly() && !today.equals(r.dateIso)) return MedEscalation.Action.NONE;
         int targetMins = parseHmToMinutes(r.timeHm);
@@ -142,7 +145,7 @@ public final class ReminderScheduler {
         int nowMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
         boolean snoozed = LazarilloStore.snoozedUntil(c, r.id) > System.currentTimeMillis();
         return MedEscalation.decide(nowMins - targetMins, today.equals(r.confirmedDate),
-                snoozed, alreadyEscalated);
+                snoozed, alreadyEscalated, r.medWindowMin);
     }
 
     public static void snoozeMinutes(Context c, String reminderId, int minutes) {
