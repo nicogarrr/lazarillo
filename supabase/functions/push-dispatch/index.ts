@@ -40,8 +40,9 @@
 // device enlazado a ese mayor o un admin de su familia (un viewer no: con
 // el canal real encendido, cualquier miembro podria mandar un CRITICO
 // falso o un texto de estafa a toda la familia). Los tokens de destino se
-// leen de family_members.apns_push_token de esa familia, nunca del
-// payload. El campo targets solo se honra para la service_role. Nivel y
+// leen de family_push_tokens (028: FCM/APNs registrados por las apps) y
+// de family_members.apns_push_token heredado, nunca del payload. Un
+// token que FCM/APNs declara muerto (404/410) se borra de la BD. El campo targets solo se honra para la service_role. Nivel y
 // accion son enums cerrados, texto/titulo tienen tope, `data` se minimiza
 // (claves seguras, valores cortos, sin claves reservadas) y hay un limite
 // de envios por llamante+mayor. No registra tokens, claves ni el cuerpo.
@@ -66,6 +67,8 @@ type ProviderName = "fcm" | "apns" | "webhook";
 interface PushTarget {
   provider: ProviderName;
   token?: string;
+  /** De donde salio: solo los de BD se podan si el proveedor los da por muertos. */
+  source?: "db" | "legacy" | "payload";
 }
 
 interface PushBody {
@@ -97,6 +100,8 @@ interface PushResponse {
   flag_off: boolean;
   deduplicated: boolean;
   deliveries: Delivery[];
+  /** Tokens muertos (FCM 404 / APNs 410) borrados de la BD en este envio. */
+  pruned_tokens: number;
 }
 
 interface Message {
@@ -606,30 +611,126 @@ async function familyRole(
   return typeof role === "string" && role ? role : null;
 }
 
-/** Tokens APNs guardados de los dispositivos de la familia (sin duplicados). */
+/**
+ * Tokens guardados de los dispositivos de la familia (sin duplicados):
+ * family_push_tokens (028, FCM y APNs registrados por las apps) unidos a
+ * los apns_push_token heredados de family_members (001/024). Si la tabla
+ * de la 028 aun no existe (despliegue a medias), se sigue con los
+ * heredados y el webhook: degradar, no quedarse sin canal.
+ */
 async function familyPushTargets(
   baseUrl: string,
   serviceKey: string,
   familyId: string,
 ): Promise<PushTarget[]> {
-  const url = `${baseUrl}/rest/v1/family_members?select=apns_push_token&family_id=eq.${
-    encodeURIComponent(familyId)
-  }&apns_push_token=not.is.null`;
+  const url =
+    `${baseUrl}/rest/v1/family_members?select=user_id,apns_push_token&family_id=eq.${
+      encodeURIComponent(familyId)
+    }`;
   const res = await fetch(url, { headers: serviceHeaders(serviceKey) });
   if (!res.ok) throw new Error(`tokens HTTP ${res.status}`);
   const rows = await res.json().catch(() => null) as
-    | { apns_push_token?: string | null }[]
+    | { user_id?: string; apns_push_token?: string | null }[]
     | null;
   const out: PushTarget[] = [];
   const seen = new Set<string>();
+  const add = (t: PushTarget) => {
+    const key = `${t.provider}|${t.token ?? ""}`;
+    if (t.token && !seen.has(key)) {
+      seen.add(key);
+      out.push(t);
+    }
+  };
+  const userIds: string[] = [];
   for (const row of rows ?? []) {
+    if (typeof row?.user_id === "string" && row.user_id) {
+      userIds.push(row.user_id);
+    }
     const token = (row?.apns_push_token ?? "").trim();
-    if (token && !seen.has(token)) {
-      seen.add(token);
-      out.push({ provider: "apns", token });
+    if (token) add({ provider: "apns", token, source: "legacy" });
+  }
+  if (userIds.length) {
+    try {
+      const inList = userIds.map((id) => encodeURIComponent(id)).join(",");
+      const tokensUrl =
+        `${baseUrl}/rest/v1/family_push_tokens?select=provider,token` +
+        `&provider=in.(fcm,apns)&user_id=in.(${inList})`;
+      const tres = await fetch(tokensUrl, {
+        headers: serviceHeaders(serviceKey),
+      });
+      if (!tres.ok) throw new Error(`family_push_tokens HTTP ${tres.status}`);
+      const trows = await tres.json().catch(() => null) as
+        | { provider?: string; token?: string | null }[]
+        | null;
+      for (const row of trows ?? []) {
+        const provider = row?.provider === "fcm"
+          ? "fcm"
+          : row?.provider === "apns"
+          ? "apns"
+          : null;
+        const token = (row?.token ?? "").trim();
+        if (provider && token) add({ provider, token, source: "db" });
+      }
+    } catch (e) {
+      // Sin la 028 aplicada (o con la tabla caida) quedan los heredados
+      // y el webhook. Se registra el tipo, nunca tokens ni la URL.
+      console.error(
+        "family_push_tokens no disponible, sigo con heredados",
+        (e as Error)?.name ?? "Error",
+      );
     }
   }
   return out;
+}
+
+/**
+ * Poda de tokens muertos: FCM 404 (UNREGISTERED) y APNs 410 (Unregistered)
+ * significan que ese movil ya no existe para push. Se borra de
+ * family_push_tokens y, si era heredado, se limpia la columna. Solo
+ * destinos leidos de la BD; un target del payload no toca la BD.
+ * Best-effort: un fallo al podar no cambia el resultado del envio.
+ */
+async function pruneDeadTokens(
+  baseUrl: string,
+  serviceKey: string,
+  targets: PushTarget[],
+  deliveries: Delivery[],
+): Promise<number> {
+  let pruned = 0;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    const d = deliveries[i];
+    if (!t.token || !d || d.ok) continue;
+    const dead = (t.provider === "fcm" && d.status === 404) ||
+      (t.provider === "apns" && d.status === 410);
+    if (!dead || (t.source !== "db" && t.source !== "legacy")) continue;
+    try {
+      const del = await fetch(
+        `${baseUrl}/rest/v1/family_push_tokens?provider=eq.${t.provider}` +
+          `&token=eq.${encodeURIComponent(t.token)}`,
+        { method: "DELETE", headers: serviceHeaders(serviceKey) },
+      );
+      if (t.source === "legacy") {
+        await fetch(
+          `${baseUrl}/rest/v1/family_members?apns_push_token=eq.${
+            encodeURIComponent(t.token)
+          }`,
+          {
+            method: "PATCH",
+            headers: serviceHeaders(serviceKey),
+            body: JSON.stringify({ apns_push_token: null }),
+          },
+        );
+      }
+      if (del.ok) pruned++;
+    } catch (e) {
+      console.error(
+        "poda de token muerto fallo",
+        (e as Error)?.name ?? "Error",
+      );
+    }
+  }
+  return pruned;
 }
 
 Deno.serve(async (req: Request) => {
@@ -703,8 +804,9 @@ Deno.serve(async (req: Request) => {
   //   1. elder_id -> familia (404 para service_role; 403 para usuarios, sin
   //      oraculo de ids).
   //   2. Un usuario normal debe ser miembro de esa familia (403 si no).
-  //   3. Los tokens se leen de family_members.apns_push_token; el campo
-  //      targets del payload solo se honra para la service_role.
+  //   3. Los tokens se leen de family_push_tokens (028) y de
+  //      family_members.apns_push_token heredado; el campo targets del
+  //      payload solo se honra para la service_role.
   let elder: { familyId: string; deviceUserId: string } | null;
   try {
     elder = await familyOfElder(baseUrl, serviceKey, elderId);
@@ -758,7 +860,7 @@ Deno.serve(async (req: Request) => {
       const key = `${t.provider}|${t.token ?? ""}`;
       if (!seen.has(key)) {
         seen.add(key);
-        targets.push(t);
+        targets.push({ ...t, source: "payload" });
       }
     }
   }
@@ -766,7 +868,7 @@ Deno.serve(async (req: Request) => {
     if (env("PUSH_WEBHOOK_URL")) targets = [{ provider: "webhook" }];
     else {
       return errRes(
-        "sin destinos: la familia no tiene tokens registrados y falta PUSH_WEBHOOK_URL",
+        "sin destinos: la familia no tiene tokens registrados (028) y falta PUSH_WEBHOOK_URL",
         400,
       );
     }
@@ -797,6 +899,9 @@ Deno.serve(async (req: Request) => {
       deliveries.push(await sendOne(t, message, timeout));
     }
   }
+  const prunedTokens = dryRun
+    ? 0
+    : await pruneDeadTokens(baseUrl, serviceKey, targets, deliveries);
   const response: PushResponse = {
     ok: deliveries.every((d) => d.ok),
     dry_run: dryRun,
@@ -804,6 +909,7 @@ Deno.serve(async (req: Request) => {
     flag_off: !realChannel,
     deduplicated: false,
     deliveries,
+    pruned_tokens: prunedTokens,
   };
 
   idempotencyCache.set(idempotencyKey, {
