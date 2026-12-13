@@ -141,4 +141,13 @@ public class AlertsCoreTest {
         assertEquals("", AlertsCore.fechaCorta("corta"));
         assertEquals("", AlertsCore.fechaCorta("2026-13-45T99:99:99+00:00"));
     }
+
+    @Test
+    public void confirmBodyLlevaMensajeYTipo() throws Exception {
+        JSONObject o = new JSONObject(AlertsCore.confirmBody(42L, "voy"));
+        assertEquals(42L, o.getLong("p_message_id"));
+        assertEquals("voy", o.getString("p_kind"));
+        JSONObject nulo = new JSONObject(AlertsCore.confirmBody(7L, null));
+        assertEquals("", nulo.getString("p_kind"));
+    }
 }
