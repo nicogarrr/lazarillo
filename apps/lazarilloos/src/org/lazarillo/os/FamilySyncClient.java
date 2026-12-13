@@ -67,6 +67,9 @@ public final class FamilySyncClient {
         String base = LazarilloStore.supabaseUrl(c);
         String key = LazarilloStore.supabaseAnonKey(c);
         String elderId = LazarilloStore.elderId(c);
+        // Agenda (§6.1): en cada sincronización, antes de la red, se mira
+        // el reloj local. Con el flag apagado esto solo cancela la alarma.
+        AgendaScheduler.reschedule(c);
         if (base.isEmpty() || key.isEmpty() || elderId.isEmpty()) {
             return "sync skipped: cloud not configured (url/key/elder_id)";
         }
@@ -359,10 +362,14 @@ public final class FamilySyncClient {
                 LazarilloStore.saveBusStops(c, stops);
                 busCount = stops.size();
             }
+            // 8. Agenda del mayor (023, docs/AGENDA.md §6.2): después de
+            //    lo demás y solo con el flag encendido en su móvil. Con el
+            //    flag apagado no se descarga ni se sube nada de agenda.
+            int agendaCount = syncAgenda(c, base, key, elderId, eid);
             c.sendBroadcast(new Intent(ACTION_SYNCED).setPackage(c.getPackageName()));
             return "sync ok: elder=" + elderId + " telemetry=" + (teleOk ? "sent" : "FAILED")
                     + " contacts=" + contactCount + " reminders=" + reminderCount + " places=" + zoneCount
-                    + " bus=" + busCount
+                    + " bus=" + busCount + " agenda=" + agendaCount
                     + " alerts=" + alertsSent
                     + " acks=" + acksApplied
                     + " pendingUploads=" + (LazarilloStore.pendingUploads(c, "elder_contacts").size()
@@ -702,6 +709,172 @@ public final class FamilySyncClient {
             }
         }
         for (String id : pending) if (!ids.contains(id)) LazarilloStore.setPendingUpload(c, "elder_reminders", id, false);
+    }
+
+    // ---- Agenda del mayor (migración 023, docs/AGENDA.md §6) -----------------------------
+
+    /**
+     * Baja las citas activas de su mayor y sube acks/refusals encolados.
+     * Solo con el flag de agenda encendido en su móvil (apagado por
+     * defecto): con el flag apagado devuelve -1 sin tocar la red.
+     * Sin la 023 en la nube (404) o con cualquier error se queda con lo
+     * que tenía: nunca se borra una cita por una descarga fallida.
+     */
+    private static int syncAgenda(Context c, String base, String key,
+                                  String elderId, String eid) {
+        if (!AgendaStore.enabled(c)) return -1;
+        AgendaStore.bindElder(c, elderId);
+        try {
+            String raw = httpJson(base + "/rest/v1/elder_events"
+                            + "?select=id,title,place,event_date,event_time,repeat,"
+                            + "remind_day_before,remind_same_day,lead_minutes,"
+                            + "schedule_changed_at,version_at"
+                            + "&elder_id=eq." + eid + "&active=is.true"
+                            + "&order=event_date.asc,id.asc&limit=301",
+                    "GET", key, null, null);
+            if (raw == null) {
+                // Sin la 023 o sin red: conserva lo local y reintenta en
+                // el próximo sync; los acks encolados tampoco se pierden.
+                uploadAgendaQueues(c, base, key);
+                return AgendaStore.events(c).size();
+            }
+            JSONArray arr = new JSONArray(raw);
+            boolean complete = arr.length() < 301;
+            Map<String, AgendaRules.Event> previous = new HashMap<>();
+            for (AgendaRules.Event e : AgendaStore.events(c)) previous.put(e.id, e);
+            List<AgendaRules.Event> accepted = new ArrayList<>();
+            Set<String> seenIds = new HashSet<>();
+            for (int i = 0; i < arr.length(); i++) {
+                AgendaRules.Event e = AgendaStore.fromJson(arr.getJSONObject(i));
+                if (e == null || e.id.isEmpty()) continue;
+                seenIds.add(e.id);
+                if (AgendaRules.rowProblem(e, elderId) != null) {
+                    AgendaStore.queueRefusal(c, e.id, e.versionAt, "invalid");
+                    AgendaRules.Event kept = previous.get(e.id);
+                    if (kept != null) accepted.add(kept);
+                    continue;
+                }
+                long deletedAt = AgendaStore.deletedVersion(c, e.id);
+                long seenAt = Math.max(AgendaStore.seenVersion(c, e.id),
+                        previous.containsKey(e.id) ? previous.get(e.id).versionAt : 0L);
+                if (deletedAt > 0 && e.versionAt <= deletedAt) {
+                    AgendaStore.queueRefusal(c, e.id, e.versionAt, "deleted");
+                    continue;
+                }
+                if (e.versionAt < seenAt) {
+                    AgendaStore.queueRefusal(c, e.id, e.versionAt, "older");
+                    AgendaRules.Event kept = previous.get(e.id);
+                    if (kept != null) accepted.add(kept);
+                    continue;
+                }
+                accepted.add(e);
+                AgendaStore.rememberVersion(c, e.id, e.versionAt, false);
+                // Aceptada una que antes rechazó y aún está en cola:
+                // refusal limpio con version_at = 0 para la familia (§6.4).
+                JSONArray queued = AgendaStore.refusalQueue(c);
+                for (int q = 0; q < queued.length(); q++) {
+                    JSONObject r = queued.optJSONObject(q);
+                    if (r != null && e.id.equals(r.optString("event_id", ""))
+                            && r.optLong("version_at", 0L) != 0L) {
+                        AgendaStore.queueRefusal(c, e.id, 0L, "invalid");
+                        break;
+                    }
+                }
+            }
+            if (complete) {
+                // Ausente en una descarga completa = borrada por la
+                // familia: sale de su móvil y su versión queda recordada
+                // para que una copia vieja no resucite (§6.3).
+                for (AgendaRules.Event old : previous.values()) {
+                    if (!seenIds.contains(old.id)) {
+                        AgendaStore.rememberVersion(c, old.id, old.versionAt, true);
+                    }
+                }
+            } else {
+                // 301 filas: respuesta incompleta, ninguna ausencia
+                // cuenta; se conservan las locales no vistas (§6.2).
+                for (AgendaRules.Event old : previous.values()) {
+                    if (!seenIds.contains(old.id)) accepted.add(old);
+                }
+            }
+            AgendaStore.saveEvents(c, accepted);
+            uploadAgendaQueues(c, base, key);
+            AgendaScheduler.reschedule(c);
+            return accepted.size();
+        } catch (Exception e) {
+            Log.w(TAG, "agenda sync failed, keeping local: " + e.getMessage());
+            return AgendaStore.events(c).size();
+        }
+    }
+
+    /**
+     * Sube acks y refusals encolados (§6.4): lote primero y, si el lote
+     * falla, fila a fila. Una fila sale de la cola solo con 2xx; sin red
+     * o con error todo se queda para el próximo sync. La confirmación
+     * sin cobertura se sube al volver la red, una sola vez por cita+día.
+     */
+    private static void uploadAgendaQueues(Context c, String base, String key) {
+        try {
+            JSONArray acks = AgendaStore.ackQueue(c);
+            if (acks.length() > 0) {
+                String url = base + "/rest/v1/elder_event_acks"
+                        + "?on_conflict=event_id,occurrence_date";
+                String resp = httpJson(url, "POST", key, acks.toString(),
+                        "resolution=merge-duplicates,return=minimal");
+                if (resp != null) {
+                    Set<String> sent = new HashSet<>();
+                    for (int i = 0; i < acks.length(); i++) {
+                        JSONObject o = acks.optJSONObject(i);
+                        if (o != null) {
+                            sent.add(o.optString("event_id", "") + "|"
+                                    + o.optString("occurrence_date", ""));
+                        }
+                    }
+                    AgendaStore.clearQueuedAcks(c, sent);
+                } else if (acks.length() > 1) {
+                    Set<String> sent = new HashSet<>();
+                    for (int i = 0; i < acks.length(); i++) {
+                        JSONObject o = acks.optJSONObject(i);
+                        if (o == null) continue;
+                        JSONArray one = new JSONArray().put(o);
+                        if (httpJson(url, "POST", key, one.toString(),
+                                "resolution=merge-duplicates,return=minimal") != null) {
+                            sent.add(o.optString("event_id", "") + "|"
+                                    + o.optString("occurrence_date", ""));
+                        }
+                    }
+                    AgendaStore.clearQueuedAcks(c, sent);
+                }
+            }
+            JSONArray refusals = AgendaStore.refusalQueue(c);
+            if (refusals.length() > 0) {
+                String url = base + "/rest/v1/elder_event_refusals?on_conflict=event_id";
+                String resp = httpJson(url, "POST", key, refusals.toString(),
+                        "resolution=merge-duplicates,return=minimal");
+                if (resp != null) {
+                    Set<String> sent = new HashSet<>();
+                    for (int i = 0; i < refusals.length(); i++) {
+                        JSONObject o = refusals.optJSONObject(i);
+                        if (o != null) sent.add(o.optString("event_id", ""));
+                    }
+                    AgendaStore.clearQueuedRefusals(c, sent);
+                } else if (refusals.length() > 1) {
+                    Set<String> sent = new HashSet<>();
+                    for (int i = 0; i < refusals.length(); i++) {
+                        JSONObject o = refusals.optJSONObject(i);
+                        if (o == null) continue;
+                        JSONArray one = new JSONArray().put(o);
+                        if (httpJson(url, "POST", key, one.toString(),
+                                "resolution=merge-duplicates,return=minimal") != null) {
+                            sent.add(o.optString("event_id", ""));
+                        }
+                    }
+                    AgendaStore.clearQueuedRefusals(c, sent);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "agenda upload failed, will retry: " + e.getMessage());
+        }
     }
 
     // ---- Avisos caducados: historial de 7 días para la familia (migración 019) -----------------
