@@ -28,6 +28,14 @@ public final class SystemEventReceiver extends BroadcastReceiver {
             // Las alarmas RTC no sobreviven al apagado: si había un SOS
             // pendiente, se rearma para que su receptor lo procese.
             SosScheduler.rescheduleIfPending(context);
+            // Agenda: rearmar la única alarma exacta (sin flag, cancela).
+            AgendaScheduler.reschedule(context);
+        } else if (Intent.ACTION_TIME_CHANGED.equals(action)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+            // Cambió la hora o la zona: los avisos dependen del reloj de
+            // pared (§6.1); rearmar sin repetir los ya dados (acks locales).
+            AgendaScheduler.reschedule(context);
+            ReminderScheduler.rescheduleAll(context);
         } else if (ReturnHome.ACTION_RETURN_HOME.equals(action)) {
             ReturnHome.onDelayElapsed(context);
         } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
