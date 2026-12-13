@@ -115,7 +115,7 @@ final class VolumeLevels {
         return quiet ? SAVED_WHILE_QUIET : SAVED_FOR_LATER;
     }
 
-    // ---- Setting the streams (AbueloCoreService.enforceSafeState, outside quiet mode) ----
+    // ---- Setting the streams (upstream enforceSafeState, outside quiet mode) ----
 
     /** The phone's audio streams, behind an interface so the selftest can use a fake. */
     interface Streams {
