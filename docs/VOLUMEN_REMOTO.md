@@ -18,19 +18,20 @@ canal y su modelo es otro: Supabase Auth + RLS multifamilia (004), device
 claim por mayor (010/011). Importar el modelo de AbueloOS debilitaría el
 RLS, así que el volumen va sobre el canal existente:
 
-- `elder_volume_settings` (migración **022**; agenda será la 023): una fila
+- `elder_volume_settings` (migración **026**; nació como 022 en #245 y se
+  renumeró al colisionar con la 022 de escalado de avisos de #244): una fila
   por mayor. Solo un **admin** de su familia escribe; leen admin/viewer y
   el device de ese mayor. El device no puede bajar su propio mínimo.
   Sin fila = 100/100/100 (el comportamiento actual).
 - `elder_volume_notices`: avisos del móvil a la familia (`applied`,
   `forced`). Solo escribe el device de ese mayor; la familia lee. Único
   por (mayor, tipo, grupo, día) con contador: un aviso por grupo y día.
-- Sin grants para `anon`. Test: `supabase/tests/test_022_remote_volume.sql`.
+- Sin grants para `anon`. Test: `supabase/tests/test_026_remote_volume.sql`.
 
 ## Suelo de emergencia (no negociable)
 
 Timbre ≥ 50 %, llamadas ≥ 40 %, radio/voz ≥ 30 %, pasos de 10, máximo
-100. Está en los CHECK de la 022 y en `VolumeLevels`/`VolumeArgs`: una
+100. Está en los CHECK de la 026 y en `VolumeLevels`/`VolumeArgs`: una
 escritura bajo el suelo se **rechaza entera** con motivo («el timbre tiene
 que estar entre 50 y 100 %»), no se recorta en silencio. Cambiar el suelo
 exige nueva versión de la app y nueva migración.
@@ -39,7 +40,7 @@ exige nueva versión de la app y nueva migración.
 
 - Tras flag `remote_volume_enabled`, **apagado por defecto**: apagado, el
   móvil sigue poniendo todo al 100 % como hasta ahora.
-- `FamilySyncClient` baja los mínimos en cada sync; sin la 022 en la nube
+- `FamilySyncClient` baja los mínimos en cada sync; sin la 026 en la nube
   conserva el último estado bueno (fail-closed) y el sync sigue.
 - Mínimos nuevos: se aplican exactos una vez fuera de silencio temporal
   (pueden bajar un grupo que estaba por encima, nunca bajo el suelo). En
@@ -67,7 +68,7 @@ equivalente iOS queda para cuando se encienda el flag.
 
 ## Activación (orden)
 
-1. Aplicar la migración 022 en la nube y pasar `test_022_remote_volume.sql`.
+1. Aplicar la migración 022 en la nube y pasar `test_026_remote_volume.sql`.
 2. Publicar móvil + familia con el flag aún apagado; verificar que nada
    cambia en un móvil desplegado.
 3. Encender `RemoteVolumeCard.ENABLED` y `remote_volume_enabled` en un
