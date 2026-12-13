@@ -74,3 +74,12 @@ indicados. Este NOTICE no sustituye a esas licencias.
 
 - `apps/lazarilloos`, `apps/familia-android` y `apps/familia-ios`:
   © 2026 contribuidores originales de las apps; aviso de copyright y licencia MIT en `LICENSE.apps`.
+
+## AbueloOS (MIT)
+
+- Copyright: © 2026 AbueloOS contributors.
+- Origen: `htsecurity/movil-abuelos` (AbueloOS) v0.3.0, commit `0f4425b`.
+- Rutas importadas y adaptadas: reglas puras de medicinas a varias horas y
+  volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests.
+- Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
+  cada fichero importado.
