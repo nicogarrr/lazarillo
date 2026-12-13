@@ -16,12 +16,15 @@ struct ContentView: View {
             FamilyScreen(title: "Medicinas", showCloud: $showCloud) { RemindersTab() }
                 .tabItem { Label("Medicinas", systemImage: "pills.fill") }
                 .tag(2)
+            FamilyScreen(title: "Agenda", showCloud: $showCloud) { AgendaTab() }
+                .tabItem { Label("Agenda", systemImage: "calendar") }
+                .tag(3)
             FamilyScreen(title: "Su móvil", showCloud: $showCloud) { PhoneTab() }
                 .tabItem { Label("Su móvil", systemImage: "iphone.gen3") }
-                .tag(3)
+                .tag(4)
             FamilyScreen(title: "Avisos", showCloud: $showCloud) { AlertsTab() }
                 .tabItem { Label("Avisos", systemImage: "bell.fill") }
-                .tag(4)
+                .tag(5)
         }
         .tint(Brand.accent)
         .toggleStyle(SwitchToggleStyle(tint: Brand.callGreen))

@@ -26,9 +26,13 @@ encolados sin cobertura. Con el flag apagado no se descarga, no sale
 tarjeta, no se arma alarma y no se dice nada. Pendientes honestos: la
 confirmación por voz «TOCA Y DI QUE SÍ» (regla cerrada probada en
 `AgendaRules`, falta abrir el micrófono tras el toque con su permiso),
-la pestaña iOS y la validación en un móvil real Android 9-13 (nada de
-esto está probado en dispositivo). El volumen mínimo remoto es la
-migración `026` (nació como `022` y se renumeró: la `022` es el
+la validación en un móvil real Android 9-13 y en un iPhone (nada de
+esto está probado en dispositivo). La pestaña Agenda de familia iOS
+ya existe (`AgendaTab` + núcleo puro `AgendaCore`, espejo del de
+Android: mismos vectores de id, regla §5, PATCH condicionado y
+estado con acks/refusals; sin nube o sin 023 lo explica y no inventa
+citas; sin red no finge guardado, igual que Android). El volumen
+mínimo remoto es la migración `026` (nació como `022` y se renumeró: la `022` es el
 escalado de avisos).
 
 La familia apunta una cita, un cumpleaños o una visita. Su móvil le avisa la
@@ -45,7 +49,7 @@ pide confirmación («ENTENDIDO» tocando o diciendo «sí» tras tocar el botó
 | prueba de las reglas y del RLS | `supabase/tests/test_023_elder_events.sql` (en `run_local_tests.sh`) |
 | móvil: reglas, almacén, avisos, voz | `AgendaRules`/`AgendaStore`/`AgendaScheduler`/`AgendaActivity` tras flag apagado |
 | familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore` (adaptado de AbueloOS) |
-| familia iOS: pestaña Agenda | PR posterior (`Agenda*` adaptado de AbueloOS) |
+| familia iOS: pestaña Agenda | `AgendaTab`/`AgendaCore` (adaptado de AbueloOS) |
 
 ## 2. Autorización: Auth + RLS, nunca la clave anon
 

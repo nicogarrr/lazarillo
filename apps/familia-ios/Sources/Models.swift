@@ -379,11 +379,22 @@ final class FamilyStore: ObservableObject {
     @Published private(set) var expiredNotices: [ExpiredNotice] = []
     @Published private(set) var expiredNoticesStatus = ""
     private var noticeCloudGeneration = 0
+    /// Agenda (023, docs/AGENDA.md): citas, acks y refusals tal como se
+    /// leyeron de la nube; sin nube/ejemplo no se inventa ninguna cita.
+    @Published private(set) var agendaEvents: [AgendaCore.Event] = []
+    @Published private(set) var agendaAcks: [AgendaCore.Ack] = []
+    @Published private(set) var agendaRefusals: [AgendaCore.Refusal] = []
+    /// "" sin leer, "loaded", "unavailable" (sin migración 023) o "error".
+    @Published private(set) var agendaStatus = ""
 
     private func clearExpiredNotices() {
         noticeCloudGeneration += 1
         expiredNotices = []
         expiredNoticesStatus = ""
+        agendaEvents = []
+        agendaAcks = []
+        agendaRefusals = []
+        agendaStatus = ""
     }
 
     @Published var alerts: [AlertMessage] = []
@@ -850,6 +861,200 @@ final class FamilyStore: ObservableObject {
         elders.first(where: { $0.id == elderId })?.name ?? ""
     }
 
+    // MARK: Agenda (023, docs/AGENDA.md)
+
+    /// Citas activas de este mayor, próximas primero.
+    func agendaEventsFor(_ elderId: String) -> [AgendaCore.Event] {
+        AgendaCore.sortedForFamily(agendaEvents.filter { $0.elderId == elderId },
+                                   todayIso: Self.todayString())
+    }
+
+    func agendaAckFor(eventId: String, occurrenceDate: String) -> AgendaCore.Ack? {
+        agendaAcks.first { $0.eventId == eventId && $0.occurrenceDate == occurrenceDate }
+    }
+
+    func agendaRefusalFor(_ eventId: String) -> AgendaCore.Refusal? {
+        agendaRefusals.first { $0.eventId == eventId }
+    }
+
+    /// Lectura en el refresco, espejo de Android: sin la migración 023 la
+    /// nube responde 404 y no rompe nada; si la lectura falla se conserva
+    /// lo último leído y la pestaña lo dice (docs/AGENDA.md §4).
+    private func refreshAgenda(ids: String, realIds: Set<String>) async {
+        let (data, status, error) = await rawRequest(
+            "GET",
+            "elder_events?elder_id=in.(\(ids))&active=is.true"
+                + "&select=id,elder_id,title,place,event_date,event_time,repeat,"
+                + "remind_day_before,remind_same_day,lead_minutes,version_at,updated_at"
+                + "&order=event_date.asc,id.asc&limit=1000",
+            body: nil)
+        if status == 404 {
+            agendaStatus = "unavailable"
+            return
+        }
+        guard error == nil, (200..<300).contains(status) else {
+            agendaStatus = "error"
+            return
+        }
+        agendaStatus = "loaded"
+        agendaEvents = Self.rows(data).compactMap { row in
+            guard let id = row["id"] as? String, !id.isEmpty,
+                  let elderId = row["elder_id"] as? String, realIds.contains(elderId)
+            else { return nil }
+            var event = AgendaCore.Event()
+            event.id = id
+            event.elderId = elderId
+            event.title = row["title"] as? String ?? ""
+            event.place = row["place"] as? String ?? ""
+            event.dateIso = row["event_date"] as? String ?? ""
+            event.timeHm = AgendaCore.timeHmFromRow(row["event_time"] as? String)
+            event.repeatKind = row["repeat"] as? String ?? "none"
+            event.remindDayBefore = row["remind_day_before"] as? Bool ?? true
+            event.remindSameDay = row["remind_same_day"] as? Bool ?? true
+            event.leadMinutes = (row["lead_minutes"] as? NSNumber)?.intValue ?? 60
+            event.versionAt = (row["version_at"] as? NSNumber)?.int64Value ?? 0
+            event.updatedAt = row["updated_at"] as? String ?? ""
+            return event
+        }
+        agendaAcks = []
+        let (ackData, ackStatus, ackError) = await rawRequest(
+            "GET",
+            "elder_event_acks?elder_id=in.(\(ids))"
+                + "&select=event_id,elder_id,occurrence_date,day_before_at,same_day_at,"
+                + "spoken_at,seen_at,confirmed_at,confirm_method"
+                + "&order=occurrence_date.desc&limit=1000",
+            body: nil)
+        if ackError == nil, (200..<300).contains(ackStatus) {
+            agendaAcks = Self.rows(ackData).compactMap { row in
+                guard let eventId = row["event_id"] as? String, !eventId.isEmpty
+                else { return nil }
+                var ack = AgendaCore.Ack()
+                ack.eventId = eventId
+                ack.elderId = row["elder_id"] as? String ?? ""
+                ack.occurrenceDate = row["occurrence_date"] as? String ?? ""
+                ack.dayBeforeAt = row["day_before_at"] as? String ?? ""
+                ack.sameDayAt = row["same_day_at"] as? String ?? ""
+                ack.spokenAt = row["spoken_at"] as? String ?? ""
+                ack.seenAt = row["seen_at"] as? String ?? ""
+                ack.confirmedAt = row["confirmed_at"] as? String ?? ""
+                ack.confirmMethod = row["confirm_method"] as? String ?? ""
+                return ack
+            }
+        }
+        agendaRefusals = []
+        let (refData, refStatus, refError) = await rawRequest(
+            "GET",
+            "elder_event_refusals?elder_id=in.(\(ids))"
+                + "&select=event_id,elder_id,version_at,reason&order=refused_at.desc&limit=1000",
+            body: nil)
+        if refError == nil, (200..<300).contains(refStatus) {
+            agendaRefusals = Self.rows(refData).compactMap { row in
+                guard let eventId = row["event_id"] as? String, !eventId.isEmpty
+                else { return nil }
+                var refusal = AgendaCore.Refusal()
+                refusal.eventId = eventId
+                refusal.elderId = row["elder_id"] as? String ?? ""
+                refusal.versionAt = (row["version_at"] as? NSNumber)?.int64Value ?? 0
+                refusal.reason = row["reason"] as? String ?? ""
+                return refusal
+            }
+        }
+    }
+
+    /// Crear o cambiar una cita (docs/AGENDA.md §4): crear es POST con
+    /// ignore-duplicates (si la respuesta se perdió, no se pisa); cambiar es
+    /// PATCH condicionado al updated_at leído, con versión estrictamente
+    /// mayor. Cero filas = la nube cambió antes: se recarga y se dice, nunca
+    /// se pisa sin mirar. Sin red no se finge guardado: se avisa y no queda
+    /// pendiente silencioso (la cola offline de §4 queda como siguiente paso).
+    func saveAgendaEvent(_ draft: AgendaCore.Event, isNew: Bool) {
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para apuntar citas: sin ella su móvil no las vería.",
+                      kind: .warning)
+            return
+        }
+        var event = draft
+        if isNew && event.id.isEmpty {
+            event.id = AgendaCore.newId(elderId: event.elderId)
+        }
+        let version = AgendaCore.nextVersion(
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            previousVersionAt: event.versionAt)
+        let body: [String: Any]
+        do {
+            body = try AgendaCore.eventPayload(event, versionAt: version)
+        } catch let problem as AgendaProblem {
+            showToast(problem.message, kind: .warning)
+            return
+        } catch {
+            showToast("No se pudo preparar la cita.", kind: .warning)
+            return
+        }
+        let path = isNew ? AgendaCore.createPath()
+            : AgendaCore.patchPath(eventId: event.id, updatedAtRead: event.updatedAt)
+        Task {
+            let (data, status, error) = await rawRequest(
+                isNew ? "POST" : "PATCH", path, body: body,
+                prefer: isNew ? AgendaCore.createPrefer : "return=representation")
+            if let error {
+                showToast("No se pudo guardar la cita: \(error)", kind: .warning)
+                return
+            }
+            if status == 404 {
+                agendaStatus = "unavailable"
+                showToast("La agenda aún no está en esta nube (falta la migración 023).",
+                          kind: .warning)
+                return
+            }
+            guard (200..<300).contains(status) else {
+                showToast("La nube no aceptó la cita: HTTP \(status).", kind: .warning)
+                return
+            }
+            if !isNew && Self.rows(data).isEmpty {
+                showToast("La cita cambió en la nube antes de guardar. "
+                          + "Mira la versión nueva y vuelve a intentarlo.", kind: .warning)
+                await refresh()
+                return
+            }
+            showToast(isNew ? "Cita apuntada. Su móvil la recoge en unos minutos."
+                            : "Cita cambiada. Su móvil la recoge en unos minutos.")
+            await refresh()
+        }
+    }
+
+    /// Borrar = tombstone con versión nueva, condicionado a la fila leída (§4).
+    func deleteAgendaEvent(_ event: AgendaCore.Event) {
+        guard isCloudConfigured else {
+            showToast("Conecta la nube para borrar citas.", kind: .warning)
+            return
+        }
+        let version = AgendaCore.nextVersion(
+            nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+            previousVersionAt: event.versionAt)
+        let path = AgendaCore.patchPath(eventId: event.id, updatedAtRead: event.updatedAt)
+        Task {
+            let (data, status, error) = await rawRequest(
+                "PATCH", path, body: AgendaCore.deletePayload(versionAt: version),
+                prefer: "return=representation")
+            if let error {
+                showToast("No se pudo borrar la cita: \(error)", kind: .warning)
+                return
+            }
+            guard (200..<300).contains(status) else {
+                showToast("La nube no aceptó el borrado: HTTP \(status).", kind: .warning)
+                return
+            }
+            if Self.rows(data).isEmpty {
+                showToast("La cita cambió en la nube antes de borrar. "
+                          + "Mira la versión nueva y vuelve a intentarlo.", kind: .warning)
+                await refresh()
+                return
+            }
+            showToast("Cita borrada. Dejará de avisarle.")
+            await refresh()
+        }
+    }
+
     // MARK: Toasts
 
     func showToast(_ text: String, kind: Toast.Kind = .success) {
@@ -1031,6 +1236,10 @@ final class FamilyStore: ObservableObject {
 
         guard !elders.isEmpty else {
             if noticeGeneration == noticeCloudGeneration { expiredNotices = [] }
+            agendaEvents = []
+            agendaAcks = []
+            agendaRefusals = []
+            agendaStatus = ""
             alerts = []
             cloud = .ok(Date())
             return
@@ -1068,7 +1277,7 @@ final class FamilyStore: ObservableObject {
             elders[i].telemetryIsSample = false
         }
 
-        let (remData, _, _) = await rawRequest(
+        let (remData, remStatus, remError) = await rawRequest(
             "GET", "elder_reminders?elder_id=in.(\(ids))&active=eq.true", body: nil)
         for row in Self.rows(remData) {
             guard let rid = row["id"] as? String, !isPendingDelete("elder_reminders", rid) else { continue }
@@ -1158,6 +1367,8 @@ final class FamilyStore: ObservableObject {
                 expiredNoticesStatus = status == 404 ? "unavailable" : "error"
             }
         }
+
+        await refreshAgenda(ids: ids, realIds: realIds)
 
         cloud = .ok(Date())
     }
