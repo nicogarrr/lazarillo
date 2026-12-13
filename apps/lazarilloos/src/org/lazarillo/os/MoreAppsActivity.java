@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -33,11 +34,11 @@ public final class MoreAppsActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(getColor(R.color.page));
-        int pad = Ui.dp(this, 12);
-        page.setPadding(pad, pad, pad, pad);
+        Ui.applySafeInsets(page, 12, 12, 12);
 
         TextView back = Ui.text(this, "◀ VOLVER", 22, R.color.on_band, Ui.WEIGHT_HEAVY);
         back.setGravity(Gravity.CENTER);
+        back.setContentDescription("Volver");
         int bp = Ui.dp(this, 14);
         back.setPadding(bp, bp, bp, bp);
         Ui.styleColoredCard(back, R.color.band_soft, R.color.band, 18f, this::finish);
@@ -46,20 +47,33 @@ public final class MoreAppsActivity extends Activity {
         blp.bottomMargin = Ui.dp(this, 12);
         page.addView(back, blp);
 
+        // Volver siempre queda a mano, aunque la última fila necesite desplazamiento.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setAccessibilityPaneTitle(getString(R.string.tile_more_apps));
+        scroll.setFillViewport(true);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        LinearLayout apps = new LinearLayout(this);
+        apps.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(apps);
+        page.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
         if (cfg.whitelist.isEmpty()) {
             TextView empty = Ui.text(this,
                     "Tu familia aún no ha añadido apps aquí.", 20, R.color.ink_muted, Ui.WEIGHT_HEAVY);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(bp, bp, bp, bp);
-            page.addView(empty, new LinearLayout.LayoutParams(
+            apps.addView(empty, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
 
         for (String pkg : cfg.whitelist) {
-            page.addView(appRow(pkg), rowParams());
+            apps.addView(appRow(pkg), rowParams());
         }
 
         setContentView(page);
+        Ui.darkSystemBarIcons(this);
     }
 
     private LinearLayout.LayoutParams rowParams() {
@@ -72,7 +86,7 @@ public final class MoreAppsActivity extends Activity {
     private LinearLayout appRow(String pkg) {
         PackageManager pm = getPackageManager();
         Drawable icon = null;
-        String name = pkg;
+        String name = ProfileDefaults.PKG_FACEBOOK.equals(pkg) ? "Facebook" : pkg;
         try {
             icon = pm.getApplicationIcon(pkg);
             CharSequence label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
@@ -88,7 +102,6 @@ public final class MoreAppsActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         int p = Ui.dp(this, 12);
         row.setPadding(p, p, p, p);
-        row.setContentDescription(appName);
 
         int iconSize = Ui.dp(this, 64);
         if (installed) {
@@ -108,8 +121,11 @@ public final class MoreAppsActivity extends Activity {
             row.addView(badge, new LinearLayout.LayoutParams(iconSize, iconSize));
         }
 
-        TextView label = Ui.text(this, installed ? appName : appName + " (no instalada)",
+        TextView label = Ui.text(this, installed ? appName : appName + "\n(no instalada)",
                 22, installed ? R.color.ink : R.color.ink_muted, Ui.WEIGHT_HEAVY);
+        // Un solo foco por fila, con el mismo estado que se ve en pantalla.
+        row.setContentDescription(label.getText());
+        label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         label.setPadding(Ui.dp(this, 14), 0, 0, 0);
         row.addView(label, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
