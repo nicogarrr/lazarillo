@@ -370,6 +370,30 @@ class WindTunnelHardeningTest(unittest.TestCase):
                 "--seeds", "1", "--dead", dead, "--out", out_path])
             self.assertEqual(rc, 2, dead)
 
+    def test_real_house_layouts_parse_and_run(self):
+        # The shipped layouts under houses/layouts/ must survive the
+        # fail-closed parser and a short robust run (regression: they were
+        # never exercised by this suite, only synthetic variants).
+        import glob
+        layouts = sorted(glob.glob(os.path.join(HERE, "houses", "layouts", "*.json")))
+        self.assertGreaterEqual(len(layouts), 3)
+        for path in layouts:
+            house = wt.load_house(path)
+            self.assertGreaterEqual(len(house["anchors"]), 4, path)
+            result = wt.run_wind_tunnel(
+                house, trajectory="static", duration=4.0, rate_hz=5.0,
+                seeds=[1], solver="robust")
+            self.assertEqual(result["source"], "SIMULADO", path)
+            self.assertGreater(result["summary"]["fix_rate"]["mean"], 0.9, path)
+
+    def test_absurd_run_sizes_fail_closed(self):
+        house = wt.example_house()
+        with self.assertRaises(ValueError):
+            wt.generate_trajectory(house, duration=1e9, rate_hz=1e6)
+        with self.assertRaises(ValueError):
+            wt.run_wind_tunnel(house, duration=10.0, rate_hz=5.0,
+                               seeds=wt.MAX_SEEDS + 1)
+
     def test_write_fixes_csv_requires_fixes(self):
         result = self._run()
         with self.assertRaises(ValueError):
