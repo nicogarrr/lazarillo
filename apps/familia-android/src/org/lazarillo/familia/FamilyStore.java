@@ -1887,7 +1887,7 @@ final class FamilyStore {
         final Set<String> deletesDone = new HashSet<>();
         final Set<String> upsertsDone = new HashSet<>();
         String error;
-        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts, expiredNotices;
+        CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts, expiredNotices, secretWords;
         CloudClient.Response agendaEvents, agendaAcks, agendaRefusals, volumeSettings, volumeNotices;
         boolean bandTableMissing;
         boolean alertsTableMissing;
@@ -1906,7 +1906,12 @@ final class FamilyStore {
                 res.upsertsDone.add(en.getKey());
             }
         }
-        res.elders = CloudClient.request(url, key, "GET", "elders?select=*&order=created_at.asc,id.asc", null, null);
+        // Columnas explicitas (migracion 025): secret_family_word ya no viaja
+        // en la fila; se lee por RPC solo si somos admin (viewer recibe {}).
+        res.elders = CloudClient.request(url, key, "GET",
+                "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms&order=created_at.asc,id.asc", null, null);
+        res.secretWords = CloudClient.request(url, key, "POST",
+                "rpc/lazarillo_secret_family_words", "{}", null);
         if (res.elders.error != null) {
             res.error = res.elders.error;
             return res;
@@ -1952,7 +1957,11 @@ final class FamilyStore {
         // Avisos del AlertEngine (006). Una nube sin la migración responde 404
         // y no debe romper el refresco: simplemente no hay avisos (como la pulsera).
         res.alerts = CloudClient.request(url, key, "GET",
-                "elder_alert_messages?elder_id=" + ids + "&order=occurred_at.desc&limit=50", null, null);
+                "elder_alert_messages?elder_id=" + ids
+                        + "&select=id,elder_id,alerta_id,nivel,accion,destinatarios,texto,certeza,"
+                        + "prioridad_csi,fall,evidencia_origen,occurred_at,received_at,"
+                        + "acknowledged_at,acknowledged_by,resolved_at,resolved_by"
+                        + "&order=occurred_at.desc&limit=50", null, null);
         res.alertsTableMissing = res.alerts != null && res.alerts.status == 404;
         res.expiredNotices = CloudClient.request(url, key, "GET",
                 "elder_expired_notices?elder_id=" + ids + "&select=" + ExpiredNotice.COLUMNS
@@ -2024,6 +2033,9 @@ final class FamilyStore {
             Set<String> columns = new HashSet<>();
             Iterator<String> names = CloudClient.Response.row(rows, 0).keys();
             while (names.hasNext()) columns.add(names.next());
+            // La palabra secreta no viene en la fila (025) pero sigue siendo
+            // escribible por PATCH de admin: no debe parecer columna ausente.
+            columns.add("secret_family_word");
             cloudElderColumns = columns;
         }
         List<Models.Elder> ordered = new ArrayList<>();
@@ -2041,6 +2053,18 @@ final class FamilyStore {
             }
             e.isSample = false;
             mergeElderRow(e, row);
+            // Palabra secreta por RPC (025): solo admin la recibe; si la RPC
+            // no existe aun (nube sin 025) se conserva el valor local.
+            if (res.secretWords != null && res.secretWords.ok()
+                    && !blockedColumns(e.id).contains("secret_family_word")) {
+                try {
+                    JSONObject words = new JSONObject(res.secretWords.body);
+                    if (words.has(e.id)) e.secretFamilyWord = words.optString(e.id, "");
+                    else e.secretFamilyWord = "";
+                } catch (Exception ignored) {
+                    // Respuesta inesperada: no pisar el valor local.
+                }
+            }
             ordered.add(e);
         }
         // Grandparents only known here (not sample, not in the cloud) are kept at the end.
