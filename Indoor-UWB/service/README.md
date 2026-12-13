@@ -123,8 +123,11 @@ vive en el boot nuevo.
 
 - QoS0; auth/TLS MQTT y auth HMAC CSI son opt-in (`mqtt.auth`/`mqtt.tls`/
   `udp.auth`, secretos fuera del repo) y sin configurar nada cambia la
-  simulacion. El broker real (Mosquitto) y el firmware CSI firmante siguen
-  sin probar: ver docs/SEGURIDAD.md.
+  simulacion. El firmware CSI ya firma el sobre que `udp.auth` verifica
+  (clave por USB con `provision.py --csi-auth-key-file`, mismo secreto;
+  vector dorado compartido firmware/servicio). El broker real
+  (Mosquitto) y el firmante en placa real siguen sin probar: ver
+  docs/SEGURIDAD.md.
 - El `SimBroker` en proceso **no propaga el bit `retained`** al suscriptor;
   la deteccion de retained solo existe en el cliente TCP.
 - `frame_id` lo afirma la configuracion del servicio, no el dispositivo: en
