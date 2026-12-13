@@ -19,6 +19,8 @@ targets:
       # Tile and avatar illustrations copied from android/build/res-gen/drawable-nodpi.
       - path: Resources
         buildPhase: resources
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Info.plist
       properties:
