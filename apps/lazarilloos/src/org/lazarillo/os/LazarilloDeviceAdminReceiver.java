@@ -123,6 +123,21 @@ public final class LazarilloDeviceAdminReceiver extends DeviceAdminReceiver {
         applyPoliciesIfOwner(context);
     }
 
+    /**
+     * Whether auto-granting perm makes sense on this API level. POST_NOTIFICATIONS and
+     * READ_MEDIA_IMAGES only exist from Android 13, and BLUETOOTH_SCAN/CONNECT from Android 12:
+     * before that, setPermissionGrantState for an unknown permission can block (seen on
+     * Android 10, AbueloOS v0.3.0), so those grants are skipped, not attempted and caught.
+     * Visible para tests (PerformancePrimitivesTest).
+     */
+    static boolean autoGrantApplies(String perm, int sdkInt) {
+        if (sdkInt < 33 && (Manifest.permission.POST_NOTIFICATIONS.equals(perm)
+                || Manifest.permission.READ_MEDIA_IMAGES.equals(perm))) return false;
+        if (sdkInt < 31 && (Manifest.permission.BLUETOOTH_SCAN.equals(perm)
+                || Manifest.permission.BLUETOOTH_CONNECT.equals(perm))) return false;
+        return true;
+    }
+
     /** Applies all Device Owner protections silently if we own the device; no-op otherwise. */
     public static void applyPoliciesIfOwner(Context c) {
         DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(Context.DEVICE_POLICY_SERVICE);
@@ -143,6 +158,7 @@ public final class LazarilloDeviceAdminReceiver extends DeviceAdminReceiver {
 
             // 3. Auto-grant all runtime permissions so the elder NEVER sees a permission popup
             for (String perm : AUTO_PERMISSIONS) {
+                if (!autoGrantApplies(perm, Build.VERSION.SDK_INT)) continue;
                 try {
                     dpm.setPermissionGrantState(admin, pkg, perm,
                             DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
@@ -183,6 +199,8 @@ public final class LazarilloDeviceAdminReceiver extends DeviceAdminReceiver {
                     "com.google.android.apps.photos"
             };
             for (String noisy : noisyPackages) {
+                // POST_NOTIFICATIONS is a runtime permission only from Android 13.
+                if (Build.VERSION.SDK_INT < 33) break;
                 try {
                     dpm.setPermissionGrantState(admin, noisy, Manifest.permission.POST_NOTIFICATIONS,
                             DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED);
