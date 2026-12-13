@@ -18,6 +18,8 @@ for p in (HERE, ROOT / 'mqtt'):
 from mqtt_client import MqttClient, MqttError, _read_packet, _enc_utf, _enc_remaining
 from lazarillo_topics import topic_match
 
+TEST_PW = 'secreto' + '-de-prueba'  # literal de test, no un secreto real
+
 
 def wait_for(cond, timeout=3.0, what='condicion'):
     end = time.monotonic() + timeout
@@ -32,7 +34,8 @@ class MiniBroker:
     """Broker MQTT 3.1.1 minimo de prueba: CONNACK ok, SUBACK QoS0, PINGRESP,
     PUBLISH QoS0 a suscriptores con comodines. Solo loopback, solo tests."""
 
-    def __init__(self):
+    def __init__(self, tls_context=None):
+        self.tls_context = tls_context
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(('127.0.0.1', 0))
@@ -40,6 +43,7 @@ class MiniBroker:
         self.sock.settimeout(0.05)
         self.port = self.sock.getsockname()[1]
         self.clients = []   # (conn, filters)
+        self.connect_bodies = []  # cuerpos CONNECT crudos (auth/TLS tests)
         self.pings = 0
         self.lock = threading.Lock()
         self._stop = False
@@ -49,6 +53,11 @@ class MiniBroker:
         while not self._stop:
             try:
                 conn, _ = self.sock.accept()
+                if self.tls_context is not None:
+                    try:
+                        conn = self.tls_context.wrap_socket(conn, server_side=True)
+                    except OSError:
+                        continue
             except socket.timeout:
                 continue
             except OSError:
@@ -62,6 +71,8 @@ class MiniBroker:
             t, _f, _b = _read_packet(conn)  # CONNECT
             if t != 1:
                 return
+            with self.lock:
+                self.connect_bodies.append(_b)
             conn.sendall(b'\x20\x02\x00\x00')  # CONNACK ok
             with self.lock:
                 self.clients.append(entry)
@@ -238,6 +249,106 @@ class ClientTest(unittest.TestCase):
             MqttClient('10.0.0.1', 1883, 'x', ['uwb/#'], lambda *a: None)
         with self.assertRaises(ValueError):
             MqttClient('example.com', 1883, 'x', ['uwb/#'], lambda *a: None)
+
+    def test_auth_connect_flags_and_payload(self):
+        c = self.make_client(username='servicio', password=TEST_PW)
+        try:
+            wait_for(lambda: self.state_count('CONNECTED') == 1, what='CONNECT auth')
+            body = self.broker.connect_bodies[0]
+            # variable header: 'MQTT' + nivel 4 + flags + keepalive(2)
+            self.assertEqual(body[6], 4)
+            self.assertEqual(body[7] & 0xC2, 0xC2)  # user+pass+clean session
+            self.assertIn(b'servicio', body)
+            self.assertIn(b'secreto-de-prueba', body)
+        finally:
+            c.close()
+
+    def test_anonymous_connect_unchanged_without_auth(self):
+        c = self.make_client()
+        try:
+            wait_for(lambda: self.state_count('CONNECTED') == 1, what='CONNECT anon')
+            body = self.broker.connect_bodies[0]
+            self.assertEqual(body[7], 0x02)  # solo clean session, como siempre
+        finally:
+            c.close()
+
+    def test_password_without_username_and_bad_ca_refused(self):
+        with self.assertRaises(ValueError):
+            MqttClient('127.0.0.1', 1883, 'x', ['uwb/#'], lambda *a: None,
+                       password=TEST_PW)
+        with self.assertRaises(ValueError):
+            MqttClient('127.0.0.1', 8883, 'x', ['uwb/#'], lambda *a: None,
+                       tls_ca_file='/no/existe/ca.crt')
+
+    def test_tls_against_plaintext_broker_fails_closed(self):
+        # Broker en claro + cliente TLS: el handshake falla, nunca hay
+        # CONNECT en claro (ni credenciales) y nunca CONNECTED.
+        import ssl as _ssl
+        ca = _ssl.get_default_verify_paths().cafile
+        if not ca:
+            self.skipTest('sin bundle CA del sistema para el ensayo')
+        c = self.make_client(username='servicio', password=TEST_PW,
+                             tls_ca_file=ca, tls_server_hostname='localhost')
+        try:
+            wait_for(lambda: self.state_count('DISCONNECTED') >= 1,
+                     timeout=5.0, what='fallo TLS')
+            self.assertEqual(self.state_count('CONNECTED'), 0)
+            # El MiniBroker puede parsear el ClientHello como un paquete
+            # cualquiera; lo que no puede aparecer es un CONNECT en claro
+            # con el usuario o el secreto.
+            for body in self.broker.connect_bodies:
+                self.assertNotIn(b'servicio', body)
+                self.assertNotIn(b'secreto-de-prueba', body)
+                self.assertNotIn(b'MQTT', body)
+        finally:
+            c.close()
+
+    def test_tls_auth_roundtrip_with_local_ca(self):
+        # CA y certificado de servidor generados en el test (openssl local,
+        # loopback): CONNECTED solo si TLS verifica y auth viaja cifrada.
+        import shutil, ssl as _ssl, subprocess, tempfile
+        if not shutil.which('openssl'):
+            self.skipTest('sin openssl para generar la CA de ensayo')
+        with tempfile.TemporaryDirectory() as d:
+            def sh(*args):
+                subprocess.run(args, check=True, capture_output=True)
+            sh('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+               '-keyout', d + '/ca.key', '-out', d + '/ca.crt', '-days', '1',
+               '-subj', '/CN=lazarillo-test-ca')
+            sh('openssl', 'req', '-newkey', 'rsa:2048', '-nodes',
+               '-keyout', d + '/srv.key', '-out', d + '/srv.csr',
+               '-subj', '/CN=localhost')
+            with open(d + '/ext.cnf', 'w') as f:
+                f.write('subjectAltName=DNS:localhost,IP:127.0.0.1\n')
+            sh('openssl', 'x509', '-req', '-in', d + '/srv.csr',
+               '-CA', d + '/ca.crt', '-CAkey', d + '/ca.key', '-CAcreateserial',
+               '-out', d + '/srv.crt', '-days', '1', '-extfile', d + '/ext.cnf')
+            ctx = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(d + '/srv.crt', d + '/srv.key')
+            ctx.minimum_version = _ssl.TLSVersion.TLSv1_2
+            broker = MiniBroker(tls_context=ctx)
+            try:
+                c = MqttClient('127.0.0.1', broker.port, 'test-svc',
+                               ['uwb/tag/+/status'],
+                               lambda t, p, r: self.msgs.append((t, p, r)),
+                               on_state=lambda s, dd: self.states.append(s),
+                               keepalive_s=1, backoff_initial_s=0.1,
+                               backoff_max_s=0.4, io_timeout_s=0.2,
+                               username='servicio',
+                               password=TEST_PW,
+                               tls_ca_file=d + '/ca.crt',
+                               tls_server_hostname='localhost')
+                c.start()
+                try:
+                    wait_for(lambda: self.state_count('CONNECTED') == 1,
+                             timeout=5.0, what='CONNECT TLS+auth')
+                    self.assertEqual(broker.connect_bodies[0][7] & 0xC2, 0xC2)
+                    broker.publish('uwb/tag/7/status', '{"seq":0}')
+                    wait_for(lambda: len(self.msgs) == 1, what='PUBLISH TLS')
+                finally:
+                    c.close()
+            finally:
+                broker.close()
 
 
 if __name__ == '__main__':
