@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Aplica/verifica las migraciones 001-016 en un proyecto Supabase REAL.
+# Aplica/verifica todas las migraciones de supabase/migrations/ en un proyecto Supabase REAL.
 #
 # Uso:
 #   SUPABASE_DB_URL='postgresql://...' \
@@ -69,10 +69,8 @@ if [ "$DB_ONLY" = "0" ]; then
   command -v curl >/dev/null 2>&1 || fail "no se encontro curl (o usa --db-only)"
 fi
 [ -d "$MIGRATIONS_DIR" ] || fail "no existe $MIGRATIONS_DIR"
-for v in 001 002 003 004 005 006 007 008 009 010 011 012 013 014 015 016; do
-  compgen -G "$MIGRATIONS_DIR/${v}_*.sql" >/dev/null || \
-    fail "falta la migracion $v en $MIGRATIONS_DIR"
-done
+compgen -G "$MIGRATIONS_DIR/*.sql" >/dev/null || \
+  fail "no hay migraciones en $MIGRATIONS_DIR"
 
 PSQL=("$PSQL_BIN" "$SUPABASE_DB_URL" -X -q -w -v ON_ERROR_STOP=1)
 
@@ -99,7 +97,9 @@ with expected(name) as (
          ('elder_reminders'), ('elder_geofences'), ('elder_telemetry'),
          ('elder_band_events'), ('elder_band_state'), ('elder_tv_requests'),
          ('elder_alert_messages'), ('elder_bus_stops'), ('elder_device_claims'),
-         ('family_join_attempts'), ('device_claim_attempts')
+         ('family_join_attempts'), ('device_claim_attempts'),
+         ('elder_expired_notices'), ('elder_alert_confirmations'),
+         ('elder_volume_settings'), ('elder_volume_notices'), ('elder_events')
 )
 select coalesce(string_agg(name, ',' order by name), '')
 from expected
@@ -117,7 +117,8 @@ with expected(name) as (
          ('lazarillo_bus_stops_limit'), ('lazarillo_rotate_invite_code'),
          ('lazarillo_leave_family'), ('lazarillo_delete_family'),
          ('lazarillo_export_my_data'), ('lazarillo_delete_my_data'),
-         ('lazarillo_add_elder_in_family')
+         ('lazarillo_add_elder_in_family'), ('lazarillo_family_state'),
+         ('lazarillo_confirm_alert'), ('lazarillo_set_my_push_tokens')
 )
 select coalesce(string_agg(e.name, ',' order by e.name), '')
 from expected e
@@ -189,11 +190,13 @@ apply_migrations() {
 
   local applied=0 skipped=0 file version name sum existing
   while IFS= read -r file; do
-    version=$(basename "$file" | cut -d_ -f1)
+    version=$(basename "$file" .sql)
     name=$(basename "$file")
     sum=$(checksum_file "$file")
     existing=$(psql_t -c \
-      "select checksum_sha256 from lazarilloos.applied_migrations where version = '$version'" \
+      "select checksum_sha256 from lazarilloos.applied_migrations
+       where version = '$version' or (name = '$name' and version = split_part('$version', '_', 1))
+       order by (version = '$version') desc limit 1" \
       | tr -d '[:space:]')
     if [ -n "$existing" ]; then
       if [ "$existing" != "$sum" ]; then
@@ -228,11 +231,13 @@ check_migrations() {
 
   local file version name sum existing checked=0
   while IFS= read -r file; do
-    version=$(basename "$file" | cut -d_ -f1)
+    version=$(basename "$file" .sql)
     name=$(basename "$file")
     sum=$(checksum_file "$file")
     existing=$(psql_t -c \
-      "select checksum_sha256 from lazarilloos.applied_migrations where version = '$version'" \
+      "select checksum_sha256 from lazarilloos.applied_migrations
+       where version = '$version' or (name = '$name' and version = split_part('$version', '_', 1))
+       order by (version = '$version') desc limit 1" \
       | tr -d '[:space:]')
     if [ -z "$existing" ]; then
       fail "migracion pendiente: $name (ejecuta --apply)"
