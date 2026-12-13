@@ -61,6 +61,9 @@ public class HomeActivity extends Activity {
     private LinearLayout noticeBanner;
     private TextView noticeTitle;
     private TextView noticeAction;
+    private LinearLayout agendaBanner;
+    private TextView agendaTitle;
+    private TextView agendaAction;
     private TextView message;
     private View splash;
     private long lastLaunchAt;
@@ -113,6 +116,10 @@ public class HomeActivity extends Activity {
 
         noticeBanner = buildNoticeBanner();
         mainColumn.addView(noticeBanner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        agendaBanner = buildAgendaBanner();
+        mainColumn.addView(agendaBanner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         dynamicArea = new LinearLayout(this);
@@ -260,6 +267,7 @@ public class HomeActivity extends Activity {
         k.append(LazarilloStore.profile(this)).append('|')
                 .append(LazarilloStore.profileOverrides(this).toString());
         k.append(NoticeCenter.summaryKey(this));
+        k.append(AgendaStore.contentKey(this));
         return k.toString();
     }
 
@@ -269,6 +277,7 @@ public class HomeActivity extends Activity {
         header.refreshClock(); // the next wake-up alarm may have changed
         refreshFastingBanner();
         refreshNoticeBanner();
+        refreshAgendaBanner();
 
         // 1. Top 3 Speed-Dial Family Faces Row ([1] [2] [3] Raku-Raku direct keys)
         List<LazarilloStore.ContactItem> contacts = LazarilloStore.contacts(this);
@@ -430,6 +439,60 @@ public class HomeActivity extends Activity {
                     () -> startActivity(new Intent(this, NoticeActivity.class)));
         }
         noticeBanner.setVisibility(View.VISIBLE);
+    }
+
+
+    /** Tarjeta de agenda bajo el reloj (docs/AGENDA.md §8); sin flag, no existe. */
+    private LinearLayout buildAgendaBanner() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        int hp = Ui.dp(this, 14);
+        int vp = Ui.dp(this, 10);
+        card.setPadding(hp, vp, hp, Ui.dp(this, 13));
+        agendaTitle = Ui.text(this, "", 20, R.color.ink, Ui.WEIGHT_HEAVY);
+        agendaTitle.setGravity(Gravity.CENTER);
+        agendaTitle.setMaxLines(1);
+        agendaTitle.setEllipsize(TextUtils.TruncateAt.END);
+        agendaTitle.setAutoSizeTextTypeUniformWithConfiguration(14, 20, 1, TypedValue.COMPLEX_UNIT_SP);
+        agendaAction = Ui.text(this, "", 17, R.color.photos_blue_dark, Ui.WEIGHT_HEAVY);
+        agendaAction.setGravity(Gravity.CENTER);
+        agendaAction.setMaxLines(1);
+        agendaAction.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(agendaTitle);
+        card.addView(agendaAction);
+        card.setVisibility(View.GONE);
+        return card;
+    }
+
+    private void refreshAgendaBanner() {
+        if (agendaBanner == null) return;
+        if (!AgendaStore.enabled(this)) {
+            agendaBanner.setVisibility(View.GONE);
+            return;
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.util.List<AgendaRules.NoticeWindow> upcoming =
+                AgendaRules.upcomingTodayTomorrow(AgendaStore.events(this), now);
+        // Confirmada ya: su tarjeta deja de pedir atención.
+        upcoming.removeIf(w -> w.isDue(now)
+                && AgendaStore.ackState(this, w.ackKey()).confirmed());
+        if (upcoming.isEmpty()) {
+            agendaBanner.setVisibility(View.GONE);
+            return;
+        }
+        AgendaRules.NoticeWindow top = upcoming.get(0);
+        String more = upcoming.size() > 1 ? (" \u00b7 +" + (upcoming.size() - 1) + " M\u00c1S") : "";
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) agendaBanner.getLayoutParams();
+        int m = Ui.dp(this, 10);
+        lp.setMargins(m, Ui.dp(this, 8), m, Ui.dp(this, 2));
+        agendaBanner.setLayoutParams(lp);
+        agendaTitle.setText("\uD83D\uDCC5 " + AgendaRules.cardWhenLabel(top, now.toLocalDate())
+                + ": " + top.event.title.toUpperCase());
+        agendaAction.setText("TOCA AQU\u00cd PARA VER TU AGENDA" + more);
+        Ui.styleColoredCard(agendaBanner, R.color.call_green_bg, R.color.call_green, 18f,
+                () -> startActivity(new Intent(this, AgendaActivity.class)));
+        agendaBanner.setVisibility(View.VISIBLE);
     }
 
     private void launchTile(Tile tile) {
