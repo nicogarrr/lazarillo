@@ -9,10 +9,15 @@ Este documento manda para el móvil del mayor, las dos apps de la familia
 este documento.
 
 **Estado:** la migración `023_elder_events.sql` y su test
-(`supabase/tests/test_023_elder_events.sql`) están en el repo. La interfaz
-(pestaña Agenda en familia, avisos y voz en su móvil) llega en PRs
-posteriores; este contrato es lo que esas PRs deben cumplir. La migración
-`022` queda reservada para el volumen mínimo remoto.
+(`supabase/tests/test_023_elder_events.sql`) están en el repo. La pestaña
+Agenda de familia Android ya existe (`AgendaScreen` + núcleo puro
+`AgendaCore`: crear/cambiar/borrar con versión monótona y PATCH
+condicionado, estado con acks/refusals, regla de texto §5 antes de
+mandar); sin red no finge guardado ni encola todavía (la cola offline de
+§4 y las borradas/refusals por revisar quedan como siguiente paso).
+Faltan los avisos y la voz en su móvil y la pestaña iOS, que deben
+cumplir este contrato. La migración `022` queda reservada para el
+volumen mínimo remoto.
 
 La familia apunta una cita, un cumpleaños o una visita. Su móvil le avisa la
 víspera y el mismo día con una tarjeta bajo el reloj y en voz alta, y le
@@ -27,7 +32,8 @@ pide confirmación («ENTENDIDO» tocando o diciendo «sí» tras tocar el botó
 | tablas, reglas y límites | `supabase/migrations/023_elder_events.sql` |
 | prueba de las reglas y del RLS | `supabase/tests/test_023_elder_events.sql` (en `run_local_tests.sh`) |
 | móvil: reglas, almacén, avisos, voz | PR posterior (`Event*` adaptado de AbueloOS) |
-| familia Android/iOS: pestaña Agenda | PR posterior (`Agenda*` adaptado de AbueloOS) |
+| familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore` (adaptado de AbueloOS) |
+| familia iOS: pestaña Agenda | PR posterior (`Agenda*` adaptado de AbueloOS) |
 
 ## 2. Autorización: Auth + RLS, nunca la clave anon
 

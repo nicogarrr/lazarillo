@@ -41,9 +41,10 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     static final int TAB_REMINDERS = 2;
     static final int TAB_PHONE = 3;
     static final int TAB_ALERTS = 4;
+    static final int TAB_AGENDA = 5;
 
-    private static final String[] TAB_TITLES = {"Estado", "Contactos", "Medicinas", "Su móvil", "Avisos"};
-    private static final int[] TAB_ICONS = {R.drawable.ic_heart, R.drawable.ic_group, R.drawable.ic_pill, R.drawable.ic_smartphone, R.drawable.ic_bell};
+    private static final String[] TAB_TITLES = {"Estado", "Contactos", "Medicinas", "Su móvil", "Avisos", "Agenda"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_heart, R.drawable.ic_group, R.drawable.ic_pill, R.drawable.ic_smartphone, R.drawable.ic_bell, R.drawable.ic_clock};
     private static final long AUTO_REFRESH_MS = 60_000;
     private static final int REQ_PICK_IMAGE = 41;
     private static final int REQ_NOTIFICATIONS = 42;
@@ -194,6 +195,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         // An editor left open would keep its "already open" guard set and this activity alive.
         ContactsScreen.closeEditor();
         RemindersScreen.closeEditor();
+        AgendaScreen.closeEditor();
         store.removeListener(this);
         store.setToastSink(null);
         handler.removeCallbacksAndMessages(null);
@@ -698,6 +700,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
             case TAB_REMINDERS: return RemindersScreen.build(this);
             case TAB_PHONE: return PhoneScreen.build(this);
             case TAB_ALERTS: return AlertsScreen.build(this);
+            case TAB_AGENDA: return AgendaScreen.build(this);
             default: return StatusScreen.build(this);
         }
     }
