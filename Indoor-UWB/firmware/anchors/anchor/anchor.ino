@@ -2,28 +2,71 @@
 #include "DW3000.h"
 
 // ===== CONFIGURATION OF ANCHOR =====
-static int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
+static const int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
+static_assert(ID_PONG >= 1 && ID_PONG <= 6, "ID_PONG must be 1..6 (tag TDMA + maint slots)");
 
 // ===== COMMUNICATION VARIABLES =====
 static int rx_status;
 
-// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
-// A plain rx-tx across the wrap yields a huge negative delta; masking to 40
-// bits yields the true small delta. The result must still fit the 32-bit
-// wire format of ds_sendRTInfo (~33 ms); beyond that the exchange is broken.
+// BEGIN HOST-TESTABLE
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 17.2 s
+// (not hours). A plain rx-tx across the wrap yields a huge negative delta;
+// masking to 40 bits yields the true small delta. The bound is the live
+// exchange, not the 32-bit wire format (~33 ms): the tag abandons an
+// exchange 3 ms after its last frame and a maint initiator after 8 ms, so
+// a reply/round delta beyond 8 ms cannot belong to a live exchange - it is
+// a stale/foreign timestamp and must not be reported as timing. Zero is
+// likewise impossible for two distinct air events (stale register read).
+// If a peer timeout ever grows past 8 ms, raise this with it.
+static const long long MAX_DELTA_TS40 = 511182108LL; // 8 ms / 15.65 ps
 static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
   long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
-  if (d < 0 || d > 0x7FFFFFFFLL) return false;
+  if (d <= 0 || d > MAX_DELTA_TS40) return false;
   *out = (int)d;
   return true;
 }
+
+// One 32-bit RX-buffer read (0x12:0x00) carries the whole frame header:
+// byte0 mode, byte1 sender, byte2 destination, byte3 stage. Parsing a
+// single snapshot replaces 3-4 separate SPI reads of the same buffer,
+// which could mix fields from two frames if the next frame landed
+// between reads, and shortens the poll->response path.
+struct FrameHeader { int mode; int sender; int dest; int stage; };
+static FrameHeader parseFrameHeader(uint32_t w) {
+  FrameHeader h;
+  h.mode = (int)(w & 0x7u);
+  h.sender = (int)((w >> 8) & 0xFFu);
+  h.dest = (int)((w >> 16) & 0xFFu);
+  h.stage = (int)((w >> 24) & 0x7u);
+  return h;
+}
+
+// "MAINT" / "MAINT <rounds>" parsing without atoi(): atoi overflow is UB
+// and a 16-char line can carry 10 digits (> INT_MAX). Returns rounds
+// (0 = default, applied by maintStartSession), or -1 for not-a-command /
+// malformed (trailing junk, sign, empty number).
+static int parseMaintRounds(const char* cmd) {
+  if (cmd[0] != 'M' || cmd[1] != 'A' || cmd[2] != 'I' || cmd[3] != 'N' || cmd[4] != 'T')
+    return -1;
+  if (cmd[5] == '\0') return 0;
+  if (cmd[5] != ' ' || cmd[6] == '\0') return -1;
+  long v = 0;
+  for (const char* p = cmd + 6; *p != '\0'; p++) {
+    if (*p < '0' || *p > '9') return -1;
+    v = v * 10 + (*p - '0');
+    if (v > 100000) v = 100000; // cap: maintStartSession clamps to MAINT_MAX_ROUNDS
+  }
+  return (int)v;
+}
+// END HOST-TESTABLE
 
 // States of the double-sided ranging protocol
 static int curr_stage = 0;
 static unsigned long stage_entered_ms = 0; // when the current stage began (for STAGE_TIMEOUT_MS)
 static int t_roundB = 0;
 static int t_replyB = 0;
-static long long rx = 0;
+static long long rx = 0;       // poll RX timestamp, captured at acceptance (stage 0)
+static long long rx_final = 0; // final-frame RX timestamp, captured at acceptance (stage 2)
 static long long tx = 0;
 
 // ===== ACTIVITY / RECOVERY MANAGEMENT =====
@@ -121,14 +164,17 @@ void initializeDW3000() {
   DW3000.hardReset();
   delay(10); // Reduced for faster startup (was 100ms)
 
-  // Verification with retries
-  int retries = 0;
-  while (!DW3000.checkForIDLE() && retries < 5) {
-    Serial.printf("[WARNING] IDLE check failed, retry %d/5\n", ++retries);
+  // Verification with retries. (The old while+retries>=5 restarted even
+  // when the chip reached IDLE on the check after the 5th retry.)
+  bool idle = false;
+  for (int retries = 0; retries < 5; retries++) {
+    if (DW3000.checkForIDLE()) { idle = true; break; }
+    Serial.printf("[WARNING] IDLE check failed, retry %d/5\n", retries + 1);
     delay(10); // Reduced retry delay
   }
+  if (!idle) idle = DW3000.checkForIDLE();
 
-  if (retries >= 5) {
+  if (!idle) {
     // Dead radio: the old code restarted instantly, looping the boot every
     // <1 s forever. Back off so the serial log stays readable and the
     // power supply is not hammered; the reboot itself is unchanged.
@@ -179,8 +225,12 @@ void loop() {
   // Maintenance session control over Serial ("MAINT", "MAINTSTOP")
   pollSerialCommands();
 
-  // Improved periodic debug
-  if (millis() - lastDebugOutput > DEBUG_INTERVAL_MS) {
+  // Periodic debug, only while idle: printing ~200 chars at 115200 baud
+  // can block for ~17 ms, and landing between a poll (stage 0) and its
+  // response (stage 1) - or inside a maint slot - guarantees that
+  // exchange misses the tag's 3 ms timeout.
+  if (curr_stage == 0 && maint_stage == 0
+      && millis() - lastDebugOutput > DEBUG_INTERVAL_MS) {
     printPerformanceStats();
     lastDebugOutput = millis();
   }
@@ -244,7 +294,11 @@ void manageActivity() {
 
   // Long silence: re-arm the receiver. Only restart the MCU when the radio
   // itself does not answer on SPI (a silent tag is normal, not a fault).
-  if (currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
+  // Not during a maint session: a 100-round all-failing session lasts
+  // 150 s, so the 90 s ladder would re-init (or reboot) mid-session and
+  // silently eat rounds. The ladder resumes when the session ends.
+  if (!maint_active
+      && currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
     if (!DW3000.checkSPI()) {
       Serial.println("[ERROR] DW3000 does not answer on SPI. Restarting MCU...");
       printPerformanceStats();
@@ -292,36 +346,39 @@ void handleStage0_AwaitRanging() {
     DW3000.clearSystemStatus();
 
     if (rx_status == 1) {
-      if (DW3000.ds_isErrorFrame()) {
-        Serial.println("[WARNING] Error frame detected, returning to stage 0");
+      // Single header snapshot + capture the RX timestamp NOW. Reading it
+      // after the response TX (the old stage 1) leaves a whole loop
+      // iteration plus the TX for another frame to overwrite the RX
+      // timestamp register, corrupting t_replyB. No Serial prints on
+      // these paths: a line at 115200 baud blocks for milliseconds once
+      // the TX buffer fills, so foreign/error traffic could stall the
+      // responder; the counters in the periodic stats carry the signal.
+      FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
+      if (h.mode == 7) { // error frame
         stats.error_frames++;
         resetToStage0();
         return;
       }
-
-      if (DW3000.getDestinationID() != ID_PONG) {
+      if (h.dest != ID_PONG) {
         // Not for this anchor: ignore it completely (do not count it either).
         DW3000.standardRX();
         return;
       }
       stats.total_requests++; // only frames addressed to THIS anchor
-      
-      if (DW3000.ds_getStage() != 1) {
-        // Wrong stage for us: just go back to listening. We used to emit an
-        // error frame here, but that is extra airtime in someone else's TDMA
-        // slot, and the tag resolves a broken exchange with its own 3 ms
-        // timeout (it now ignores error frames anyway).
-        Serial.printf("[WARNING] Incorrect stage received: %d\n", DW3000.ds_getStage());
+      if (h.stage != 1) {
+        // Wrong stage for us: just go back to listening (no error frame:
+        // extra airtime in someone else's TDMA slot; the tag resolves a
+        // broken exchange with its own 3 ms timeout).
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
-      // Everything is correct, advance to stage 1
+      rx = DW3000.readRXTimestamp();
+      // Respond in this same iteration: an extra loop pass (serial poll,
+      // stats check, maint step) only eats the tag's 3 ms budget.
       setStage(1);
-      
+      handleStage1_SendResponse();
     } else {
-      Serial.println("[ERROR] Error in stage 0");
       stats.timeouts++;
       DW3000.clearSystemStatus();
       resetToStage0();
@@ -340,7 +397,7 @@ void handleStage1_SendResponse() {
     return;
   }
 
-  rx = DW3000.readRXTimestamp();
+  // rx was captured in stage 0 at poll acceptance.
   tx = DW3000.readTXTimestamp();
   if (!deltaTs40(tx, rx, &t_replyB)) {
     // 40-bit wrap or absurd delay: abort instead of sending garbage timings.
@@ -358,30 +415,25 @@ void handleStage2_AwaitSecondResponse() {
     DW3000.clearSystemStatus();
     
     if (rx_status == 1) {
-      if (DW3000.ds_isErrorFrame()) {
-        Serial.println("[WARNING] Error frame in stage 2");
+      FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
+      if (h.mode == 7) { // error frame (no hot-path print, see stage 0)
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
-      if (DW3000.getDestinationID() != ID_PONG) {
-        Serial.println("[DEBUG] Destination different in stage 2, cleaning");
-        setStage(4); // Clean and return to stage 0
+      if (h.dest != ID_PONG) {
+        resetToStage0(); // was stage 4 next iteration: re-arm now
         return;
       }
-      
-      if (DW3000.ds_getStage() != 3) {
-        Serial.printf("[WARNING] Incorrect stage in stage 2: %d\n", DW3000.ds_getStage());
+      if (h.stage != 3) {
         stats.error_frames++;
         resetToStage0();
         return;
       }
-      
+      rx_final = DW3000.readRXTimestamp(); // capture at acceptance, see stage 0
       setStage(3);
-      
+      handleStage3_SendInfo();
     } else {
-      Serial.println("[ERROR] Error in stage 2");
       stats.timeouts++;
       resetToStage0();
     }
@@ -389,8 +441,8 @@ void handleStage2_AwaitSecondResponse() {
 }
 
 void handleStage3_SendInfo() {
-  rx = DW3000.readRXTimestamp();
-  if (!deltaTs40(rx, tx, &t_roundB)) {
+  // rx_final was captured in stage 2 at final-frame acceptance.
+  if (!deltaTs40(rx_final, tx, &t_roundB)) {
     Serial.println("[WARNING] t_roundB out of range, dropping exchange");
     stats.error_frames++;
     resetToStage0();
@@ -631,8 +683,10 @@ void maintStep() {
       // we want arrives with destination == maint_target.
       if ((rx_status = DW3000.receivedFrameSucc())) {
         DW3000.clearSystemStatus();
-        if (rx_status == 1 && !DW3000.ds_isErrorFrame()
-            && DW3000.ds_getStage() == 2 && DW3000.getDestinationID() == maint_target) {
+        FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
+        if (rx_status == 1 && h.mode != 7
+            && h.stage == 2 && h.dest == maint_target) {
+          maint_rx = DW3000.readRXTimestamp(); // capture at acceptance
           maintSetStage(2);
         }
         // Anything else (foreign traffic, an error frame, a late frame from
@@ -641,7 +695,7 @@ void maintStep() {
       break;
     }
     case 2: {
-      maint_rx = DW3000.readRXTimestamp();
+      // maint_rx was captured in stage 1 at response acceptance.
       if (!DW3000.ds_sendFrame(3)) {
         maintRecordFail("tx");
         return;
@@ -664,12 +718,24 @@ void maintStep() {
       // getSenderID() == maint_target rejects another anchor's report.
       if ((rx_status = DW3000.receivedFrameSucc())) {
         DW3000.clearSystemStatus();
-        if (rx_status == 1 && !DW3000.ds_isErrorFrame()
-            && DW3000.ds_getStage() == 4 && DW3000.getSenderID() == maint_target) {
+        FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
+        if (rx_status == 1 && h.mode != 7
+            && h.stage == 4 && h.sender == maint_target) {
           int clock_offset = DW3000.getRawClockOffset();
+          int t_roundB_wire = (int)DW3000.read(0x12, 0x04);
+          int t_replyB_wire = (int)DW3000.read(0x12, 0x08);
+          // Same live-exchange bound as deltaTs40: a report claiming a
+          // >8 ms round/reply is stale or spoofed; feeding it to the
+          // ranging math can still land inside the plausibility window
+          // and poison the autocal dump with a wrong-but-plausible range.
+          if (t_roundB_wire <= 0 || t_roundB_wire > MAX_DELTA_TS40
+              || t_replyB_wire <= 0 || t_replyB_wire > MAX_DELTA_TS40) {
+            maintRecordFail("implausible");
+            return;
+          }
           int ranging_time = DW3000.ds_processRTInfo(maint_t_roundA, maint_t_replyA,
-                                                     DW3000.read(0x12, 0x04),
-                                                     DW3000.read(0x12, 0x08),
+                                                     t_roundB_wire,
+                                                     t_replyB_wire,
                                                      clock_offset);
           float d_m = DW3000.convertToCM(ranging_time) / 100.0f;
           if (!(d_m > 0.05f && d_m < 100.0f)) {
@@ -688,6 +754,12 @@ void maintStep() {
 }
 
 void maintStartSession(int rounds) {
+  if (maint_active) {
+    // A repeated MAINT (technician retry, serial noise) must not silently
+    // reset the counters/start of the session being collected.
+    Serial.printf("{\"type\":\"a2a_session\",\"event\":\"busy\",\"anchor\":%d}\n", ID_PONG);
+    return;
+  }
   if (rounds <= 0) rounds = MAINT_DEFAULT_ROUNDS;
   if (rounds > MAINT_MAX_ROUNDS) rounds = MAINT_MAX_ROUNDS;
   maint_rounds = rounds;
@@ -720,16 +792,15 @@ void handleMaintCommand(char* cmd) {
     maintStopSession();
     return;
   }
-  if (strncmp(cmd, "MAINT", 5) == 0) {
-    int rounds = 0;
-    if (cmd[5] == ' ') rounds = atoi(cmd + 6);
-    else if (cmd[5] != 0) return; // unknown command: ignore
-    maintStartSession(rounds);
-  }
+  int rounds = parseMaintRounds(cmd);
+  if (rounds >= 0) maintStartSession(rounds);
 }
 
 void pollSerialCommands() {
-  while (Serial.available() > 0) {
+  // Bounded drain: an unbounded while() lets a serial flood (or a pasted
+  // blob) starve the responder indefinitely - manageActivity and the
+  // stage timeouts never run while this loop is fed at line rate.
+  for (int budget = 32; budget > 0 && Serial.available() > 0; budget--) {
     char c = (char)Serial.read();
     if (c == '\r') continue;
     if (c == '\n') {
