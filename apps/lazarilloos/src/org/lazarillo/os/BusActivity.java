@@ -3,13 +3,18 @@ package org.lazarillo.os;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.UnderlineSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
@@ -63,13 +68,13 @@ public final class BusActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private ScrollView paradasScroll;
+    private ScrollView ficha;
     private LinearLayout lista;
     private TextView estado;
     private TextView pie;
     private BusHorarioCore.Horario horario;
     private boolean horarioFallo;
-    /** La ficha de atribución abierta NO la cierra el refresco de los 60 s. */
-    private boolean fichaVisible;
     private final Runnable refresco = new Runnable() {
         @Override public void run() {
             cargar();
@@ -102,19 +107,31 @@ public final class BusActivity extends Activity {
 
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        root.addView(lista, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        // La ficha empieza arriba y no desplaza la lista que se estaba leyendo.
+        // La atribución y la vuelta a Inicio quedan fijas en ambas vistas.
+        paradasScroll = panel(root);
+        paradasScroll.addView(lista);
+        ficha = panel(root);
+        ficha.setVisibility(View.GONE);
+        ficha.setPadding(0, Ui.dp(this, 12), 0, 0);
+        ficha.setAccessibilityPaneTitle("Fuente y licencia del horario");
 
         // Atribución exigida por la licencia LDA/MITRAMS: legible y siempre
         // visible. El enlace tiene que ser utilizable DENTRO de la app: como
         // el quiosco no abre navegador (LockTask), tocar el pie abre una ficha
-        // interna con la fuente, el enlace seleccionable, la fecha de
+        // interna con la fuente, el enlace y su QR, la fecha de
         // actualización del feed y las condiciones de la licencia.
         pie = Ui.text(this, "", 15, R.color.ink_muted, Ui.WEIGHT_SEMIBOLD);
+        pie.setBackgroundResource(android.R.drawable.list_selector_background);
         int pp = Ui.dp(this, 10);
         pie.setPadding(pp, pp, pp, pp);
         pie.setLineSpacing(0, 1.15f);
-        pie.setOnClickListener(v -> mostrarAtribucion());
+        pie.setVisibility(View.GONE);
+        pie.setFocusable(true);
+        pie.setOnClickListener(v -> {
+            if (ficha.getVisibility() == View.VISIBLE) volverABuses();
+            else mostrarAtribucion();
+        });
         root.addView(pie, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -124,6 +141,16 @@ public final class BusActivity extends Activity {
 
         setContentView(root);
         Ui.darkSystemBarIcons(this);
+    }
+
+    private ScrollView panel(LinearLayout root) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return scroll;
     }
 
     @Override
@@ -215,7 +242,7 @@ public final class BusActivity extends Activity {
     }
 
     private void pintar() {
-        if (fichaVisible) return; // la ficha de atribución aguanta el refresco
+        if (ficha.getVisibility() == View.VISIBLE) return; // la ficha de atribución aguanta el refresco
         lista.removeAllViews();
         if (horarioFallo) {
             TextView fallo = Ui.text(this,
@@ -229,6 +256,7 @@ public final class BusActivity extends Activity {
             lista.addView(fallo, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
             estado.setText("sin horario");
+            pie.setVisibility(View.GONE);
             return;
         }
         if (horario == null) return; // aún cargando
@@ -242,6 +270,7 @@ public final class BusActivity extends Activity {
             lista.addView(vacio, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
             estado.setText("según horario");
+            actualizarPie(null);
             return;
         }
 
@@ -262,11 +291,18 @@ public final class BusActivity extends Activity {
         } else {
             estado.setText("según horario");
         }
-        StringBuilder sb = new StringBuilder();
+        actualizarPie(aviso);
+    }
+
+    private void actualizarPie(String aviso) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
         sb.append(horario.fuente).append(" · www.transportes.gob.es");
         if (aviso != null) sb.append('\n').append(aviso);
-        sb.append('\n').append("Toca para ver la fuente, el enlace y la licencia.");
-        pie.setText(sb.toString());
+        String accion = ficha.getVisibility() == View.VISIBLE
+                ? "Volver a los buses" : "Ver fuente y licencia";
+        sb.append('\n').append(accion, new UnderlineSpan(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        pie.setText(sb);
+        pie.setVisibility(View.VISIBLE);
     }
 
     private View tarjetaParada(LazarilloStore.BusStop parada, BusHorarioCore.Resultado r, int hoy) {
@@ -279,6 +315,7 @@ public final class BusActivity extends Activity {
                 ? "Parada " + parada.idparada
                 : parada.descripcion.toUpperCase(Locale.ROOT);
         TextView tv = Ui.text(this, nombre, 26, R.color.ink, Ui.WEIGHT_HEAVY);
+        tv.setAccessibilityHeading(true);
         card.addView(tv);
 
         switch (r.estado) {
@@ -384,20 +421,22 @@ public final class BusActivity extends Activity {
     /**
      * Ficha interna de atribución (sin navegador: el quiosco está en LockTask).
      * La licencia LDA/MITRAMS exige atribución y enlace utilizables dentro de
-     * la app; aquí el enlace queda visible y seleccionable para copiarlo, y la
-     * familia puede abrirlo desde su móvil. Tocar la tarjeta vuelve a los buses.
+     * la app. La familia puede abrir el QR en su móvil. Tocar la tarjeta
+     * o el pie vuelve a los buses.
      */
     private void mostrarAtribucion() {
         if (horario == null) return;
-        fichaVisible = true;
-        lista.removeAllViews();
+        paradasScroll.setVisibility(View.GONE);
+        ficha.setVisibility(View.VISIBLE);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         int cp = Ui.dp(this, 18);
         card.setPadding(cp, cp, cp, Ui.dp(this, 14));
 
-        card.addView(Ui.text(this, "DE DÓNDE SALEN LOS HORARIOS",
-                22, R.color.ink, Ui.WEIGHT_HEAVY));
+        TextView titulo = Ui.text(this, "DE DÓNDE SALEN LOS HORARIOS",
+                22, R.color.ink, Ui.WEIGHT_HEAVY);
+        titulo.setAccessibilityHeading(true);
+        card.addView(titulo);
         // La licencia exige precisar si son datos en bruto o explotados.
         card.addView(Ui.text(this, horario.fuente,
                 18, R.color.ink, Ui.WEIGHT_SEMIBOLD), margenSuperior(10));
@@ -419,7 +458,9 @@ public final class BusActivity extends Activity {
         card.addView(enlace, margenSuperior(6));
 
         ImageView qr = new ImageView(this);
-        qr.setImageBitmap(qrBitmap("https://www.transportes.gob.es/"));
+        BitmapDrawable codigo = new BitmapDrawable(getResources(), qrBitmap("https://www.transportes.gob.es/"));
+        codigo.setFilterBitmap(false); // ampliar sin difuminar los módulos blancos y negros
+        qr.setImageDrawable(codigo);
         qr.setScaleType(ImageView.ScaleType.FIT_XY);
         qr.setContentDescription("Código QR con la fuente oficial de los horarios");
         int qp = Ui.dp(this, 220);
@@ -453,13 +494,18 @@ public final class BusActivity extends Activity {
         card.addView(Ui.text(this, "Toca para volver a los buses.",
                 16, R.color.bus_amber, Ui.WEIGHT_BOLD), margenSuperior(12));
 
-        Ui.styleCard(v -> {
-            fichaVisible = false;
-            pintar();
-        }, card, 18f);
-        card.setLayoutParams(margenSuperior(12));
-        lista.addView(card);
+        Ui.styleCard(v -> volverABuses(), card, 18f);
+        ficha.addView(card);
+        ficha.scrollTo(0, 0);
         estado.setText("fuente de datos");
+        actualizarPie(null);
+    }
+
+    private void volverABuses() {
+        ficha.setVisibility(View.GONE);
+        ficha.removeAllViews();
+        paradasScroll.setVisibility(View.VISIBLE);
+        pintar();
     }
 
     private LinearLayout.LayoutParams margenSuperior(int dp) {
@@ -469,7 +515,6 @@ public final class BusActivity extends Activity {
         return lp;
     }
 
-    /** Fila de salida: línea y destino a la izquierda, hora grande a la derecha. */
     /** Bitmap del QR (con zona de silencio) para una URL corta. */
     private static Bitmap qrBitmap(String texto) {
         boolean[][] m = QrCodeGen.modulos(texto);
@@ -494,26 +539,29 @@ public final class BusActivity extends Activity {
         return "del " + et;
     }
 
+    /** Los destinos largos aprovechan todo el ancho sin quitar espacio a la hora. */
     private View filaLlegada(BusHorarioCore.Llegada l, boolean conMinutos, int hoy) {
-        LinearLayout fila = new LinearLayout(this);
-        fila.setOrientation(LinearLayout.HORIZONTAL);
-        fila.setGravity(Gravity.CENTER_VERTICAL);
-
         String et = BusHorarioCore.etiquetaDia(l.fechaCivil, hoy);
         String izquierda = l.linea + " → " + l.destino + (et.isEmpty() ? "" : " (" + et + ")");
         TextView linea = Ui.text(this, izquierda, 24, R.color.ink, Ui.WEIGHT_HEAVY);
-        linea.setMaxLines(2);
-        fila.addView(linea, new LinearLayout.LayoutParams(
+        boolean apilar = linea.getPaint().measureText(izquierda)
+                > Ui.dp(this, getResources().getConfiguration().screenWidthDp);
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(apilar ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+        if (apilar) fila.addView(linea);
+        else fila.addView(linea, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout derecha = new LinearLayout(this);
-        derecha.setOrientation(LinearLayout.VERTICAL);
-        derecha.setGravity(Gravity.END);
+        derecha.setOrientation(apilar ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        derecha.setGravity(apilar ? Gravity.CENTER_VERTICAL : Gravity.END);
         TextView hora = Ui.text(this, l.hora, 30, R.color.bus_amber, Ui.WEIGHT_HEAVY);
         derecha.addView(hora);
         if (conMinutos) {
             TextView min = Ui.text(this, l.minPara <= 1 ? "ahora" : "en " + l.minPara + " min",
                     16, R.color.ink_muted, Ui.WEIGHT_SEMIBOLD);
+            if (apilar) min.setPaddingRelative(Ui.dp(this, 12), 0, 0, 0);
             derecha.addView(min);
         }
         fila.addView(derecha);
