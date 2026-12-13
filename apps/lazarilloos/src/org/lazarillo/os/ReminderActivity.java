@@ -29,9 +29,13 @@ import java.util.Locale;
  * Full-Screen Zero-Scroll Medication & Task Reminder:
  * - Shows real photo of the pharmacy pillbox (if uploaded by family)
  * - Plays real audio recorded by daughter/grandson (or warm spoken voice)
- * - Only 2 unmistakable giant buttons: "SÍ, YA ME LA TOMÉ" / "AVÍSAME EN 15 MIN".
+ * - Only 2 unmistakable giant buttons: "SÍ, YA ME LA TOMÉ" / "AVÍSAME EN 15 MIN",
+ *   plus, when the phone has a speech recognizer, "TOCA Y DI QUE SÍ": one
+ *   tapped, permission-gated listening turn that confirms by voice through
+ *   the very same path as the giant button (VoiceConfirm; never continuous).
  * Wake-up alarms (kind = alarm) get their own screen instead: good morning with today's date,
- * the alarm sound and a single "¡YA ME HE LEVANTADO!" (see showWakeUpAlarm).
+ * the alarm sound and a single "¡YA ME HE LEVANTADO!" (see showWakeUpAlarm),
+ * with the same voice button when available.
  */
 public final class ReminderActivity extends Activity {
     public static final String EXTRA_POST_CALL = "post_call";
@@ -39,6 +43,8 @@ public final class ReminderActivity extends Activity {
 
     private MediaPlayer voicePlayer;
     private Ringtone chime;
+    private VoiceConfirm voiceConfirm;
+    private TextView voiceBtn;
 
     /** A wake-up alarm stops ringing by itself after this long. */
     private static final long ALARM_RING_MS = 10 * 60_000L;
@@ -101,7 +107,7 @@ public final class ReminderActivity extends Activity {
             boxImg.setImageBitmap(boxBmp);
             boxImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
             center.addView(boxImg, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 190)));
+                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 160)));
         } else {
             TextView icon = Ui.text(this, item.fastingAlert ? "🩸" : "💊", 68, R.color.ink, Ui.WEIGHT_BOLD);
             icon.setGravity(Gravity.CENTER);
@@ -134,28 +140,19 @@ public final class ReminderActivity extends Activity {
                 25, R.color.on_green, Ui.WEIGHT_HEAVY);
         yesBtn.setGravity(Gravity.CENTER);
         yesBtn.setMinHeight(Ui.dp(this, 92));
-        Ui.styleColoredCard(yesBtn, R.color.call_green, R.color.call_green, 24f, () -> {
-            stopAudio();
-            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            if (!"demo".equals(target.id)) { // the family menu's test screen is not a real reminder
-                LazarilloStore.markReminderConfirmed(this, target.id, today);
-                ReminderScheduler.scheduleNext(this, target.withConfirmedDate(today), true);
-                // Si la familia ya recibió el aviso de sin confirmar (027),
-                // la confirmación tardía lo cierra por la misma vía; sin flag
-                // o sin aviso previo es un no-op.
-                MedEscalationRunner.onConfirmed(getApplicationContext(), target);
-                new Thread(() -> FamilySyncClient.reportReminderConfirmed(getApplicationContext(), target.id),
-                        "confirm-med").start();
-            }
-            finish();
-        });
+        Ui.styleColoredCard(yesBtn, R.color.call_green, R.color.call_green, 24f,
+                () -> confirmMedicine(target));
         root.addView(yesBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        addVoiceButton(root, () -> confirmMedicine(target),
+                "Vale, no la marco como tomada. Si quieres, toca AVÍSAME EN 15 MINUTOS.");
 
         TextView snoozeBtn = Ui.text(this, "⏰  AVÍSAME EN 15 MINUTOS", 21, R.color.ink, Ui.WEIGHT_HEAVY);
         snoozeBtn.setGravity(Gravity.CENTER);
         snoozeBtn.setMinHeight(Ui.dp(this, 72));
         Ui.styleCard(v -> {
+            closeVoice();
             stopAudio();
             if (!"demo".equals(target.id)) ReminderScheduler.snoozeMinutes(this, target.id, 15);
             finish();
@@ -174,8 +171,99 @@ public final class ReminderActivity extends Activity {
     protected void onDestroy() {
         alarmRinging = false;
         alarmHandler.removeCallbacksAndMessages(null);
+        closeVoice();
         stopAudio();
         super.onDestroy();
+    }
+
+    /** La misma confirmación para el botón gigante y para el «sí» por voz. */
+    private void confirmMedicine(LazarilloStore.ReminderItem target) {
+        closeVoice();
+        stopAudio();
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        if (!"demo".equals(target.id)) { // the family menu's test screen is not a real reminder
+            LazarilloStore.markReminderConfirmed(this, target.id, today);
+            ReminderScheduler.scheduleNext(this, target.withConfirmedDate(today), true);
+            // Si la familia ya recibió el aviso de sin confirmar (027),
+            // la confirmación tardía lo cierra por la misma vía; sin flag
+            // o sin aviso previo es un no-op.
+            MedEscalationRunner.onConfirmed(getApplicationContext(), target);
+            new Thread(() -> FamilySyncClient.reportReminderConfirmed(getApplicationContext(), target.id),
+                    "confirm-med").start();
+        }
+        finish();
+    }
+
+    // ---- «TOCA Y DI QUE SÍ» ------------------------------------------------
+    // Un solo turno de escucha por toque y solo tras el permiso de
+    // micrófono (VoiceConfirm/VoiceConfirmCore): sin escucha continua, sin
+    // reinicio automático y con los botones de siempre intactos si no se
+    // oyó claro. Si el móvil no tiene reconocedor, el botón ni aparece.
+
+    private void addVoiceButton(LinearLayout root, Runnable onYes, String noMessage) {
+        if (!VoiceConfirm.available(this)) return;
+        voiceBtn = Ui.text(this, "🎤  TOCA Y DI QUE SÍ", 23, R.color.on_green, Ui.WEIGHT_HEAVY);
+        voiceBtn.setGravity(Gravity.CENTER);
+        voiceBtn.setMinHeight(Ui.dp(this, 76));
+        voiceBtn.setContentDescription(
+                "Toca y di que sí. El micrófono solo escucha cuando tocas este botón.");
+        voiceConfirm = new VoiceConfirm(this, new VoiceConfirm.Listener() {
+            @Override public void onListening() {
+                // Callar lo propio (timbre, voz, grabación familiar y el
+                // ciclo del despertador) para que no se oiga a sí mismo.
+                stopWakeUpAlarm();
+                stopAudio();
+                voiceBtn.setText("🎤  TE ESCUCHO… DI QUE SÍ");
+            }
+
+            @Override public void onYes() {
+                onYes.run();
+            }
+
+            @Override public void onNo() {
+                voiceBtn.setText("🎤  TOCA Y DI QUE SÍ");
+                VoiceSpeaker.speak(ReminderActivity.this, noMessage);
+            }
+
+            @Override public void onUnclear() {
+                voiceBtn.setText("🎤  TOCA Y DI QUE SÍ");
+                VoiceSpeaker.speak(ReminderActivity.this,
+                        "No te he oído bien. Toca el botón grande, o toca el micrófono y di que sí.");
+            }
+
+            @Override public void onDenied() {
+                voiceBtn.setText("🎤  TOCA Y DI QUE SÍ");
+                VoiceSpeaker.speak(ReminderActivity.this,
+                        "Sin permiso de micrófono no puedo escucharte. Toca el botón grande.");
+            }
+
+            @Override public void onUnavailable() {
+                voiceBtn.setText("🎤  TOCA Y DI QUE SÍ");
+                VoiceSpeaker.speak(ReminderActivity.this,
+                        "Este móvil no puede escuchar por voz. Toca el botón grande.");
+            }
+        });
+        Ui.styleColoredCard(voiceBtn, R.color.accent, R.color.accent, 24f,
+                () -> voiceConfirm.tap());
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vlp.topMargin = Ui.dp(this, 12);
+        root.addView(voiceBtn, vlp);
+    }
+
+    private void closeVoice() {
+        if (voiceConfirm != null) voiceConfirm.close();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == VoiceConfirm.REQUEST_RECORD_AUDIO && voiceConfirm != null) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            voiceConfirm.onPermissionResult(granted);
+        }
     }
 
     // ---- Wake-up alarm -----------------------------------------------------------------------
@@ -210,17 +298,16 @@ public final class ReminderActivity extends Activity {
         TextView upBtn = Ui.text(this, getString(R.string.alarm_stop), 30, R.color.on_green, Ui.WEIGHT_HEAVY);
         upBtn.setGravity(Gravity.CENTER);
         upBtn.setMinHeight(Ui.dp(this, 132));
-        Ui.styleColoredCard(upBtn, R.color.call_green, R.color.call_green_dark, 28f, () -> {
-            stopWakeUpAlarm();
-            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            LazarilloStore.markReminderConfirmed(this, item.id, today);
-            ReminderScheduler.scheduleNext(this, item.withConfirmedDate(today), true);
-            new Thread(() -> FamilySyncClient.reportAlarmStopped(getApplicationContext(), item.id),
-                    "alarm-stopped").start();
-            finish();
-        });
+        Ui.styleColoredCard(upBtn, R.color.call_green, R.color.call_green_dark, 28f,
+                () -> confirmWakeUp(item));
         root.addView(upBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // Tocar el micrófono ya es estar despierta: el ciclo de sonido se
+        // para al escuchar (onListening) y la pantalla se queda con su
+        // botón gigante si no se oyó claro.
+        addVoiceButton(root, () -> confirmWakeUp(item),
+                "Vale, sigues en la cama. Cuando te levantes, toca el botón grande.");
 
         setContentView(root);
         Ui.darkSystemBarIcons(this);
@@ -238,6 +325,18 @@ public final class ReminderActivity extends Activity {
             stopWakeUpAlarm();
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }, ALARM_RING_MS);
+    }
+
+    /** La misma confirmación para el botón gigante y para el «sí» por voz. */
+    private void confirmWakeUp(LazarilloStore.ReminderItem item) {
+        closeVoice();
+        stopWakeUpAlarm();
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        LazarilloStore.markReminderConfirmed(this, item.id, today);
+        ReminderScheduler.scheduleNext(this, item.withConfirmedDate(today), true);
+        new Thread(() -> FamilySyncClient.reportAlarmStopped(getApplicationContext(), item.id),
+                "alarm-stopped").start();
+        finish();
     }
 
     private void alarmSoundPhase(String greeting, String voiceUrl) {
