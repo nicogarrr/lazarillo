@@ -61,7 +61,20 @@ globalThis.fetch = async (url, opts = {}) => {
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }
+  if (u.includes("/rest/v1/family_push_tokens")) {
+    if ((opts.method ?? "GET") === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+    if (modo.tabla028Caida) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify(modo.tokens028 ?? []), { status: 200 });
+  }
   if (u.includes("/rest/v1/family_members")) {
+    if ((opts.method ?? "GET") === "PATCH") {
+      return new Response(null, { status: 204 });
+    }
+    if (u.includes("select=user_id") && modo.miembros028) {
+      return new Response(JSON.stringify(modo.miembros028), { status: 200 });
+    }
     if (u.includes("select=role")) {
       return new Response(
         JSON.stringify(modo.sinMembresia ? [] : [{ role: modo.rol ?? "admin" }]),
@@ -104,6 +117,7 @@ globalThis.fetch = async (url, opts = {}) => {
     return new Response("{}", { status: 200 });
   }
   if (u.startsWith("https://fcm.test/")) {
+    if (modo.fcmMuerto) return new Response("no", { status: 404 });
     if (modo.fcmFalla) return new Response("no", { status: 503 });
     return new Response(JSON.stringify({ name: "ok" }), { status: 200 });
   }
@@ -531,5 +545,75 @@ for (let i = 0; i < 10; i++) {
 r = await handler(req({ ...BASE, idempotency_key: "rate-10" }));
 assert.equal(r.status, 429);
 n++; ok("24. rate limit: 10/min por llamante+mayor, el 11 da 429");
+
+
+// 25. Tokens de la 028 (FCM + APNs) unidos al APNs heredado sin duplicar.
+reset();
+modo.miembros028 = [
+  { user_id: "u1", apns_push_token: "aabbccdd" },
+  { user_id: "u2", apns_push_token: null },
+];
+modo.tokens028 = [
+  { provider: "fcm", token: "fcm-token-u2" },
+  { provider: "apns", token: "aabbccdd" },
+  { provider: "apns", token: "eeff0011" },
+];
+r = await handler(req({ ...BASE, idempotency_key: "tokens028-1" }, "service-test"));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["apns", "fcm", "apns"],
+  "heredado + FCM 028 + APNs 028, el duplicado una sola vez");
+assert.equal(providerCalls().length, 3, "con destinos no cae al webhook");
+assert.ok(calls.some((c) => c.url.includes("family_push_tokens") &&
+  c.url.includes("user_id=in.(u1,u2)")), "tokens solo de miembros de la familia");
+n++; ok("25. destinos 028 FCM/APNs + heredado, sin duplicados ni webhook");
+
+// 26. Sin la 028 aplicada la tabla falla: se sigue con heredado/webhook.
+reset();
+modo.tabla028Caida = true;
+modo.miembros028 = [{ user_id: "u1", apns_push_token: "aabbccdd" }];
+r = await handler(req({ ...BASE, idempotency_key: "sin028-1" }, "service-test"));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["apns"]);
+reset();
+modo.tabla028Caida = true;
+modo.miembros028 = [{ user_id: "u1", apns_push_token: null }];
+r = await handler(req({ ...BASE, idempotency_key: "sin028-2" }, "service-test"));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.deepEqual(j.deliveries.map((d) => d.provider), ["webhook"],
+  "sin tokens y sin tabla queda el webhook, no un 503");
+n++; ok("26. tabla 028 ausente degrada a heredado/webhook");
+
+// 27. Tokens muertos (FCM 404, APNs 410) se podan de la BD.
+reset();
+modo.fcmMuerto = true;
+modo.apnsFalla = true; // el mock APNs responde 410
+modo.miembros028 = [{ user_id: "u1", apns_push_token: "aabbccdd" }];
+modo.tokens028 = [{ provider: "fcm", token: "fcm-muerto" }];
+r = await handler(req({ ...BASE, idempotency_key: "poda-1" }, "service-test"));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.equal(j.ok, false);
+assert.equal(j.pruned_tokens, 2);
+assert.equal(calls.filter((c) => c.url.includes("family_push_tokens") &&
+  c.opts.method === "DELETE").length, 2);
+assert.equal(calls.filter((c) => c.url.includes("family_members") &&
+  c.opts.method === "PATCH").length, 1, "la columna heredada se limpia");
+n++; ok("27. poda de tokens muertos FCM 404 / APNs 410");
+
+// 28. Un target del payload muerto NO toca la BD.
+reset();
+modo.fcmMuerto = true;
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "poda-2",
+  targets: [{ provider: "fcm", token: "dev-token" }],
+}, "service-test"));
+j = await r.json();
+assert.equal(j.pruned_tokens, 0);
+assert.equal(calls.filter((c) => c.opts.method === "DELETE").length, 0);
+n++; ok("28. target del payload no se poda de la BD");
 
 console.log(`TODOS LOS ENSAYOS DE push-dispatch OK (${n})`);
