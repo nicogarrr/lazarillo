@@ -24,7 +24,7 @@ const httpPort = server.address().port;
 
 const dir = mkdtempSync(path.join(tmpdir(), 'laz-ui-'));
 const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', '--window-size=390,844',
+const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', ['--headless=new', '--disable-gpu', '--no-sandbox', '--window-size=390,844',
   `--remote-debugging-port=${port}`, `--user-data-dir=${dir}/prof`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let target;
