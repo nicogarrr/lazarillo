@@ -144,6 +144,45 @@ int main() {
     mock_millis += 31000; loop();
     CHECK(ESP.restarted, "watchdog: failed re-init -> MCU restart");
 
+    // ---- Case 5e: the silence deadline can fall between POLL and FINAL ----
+    for (int silent = 0; silent < SILENCE_REARM_LIMIT; ++silent) {
+        fresh(1000);
+        for (int i = 0; i < silent; ++i) {
+            mock_millis += ANCHOR_RECOVER_TIMEOUT_MS + 1;
+            loop();
+        }
+        mock_millis = lastSuccessfulActivityTime + ANCHOR_RECOVER_TIMEOUT_MS;
+        DW3000.inject({1, ID_PONG, 1, false, 2});
+        loop();
+        CHECK(curr_stage == 2, "watchdog: poll accepted at silence boundary");
+        ++mock_millis;
+        DW3000.inject({1, ID_PONG, 3, false, 2});
+        DW3000.rx_timestamp = 3000000;
+        loop();
+        CHECK(DW3000.sendRTInfo_called && stats.successful_responses == 1,
+              "watchdog: deliver pending final across silence boundary");
+        CHECK(!DW3000.softReset_calls && !consecutive_silences && !ESP.restarted,
+              "watchdog: live exchange resets ladder without resetting radio");
+    }
+
+    // ---- Case 5f: a lost FINAL still triggers recovery, even over millis wrap ----
+    fresh(1000);
+    consecutive_silences = SILENCE_REARM_LIMIT - 1;
+    lastSuccessfulActivityTime = ~0UL - ANCHOR_RECOVER_TIMEOUT_MS;
+    mock_millis = ~0UL;
+    DW3000.inject({1, ID_PONG, 1, false, 2});
+    loop();
+    mock_millis += STAGE_TIMEOUT_MS;
+    loop();
+    CHECK(curr_stage == 2 && DW3000.softReset_calls == 0,
+          "watchdog: respect the responder timeout across millis wrap");
+    ++mock_millis;
+    loop();
+    CHECK(curr_stage == 0 && stats.timeouts == 1 && DW3000.softReset_calls == 1,
+          "watchdog: re-init after the lost final times out");
+    CHECK(!ESP.restarted && !DW3000.sendRTInfo_called,
+          "watchdog: no report or reboot after timeout");
+
     // ---- Case 6: failed response TX aborts the exchange ----
     fresh(1000);
     DW3000.send_ok = false;              // chip never reports TX done
@@ -546,10 +585,37 @@ int main() {
         mock_millis = t0 + (6 + 4) * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 1) + 1; // ronda 1
         loop();
         CHECK(maint_stage == 1, "m12: round 1 exchange in flight");
+        int rx_before_abort = DW3000.standardRX_calls;
+        int clears_before_abort = DW3000.clearStatus_calls;
         mock_millis = t0 + (6 + 5) * MAINT_SLOT_MS + 1;  // slot de la ronda 1 acabado
         loop();
         CHECK(maint_abort == 2, "m12: mid-exchange slot overrun counted as abort");
         CHECK(maint_stage == 0, "m12: radio back to listening");
+        CHECK(DW3000.standardRX_calls > rx_before_abort &&
+              DW3000.clearStatus_calls > clears_before_abort,
+              "m12: abandoned initiator exchange still clears and re-arms RX");
+    }
+
+    // ---- Case M12b: an armed turn can expire while the responder owns RX ----
+    fresh(1000);
+    maintStartSession(2);
+    {
+        unsigned long end = maint_start_ms + ID_PONG * MAINT_SLOT_MS;
+        mock_millis = end - MAINT_SLOT_MS;
+        loop();                                  // turn armed, not transmitting
+        mock_millis = end - 1;
+        DW3000.inject({1, ID_PONG, 1, false, 2});
+        handleStage0_AwaitRanging();             // responder accepts a poll
+        CHECK(maint_target != 0 && maint_stage == 0 && curr_stage == 2,
+              "m12b: turn pending while responder waits for final");
+        mock_millis = end;
+        DW3000.rx_timestamp = 3000000;
+        DW3000.inject({1, ID_PONG, 3, false, 2});
+        loop();
+        CHECK(maint_abort == 1 && maint_target == 0,
+              "m12b: expired turn still counted and closed");
+        CHECK(DW3000.sendRTInfo_called && stats.successful_responses == 1,
+              "m12b: slot overrun does not consume responder's pending final");
     }
 
     // ---- Case M13: al vencer la sesion el respondedor en vuelo queda intacto ----
