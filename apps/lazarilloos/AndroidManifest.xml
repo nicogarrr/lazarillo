@@ -27,6 +27,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- «TOCA Y DI QUE SÍ» (VoiceConfirm): micrófono solo tras toque en la
+         pantalla de confirmación y permiso en tiempo de ejecución; un turno
+         de escucha por toque, sin escucha continua ni servicio en segundo
+         plano. Ver docs/MICROFONO-CONFIRMACION.md. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -65,6 +70,7 @@
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <queries>
@@ -85,6 +91,11 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Reconocedor de voz para «TOCA Y DI QUE SÍ»: sin esto, Android 11+
+             no deja ver el servicio y SpeechRecognizer parece ausente. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
