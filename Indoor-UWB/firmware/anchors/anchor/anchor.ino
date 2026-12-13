@@ -58,6 +58,23 @@ static int parseMaintRounds(const char* cmd) {
   }
   return (int)v;
 }
+// Peer identity on the wire (coordinated with uwb_tag.ino; reflash anchors
+// and tags TOGETHER - a mixed fleet fails closed, no ranging):
+//   tag poll/final:    sender = TAG_ID (1..16),        dest = anchor ID
+//   maint poll/final:  sender = 0xA0|anchor ID,        dest = anchor ID
+//   anchor response:   sender = anchor ID,             dest = peer sender
+//   anchor RTInfo:     byte1 = anchor ID,              byte2 = peer sender
+// The 0xA0 base keeps maint initiators out of the tag ID namespace, so a
+// tag can never accept a maint response as its own (or vice versa).
+// Sender 0 is the legacy peer (pre-identity tag/maint): still answered,
+// echoed as 0, but a current tag rejects dest 0 - fail closed on its side.
+static const int MAINT_ID_BASE = 0xA0;
+static int maintIdentity(int anchor_id) { return MAINT_ID_BASE | anchor_id; }
+static bool isValidPeerSender(int sender) {
+  if (sender == 0) return true;                       // legacy peer
+  if (sender >= 1 && sender <= 16) return true;       // tag IDs
+  return sender > MAINT_ID_BASE && sender <= MAINT_ID_BASE + 6; // maint anchors 1..6
+}
 // END HOST-TESTABLE
 
 // States of the double-sided ranging protocol
@@ -68,6 +85,7 @@ static int t_replyB = 0;
 static long long rx = 0;       // poll RX timestamp, captured at acceptance (stage 0)
 static long long rx_final = 0; // final-frame RX timestamp, captured at acceptance (stage 2)
 static long long tx = 0;
+static int peer_sender = 0;    // sender byte of the accepted poll; echoed in response + RTInfo
 
 // ===== ACTIVITY / RECOVERY MANAGEMENT =====
 unsigned long lastSuccessfulActivityTime = 0;
@@ -364,6 +382,13 @@ void handleStage0_AwaitRanging() {
         DW3000.standardRX();
         return;
       }
+      if (!isValidPeerSender(h.sender)) {
+        // Unknown sender class: not a tag, not a maint anchor, not legacy.
+        // Answering would let any DW3000 in range drive this responder.
+        stats.error_frames++;
+        resetToStage0();
+        return;
+      }
       stats.total_requests++; // only frames addressed to THIS anchor
       if (h.stage != 1) {
         // Wrong stage for us: just go back to listening (no error frame:
@@ -373,6 +398,7 @@ void handleStage0_AwaitRanging() {
         resetToStage0();
         return;
       }
+      peer_sender = h.sender;
       rx = DW3000.readRXTimestamp();
       // Respond in this same iteration: an extra loop pass (serial poll,
       // stats check, maint step) only eats the tag's 3 ms budget.
@@ -387,7 +413,11 @@ void handleStage0_AwaitRanging() {
 }
 
 void handleStage1_SendResponse() {
-  DW3000.setDestinationID(ID_PONG);
+  // Response identity: sender = this anchor, destination = the peer that
+  // polled. The old frame carried sender 0 / dest ID_PONG, so any tag in
+  // range could accept another tag's response as its own.
+  DW3000.setSenderID(ID_PONG);
+  DW3000.setDestinationID(peer_sender);
   if (!DW3000.ds_sendFrame(2)) {
     // TX never completed: without this check the anchor used to read stale
     // timestamps and wait in stage 2 for a frame nobody would send.
@@ -430,6 +460,13 @@ void handleStage2_AwaitSecondResponse() {
         resetToStage0();
         return;
       }
+      if (h.sender != peer_sender) {
+        // Final from a different peer than the poll: mixing two exchanges
+        // would report timings that belong to neither.
+        stats.error_frames++;
+        resetToStage0();
+        return;
+      }
       rx_final = DW3000.readRXTimestamp(); // capture at acceptance, see stage 0
       setStage(3);
       handleStage3_SendInfo();
@@ -449,6 +486,11 @@ void handleStage3_SendInfo() {
     return;
   }
 
+  // RTInfo wire identity: ds_sendRTInfo writes the destination variable
+  // into byte1 and sender into byte2, so set destination = this anchor
+  // and sender = the peer (see isValidPeerSender contract above).
+  DW3000.setDestinationID(ID_PONG);
+  DW3000.setSenderID(peer_sender);
   // Send timing information. Check the TX like stage 1 does: a failed final
   // TX used to count as a successful response (inflated stats) and refreshed
   // the activity clock, delaying the silence recovery by one exchange.
@@ -501,9 +543,10 @@ void printPerformanceStats() {
 }
 
 // ===== MAINTENANCE MODE IMPLEMENTATION =====
-// Session scheduling and the initiator state machine. The responder side of
-// the A2A exchange needs NOTHING new: a poll from another anchor is the same
-// stage-1 frame the tag sends, so the existing state machine answers it.
+// Session scheduling and the initiator state machine. The responder side
+// answers a maint poll like a tag poll, except the initiator identifies as
+// 0xA0|anchor ID (isValidPeerSender) so its response/report can never be
+// mistaken for a tag's.
 
 int maintCurrentRound() {
   return (int)((millis() - maint_start_ms) / (MAINT_SLOT_MS * MAINT_NUM_IDS));
@@ -578,7 +621,8 @@ void maintRecordAbort(const char* reason) {
 
 void maintRecordFail(const char* reason) {
   maint_fail++;
-  maint_last[maint_target].ok = false;
+  if (maint_target >= 1 && maint_target <= MAINT_NUM_IDS)
+    maint_last[maint_target].ok = false;
   Serial.printf("{\"type\":\"a2a_fail\",\"from\":%d,\"to\":%d,\"reason\":\"%s\",\"round\":%d}\n",
                 ID_PONG, maint_target, reason, maintCurrentRound());
   DW3000.clearSystemStatus();
@@ -589,10 +633,12 @@ void maintRecordFail(const char* reason) {
 
 void maintRecordOk(float d_m, float rssi, float fp) {
   maint_ok++;
-  maint_last[maint_target].ok = true;
-  maint_last[maint_target].d_m = d_m;
-  maint_last[maint_target].rssi = rssi;
-  maint_last[maint_target].fp = fp;
+  if (maint_target >= 1 && maint_target <= MAINT_NUM_IDS) {
+    maint_last[maint_target].ok = true;
+    maint_last[maint_target].d_m = d_m;
+    maint_last[maint_target].rssi = rssi;
+    maint_last[maint_target].fp = fp;
+  }
   Serial.printf("{\"type\":\"a2a_range\",\"from\":%d,\"to\":%d,\"d_m\":%.3f,\"rssi_dbm\":%.1f,\"fp_dbm\":%.1f,\"round\":%d}\n",
                 ID_PONG, maint_target, d_m, rssi, fp, maintCurrentRound());
   // A completed exchange is activity: same effect on the watchdogs as a
@@ -668,6 +714,7 @@ void maintStep() {
     case 0: {
       // Send the poll (stage 1) to the current target, exactly like the tag.
       if (maint_target == 0) break; // turn done (slot not over yet)
+      DW3000.setSenderID(maintIdentity(ID_PONG));
       DW3000.setDestinationID(maint_target);
       if (!DW3000.ds_sendFrame(1)) {
         maintRecordFail("tx");
@@ -678,24 +725,32 @@ void maintStep() {
       break;
     }
     case 1: {
-      // Wait for the response (stage 2). Protocol quirk, same as the tag's:
-      // the responder sets the destination byte to its OWN ID, so the frame
-      // we want arrives with destination == maint_target.
+      // Wait for the response (stage 2): sender = target anchor,
+      // destination = our maint identity (0xA0|ID_PONG).
       if ((rx_status = DW3000.receivedFrameSucc())) {
         DW3000.clearSystemStatus();
         FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
         if (rx_status == 1 && h.mode != 7
-            && h.stage == 2 && h.dest == maint_target) {
+            && h.stage == 2 && h.sender == maint_target
+            && h.dest == maintIdentity(ID_PONG)) {
           maint_rx = DW3000.readRXTimestamp(); // capture at acceptance
           maintSetStage(2);
+        } else {
+          // Foreign/error frame: without RXAUTR the chip has left RX, so
+          // re-arm or the real response arriving right behind it is lost
+          // with the receiver off (same bug the tag had). The stage
+          // timeout still bounds the attempt.
+          DW3000.standardRX();
         }
-        // Anything else (foreign traffic, an error frame, a late frame from
-        // another exchange) is ignored: the stage timeout fails the attempt.
       }
       break;
     }
     case 2: {
-      // maint_rx was captured in stage 1 at response acceptance.
+      // maint_rx was captured in stage 1 at response acceptance. Restate
+      // identity: responder duty between poll and final must not leak its
+      // sender/destination into this frame.
+      DW3000.setSenderID(maintIdentity(ID_PONG));
+      DW3000.setDestinationID(maint_target);
       if (!DW3000.ds_sendFrame(3)) {
         maintRecordFail("tx");
         return;
@@ -713,14 +768,14 @@ void maintStep() {
       break;
     }
     case 3: {
-      // Wait for the timing report. The report's destination byte is 0 by
-      // library design; its sender byte carries the responder's own ID, so
-      // getSenderID() == maint_target rejects another anchor's report.
+      // Wait for the timing report: byte1 (sender) = responder anchor,
+      // byte2 (destination) = our maint identity.
       if ((rx_status = DW3000.receivedFrameSucc())) {
         DW3000.clearSystemStatus();
         FrameHeader h = parseFrameHeader(DW3000.read(0x12, 0x00));
         if (rx_status == 1 && h.mode != 7
-            && h.stage == 4 && h.sender == maint_target) {
+            && h.stage == 4 && h.sender == maint_target
+            && h.dest == maintIdentity(ID_PONG)) {
           int clock_offset = DW3000.getRawClockOffset();
           int t_roundB_wire = (int)DW3000.read(0x12, 0x04);
           int t_replyB_wire = (int)DW3000.read(0x12, 0x08);
@@ -743,6 +798,8 @@ void maintStep() {
             return;
           }
           maintRecordOk(d_m, DW3000.getSignalStrength(), DW3000.getFirstPathSignalStrength());
+        } else {
+          DW3000.standardRX(); // re-arm after foreign/error frame, see stage 1
         }
       }
       break;
