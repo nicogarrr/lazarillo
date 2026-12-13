@@ -424,7 +424,12 @@ class LiveService:
     nucleo. Registra la sesion (JSONL) para replay/paridad. Solo loopback/sim."""
 
     def __init__(self, product, service_cfg, record_path=None, clock=None,
-                 wall_clock=None):
+                 wall_clock=None, udp_socket_factory=None):
+        # udp_socket_factory: transporte UDP inyectable para tests (fake en
+        # proceso, sin socket: el loopback UDP esta bloqueado en la VM del
+        # banco local). None = socket real, comportamiento de produccion.
+        # El fake no prueba la red real; eso sigue sin evidencia local.
+        self._udp_socket_factory = udp_socket_factory
         self.cfg = validate_service_config(service_cfg)
         self.p = product
         self.clock = clock or time.monotonic
@@ -476,7 +481,10 @@ class LiveService:
             self.mqtt_client.start()
 
     def _udp_loop(self, bind, port):
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if self._udp_socket_factory is not None:
+            s = self._udp_socket_factory()
+        else:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((bind, port))
         s.settimeout(0.1)
