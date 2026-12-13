@@ -103,7 +103,32 @@ final class AlertsScreen {
             rlp.leftMargin = Ui.dp(a, 8);
             actions.addView(resolve, rlp);
             col.addView(actions);
+
+            // Confirmaciones con significado (022): detienen o aceleran el
+            // escalado. Texto llano: qué se espera de ti, sin siglas.
+            LinearLayout confirm = Ui.row(a);
+            confirm.setPadding(0, Ui.dp(a, 8), 0, 0);
+            TextView voy = Ui.secondaryButton(a, "Voy yo", Ui.CALL_GREEN,
+                    v -> a.store().confirmAlert(m, "voy"));
+            confirm.addView(voy);
+            TextView llamo = Ui.secondaryButton(a, "Llamo yo", Ui.ACCENT,
+                    v -> a.store().confirmAlert(m, "llamo"));
+            LinearLayout.LayoutParams llp = Ui.wrap();
+            llp.leftMargin = Ui.dp(a, 8);
+            confirm.addView(llamo, llp);
+            TextView noPuedo = Ui.secondaryButton(a, "No puedo", Ui.MORE_APPS_GRAY,
+                    v -> a.store().confirmAlert(m, "no_puedo"));
+            LinearLayout.LayoutParams nlp = Ui.wrap();
+            nlp.leftMargin = Ui.dp(a, 8);
+            confirm.addView(noPuedo, nlp);
+            col.addView(confirm);
         }
+        // TalkBack: el aviso entero se lee de una vez, nivel en texto (nunca
+        // solo color) y estado de confirmación incluido.
+        String descripcion = "Aviso " + m.nivel + ". " + m.texto
+                + (estado.isEmpty() ? ". Sin confirmar. Confirma si vas tú."
+                                    : ". " + estado + ".");
+        col.setContentDescription(descripcion);
         return col;
     }
 
