@@ -1,5 +1,5 @@
 -- 018: despertador de la propia mayor (alarmas que pone ella).
--- Port de htsecurity/movil-abuelos#6 (migración 005 upstream) al esquema de Lazarillo.
+-- Port de la migración 005 upstream (migración 005 upstream) al esquema de Lazarillo.
 --
 -- Las alarmas reutilizan public.elder_reminders (exactas, pantalla completa,
 -- sonido de alarma, todos los días a time_hm; borrar = active=false, igual que
