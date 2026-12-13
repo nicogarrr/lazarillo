@@ -6,7 +6,8 @@ Funciones Deno del proyecto:
 |---|---|---|
 | `family-join` | Núcleo | Unirse a una familia con rate limit que cuenta fallos |
 | `device-claim` | Núcleo | Vincular el móvil del mayor con rate limit |
-| `push-dispatch` | Preparada, sin credenciales reales | FCM HTTP v1, APNs token-based y webhook con dry-run e idempotencia |
+| `push-dispatch` | Preparada, sin credenciales reales | FCM HTTP v1, APNs token-based y webhook con dry-run e idempotencia; destinos de `family_push_tokens` (028) + APNs heredados, poda de tokens muertos |
+| `escalation-worker` | Preparada, sin desplegar ni programar | Reclama escalados vencidos en bucle (claim 022/028), decide con `_shared/escalation.ts`, envía por push-dispatch y completa/falla con backoff y dead-letter; sin `PUSH_REAL_CHANNEL` no reclama |
 | `emtusa-bus` | **Experimental, no MVP** | Bus de Gijón; adaptador de prueba, no se presenta como necesidad central |
 
 La expansión nacional de transporte (NAP/GTFS/GTFS-RT/SIRI) **no está en esta
@@ -95,8 +96,10 @@ en el ensayo local (Postgres sin service_role) se omite.
 ```bash
 supabase functions deploy family-join --project-ref <ref>
 supabase functions deploy device-claim --project-ref <ref>
-# opcional: notificaciones (requiere configurar los secrets de push-dispatch)
+# opcional: notificaciones (requiere la migracion 028 y los secrets de push-dispatch)
 supabase functions deploy push-dispatch --project-ref <ref>
+supabase functions deploy escalation-worker --project-ref <ref>
+# y programar el worker cada minuto (pg_cron/pg_net): ver escalation-worker/README.md
 ```
 
 Mantén `verify_jwt` activado (por defecto). La función vuelve a validar el JWT
@@ -113,8 +116,10 @@ contra `auth/v1/user`, así que la clave anon sola responde `401`.
 deno test --allow-env family-join/test.ts device-claim/test.ts
 ```
 
-- Node: `push-dispatch/test.mjs` (19 ensayos, fetch simulado, claves FCM/APNs
-  generadas en memoria). Ejecutar con:
+- Node: `push-dispatch/test.mjs` (29 ensayos, fetch simulado, claves FCM/APNs
+  generadas en memoria), `push-dispatch/escalation.test.mjs` (21 evals de
+  política) y `escalation-worker/test.mjs` (18 casos de claim en bucle).
+  Ejecutar con:
 
 ```bash
 node supabase/functions/push-dispatch/test.mjs

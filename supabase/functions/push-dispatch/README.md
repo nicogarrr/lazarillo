@@ -1,13 +1,16 @@
 # push-dispatch - notificaciones con adaptadores enchufables
 
-Edge Function para enviar avisos a la familia. No guarda claves ni tokens: los
+Edge Function para enviar avisos a la familia. No guarda claves: los
 adaptadores se activan con variables de entorno del proyecto Supabase y los
-tokens de dispositivo llegan en la peticion (nunca se registran).
+tokens de dispositivo se leen de la BD (028) o llegan en la peticion solo
+con service_role (nunca se registran en logs ni en la respuesta).
 
 Estado: **codigo y tests con fetch simulado**; no desplegada ni probada contra
-FCM/APNs reales. Las apps de familia todavia no registran tokens de push, asi
-que este canal queda **preparado pero no conectado** hasta completar el alta de
-FCM/APNs y el registro de tokens en Android/iOS.
+FCM/APNs reales. Desde la 028 las apps tienen el registro de tokens cableado
+tras flag apagado (Android `PushTokenCore`, iOS `PushTokenCore`) y los destinos
+se leen de `family_push_tokens`; falta el alta de FCM/APNs (Firebase/Apple,
+SDK/entitlement) para que exista un token real que registrar. El proceso que
+reclama escalados vencidos es `escalation-worker` (sin desplegar ni programar).
 
 **Flag del canal real:** sin `PUSH_REAL_CHANNEL=1` (defecto) ningun envio
 sale de verdad aunque haya adaptadores configurados: la respuesta es
@@ -82,10 +85,13 @@ El `elder_id` y los destinos **nunca se toman tal cual del payload**:
    un mayor ajeno, sin oraculo) o `404` para `service_role`.
 2. Un JWT de usuario exige ademas una fila en `family_members` con ese
    `family_id` y su `user_id`; sin ella, `403` y no se envia nada.
-3. Los tokens de destino se leen de `family_members.apns_push_token` de la
-   familia del mayor (sin duplicados). El campo `targets` del payload solo se
-   honra cuando la llamada es `service_role` (triggers de servidor, mientras
-   las apps no registran tokens).
+3. Los tokens de destino se leen de `family_push_tokens` (028: FCM/APNs de
+   los miembros de la familia) unidos a los `family_members.apns_push_token`
+   heredados, sin duplicados. Si la tabla de la 028 aun no existe se sigue
+   con heredados/webhook. El campo `targets` del payload solo se honra cuando
+   la llamada es `service_role`. Un token que FCM/APNs da por muerto
+   (404/410) se borra de la BD (`pruned_tokens` en la respuesta); un target
+   del payload nunca toca la BD.
 
 Asi, un usuario autenticado no puede enviar mensajes a tokens elegidos por el
 ni sobre mayores ajenos: solo a los dispositivos registrados de su familia.
@@ -149,11 +155,11 @@ reintentar tras un fallo definitivo, usar una clave nueva.
 
 - Sin credenciales reales de FCM/APNs no se puede probar entrega real. Los tests
   usan fetch simulado y claves generadas en memoria.
-- Las apps de familia no registran tokens de push todavia (Android usa polling
-  local; iOS no notifica). Sin ese registro, los unicos destinos BD posibles
-  son los `apns_push_token` ya guardados; para FCM hara falta una columna
-  (p. ej. `family_members.fcm_push_token`) y su migracion. Mientras tanto, los
-  triggers de servidor (`service_role`) pueden pasar `targets` explicitos.
+- El registro de tokens esta cableado tras flag apagado en Android/iOS
+  (028), pero sin proyecto Firebase (SDK + google-services.json) ni cuenta
+  Apple (entitlement aps-environment) no hay token real: Android sigue con
+  polling local e iOS sin notificar. Encender el registro es posterior a
+  esas cuentas; el envio real exige ademas `PUSH_REAL_CHANNEL`.
 - La cache de idempotencia no persiste entre instancias/despliegues.
 - APNs requiere HTTP/2 y un topic valido; FCM requiere una cuenta de servicio
   con permiso de envio. Nada de esto esta validado aqui.
@@ -164,8 +170,10 @@ reintentar tras un fallo definitivo, usar una clave nueva.
 node supabase/functions/push-dispatch/test.mjs
 ```
 
-20 ensayos sin red (incluye flag del canal real apagado): dry-run, webhook, FCM (access token y service account),
+29 ensayos sin red (incluye flag del canal real apagado): dry-run, webhook, FCM (access token y service account),
 APNs (.p8 generada en memoria), idempotencia, auth usuario/anon/service_role,
 autorizacion (miembro OK, ajeno 403, mayor inexistente 403/404, tokens desde
-BD y targets del payload ignorados para usuarios), timeout, errores claros y
-no fuga de tokens. Resultado medido en Node 24: **20/20 OK**, mas **21 evals de escalado** (`node escalation.test.mjs`).
+BD —028 FCM/APNs + heredados, degradacion sin tabla, poda 404/410— y targets
+del payload ignorados para usuarios), timeout, errores claros y
+no fuga de tokens. Resultado medido en Node 24: **29/29 OK**, mas **21 evals de escalado** (`node escalation.test.mjs`)
+y **18 casos del worker** (`../escalation-worker/test.mjs`).

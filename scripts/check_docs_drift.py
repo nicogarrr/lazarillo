@@ -63,6 +63,12 @@ KNOWN_FLAGS = (
     ("internet_enabled",
      "apps/lazarilloos/src/org/lazarillo/os/LazarilloStore.java",
      r'getBoolean\("internet_enabled",\s*false\)'),
+    ("PushTokenCore.REGISTRATION_ENABLED=false",
+     "apps/familia-android/src/org/lazarillo/familia/PushTokenCore.java",
+     r"boolean REGISTRATION_ENABLED = false"),
+    ("PushTokenCore.registrationEnabled=false",
+     "apps/familia-ios/Sources/PushTokenCore.swift",
+     r"static let registrationEnabled = false"),
 )
 
 JAVA_TEST = re.compile(r"^\s*@Test\b", re.M)
