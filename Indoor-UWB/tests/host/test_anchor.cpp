@@ -163,12 +163,11 @@ int main() {
 
     // ---- Case 6b: timings across the 40-bit timestamp wrap ----
     fresh(1000);
-    DW3000.inject({1, 5, 1, false});
-    loop();
     DW3000.rx_timestamp = (1LL << 40) - 5;  // poll received just before wrap
     DW3000.tx_timestamp = 15;               // response sent just after wrap
-    loop();                               // stage 1 computes t_replyB
-    DW3000.inject({1, 5, 3, false});
+    DW3000.inject({1, 5, 1, false, 1});     // poll from tag 1
+    loop();                               // capture rx + respond, same iteration
+    DW3000.inject({1, 5, 3, false, 1});     // final from the same tag 1
     DW3000.rx_timestamp = 25;             // final received after wrap
     loop(); loop();
     CHECK(DW3000.sendRTInfo_called, "wrap: exchange completed across wrap");
@@ -196,11 +195,10 @@ int main() {
 
     // ---- Case 11: t_replyB out of range (timestamps absurdos) -> drop ----
     fresh(1000);
-    DW3000.inject({1, 5, 1, false});
-    loop();
     DW3000.rx_timestamp = 2000000;         // rx AFTER tx: delta negativo
     DW3000.tx_timestamp = 1000000;
-    loop();                                // stage 1 computes t_replyB -> reject
+    DW3000.inject({1, 5, 1, false, 1});
+    loop();                                // capture + respond -> t_replyB rejected
     CHECK(curr_stage == 0, "badreply: dropped to listening");
     CHECK(stats.error_frames == 1, "badreply: counted as error");
     CHECK(!DW3000.sendRTInfo_called, "badreply: no RT info");
@@ -214,14 +212,12 @@ int main() {
     CHECK(stats.error_frames == 1, "err2: counted as error");
     CHECK(curr_stage == 0, "err2: back to listening");
 
-    // ---- Case 13: foreign frame in stage 2 -> cleanup via stage 4 ----
+    // ---- Case 13: foreign frame in stage 2 -> straight back to listening ----
     fresh(1000);
     DW3000.inject({1, 5, 1, false});
     loop(); loop();
     DW3000.inject({1, 3, 3, false});       // final addressed to anchor 3
-    loop();                                // stage 2 -> setStage(4)
-    CHECK(curr_stage == 4, "foreign2: routed to cleanup");
-    loop();                                // stage 4 -> reset
+    loop();                                // stage 2 -> resetToStage0 (no stage-4 detour)
     CHECK(curr_stage == 0, "foreign2: cleaned back to listening");
     CHECK(stats.error_frames == 0, "foreign2: not an error, just ignored");
 
@@ -319,14 +315,14 @@ int main() {
         DW3000.tag_script[0].distance_m = 3.25f; // ds_processRTInfo result (cur_anchor 0 on host)
         loop();                                  // poll to anchor 1 sent
         DW3000.rx_timestamp = 2100000;           // response arrives after the poll
-        DW3000.inject({1, 1, 2, false});         // stage 2, dest = responder's own ID (quirk)
+        DW3000.inject({1, 0xA5, 2, false, 1});  // stage 2: sender=anchor 1, dest=maint identity of anchor 5
         DW3000.tx_timestamp = 2200000;           // our final leaves after that
         loop();                                  // accept response
         CHECK(maint_stage == 2, "m2: response accepted");
         loop();                                  // send final
         CHECK(DW3000.last_sent_stage == 3, "m2: final sent");
         CHECK(maint_stage == 3, "m2: waiting for the report");
-        DW3000.inject({1, 0, 4, false, 1});      // report, sender = anchor 1
+        DW3000.inject({1, 0xA5, 4, false, 1});  // report: sender=anchor 1, dest=our maint identity
         loop();
         CHECK(maint_last[1].ok, "m2: attempt recorded ok");
         CHECK(maint_last[1].d_m > 3.24f && maint_last[1].d_m < 3.26f, "m2: distance from RTInfo");
@@ -343,10 +339,10 @@ int main() {
         mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         loop();                                  // poll to anchor 1
         DW3000.rx_timestamp = 2100000;
-        DW3000.inject({1, 1, 2, false});
+        DW3000.inject({1, 0xA5, 2, false, 1});
         DW3000.tx_timestamp = 2200000;
         loop(); loop();                          // final sent, waiting report
-        DW3000.inject({1, 0, 4, false, 3});      // report whose sender is anchor 3
+        DW3000.inject({1, 0xA5, 4, false, 3});  // report whose sender is anchor 3
         loop();
         CHECK(!maint_last[1].ok, "m3: foreign report not accepted");
         CHECK(maint_stage == 3, "m3: still waiting for OUR report");
@@ -419,7 +415,7 @@ int main() {
         mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
         loop();                                  // poll to anchor 1, stage 1
         DW3000.rx_timestamp = 2100000;
-        DW3000.inject({1, 1, 2, false});         // our response (dest = 1, NOT us)
+        DW3000.inject({1, 0xA5, 2, false, 1});  // our response, addressed to our maint identity
         DW3000.tx_timestamp = 2200000;
         loop();                                  // maintenance machine consumes it
         CHECK(maint_stage == 2, "m7: our response reached the initiator machine");
@@ -435,10 +431,10 @@ int main() {
         DW3000.tag_script[0].distance_m = 0.0f;  // garbage ranging
         loop();
         DW3000.rx_timestamp = 2100000;
-        DW3000.inject({1, 1, 2, false});
+        DW3000.inject({1, 0xA5, 2, false, 1});
         DW3000.tx_timestamp = 2200000;
         loop(); loop();
-        DW3000.inject({1, 0, 4, false, 1});
+        DW3000.inject({1, 0xA5, 4, false, 1});
         loop();
         CHECK(!maint_last[1].ok, "m8: implausible distance not recorded as ok");
         CHECK(maint_fail == 1, "m8: counted as failure");
@@ -566,6 +562,56 @@ int main() {
         CHECK(!maint_active, "m13: session closed");
         CHECK(curr_stage == 2, "m13: responder exchange untouched at session end");
         CHECK(!ESP.restarted, "m13: no restart at session end");
+    }
+
+
+    // ---- Case ID1: coordinated identity echoed in response + RTInfo ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false, 2});       // poll from tag 2
+    loop();
+    CHECK(DW3000.tx_sender == 5 && DW3000.tx_dest == 2,
+          "id1: response sender=anchor, dest=tag");
+    DW3000.inject({1, 5, 3, false, 2});       // final from tag 2
+    DW3000.rx_timestamp = 3000000;
+    loop();
+    CHECK(DW3000.sendRTInfo_called && DW3000.rtinfo_byte1 == 5 && DW3000.rtinfo_byte2 == 2,
+          "id1: RTInfo byte1=anchor, byte2=tag");
+
+    // ---- Case ID2: unknown sender class is not answered ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false, 0x55});    // neither tag, maint, nor legacy
+    loop();
+    CHECK(DW3000.sendFrame_calls == 0, "id2: no response to unknown sender");
+    CHECK(stats.error_frames == 1 && curr_stage == 0, "id2: counted, listening");
+
+    // ---- Case ID3: final from a different peer than the poll is dropped ----
+    fresh(1000);
+    DW3000.inject({1, 5, 1, false, 1});       // poll from tag 1
+    loop();
+    DW3000.inject({1, 5, 3, false, 2});       // final from tag 2
+    DW3000.rx_timestamp = 3000000;
+    loop();
+    CHECK(!DW3000.sendRTInfo_called, "id3: no RTInfo for mixed exchange");
+    CHECK(curr_stage == 0 && stats.successful_responses == 0, "id3: dropped");
+
+    // ---- Case ID4: maint foreign frame re-arms RX, real response still lands ----
+    fresh(1000);
+    maintStartSession(2);
+    {
+        unsigned long t0 = maint_start_ms;
+        mock_millis = t0 + 4 * MAINT_SLOT_MS + maintJitterMs(ID_PONG, 0) + 1;
+        loop();                                  // poll to anchor 1
+        CHECK(DW3000.tx_sender == 0xA5 && DW3000.tx_dest == 1,
+              "id4: maint poll sender=0xA0|own ID");
+        int rx0 = DW3000.standardRX_calls;
+        DW3000.inject({1, 5, 1, false, 1});      // foreign poll while waiting resp
+        loop();
+        CHECK(maint_stage == 1, "id4: still waiting after foreign frame");
+        CHECK(DW3000.standardRX_calls > rx0, "id4: receiver re-armed");
+        DW3000.rx_timestamp = 2100000;
+        DW3000.inject({1, 0xA5, 2, false, 1});   // the real response
+        loop();
+        CHECK(maint_stage == 2, "id4: real response accepted after foreign frame");
     }
 
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);
