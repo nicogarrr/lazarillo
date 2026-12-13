@@ -152,7 +152,7 @@ public final class FamilySyncClient {
             // 3. Pull elder profile, modular screen flags and call firewall
             // Columnas explicitas (025): la palabra secreta no viaja en la fila.
             String elderRaw = httpJson(base + "/rest/v1/elders?id=eq." + eid
-                            + "&select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms",
+                            + "&select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms,med_escalation_enabled",
                     "GET", key, null, null);
             if (elderRaw == null) return "sync failed: could not read elders (see HTTP log above)";
             JSONArray elders = new JSONArray(elderRaw);
@@ -219,6 +219,11 @@ public final class FamilySyncClient {
             LazarilloStore.setElderAlarmSettings(c,
                     e.optBoolean("allow_elder_alarms", true),
                     e.optInt("max_elder_alarms", 2));
+            // Escalado de medicinas (027): flag de familia, apagado por
+            // defecto. Sin la columna en la nube, optBoolean da false y el
+            // escalado queda apagado (fail-closed).
+            LazarilloStore.setMedEscalationEnabled(c,
+                    e.optBoolean("med_escalation_enabled", false));
 
             // Volumen mínimo remoto (PR3, migración 026, tras flag en el
             // móvil): baja los mínimos de la familia y sube los avisos de
@@ -309,7 +314,10 @@ public final class FamilySyncClient {
                             // kind / created_by faltan antes de la migración 018: medication, family.
                             o.isNull("kind") ? LazarilloStore.KIND_MEDICATION : o.optString("kind", LazarilloStore.KIND_MEDICATION),
                             o.isNull("created_by") ? "family" : o.optString("created_by", "family"),
-                            o.isNull("family_voice_audio_url") ? "" : o.optString("family_voice_audio_url", "")
+                            o.isNull("family_voice_audio_url") ? "" : o.optString("family_voice_audio_url", ""),
+                            // Ventana 30/60/120 (027); sin columna, defecto 60.
+                            o.isNull("med_window_min") ? MedEscalation.DEFAULT_WINDOW_MIN
+                                    : o.optInt("med_window_min", MedEscalation.DEFAULT_WINDOW_MIN)
                     ));
                 }
                 Set<String> pending = LazarilloStore.pendingUploads(c, "elder_reminders");
@@ -699,6 +707,11 @@ public final class FamilySyncClient {
                 if (r.isAlarm()) {
                     body.put("kind", r.kind);
                     body.put("created_by", r.createdBy);
+                }
+                // Ventana 30/60/120 (027): viaja siempre en medicinas (un
+                // upsert que la omite no resetearía un 120 anterior a 60).
+                if (!r.isAlarm() && !r.fastingAlert) {
+                    body.put("med_window_min", r.medWindowMin);
                 }
                 if (httpJson(base + "/rest/v1/elder_reminders?on_conflict=id", "POST", key, body.toString(),
                         "resolution=merge-duplicates,return=minimal") != null) {
