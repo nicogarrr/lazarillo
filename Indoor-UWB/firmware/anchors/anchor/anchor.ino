@@ -1,6 +1,14 @@
 #include <SPI.h>
 #include "DW3000.h"
 
+// arduino-builder genera prototipos de todas las funciones y los inserta
+// tras los #include, antes de la definicion de FrameHeader (mas abajo):
+// sin esta declaracion anticipada el build real ESP32 muere con
+// "'FrameHeader' does not name a type" (verificado con arduino-cli/core
+// 2.0.17; el host con mocks no lo ve). El retorno por valor en una
+// declaracion es legal con tipo incompleto.
+struct FrameHeader;
+
 // ===== CONFIGURATION OF ANCHOR =====
 static const int ID_PONG = 5; // Unique ID of the anchor (Cambiar esta linea en las 6 anclas)
 static_assert(ID_PONG >= 1 && ID_PONG <= 6, "ID_PONG must be 1..6 (tag TDMA + maint slots)");
