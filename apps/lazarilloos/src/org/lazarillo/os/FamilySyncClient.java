@@ -147,7 +147,9 @@ public final class FamilySyncClient {
             switchOffRemovedReminders(c);
 
             // 3. Pull elder profile, modular screen flags and call firewall
-            String elderRaw = httpJson(base + "/rest/v1/elders?id=eq." + eid + "&select=*",
+            // Columnas explicitas (025): la palabra secreta no viaja en la fila.
+            String elderRaw = httpJson(base + "/rest/v1/elders?id=eq." + eid
+                            + "&select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms",
                     "GET", key, null, null);
             if (elderRaw == null) return "sync failed: could not read elders (see HTTP log above)";
             JSONArray elders = new JSONArray(elderRaw);
@@ -155,9 +157,19 @@ public final class FamilySyncClient {
                 return "sync failed: elder_id '" + elderId + "' not visible (wrong id or RLS policies missing)";
             }
             JSONObject e = elders.getJSONObject(0);
+            // Palabra secreta por RPC (025): el device de este mayor la
+            // recibe; si la RPC no existe (nube sin 025) se conserva la
+            // guardada, nunca se borra por un fallo de red.
+            String secretWord = LazarilloStore.secretFamilyWord(c);
+            String wordsRaw = httpJson(base + "/rest/v1/rpc/lazarillo_secret_family_words",
+                    "POST", key, "{}", null);
+            if (wordsRaw != null) {
+                JSONObject words = new JSONObject(wordsRaw);
+                if (words.has(elderId)) secretWord = words.optString(elderId, "");
+            }
             LazarilloStore.setElderProfile(c, elderId,
                     e.optString("name", LazarilloStore.elderName(c)),
-                    e.optString("secret_family_word", ""));
+                    secretWord);
             // Perfil de simplificación (migración 007, diseño v2.5): gana la versión
             // más alta. La copia del servidor solo se aplica si su profile_version es
             // mayor que la última aplicada; un dato antiguo nunca pisa uno nuevo.
@@ -412,9 +424,12 @@ public final class FamilySyncClient {
                 if (m.evidenciaOrigen != null) body.put("evidencia_origen", m.evidenciaOrigen);
                 body.put("occurred_at", Instant.ofEpochSecond(m.t).toString());
                 String url = base + "/rest/v1/elder_alert_messages?on_conflict=elder_id,alerta_id,accion,occurred_at";
+                // ignore-duplicates: la tabla es append-only (sin grant de
+                // update, 006/025); merge-duplicates exigiria UPDATE y el
+                // reintento idempotente fallaria en un Supabase real.
                 String resp = httpHook != null
-                        ? httpHook.json(url, "POST", key, body.toString(), "resolution=merge-duplicates,return=minimal")
-                        : httpJson(url, "POST", key, body.toString(), "resolution=merge-duplicates,return=minimal");
+                        ? httpHook.json(url, "POST", key, body.toString(), "resolution=ignore-duplicates,return=minimal")
+                        : httpJson(url, "POST", key, body.toString(), "resolution=ignore-duplicates,return=minimal");
                 if (resp == null) break;  // HTTP no-2xx: reintento en el próximo sync
                 LazarilloStore.setAlertUploadOffset(c, i + 1);
                 sent++;
