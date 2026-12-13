@@ -48,3 +48,10 @@ Indoor-UWB/hil/captures/
 # Toolchain local de bancos (scripts/bootstrap_toolchain.sh): regenerable,
 # nunca al repo.
 .toolchain/
+
+# Salidas del mapa UWB/Blender (houses/README.md: no versionar).
+*.blend
+*.blend1
+/base.json
+/sin-*.json
+/sin-*-0001.png

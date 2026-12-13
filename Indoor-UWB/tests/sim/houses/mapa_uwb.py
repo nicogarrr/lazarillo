@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE.parent))
 import wind_tunnel as wt  # noqa: E402
+from houses.escena_blender import validate_model  # noqa: E402
 from houses.validate_house import validate  # noqa: E402
 
 LAYOUTS = ("es_t2_65", "es_t2_78", "es_t3_88")
@@ -16,6 +17,9 @@ SEED, HZ, HEIGHT, SIGMA = 17, 5, 1.2, 0.10
 
 
 def simulate(layout, offline=()):
+    if isinstance(offline, (str, bytes)):
+        raise ValueError("offline es una colección de IDs, no un solo ID")
+    offline = tuple(offline)
     if layout not in LAYOUTS:
         raise ValueError("Solo se admiten los pisos sintéticos del repositorio")
     path = HERE / "layouts" / (layout + ".json")
@@ -49,13 +53,14 @@ def simulate(layout, offline=()):
     walk = [dict(t=f["t_s"], truth=[f[k + "_true"] for k in "xyz"],
                  fix=[f[k + "_est"] for k in "xyz"] if f["fix_valid"] else None)
             for f in run("walk", 3)["fixes"]]
-    return dict(source="SIMULADO", layout=layout, seed=SEED, rate_hz=HZ, z_m=HEIGHT,
+    # Mismo invariante para JSON y Blender: rmse solo con solución válida.
+    return validate_model(dict(source="SIMULADO", layout=layout, seed=SEED, rate_hz=HZ, z_m=HEIGHT,
                 sigma_los_m=SIGMA, solver="robust", bounds=house["bounds"],
                 model="Sin efecto de paredes. Sin validación física ni clínica.",
                 anchors=[dict(id=a["id"], pos=a["pos"], active=i not in dead)
                          for i, a in enumerate(raw["anchors"])],
                 rooms=[zone["polygon"] for zone in raw["zones"]],
-                cell_size_m=[dx, dy], cells=cells, walk=walk)
+                cell_size_m=[dx, dy], cells=cells, walk=walk))
 
 
 def main(argv):
@@ -65,8 +70,9 @@ def main(argv):
     p.add_argument("--out", type=Path, required=True, help="Archivo nuevo .json o .blend")
     args = p.parse_args(argv)
     out = args.out.absolute()
-    if out.suffix not in (".json", ".blend") or out.exists() or out.is_symlink():
-        p.error("Usa una ruta nueva con extensión .json o .blend")
+    if out.suffix not in (".json", ".blend") or out.exists() or out.is_symlink() \
+            or not out.parent.is_dir():
+        p.error("Usa una ruta nueva .json o .blend en una carpeta existente")
     if out.suffix == ".blend":
         if "bpy" not in sys.modules:
             p.error("Para .blend ejecuta el script desde Blender (ver README)")
