@@ -66,6 +66,8 @@ public final class LazarilloStore {
         public final String createdBy;
         /** family_voice_audio_url: a recording played after the alarm greeting ("" = none). */
         public final String voiceUrl;
+        /** Ventana de escalado a la familia en minutos (30/60/120, migración 027). */
+        public final int medWindowMin;
 
         public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
                             String voicePath, boolean fastingAlert, String confirmedDate) {
@@ -76,12 +78,20 @@ public final class LazarilloStore {
                             String voicePath, boolean fastingAlert, String confirmedDate,
                             String dateIso) {
             this(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, confirmedDate, dateIso,
-                    KIND_MEDICATION, "family", "");
+                    KIND_MEDICATION, "family", "", MedEscalation.DEFAULT_WINDOW_MIN);
         }
 
         public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
                             String voicePath, boolean fastingAlert, String confirmedDate,
                             String dateIso, String kind, String createdBy, String voiceUrl) {
+            this(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, confirmedDate, dateIso,
+                    kind, createdBy, voiceUrl, MedEscalation.DEFAULT_WINDOW_MIN);
+        }
+
+        public ReminderItem(String id, String timeHm, String title, String boxPhotoPath,
+                            String voicePath, boolean fastingAlert, String confirmedDate,
+                            String dateIso, String kind, String createdBy, String voiceUrl,
+                            int medWindowMin) {
             this.id = id;
             this.timeHm = timeHm;
             this.title = title;
@@ -93,6 +103,7 @@ public final class LazarilloStore {
             this.kind = KIND_ALARM.equals(kind) ? KIND_ALARM : KIND_MEDICATION;
             this.createdBy = "elder".equals(createdBy) ? "elder" : "family";
             this.voiceUrl = voiceUrl == null ? "" : voiceUrl;
+            this.medWindowMin = MedEscalation.normalizeWindow(medWindowMin);
         }
 
         public boolean isOneDayOnly() {
@@ -109,7 +120,7 @@ public final class LazarilloStore {
 
         ReminderItem withConfirmedDate(String date) {
             return new ReminderItem(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, date, dateIso,
-                    kind, createdBy, voiceUrl);
+                    kind, createdBy, voiceUrl, medWindowMin);
         }
     }
 
@@ -341,6 +352,67 @@ public final class LazarilloStore {
 
     public static void setRemoteVolumeEnabled(Context c, boolean enabled) {
         prefs(c).edit().putBoolean("remote_volume_enabled", enabled).apply();
+    }
+
+    // ---- Escalado de medicinas sin confirmar (migración 027) ----
+    // Tras flag APAGADO por defecto: lo enciende solo un admin de la familia
+    // (elders.med_escalation_enabled) y baja por FamilySyncClient. Con el
+    // flag apagado MedEscalationRunner no hace nada: ni reaviso ni aviso a
+    // la familia, el móvil se comporta como antes de este frente.
+
+    public static boolean medEscalationEnabled(Context c) {
+        return prefs(c).getBoolean("med_escalation_enabled", false);
+    }
+
+    public static void setMedEscalationEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("med_escalation_enabled", enabled).apply();
+    }
+
+    /**
+     * Etapa de escalado ya ejecutada por toma (clave de ocurrencia
+     * id|fecha|hora, la misma de MedConfirmPolicy en Familia):
+     * 0 = nada, 1 = reavisada en el móvil, 2 = avisada la familia,
+     * 3 = cerrada (confirmada tarde o caducada). Persistida para que un
+     * reinicio no repita el reaviso ni duplique el aviso a la familia.
+     */
+    public static int medEscalationStage(Context c, String occurrenceKey) {
+        try {
+            return new org.json.JSONObject(prefs(c).getString("med_esc_stages", "{}"))
+                    .optInt(occurrenceKey, 0);
+        } catch (org.json.JSONException e) {
+            return 0;
+        }
+    }
+
+    public static void setMedEscalationStage(Context c, String occurrenceKey, int stage) {
+        try {
+            org.json.JSONObject stages =
+                    new org.json.JSONObject(prefs(c).getString("med_esc_stages", "{}"));
+            stages.put(occurrenceKey, stage);
+            prefs(c).edit().putString("med_esc_stages", stages.toString()).apply();
+        } catch (org.json.JSONException ignored) {
+            // clave y entero: no debería ocurrir
+        }
+    }
+
+    /** Olvida etapas de tomas anteriores a keepFromDateIso (yyyy-MM-dd). */
+    public static void pruneMedEscalationStages(Context c, String keepFromDateIso) {
+        try {
+            org.json.JSONObject stages =
+                    new org.json.JSONObject(prefs(c).getString("med_esc_stages", "{}"));
+            java.util.List<String> drop = new java.util.ArrayList<>();
+            java.util.Iterator<String> keys = stages.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                String[] parts = key.split("\\|", -1);
+                if (parts.length < 2 || parts[1].compareTo(keepFromDateIso) < 0) drop.add(key);
+            }
+            if (drop.isEmpty()) return;
+            for (String key : drop) stages.remove(key);
+            prefs(c).edit().putString("med_esc_stages", stages.toString()).apply();
+        } catch (org.json.JSONException ignored) {
+            // un estado corrupto no puede tumbar el tick; se reescribe al marcar
+        }
     }
 
     /** Mínimos guardados (último estado bueno); sin fila de la familia, 100/100/100. */
@@ -960,7 +1032,8 @@ public final class LazarilloStore {
                             o.optString("dateIso", ""),
                             o.optString("kind", KIND_MEDICATION),
                             o.optString("createdBy", "family"),
-                            o.optString("voiceUrl", "")
+                            o.optString("voiceUrl", ""),
+                            o.optInt("medWindowMin", MedEscalation.DEFAULT_WINDOW_MIN)
                     ));
                 }
             } catch (JSONException ignored) {}
@@ -993,6 +1066,7 @@ public final class LazarilloStore {
                 o.put("kind", it.kind);
                 o.put("createdBy", it.createdBy);
                 o.put("voiceUrl", it.voiceUrl);
+                o.put("medWindowMin", it.medWindowMin);
                 arr.put(o);
             } catch (JSONException ignored) {}
         }
