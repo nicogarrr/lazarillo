@@ -860,6 +860,8 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
             measured, rssi, responded = sim.cycle(px, py, pz)
         valid = [bool(responded[i]) and math.isfinite(measured[i])
                  and measured[i] > 0.0 for i in range(len(anchors))]
+        # Count usable ranges before a solver filters its own subset.
+        available_counts[k] = sum(valid)
         if solver_fn is None:
             solution, fixed, n_used = solve_position(
                 anchors, measured, valid, last, bounds=house["bounds"],
@@ -884,7 +886,6 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
         # "used" counts anchors in accepted fixes only; rejected samples
         # used none, however many ranges were available.
         used_counts[k] = int(n_used) if fixed else 0
-        available_counts[k] = int(n_used)
         # Residual de canal contra la posicion en el instante de cada
         # medida (con barrido, no contra truth[k]: el skew es error de
         # posicion, no sesgo del canal).
@@ -907,7 +908,7 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
                 "y_est": float(estimates[k, 1]),
                 "z_est": float(estimates[k, 2]),
                 "fix_valid": bool(fixed),
-                "n_used": int(n_used),
+                "n_used": int(used_counts[k]),
             })
 
     err = estimates - truth
