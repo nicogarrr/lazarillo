@@ -108,6 +108,13 @@ class TestScanner(unittest.TestCase):
         (self.root / secretos.ALLOW_FILE).write_text("conf.py:asignacion-secreta  # falso positivo documentado\n")
         self.assertEqual(secretos.scan_tree(self.root), [])
 
+    def test_toolchain_ignorada(self):
+        # .toolchain (bootstrap) trae SDKs de terceros: no es el repo.
+        d = self.root / ".toolchain" / "jdk"
+        d.mkdir(parents=True)
+        (d / "jmxremote.password.template").write_text('pass' + 'word = "casa' + '12345"\n')
+        self.assertEqual(secretos.scan_tree(self.root), [])
+
     def test_directorio_security_limpio(self):
         sec = Path(__file__).resolve().parents[1]
         self.assertEqual(secretos.scan_tree(sec), [])
