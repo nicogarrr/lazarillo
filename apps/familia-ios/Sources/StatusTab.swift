@@ -26,6 +26,11 @@ struct StatusTab: View {
                         $0.elderId == elder.id && $0.isRecent(at: Date())
                     }, status: store.expiredNoticesStatus)
                 }
+                if RemoteVolumeCard.enabled && store.isCloudConfigured
+                    && store.hasLiveData {
+                    VolumeCard(elderId: elder.id)
+                        .id("\(elder.id)-\(store.volumeLevelsFor(elder.id).map(RemoteVolumeCard.describe) ?? "sin-fila")-\(store.volumeStatus)")
+                }
                 QuietPlacesCard(elder: elder, zones: store.geofences(for: elder.id), adding: $addingPlace)
             }
             .padding(16)
@@ -73,6 +78,87 @@ private struct ExpiredNoticesCard: View {
         case "unavailable": return "El historial aún no está disponible en esta nube."
         case "error": return "No se pudo cargar. Desliza hacia abajo para actualizar."
         default: return "Esperando la sincronización."
+        }
+    }
+}
+
+/// Volumen mínimo remoto (026, docs/VOLUMEN_REMOTO.md): la tarjeta
+/// que pinta RemoteVolumeCard. Solo se muestra con el flag
+/// encendido; apagado, nada de esto se ve ni se envía. Guardar
+/// escribe elder_volume_settings (RLS admin). Espejo de
+/// StatusScreen.volumeCard (Android).
+private struct VolumeCard: View {
+    @EnvironmentObject var store: FamilyStore
+    let elderId: String
+    @State private var state: RemoteVolumeCard.State
+
+    init(elderId: String) {
+        self.elderId = elderId
+        // El borrador arranca de la nube al crear la tarjeta; el
+        // .id del padre la recrea si cambia el mayor o lo guardado.
+        _state = State(initialValue: .fromCloud(nil))
+    }
+
+    var body: some View {
+        Card {
+            CardHeader(
+                title: RemoteVolumeCard.title,
+                subtitle: "Lo mínimo que suena su móvil. Puede subirlo siempre; bajar de aquí, no.",
+                systemImage: "speaker.wave.2.fill",
+                tint: Brand.photosBlue)
+            if store.volumeStatus == "unavailable" {
+                Text("El volumen mínimo aún no está en esta nube (falta la migración 026).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(0..<RemoteVolumeCard.groups, id: \.self) { group in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(RemoteVolumeCard.groupNames[group])
+                                .font(.subheadline.weight(.semibold))
+                            Text("mínimo \(state.draft.get(group)) %")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("−") {
+                            state = state.stepped(group: group, delta: -1)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!state.canLower(group: group))
+                        .accessibilityLabel(
+                            "Bajar \(RemoteVolumeCard.groupNames[group])")
+                        Button("+") {
+                            state = state.stepped(group: group, delta: 1)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!state.canRaise(group: group))
+                        .accessibilityLabel(
+                            "Subir \(RemoteVolumeCard.groupNames[group])")
+                    }
+                }
+                Text(state.summary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text(RemoteVolumeCard.floorNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Guardar volumen mínimo") {
+                    store.saveVolumeLevels(elderId: elderId,
+                                           levels: state.draft)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Brand.photosBlue)
+                .disabled(!state.dirty)
+                ForEach(store.volumeNoticesFor(elderId), id: \.self) { notice in
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onAppear {
+            state = .fromCloud(store.volumeLevelsFor(elderId))
         }
     }
 }
