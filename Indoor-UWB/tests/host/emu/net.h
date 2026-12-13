@@ -135,6 +135,7 @@ struct Link {
 
 struct Frame {
   int src = -1, dest = 0, stage = 0;
+  int sender = 0;  // byte1 en el cable (getSenderID); dest = byte2
   double t_tx = 0;          // tiempo global de TX
   int rt_round = 0, rt_reply = 0; // payload del REPORT (wire format int32)
   bool corrupted = false;
@@ -160,6 +161,7 @@ class EmuRadio {
   double rssi = -100, fp_rssi = -105;
   bool spi_ok = true;
   int dest_filter = 0;
+  int sender_id = 0;  // variable sender de la lib (setSenderID)
   std::mt19937_64* rng = nullptr;
 
   mutable ClockWander wander;   // OFF salvo UWB_WANDER=1
@@ -170,14 +172,18 @@ class EmuRadio {
   }
   // --- interfaz de la libreria DW3000 usada por los sketches ---
   void setDestinationID(int d) { dest_filter = d; }
+  void setSenderID(int s) { sender_id = s; }
   int receivedFrameSucc() { return has_frame ? (cur.corrupted ? 2 : 1) : 0; }
   void clearSystemStatus() { has_frame = false; }
   void standardRX() {}
   bool ds_isErrorFrame() { return cur.corrupted; }
   int ds_getStage() { return cur.stage; }
-  // Layout real de la lib [lectura de codigo, no hardware]: ds_sendRTInfo escribe el ID de ancla (variable
-  // destination) en el byte 0x12:0x01, el que lee getSenderID; las demas tramas llevan ahi el emisor (0).
-  int getSenderID() { return cur.stage == 4 ? cur.src + 1 : 0; }
+  // Layout real de la lib [lectura de codigo, no hardware]: byte1 = sender
+  // (en ds_sendRTInfo la lib escribe ahi la variable destination = ID de
+  // ancla; ver ds_sendRTInfo), byte2 = dest. Identidad peer: poll/final
+  // sender=TAG_ID dest=ancla; respuesta sender=ancla dest=TAG_ID; report
+  // byte1=ancla byte2=TAG_ID.
+  int getSenderID() { return cur.sender; }
   int last_rx_src = -1;
   int getDestinationID() { return cur.dest; }
   unsigned long long readRXTimestamp() { return (unsigned long long)t_rx_local; }
@@ -196,6 +202,11 @@ class EmuRadio {
   void configureAsTX() {}
   bool checkForIDLE() { return true; }
   int read(int reg, int off) {
+    // Cabecera RX 0x12:0x00 en una lectura: mode(1, setMode de la lib) |
+    // sender<<8 | dest<<16 | stage<<24 (parseFrameHeader del ancla).
+    if (reg == 0x12 && off == 0x00)
+      return 1 | ((cur.sender & 0xFF) << 8) | ((cur.dest & 0xFF) << 16)
+             | ((cur.stage & 0x7) << 24);
     if (reg == 0x12 && off == 0x04) return cur.rt_round;
     if (reg == 0x12 && off == 0x08) return cur.rt_reply;
     return 0;
@@ -371,14 +382,15 @@ static inline double reply_lat_dtu(std::mt19937_64* rng,int node_id=0){
 inline bool EmuRadio::ds_sendFrame(int stage) {
   double lat=reply_lat_dtu(rng,node_id);
   t_tx_local = (double)localNow(ch->now+lat);
-  Frame f; f.src = node_id; f.dest = dest_filter; f.stage = stage; f.for_node = last_rx_src;
+  Frame f; f.src = node_id; f.sender = sender_id; f.dest = dest_filter; f.stage = stage; f.for_node = last_rx_src;
   ch->transmit(node_id, f, lat);
   return true;
 }
 inline bool EmuRadio::ds_sendRTInfo(int r, int q) {
   double lat=reply_lat_dtu(rng,node_id);
   t_tx_local = (double)localNow(ch->now+lat);
-  Frame f; f.src = node_id; f.dest = 0; f.stage = 4; f.rt_round = r; f.rt_reply = q; f.for_node = last_rx_src;
+  // ds_sendRTInfo de la lib: byte1 = variable destination, byte2 = sender.
+  Frame f; f.src = node_id; f.sender = dest_filter; f.dest = sender_id; f.stage = 4; f.rt_round = r; f.rt_reply = q; f.for_node = last_rx_src;
   ch->transmit(node_id, f, lat);
   return true; // el emulador no modela fallo de TX-done; la perdida la decide el canal
 }
