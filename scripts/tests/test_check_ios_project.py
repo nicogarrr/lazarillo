@@ -212,6 +212,19 @@ class CheckIosProjectTests(unittest.TestCase):
             check_ios_project.check(root), "NSMicrophoneUsageDescription"
         )
 
+    def test_version_plist_divergente_de_project(self):
+        plist = dict(PLIST_DATA)
+        plist["CFBundleShortVersionString"] = "1.0"
+        root, _ = self.make_repo(plist=plist)
+        self.assert_error(check_ios_project.check(root), "CFBundleShortVersionString")
+
+    def test_version_plist_placeholder(self):
+        plist = dict(PLIST_DATA)
+        plist["CFBundleShortVersionString"] = "$(MARKETING_VERSION)"
+        plist["CFBundleVersion"] = "$(CURRENT_PROJECT_VERSION)"
+        root, _ = self.make_repo(plist=plist)
+        self.assertEqual(check_ios_project.check(root), [])
+
     def test_info_plist_invalido(self):
         root, _ = self.make_repo(files={"Info.plist": b"no es un plist"})
         self.assert_error(check_ios_project.check(root), "Info.plist")

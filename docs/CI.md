@@ -68,6 +68,10 @@ Uso:
 # Todo lo que aplique en la máquina; falla claro si falta una dependencia
 bash scripts/ci_local.sh
 
+# Solo guardas rápidas (secretos, marca, 112, Edge, tests de guardas,
+# release/distribución, iOS estático, web-installer): sin cargo ni JDK
+bash scripts/ci_local.sh --guards
+
 # Omitir bancos que no aplican (no se marca PASS: se marca SKIP)
 SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
 ```
@@ -233,6 +237,10 @@ el cambio en `ci.yml` es exactamente este, sin tocar nada mas:
 2. En el job `indoor-uwb`, borrar el primer `actions/setup-python@v5` sin
    cache y el primer `actions/cache@v4` de Cargo (duplicados: quedan el
    setup-python con cache pip y el cache de Cargo con `hashFiles('**/Cargo.lock')`).
+3. En el job `secret-scan`, añadir tras la guarda del 112:
+   `python scripts/check_distribution.py .` y
+   `(cd apps/lazarilloos/web-installer && node --test)` (hoy solo corren
+   en local vía `ci_local.sh --guards`; ver [DISTRIBUCION.md](DISTRIBUCION.md)).
 
 Hasta entonces, `scripts/ci_local.sh` ya ejecuta ese banco completo en local
 y la guarda de marca + escaneo de secretos estan en verde en local. La CI

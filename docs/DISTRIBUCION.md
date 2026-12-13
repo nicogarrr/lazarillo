@@ -55,6 +55,51 @@ la misma versión visible (la guarda lo exige).
 - La compilación real exige macOS + Xcode (ver IOS-BUILD.md); la validación
   estática local no demuestra que compile.
 
+## Firma fail-closed y checklist de release
+
+La guarda `scripts/check_distribution.py` cubre ademas: SDK de
+`build.sh`/`tests/run.sh` igual al del manifest (Familia probaba con
+minSdk 28 siendo 26), bundle id Familia igual en Android/iOS, `.gitignore`
+de firma completo y forma de `official-release.json`. Corre en
+`bash scripts/ci_local.sh --guards` junto a secretos/marca/112/Edge, tests
+de guardas, iOS estatico y web-installer, sin cargo ni JDK.
+
+- `LAZARILLO_RELEASE=1` / `FAMILIA_RELEASE=1` en los `build.sh`: **nunca**
+  generan clave ni contrasena nuevas; si falta el keystore o su contrasena,
+  el build para. Una clave distinta hace que Android rechace la
+  actualizacion y rompe el device-owner ya provisionado. Sin el flag
+  (desarrollo) se sigue creando la clave en el primer build.
+- Huella esperada opcional y publica: `LAZARILLO_EXPECTED_SIGNER_SHA256` /
+  `FAMILIA_EXPECTED_SIGNER_SHA256`. El build imprime `Signer SHA-256:` y
+  falla si no coincide con la de los moviles ya instalados.
+- Inventario a respaldar cifrado fuera del repo, con huellas anotadas: los
+  dos `.jks`, `apps/familia-android/keystore/familia.pass` y la linea
+  `LAZARILLO_KS_PASS` de `apps/lazarilloos/.env`. Perderlos = reinstalar.
+- iOS preparado sin secretos: `apps/familia-ios/ExportOptions.example.plist`
+  (placeholders); el `ExportOptions.plist` real con team ID va en
+  `.gitignore`, igual que `*.p12`, `*.mobileprovision` y `AuthKey_*.p8`.
+- Web-installer: tras firmar el APK de release,
+  `python3 scripts/make_official_release.py apps/lazarilloos/lazarilloos.apk`
+  genera `official-release.json` (SHA-256, tamano, version del manifest,
+  huella via apksigner; no firma ni lee secretos). Publicar ese JSON es
+  declarar oficial esa clave: revisar la huella antes de commitearlo. Hoy
+  es `null` y el instalador no instala nada.
+
+Checklist por version:
+
+1. Subir `versionCode`/`versionName` (Android) o
+   `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` (iOS) en su unica fuente;
+   codigo siempre mayor que el instalado en cualquier movil.
+2. `bash scripts/ci_local.sh --guards` en verde; bancos completos con
+   `bash scripts/ci_local.sh` y `SKIP_*` explicitos (un SKIP no es PASS).
+3. Build release con flag fail-closed y huella esperada; anotar la huella.
+4. Instalar sobre la version anterior en movil real (`adb install -r`, sin
+   desinstalar): datos, device-owner/launcher/telefono y aviso de prueba a
+   Familia intactos. Sin esto hay un APK compilado, no una release.
+5. Si va por web-installer: generar y revisar `official-release.json`.
+6. Etiquetar el commit y guardar el APK firmado + su SHA-256 fuera del
+   repo junto a la copia de claves.
+
 ## Bloqueos exactos de Nico (nada de esto se inventa)
 
 1. **GitHub Actions**: revisar billing/límite/pago y Actions habilitado
