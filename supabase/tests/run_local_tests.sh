@@ -61,6 +61,22 @@ grant usage on schema storage to anon, authenticated;
 grant select, insert, update, delete on storage.objects to anon, authenticated;
 SQL
 
+# Guarda anti-colisión (2026-12-13: hubo dos 022): prefijos numéricos
+# únicos y cadena contigua 001..N, o el ensayo no arranca.
+python3 - <<'PYEOF'
+import glob, os, sys
+files = sorted(os.path.basename(p) for p in glob.glob('../migrations/*.sql'))
+prefixes = []
+for f in files:
+    head = f.split('_', 1)[0]
+    if len(head) != 3 or not head.isdigit():
+        sys.exit(f'migración sin prefijo NNN_: {f}')
+    prefixes.append(int(head))
+if prefixes != list(range(1, len(files) + 1)):
+    sys.exit(f'cadena de migraciones no contigua o con duplicados: {files}')
+print(f'== cadena de migraciones OK: 001-{len(files):03d} ({len(files)} ficheros)')
+PYEOF
+
 for m in ../migrations/*.sql; do
   echo "== migration $(basename "$m")"
   $PSQL -d "$DB" -f "$m" >/dev/null
