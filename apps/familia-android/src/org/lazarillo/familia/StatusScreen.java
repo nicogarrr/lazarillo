@@ -76,6 +76,9 @@ final class StatusScreen {
         if (store.isCloudConfigured() && !e.isSample) {
             page.addView(expiredNoticesCard(a, store.expiredNoticesFor(e.id), store.expiredNoticesStatus()));
         }
+        if (RemoteVolumeCard.ENABLED && store.isCloudConfigured() && !e.isSample) {
+            page.addView(volumeCard(a, store, e));
+        }
         page.addView(quietPlacesCard(a, store, e, zones));
         return Ui.scroll(a, page);
     }
@@ -98,6 +101,80 @@ final class StatusScreen {
                 card.addView(Ui.text(context, notice.title(), 15, Ui.TEXT, true));
                 card.addView(Ui.caption(context, notice.detail()));
             }
+        }
+        return card;
+    }
+
+
+    // ==========================================================================================
+    // Volumen mínimo remoto (022, docs/VOLUMEN_REMOTO.md): la tarjeta que pinta
+    // RemoteVolumeCard. Solo se muestra con el flag encendido; apagado, nada de
+    // esto se ve ni se envía. Guardar escribe elder_volume_settings (RLS admin).
+
+    static View volumeCard(MainActivity a, FamilyStore store, Models.Elder e) {
+        LinearLayout card = Ui.card(a);
+        card.addView(Ui.cardHeader(a, RemoteVolumeCard.TITLE,
+                "Lo mínimo que suena su móvil. Puede subirlo siempre; bajar de aquí, no.",
+                R.drawable.ic_speaker, Ui.PHOTOS_BLUE));
+        if ("unavailable".equals(store.volumeStatus())) {
+            TextView m = Ui.caption(a,
+                    "El volumen mínimo aún no está en esta nube (falta la migración 022).");
+            m.setPadding(0, Ui.dp(a, 8), 0, 0);
+            card.addView(m);
+            return card;
+        }
+        // Borrador local a la tarjeta: los botones lo cambian y repintan.
+        final RemoteVolumeCard.State[] state = {
+                RemoteVolumeCard.State.fromCloud(store.volumeLevelsFor(e.id))};
+        LinearLayout rowsHost = Ui.vertical(a);
+        card.addView(rowsHost);
+        TextView summary = Ui.caption(a, state[0].summary());
+        summary.setPadding(0, Ui.dp(a, 10), 0, 0);
+        card.addView(summary);
+        TextView floor = Ui.caption(a, RemoteVolumeCard.FLOOR_NOTE);
+        floor.setPadding(0, Ui.dp(a, 4), 0, 0);
+        card.addView(floor);
+        TextView save = Ui.primaryButton(a, "Guardar volumen mínimo", Ui.PHOTOS_BLUE,
+                v -> store.saveVolumeLevels(e.id, state[0].draft));
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(a, 12);
+        card.addView(save, slp);
+        final Runnable[] paint = new Runnable[1];
+        paint[0] = () -> {
+            rowsHost.removeAllViews();
+            for (int g = 0; g < RemoteVolumeCard.GROUP_NAMES.length; g++) {
+                final int group = g;
+                LinearLayout row = Ui.row(a);
+                row.setPadding(0, Ui.dp(a, 10), 0, 0);
+                LinearLayout names = Ui.vertical(a);
+                names.addView(Ui.text(a, RemoteVolumeCard.GROUP_NAMES[g], 16, Ui.TEXT, true));
+                names.addView(Ui.caption(a, "mínimo " + state[0].draft.get(g) + " %"));
+                row.addView(names, Ui.weight1());
+                TextView minus = Ui.secondaryButton(a, "−", Ui.PHOTOS_BLUE, v -> {
+                    state[0] = state[0].stepped(group, -1);
+                    paint[0].run();
+                });
+                minus.setContentDescription("Bajar " + RemoteVolumeCard.GROUP_NAMES[g]);
+                Ui.setEnabled(minus, state[0].canLower(g));
+                row.addView(minus, Ui.wrap());
+                row.addView(Ui.hspace(a, 8));
+                TextView plus = Ui.secondaryButton(a, "+", Ui.PHOTOS_BLUE, v -> {
+                    state[0] = state[0].stepped(group, 1);
+                    paint[0].run();
+                });
+                plus.setContentDescription("Subir " + RemoteVolumeCard.GROUP_NAMES[g]);
+                Ui.setEnabled(plus, state[0].canRaise(g));
+                row.addView(plus, Ui.wrap());
+                rowsHost.addView(row, Ui.matchWrap());
+            }
+            summary.setText(state[0].summary());
+            Ui.setEnabled(save, state[0].dirty());
+        };
+        paint[0].run();
+        for (String notice : store.volumeNoticesFor(e.id)) {
+            TextView n = Ui.caption(a, notice);
+            n.setPadding(0, Ui.dp(a, 8), 0, 0);
+            card.addView(n);
         }
         return card;
     }
