@@ -271,8 +271,8 @@ run_amp_hard_negatives: test_amp_hard_negatives
 # PUBLIC API the QEMU timer callback uses (edge_enqueue_csi -> SPSC ring ->
 # ring_pop -> process_frame), proving nothing is lost or mangled across the
 # ring and that ring-stamped timestamps drive rate inference (~20 Hz).
-test_amp_qemu_path: test_amp_qemu_path.c $(MAIN_DIR)/mock_csi.c $(MAIN_DIR)/edge_processing.c
-	cc -std=c99 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -Istubs -I$(MAIN_DIR) test_amp_qemu_path.c $(DEAD_STRIP_LDFLAGS) -o $@ -lm
+test_amp_qemu_path: test_amp_qemu_path.c $(MAIN_DIR)/mock_csi.c $(MAIN_DIR)/edge_processing.c $(MAIN_DIR)/csi_auth.c
+	cc -std=c99 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -Istubs -I$(MAIN_DIR) test_amp_qemu_path.c $(MAIN_DIR)/csi_auth.c $(DEAD_STRIP_LDFLAGS) -o $@ -lm
 
 .PHONY: run_amp_qemu_path
 run_amp_qemu_path: test_amp_qemu_path
