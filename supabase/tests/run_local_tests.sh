@@ -16,8 +16,10 @@ else
   PG_BIN="${PG_BIN:-$HOME/pgsql/bin}"
 fi
 PSQL_BIN="${PSQL_BIN:-$(command -v psql)}"
-PGDATA="$(mktemp -d /tmp/lazarilloos-pgdata.XXXXXX)"
-SOCK="$(mktemp -d /tmp/lazarilloos-pgsock.XXXXXX)"
+# TMPDIR respetado: /tmp puede ser un tmpfs pequeno y llenarse (medido
+# 2026-12-13: initdb moria por disco lleno con /tmp al 97%).
+PGDATA="$(mktemp -d "${TMPDIR:-/tmp}/lazarilloos-pgdata.XXXXXX")"
+SOCK="$(mktemp -d "${TMPDIR:-/tmp}/lazarilloos-pgsock.XXXXXX")"
 PORT=55439
 DB=lazarilloos_test
 
