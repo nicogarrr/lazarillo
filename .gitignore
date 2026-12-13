@@ -10,8 +10,20 @@ apps/*/build/
 apps/*/keystore/
 apps/assets/
 *.jks
+*.keystore
 *.apk
+*.aab
+*.ipa
 *.idsig
+# Firma iOS y credenciales de tienda: nunca al repo (docs/DISTRIBUCION.md).
+*.p12
+*.mobileprovision
+*.cer
+AuthKey_*.p8
+apps/familia-ios/ExportOptions.plist
+local.properties
+signing.properties
+key.properties
 
 # Herramientas y dependencias locales.
 target/
@@ -19,6 +31,7 @@ node_modules/
 
 # Entornos locales con credenciales; las plantillas de ejemplo sí se versionan.
 *.env
+.env.*
 !**/.env.example
 
 # Exportes 3D y capturas HIL generadas: no versionar STL ni datos personales.
