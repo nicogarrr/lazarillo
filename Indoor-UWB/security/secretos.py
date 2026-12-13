@@ -66,6 +66,11 @@ _PATTERNS = [
     ("slack-token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
     ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    # Supabase: token de gestion (sbp_) y claves JWT de proyecto (anon o
+    # service_role: ninguna va al repo, la anon se configura en la app).
+    ("supabase-token", re.compile(r"\bsbp_[0-9a-f]{40}\b")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("stripe-live", re.compile(r"\b[rs]k_live_[A-Za-z0-9]{16,}\b")),
     ("asignacion-secreta", re.compile(
         r"(?i)[\w-]*(?:password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[\"']?([A-Za-z0-9/+_=-]{8,})[\"']?"
         r"|[\w-]*(?:PASSWORD|PASSWD|SECRET|API[_-]?KEY|TOKEN)\s+[\"']([A-Za-z0-9/+_=-]{8,})[\"']")),

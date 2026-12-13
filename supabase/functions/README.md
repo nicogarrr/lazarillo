@@ -113,12 +113,17 @@ contra `auth/v1/user`, así que la clave anon sola responde `401`.
 deno test --allow-env family-join/test.ts device-claim/test.ts
 ```
 
-- Node: `push-dispatch/test.mjs` (14 ensayos, fetch simulado, claves FCM/APNs
+- Node: `push-dispatch/test.mjs` (19 ensayos, fetch simulado, claves FCM/APNs
   generadas en memoria). Ejecutar con:
 
 ```bash
 node supabase/functions/push-dispatch/test.mjs
 ```
+
+- Todo junto (push-dispatch + emtusa-bus + family-join/device-claim, con Deno
+  si esta y con runner Node si no): `bash scripts/test_edge_functions.sh`.
+  Es el comando que debe llamar `ci.yml` cuando el token tenga scope
+  workflow; hoy el workflow solo corre push-dispatch (ver `docs/CI.md`).
 
   o con Docker:
 

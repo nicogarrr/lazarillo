@@ -1,6 +1,6 @@
 # CI: estado, bloqueo externo y bancos locales
 
-Estado: 2026-12-09. Este documento describe los cuatro workflows, el bloqueo
+Estado: 2026-12-13. Este documento describe los cuatro workflows, el bloqueo
 externo de GitHub Actions y cómo ejecutar los mismos bancos en local sin
 inventar resultados.
 
@@ -56,7 +56,7 @@ puede demostrar que la CI remota pase. No se debe afirmar "CI verde".
 `scripts/ci_local.sh` ejecuta, en este orden:
 
 1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`), guarda de marca (`scripts/check_branding.py`) y guarda del 112 (`scripts/check_112_guard.py`).
-2. Edge Function `push-dispatch` con Node y fetch simulado (`node --experimental-strip-types supabase/functions/push-dispatch/test.mjs`).
+2. Edge Functions completas (`bash scripts/test_edge_functions.sh`): push-dispatch (19), emtusa-bus (11) y family-join/device-claim (14, con Deno si esta o runner Node con shim).
 3. `bash scripts/test_lazarillo.sh quick`.
 4. Tests host de Android (si hay SDK) con JUnit + Robolectric.
 5. Migraciones y tests RLS de Supabase (PostgreSQL local o Docker).
@@ -220,3 +220,21 @@ El job `ios-static` de `ios-build.yml` ejecuta esto en Ubuntu antes del job de
 macOS. En este entorno (Windows, sin Xcode) se ejecutaron el validador y sus 14
 tests: **PASS**. No se generó el `.xcodeproj` ni se compiló Swift. Detalles y
 comandos reales de build: [IOS-BUILD.md](IOS-BUILD.md).
+
+## 7. Parche de workflow pendiente (scope workflow)
+
+El token disponible no puede escribir en `.github/workflows/` (sin scope
+workflow / permiso Workflows) ni leer Actions (403). Cuando Nico lo conceda,
+el cambio en `ci.yml` es exactamente este, sin tocar nada mas:
+
+1. En el job `secret-scan`, sustituir el paso
+   `node --experimental-strip-types supabase/functions/push-dispatch/test.mjs`
+   por `bash scripts/test_edge_functions.sh` (cablea los 44 casos Edge).
+2. En el job `indoor-uwb`, borrar el primer `actions/setup-python@v5` sin
+   cache y el primer `actions/cache@v4` de Cargo (duplicados: quedan el
+   setup-python con cache pip y el cache de Cargo con `hashFiles('**/Cargo.lock')`).
+
+Hasta entonces, `scripts/ci_local.sh` ya ejecuta ese banco completo en local
+y la guarda de marca + escaneo de secretos estan en verde en local. La CI
+remota sigue sin arrancar por el bloqueo de cuenta de la seccion 2: no se
+afirma "CI verde".

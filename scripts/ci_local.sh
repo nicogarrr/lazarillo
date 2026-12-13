@@ -52,8 +52,11 @@ python3 scripts/check_branding.py .
 step "Guarda del 112 (solo ACTION_DIAL manual)"
 python3 scripts/check_112_guard.py .
 
-step "Edge Functions con Node (fetch simulado)"
-node --experimental-strip-types supabase/functions/push-dispatch/test.mjs
+step "Edge Functions (push-dispatch, emtusa-bus, family-join, device-claim)"
+bash scripts/test_edge_functions.sh
+
+step "Tests de los guardas (scripts/tests)"
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 
 step "Banco rapido (scripts/test_lazarillo.sh quick)"
 bash scripts/test_lazarillo.sh quick
