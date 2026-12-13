@@ -67,6 +67,9 @@ float kalman_z = 0.0f;
 float kalman_p_x = 1.0f; // kalmanGrowPNoFix grows all three axes
 float kalman_p_y = 1.0f;
 float kalman_p_z = 1.0f;
+// RxWaitAction vive en sketch_fwd.h (prototipos de arduino-builder);
+// el bloque extraido lo usa y sin el header no compila en host.
+#include "../../firmware/tag/uwb_tag/sketch_fwd.h"
 #include "tag_helpers.inc"
 
 static int failures = 0;

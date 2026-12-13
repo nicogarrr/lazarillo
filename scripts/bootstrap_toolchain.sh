@@ -57,7 +57,9 @@ POSTGRES_SHA256="39d61096e3225b227ea3837cf7846abafcc1d7023c252c73d5f49815378d4f8
 # Robolectric 4.14.1 (scripts/android-testlib-pom.xml) descarga android-all
 # en ejecucion; precargarlo deja el banco Android offline y reproducible.
 ROBOLECTRIC_ANDROID_ALL="14-robolectric-10818077-i7 15-robolectric-12650502-i7"
-PIP_PINS="pyserial==3.5 pyyaml==6.0.2 pillow==11.0.0 pgserver==0.1.4 jsonschema==4.26.0 numpy==2.1.3"
+# Banco full (run_all/host/replay) exige tambien pandas/scipy/sklearn/
+# matplotlib: mismos pines que Indoor-UWB/tests/requirements-tests.txt.
+PIP_PINS="pyserial==3.5 pyyaml==6.0.2 pillow==11.0.0 pgserver==0.1.4 jsonschema==4.26.0 numpy==2.2.6 pandas==2.3.3 scipy==1.15.3 scikit-learn==1.7.2 matplotlib==3.10.9"
 
 DRY_RUN=0
 PROFILES=()
@@ -150,7 +152,7 @@ profile_python() {
   # shellcheck disable=SC2086
   run "$TC/venv/bin/pip" install -q --disable-pip-version-check $PIP_PINS
   [ "$DRY_RUN" = 1 ] || "$TC/venv/bin/python" -c \
-    "import serial, yaml, PIL, pgserver; print('python venv OK (pyserial, PyYAML, Pillow, pgserver)')"
+    "import serial, yaml, PIL, pgserver, numpy, pandas, scipy, sklearn, matplotlib; print('python venv OK (pyserial, PyYAML, Pillow, pgserver, numpy, pandas, scipy, sklearn, matplotlib)')"
 }
 
 profile_deno() {

@@ -32,6 +32,13 @@ class TestCheckBranding(unittest.TestCase):
             "LICENSE.apps": f"Copyright (c) 2026 {OLD} contributors\n",
         }), 0)
 
+    def test_toolchain_ignorada(self):
+        # .toolchain (bootstrap) trae SDKs de terceros: no es el repo.
+        self.assertEqual(run_guard({
+            ".toolchain/esp32/notas.txt": f"Bienvenido a {OLD}\n",
+            "a.txt": "LazarilloOS Familia\n",
+        }), 0)
+
     def test_sin_nombre_pasa(self):
         self.assertEqual(run_guard({"a.txt": "LazarilloOS Familia\n"}), 0)
 

@@ -81,7 +81,10 @@ _PLACEHOLDERS = {
     "null", "true", "false", "password", "secret", "xxxxxxxx", "your-token",
 }
 
-_SKIP_DIRS = {".git", "node_modules", "target", "__pycache__", ".venv", "venv"}
+# .toolchain: SDKs de terceros regenerables (bootstrap_toolchain.sh,
+# gitignored); escanearlos da falsos positivos y tarda minutos.
+_SKIP_DIRS = {".git", "node_modules", "target", "__pycache__", ".venv", "venv",
+              ".toolchain"}
 _SKIP_EXT = {".pyc", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2",
              ".ttf", ".pdf", ".zip", ".gz", ".ply", ".bin"}
 _MAX_BYTES = 1_000_000
