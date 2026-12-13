@@ -25,6 +25,7 @@ const env = new Map([
   ["PUSH_WEBHOOK_URL", "https://hooks.test/push"],
   ["PUSH_WEBHOOK_TOKEN", "webhook-token-test"],
   ["PUSH_IDEMPOTENCY_TTL_MS", "60000"],
+  ["PUSH_REAL_CHANNEL", "1"],
 ]);
 
 globalThis.Deno = {
@@ -454,5 +455,22 @@ assert.ok(
   "el token FCM del payload nunca se usa",
 );
 n++; ok("19. targets del payload ignorados para usuarios (solo webhook servidor)");
+
+// 20. Flag del canal real apagado: nada sale, channel=simulado.
+reset();
+env.set("PUSH_REAL_CHANNEL", "0");
+r = await handler(req({
+  ...BASE,
+  idempotency_key: "flag-1",
+  targets: [{ provider: "webhook" }],
+}, "service-test"));
+j = await r.json();
+assert.equal(r.status, 200);
+assert.equal(j.dry_run, true);
+assert.equal(j.channel, "simulado");
+assert.equal(j.flag_off, true);
+assert.equal(providerCalls().length, 0);
+env.set("PUSH_REAL_CHANNEL", "1");
+n++; ok("20. flag canal real apagado: dry_run simulado, cero envios");
 
 console.log(`TODOS LOS ENSAYOS DE push-dispatch OK (${n})`);
