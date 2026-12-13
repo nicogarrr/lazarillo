@@ -1,6 +1,6 @@
-# Supabase real: aplicar y verificar las migraciones 001-016
+# Supabase real: aplicar y verificar las migraciones
 
-Estado: 2026-12-09. Procedimiento para un proyecto Supabase **real** con
+Estado: 2026-12-13. Procedimiento para un proyecto Supabase **real** con
 `scripts/supabase_remote_check.sh`. No se ha ejecutado contra ningun proyecto
 Supabase real desde este entorno (no hay credenciales). Si se ha ejecutado,
 via Docker `postgres:16` con los stubs de Supabase (roles `anon`/`authenticated`/
@@ -12,7 +12,7 @@ via Docker `postgres:16` con los stubs de Supabase (roles `anon`/`authenticated`
 
 El script:
 
-- Aplica las migraciones `supabase/migrations/001_*.sql` a `016_*.sql` en orden.
+- Aplica todas las migraciones `supabase/migrations/*.sql` en orden (001-024 a 2026-12-13; el historial guarda el nombre completo, hay dos 022).
 - Guarda version, nombre, checksum SHA-256 y fecha en
   `lazarilloos.applied_migrations`.
 - En modo `--check` compara checksums y falla si una migracion falta o cambio
