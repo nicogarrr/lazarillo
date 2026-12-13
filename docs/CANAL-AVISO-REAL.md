@@ -84,6 +84,16 @@ detiene al resolver el motor, acusar un AVISO o confirmar voy/llamo;
 acusar un CRITICO no lo detiene. Falta el proceso que reclame en bucle
 (cron de Supabase o equivalente): decisión de despliegue, no de código.
 
+## Productor nuevo: medicinas sin confirmar (027)
+
+Desde la 027 el móvil también produce avisos AVISO cuando una toma de
+medicina pasa su ventana (30/60/120 min, defecto 60) sin confirmar,
+solo si un admin encendió `elders.med_escalation_enabled` (apagado por
+defecto). Entra por esta misma vía —`AlertEngine` → `elder_alert_messages`
+→ sondeo/webhook, escalado y confirmaciones de arriba— sin canal nuevo
+ni aviso duplicado: una alerta por toma, que la confirmación tardía
+cierra. Contrato en `docs/MEDICINAS-ESCALADO.md`.
+
 ## Confirmaciones de la familia
 
 Migración 022: tabla `elder_alert_confirmations` + RPC
