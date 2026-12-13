@@ -78,6 +78,12 @@ Hay dos caminos SIL y no son intercambiables:
 | `wind_tunnel.py` | Casa + trayectoria + `RangeSim` + solver LS + métricas | Barridos rápidos de geometría, tasa y canal | Validar el firmware real ni su jitter |
 | `tests/host/emu` | Código del firmware extraído + `net.h` | Probar filtros, TDMA, caída y fallos con lógica real | Radio, SPI, Wi-Fi ni antena reales |
 
+El orquestador rapido ya modela el barrido secuencial de anclas dentro del
+slot TDMA (`--sweep-ms`, 33 ms = slot del firmware): medido en
+`Indoor-UWB/tests/results/wind_tunnel_sweep.md`, el skew a 1 m/s es ~1 cm de
+RMSE xy y no mueve las metricas con el canal del banco, asi que no es la
+brecha dominante frente a placa.
+
 El primer orquestador incluye `example_house()` y un parser de casa; el schema
 autoritativo debe ser el de `houses/` y el ejemplo queda como smoke test, no
 como una segunda fuente de datos.

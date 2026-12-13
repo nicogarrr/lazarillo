@@ -169,7 +169,7 @@ bool DW3000Class::init() {
     write(0x07, 0x1A, 0x0E); //RF_TX_CTRL_1 to 0x0E
     write(0x07, 0x1C, 0x1C071134); //RF_TX_CTRL_2 to 0x1C071134 (due to channel 5, else (9) to 0x1C010034)
     write(0x09, 0x00, 0x1F3C); //PLL_CFG to 0x1F3C (due to channel 5, else (9) to 0x0F3C)  //0x9
-    write(0x09, 0x80, 0x81); //PLL_CAL config to 0x81
+    write(0x09, 0x08, 0x81); //PLL_CAL config to 0x81 (offset 0x08; 0x80 does not fit the 7-bit sub-address and used to truncate to 0x00 = PLL_CFG)
 
     write(0x11, 0x04, 0xB40200);
 
@@ -1334,6 +1334,14 @@ void DW3000Class::writeFastCommand(int cmd) {
  @return Returns 0 or the result of the read operation
 */
 uint32_t DW3000Class::readOrWriteFullAddress(uint32_t base, uint32_t sub, uint32_t data, uint32_t dataLen, uint32_t readWriteBit) {
+    // The 2-byte header carries a 7-bit sub-address. A larger offset used to
+    // truncate silently ((sub & 0x7F) below) and hit a different register:
+    // init() wrote PLL_CAL at 0x09:0x80, which landed on PLL_CFG (0x09:0x00).
+    // Refuse instead of corrupting a neighbour register.
+    if (sub > 0x7F) {
+        Serial.println("[ERROR] DW3000 sub-address > 0x7F refused (would truncate)");
+        return 0;
+    }
     uint32_t header = 0x00;
 
     if (readWriteBit) header = header | 0x80;

@@ -780,7 +780,7 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
              nlos_bias=(0.10, 0.50), sigma_nlos=0.15, p_drop=0.0,
              bias_anchor=None, body=None, dead=None, p_out=0.0,
              clock_drift=False, k_el=0.0, prior=None, collect_fixes=False,
-             solver=None):
+             solver=None, sweep_ms=0.0):
     house = ensure_house(house)
     if not isinstance(trajectory, Trajectory):
         raise ValueError("trajectory must be a Trajectory from generate_trajectory")
@@ -800,6 +800,9 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
     p_drop = _validate_probability(p_drop, "p_drop")
     p_out = _validate_probability(p_out, "p_out")
     k_el = _finite_float(k_el, "k_el")
+    sweep_ms = _finite_float(sweep_ms, "sweep_ms")
+    if sweep_ms < 0.0:
+        raise ValueError("sweep_ms must be nonnegative")
     nlos_bias = _validate_nlos_bias(nlos_bias)
     biases = _expand_bias_anchor(bias_anchor, len(anchors))
     body = _parse_body(body)
@@ -825,9 +828,21 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
     last = prior_value.copy()
     fixes = []
 
+    times = np.asarray(trajectory.times, dtype=float)
     for k in range(n_samples):
         px, py, pz = truth[k]
-        measured, rssi, responded = sim.cycle(px, py, pz)
+        if sweep_ms > 0.0 and len(anchors) > 1:
+            # Barrido secuencial: el firmware recorre las anclas dentro del
+            # slot TDMA (33 ms en uwb_tag.ino), no las mide a la vez. El
+            # ancla i se mide en t + sweep*i/(n-1); la verdad se interpola
+            # entre muestras (fuera de rango, se sujeta al extremo).
+            offsets = (sweep_ms / 1000.0) * np.arange(len(anchors)) / (len(anchors) - 1)
+            sample_t = times[k] + offsets
+            positions = [tuple(float(np.interp(t, times, truth[:, c]))
+                               for c in range(3)) for t in sample_t]
+            measured, rssi, responded = sim.cycle(px, py, pz, positions=positions)
+        else:
+            measured, rssi, responded = sim.cycle(px, py, pz)
         valid = [bool(responded[i]) and math.isfinite(measured[i])
                  and measured[i] > 0.0 for i in range(len(anchors))]
         if solver_fn is None:
@@ -855,7 +870,14 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
         # used none, however many ranges were available.
         used_counts[k] = int(n_used) if fixed else 0
         available_counts[k] = int(n_used)
-        true_ranges = np.linalg.norm(anchors - truth[k][None, :], axis=1)
+        # Residual de canal contra la posicion en el instante de cada
+        # medida (con barrido, no contra truth[k]: el skew es error de
+        # posicion, no sesgo del canal).
+        if sweep_ms > 0.0 and len(anchors) > 1:
+            true_ranges = np.linalg.norm(
+                anchors - np.asarray(positions, dtype=float), axis=1)
+        else:
+            true_ranges = np.linalg.norm(anchors - truth[k][None, :], axis=1)
         for i in range(len(anchors)):
             if valid[i]:
                 anchor_residuals[i].append(float(measured[i] - true_ranges[i]))
@@ -933,6 +955,7 @@ def run_seed(house, trajectory, seed=0, sigma_los=0.10, p_nlos=0.0,
         "p95_xy": p95_xy,
         "p95_z": p95_z,
         "per_anchor": per_anchor,
+        "sweep_ms": float(sweep_ms),
     }
     result.update(valid_metrics)
     if collect_fixes:
@@ -1005,7 +1028,7 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
                     sigma_los=0.10, p_nlos=0.0, nlos_bias=(0.10, 0.50),
                     sigma_nlos=0.15, p_drop=0.0, bias_anchor=None, body=None,
                     dead=None, p_out=0.0, clock_drift=False, k_el=0.0,
-                    prior=None, collect_fixes=False, solver=None):
+                    prior=None, collect_fixes=False, solver=None, sweep_ms=0.0):
     house = ensure_house(house)
     seed_list = _parse_seeds(seeds)
     traj = generate_trajectory(
@@ -1018,7 +1041,7 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
             nlos_bias=nlos_bias, sigma_nlos=sigma_nlos, p_drop=p_drop,
             bias_anchor=bias_anchor, body=body, dead=dead, p_out=p_out,
             clock_drift=clock_drift, k_el=k_el, prior=prior,
-            collect_fixes=collect_fixes, solver=solver))
+            collect_fixes=collect_fixes, solver=solver, sweep_ms=sweep_ms))
     _, solver_name = _resolve_solver(solver)
     dead_set = _validate_dead(dead, len(house["anchors"]))
     warnings = []
@@ -1099,6 +1122,7 @@ def run_wind_tunnel(house, trajectory="static", duration=60.0, rate_hz=5.0,
             "p_out": float(p_out),
             "clock_drift": bool(clock_drift),
             "k_el": float(k_el),
+            "sweep_ms": float(sweep_ms),
         },
         "seeds": seed_list,
         "results": results,
@@ -1212,6 +1236,9 @@ def build_parser():
                         help="indices 0-based de anclas muertas, separados por comas")
     parser.add_argument("--clock-drift", action="store_true")
     parser.add_argument("--k-el", type=float, default=0.0)
+    parser.add_argument("--sweep-ms", type=float, default=0.0,
+                        help="duracion del barrido secuencial de anclas (ms); "
+                             "33 = slot TDMA del firmware, 0 = simultaneo")
     parser.add_argument("--out", default=None,
                         help="JSON de salida; si se omite, se imprime")
     parser.add_argument("--fixes-csv", default=None,
@@ -1253,6 +1280,7 @@ def main(argv=None):
             dead=_parse_dead(args.dead),
             clock_drift=args.clock_drift,
             k_el=args.k_el,
+            sweep_ms=args.sweep_ms,
             collect_fixes=bool(args.fixes_csv),
         )
         if args.fixes_csv:
