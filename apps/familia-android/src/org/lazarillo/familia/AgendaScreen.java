@@ -82,11 +82,9 @@ final class AgendaScreen {
         String status = store.agendaStatus();
         if ("unavailable".equals(status)) {
             page.addView(noteCard(a, "La agenda aún no está en esta nube",
-                    "Falta aplicar la migración 023 (elder_events). Hasta entonces no se "
-                            + "pueden apuntar citas."));
-            return Ui.scroll(a, page);
-        }
-        if ("error".equals(status)) {
+                    "Falta aplicar la migración 023 (elder_events). Lo que apuntes "
+                            + "quedará pendiente en este móvil hasta que esté."));
+        } else if ("error".equals(status)) {
             page.addView(noteCard(a, "No se pudo leer la agenda",
                     "Se enseña lo último que se leyó. Desliza o pulsa Actualizar en Estado "
                             + "para volver a intentarlo."));
@@ -94,9 +92,27 @@ final class AgendaScreen {
             page.addView(noteCard(a, "Leyendo su agenda…", "Esperando la sincronización."));
         }
 
+        // Pendientes y avisos primero: un cambio sin enviar no debe esconderse
+        // detrás de la lista de la nube ni parecer guardado (§4).
+        List<AgendaQueue.Op> pending = store.agendaPendingFor(e.id);
+        if (!pending.isEmpty()) {
+            page.addView(pendingCard(a, pending,
+                    () -> store.flushAgendaQueue(),
+                    op -> Ui.confirm(a, "Descartar cambio pendiente",
+                            "«" + op.event.title + "» no se enviará. "
+                                    + "La nube y su móvil se quedan como están.",
+                            "Descartar", () -> store.discardAgendaPending(op.opId)),
+                    op -> openEditor(a, e, op.event)));
+        }
+        List<AgendaQueue.Notice> notices = store.agendaNoticesFor(e.id);
+        if (!notices.isEmpty()) {
+            page.addView(noticesCard(a, notices,
+                    notice -> store.dismissAgendaNotice(notice.noticeId)));
+        }
+
         String today = Models.todayString();
         List<AgendaCore.Event> events = store.agendaEventsFor(e.id);
-        if (events.isEmpty() && "loaded".equals(status)) {
+        if (events.isEmpty() && pending.isEmpty() && "loaded".equals(status)) {
             LinearLayout card = Ui.card(a);
             card.addView(Ui.emptyState(a, R.drawable.ic_clock, "Sin citas apuntadas",
                     "Apunta la primera: el médico, un cumpleaños, una visita…",
@@ -114,11 +130,81 @@ final class AgendaScreen {
         }
 
         View scroll = Ui.scroll(a, page);
-        if (canWrite && "loaded".equals(status)) {
+        if (canWrite) {
+            // También sin red o sin la 023: apuntar encola en este móvil (§4)
+            // y la tarjeta de pendientes lo dice sin fingir guardado.
             return Ui.withFloatingButton(a, (android.widget.ScrollView) scroll,
                     "Añadir cita", v -> openEditor(a, e, null));
         }
         return scroll;
+    }
+
+    interface OpAction {
+        void run(AgendaQueue.Op op);
+    }
+
+    interface NoticeAction {
+        void run(AgendaQueue.Notice notice);
+    }
+
+    /**
+     * Cambios guardados en este móvil que la nube aún no ha aceptado (§4):
+     * se enseñan como pendientes, nunca como guardados, con enviar ahora,
+     * cambiar (salvo borrados) y descartar.
+     */
+    static View pendingCard(MainActivity a, List<AgendaQueue.Op> pending,
+                            Runnable onFlush, OpAction onDiscard, OpAction onEdit) {
+        LinearLayout card = Ui.tintedCard(a, Ui.ORANGE);
+        card.addView(Ui.title(a, pending.size() == 1
+                ? "1 cambio pendiente de enviar"
+                : pending.size() + " cambios pendientes de enviar"));
+        TextView intro = Ui.caption(a,
+                "Están guardados en este móvil y se mandarán al volver la conexión. "
+                        + "Hasta entonces su móvil no los ve.");
+        intro.setPadding(0, Ui.dp(a, 4), 0, 0);
+        card.addView(intro);
+        String today = Models.todayString();
+        for (AgendaQueue.Op op : pending) {
+            TextView line = Ui.caption(a, AgendaQueue.kindLabel(op.kind) + ": «"
+                    + op.event.title + "» · " + AgendaCore.whenLabel(op.event, today)
+                    + "\n" + AgendaQueue.pendingLabel(op));
+            line.setPadding(0, Ui.dp(a, 10), 0, 0);
+            card.addView(line);
+            LinearLayout actions = Ui.row(a);
+            actions.setPadding(0, Ui.dp(a, 8), 0, 0);
+            if (op.kind != AgendaQueue.Kind.DELETE) {
+                actions.addView(Ui.secondaryButton(a, "Cambiar", Ui.PHOTOS_BLUE,
+                        v -> onEdit.run(op)), Ui.wrap());
+                actions.addView(Ui.hspace(a, 10));
+            }
+            actions.addView(Ui.secondaryButton(a, "Descartar", Ui.DANGER,
+                    v -> onDiscard.run(op)), Ui.wrap());
+            card.addView(actions, Ui.matchWrap());
+        }
+        LinearLayout flushRow = Ui.row(a);
+        flushRow.setPadding(0, Ui.dp(a, 12), 0, 0);
+        flushRow.addView(Ui.secondaryButton(a, "Enviar ahora", Ui.PHOTOS_BLUE,
+                v -> onFlush.run()), Ui.wrap());
+        card.addView(flushRow, Ui.matchWrap());
+        return card;
+    }
+
+    /** Conflictos y rechazos que quedan hasta que la familia los lee (§4). */
+    static View noticesCard(MainActivity a, List<AgendaQueue.Notice> notices,
+                            NoticeAction onDismiss) {
+        LinearLayout card = Ui.tintedCard(a, Ui.DANGER);
+        card.addView(Ui.title(a, "Cambios que no llegaron"));
+        for (AgendaQueue.Notice notice : notices) {
+            TextView line = Ui.caption(a, "«" + notice.title + "»: " + notice.message);
+            line.setPadding(0, Ui.dp(a, 8), 0, 0);
+            card.addView(line);
+            LinearLayout actions = Ui.row(a);
+            actions.setPadding(0, Ui.dp(a, 8), 0, 0);
+            actions.addView(Ui.secondaryButton(a, "Entendido", Ui.PHOTOS_BLUE,
+                    v -> onDismiss.run(notice)), Ui.wrap());
+            card.addView(actions, Ui.matchWrap());
+        }
+        return card;
     }
 
     private static View noteCard(MainActivity a, String title, String message) {
@@ -144,21 +230,32 @@ final class AgendaScreen {
             ack = store.agendaAckFor(event.id, today);
         }
         String status = AgendaCore.statusLabel(event, ack, store.agendaRefusalFor(event.id), today);
+        AgendaQueue.Op pending = store.agendaPendingForEvent(event.id);
+        if (pending != null) {
+            status = AgendaQueue.pendingLabel(pending) + " " + status;
+        }
         TextView statusView = Ui.caption(a, status);
         statusView.setPadding(0, Ui.dp(a, 8), 0, 0);
         card.addView(statusView);
 
+        if (pending != null && pending.kind == AgendaQueue.Kind.DELETE) {
+            // Con el borrado pendiente no se edita encima: se descarta el
+            // borrado desde la tarjeta de pendientes o se espera a que salga.
+            return card;
+        }
         LinearLayout actions = Ui.row(a);
         actions.setPadding(0, Ui.dp(a, 12), 0, 0);
+        // Cambiar edita lo último apuntado (también si aún no ha salido).
+        AgendaCore.Event latest = pending != null ? pending.event : event;
         TextView edit = Ui.secondaryButton(a, "Cambiar", Ui.PHOTOS_BLUE,
-                v -> openEditor(a, elder, event));
+                v -> openEditor(a, elder, latest));
         actions.addView(edit, Ui.wrap());
         actions.addView(Ui.hspace(a, 10));
         TextView delete = Ui.secondaryButton(a, "Borrar", Ui.DANGER, v -> Ui.confirm(a,
                 "Borrar «" + event.title + "»",
                 "Dejará de avisarle. La cita borrada se conserva 30 días en la nube "
                         + "para que su móvil vea el borrado.",
-                "Borrar", () -> store.deleteAgendaEvent(event)));
+                "Borrar", () -> store.deleteAgendaEvent(latest)));
         actions.addView(delete, Ui.wrap());
         card.addView(actions, Ui.matchWrap());
         return card;

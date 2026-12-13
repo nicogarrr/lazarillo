@@ -64,6 +64,7 @@ final class FamilyStore {
     private static final String KEY_PASS = "auth_password";
     private static final String KEY_SNAPSHOT = "snapshot";
     private static final String KEY_ALERT_BASELINE = "alert_baseline";
+    private static final String KEY_AGENDA_QUEUE = "agenda_queue";
     private static final int SNAPSHOT_VERSION = 1;
 
     private static final String T_CONTACTS = "elder_contacts";
@@ -102,6 +103,13 @@ final class FamilyStore {
     private final List<AgendaCore.Ack> agendaAcks = new ArrayList<>();
     private final List<AgendaCore.Refusal> agendaRefusals = new ArrayList<>();
     private String agendaStatus = "";
+    // Cola offline de agenda (§4): cambios guardados en este móvil que la nube
+    // aún no ha aceptado, y avisos de conflicto/rechazo hasta que se leen.
+    // Se persisten aparte del snapshot, atados a la identidad de la nube.
+    private final List<AgendaQueue.Op> agendaQueue = new ArrayList<>();
+    private final List<AgendaQueue.Notice> agendaNotices = new ArrayList<>();
+    private final Set<String> agendaInFlight = new HashSet<>();
+    private boolean agendaFlushing;
     private final Map<String, VolumeArgs.Levels> volumeLevels = new HashMap<>();
     private final Map<String, List<String>> volumeNoticeTexts = new HashMap<>();
     private String volumeStatus = "";
@@ -174,6 +182,7 @@ final class FamilyStore {
         };
         cloudState = isCloudConfigured() ? CLOUD_UNTESTED : CLOUD_NOT_CONFIGURED;
         if (!loadSnapshot()) loadSample();
+        loadAgendaQueue();
         // La línea base de avisos sobrevive al proceso: sin ella, el sondeo con
         // la app cerrada (AlertsPollReceiver) levanta un proceso nuevo que solo
         // "aprendería" la lista, y un SOS no notificaría NUNCA con la app cerrada.
@@ -374,6 +383,28 @@ final class FamilyStore {
             if (r.eventId.equals(eventId)) return r;
         }
         return null;
+    }
+
+    /** Cambios de agenda pendientes de enviar para este mayor (copias). */
+    List<AgendaQueue.Op> agendaPendingFor(String elderId) {
+        List<AgendaQueue.Op> out = new ArrayList<>();
+        for (AgendaQueue.Op op : AgendaQueue.forElder(agendaQueue, elderId)) out.add(op.copy());
+        return out;
+    }
+
+    /** Último cambio pendiente de esta cita, o null si no hay ninguno. */
+    AgendaQueue.Op agendaPendingForEvent(String eventId) {
+        AgendaQueue.Op op = AgendaQueue.lastFor(agendaQueue, eventId);
+        return op == null ? null : op.copy();
+    }
+
+    /** Avisos de agenda sin leer (conflicto/rechazo) de este mayor. */
+    List<AgendaQueue.Notice> agendaNoticesFor(String elderId) {
+        List<AgendaQueue.Notice> out = new ArrayList<>();
+        for (AgendaQueue.Notice n : agendaNotices) {
+            if (n.elderId.equals(elderId)) out.add(n.copy());
+        }
+        return out;
     }
 
     String volumeStatus() { return volumeStatus; }
@@ -1249,12 +1280,13 @@ final class FamilyStore {
     }
 
     /**
-     * Crear o cambiar una cita (docs/AGENDA.md §4): crear es POST con
-     * ignore-duplicates (si la respuesta se perdió, no se pisa); cambiar es
-     * PATCH condicionado al updated_at leído, con versión estrictamente
-     * mayor. Cero filas = la nube cambió antes: se recarga y se dice, nunca
-     * se pisa sin mirar. Sin red no se finge guardado: se avisa y no queda
-     * pendiente silencioso (la cola offline de §4 queda como siguiente paso).
+     * Crear o cambiar una cita (docs/AGENDA.md §4). El cambio se apunta primero
+     * en la cola de este móvil (persistida) y se intenta enviar enseguida:
+     * crear es POST con ignore-duplicates (si la respuesta se perdió, no se
+     * pisa); cambiar es PATCH condicionado al updated_at leído, con versión
+     * estrictamente mayor que la de la nube, la pendiente y la del refusal.
+     * Sin red queda pendiente y se dice tal cual: nunca se finge guardado.
+     * Cero filas = la nube cambió antes: conflicto con aviso, nunca se pisa.
      */
     void saveAgendaEvent(AgendaCore.Event draft, boolean isNew) {
         if (!isCloudConfigured()) {
@@ -1266,81 +1298,559 @@ final class FamilyStore {
         if (isNew && (event.id == null || event.id.isEmpty())) {
             event.id = AgendaCore.newId(event.elderId);
         }
-        long version = AgendaCore.nextVersion(System.currentTimeMillis(), event.versionAt);
-        String body;
         try {
-            body = AgendaCore.eventPayload(event, version);
+            AgendaCore.eventPayload(event, 1L);
         } catch (IllegalArgumentException e) {
             showToast(e.getMessage(), TOAST_WARNING);
             return;
         }
-        String url = supabaseUrl, key = supabaseKey;
-        String path = isNew ? AgendaCore.createPath()
-                : AgendaCore.patchPath(event.id, event.updatedAt, CloudClient.enc(event.updatedAt));
-        String method = isNew ? "POST" : "PATCH";
-        String prefer = isNew ? AgendaCore.CREATE_PREFER : "return=representation";
-        background(() -> CloudClient.request(url, key, method, path, body, prefer), r -> {
-            if (r == null || r.error != null) {
-                showToast("No se pudo guardar la cita: "
-                        + (r == null ? "error inesperado." : r.error), TOAST_WARNING);
-                return;
-            }
-            if (r.status == 404) {
-                agendaStatus = "unavailable";
-                notifyOnly();
-                showToast("La agenda aún no está en esta nube (falta la migración 023).",
-                        TOAST_WARNING);
-                return;
-            }
-            if (!r.ok()) {
-                showToast("La nube no aceptó la cita: HTTP " + r.status + cloudMessage(r) + ".",
-                        TOAST_WARNING);
-                return;
-            }
-            if (!isNew && r.rows().length() == 0) {
-                showToast("La cita cambió en la nube antes de guardar. "
-                        + "Mira la versión nueva y vuelve a intentarlo.", TOAST_WARNING);
-                refresh();
-                return;
-            }
-            showToast(isNew ? "Cita apuntada. Su móvil la recoge en unos minutos."
-                    : "Cita cambiada. Su móvil la recoge en unos minutos.", TOAST_SUCCESS);
-            refresh();
-        });
+        List<AgendaQueue.Op> beforeSave = agendaQueueSnapshot();
+        AgendaQueue.EnqueueResult result = AgendaQueue.enqueueSave(agendaQueue, event, isNew,
+                System.currentTimeMillis(), knownAgendaVersion(event.id),
+                new ArrayList<>(agendaInFlight), java.util.UUID.randomUUID().toString());
+        if (result.action == AgendaQueue.EnqueueAction.FULL) {
+            showToast("Hay demasiados cambios de agenda pendientes de enviar ("
+                    + AgendaQueue.MAX_PENDING + "). Conéctate para que salgan antes de apuntar más.",
+                    TOAST_WARNING);
+            return;
+        }
+        if (!persistAgendaQueue()) {
+            restoreAgendaQueue(beforeSave);
+            showToast("No se pudo guardar el cambio en este móvil, así que no ha quedado apuntado.",
+                    TOAST_WARNING);
+            return;
+        }
+        changed();
+        flushAgendaQueue();
     }
 
-    /** Borrar = tombstone con versión nueva, condicionado a la fila leída (§4). */
+    /** Borrar = tombstone preparado al pulsar, encolado y enviado tal cual (§4). */
     void deleteAgendaEvent(AgendaCore.Event event) {
         if (!isCloudConfigured()) {
             showToast("Conecta la nube para borrar citas.", TOAST_WARNING);
             return;
         }
-        long version = AgendaCore.nextVersion(System.currentTimeMillis(), event.versionAt);
+        List<AgendaQueue.Op> beforeDelete = agendaQueueSnapshot();
+        AgendaQueue.EnqueueResult result = AgendaQueue.enqueueDelete(agendaQueue, event,
+                System.currentTimeMillis(), knownAgendaVersion(event.id),
+                new ArrayList<>(agendaInFlight), java.util.UUID.randomUUID().toString());
+        if (result.action == AgendaQueue.EnqueueAction.FULL) {
+            showToast("Hay demasiados cambios de agenda pendientes de enviar ("
+                    + AgendaQueue.MAX_PENDING + "). Conéctate para que salgan antes de borrar más.",
+                    TOAST_WARNING);
+            return;
+        }
+        if (!persistAgendaQueue()) {
+            restoreAgendaQueue(beforeDelete);
+            showToast("No se pudo guardar el borrado en este móvil, así que no ha quedado apuntado.",
+                    TOAST_WARNING);
+            return;
+        }
+        changed();
+        if (result.action == AgendaQueue.EnqueueAction.DROPPED_CREATE) {
+            showToast("Cita descartada: aún no había salido de este móvil.", TOAST_SUCCESS);
+            return;
+        }
+        if (result.action == AgendaQueue.EnqueueAction.ALREADY_DELETING) {
+            showToast(AgendaQueue.queuedToast(AgendaQueue.Kind.DELETE), TOAST_INFO);
+            return;
+        }
+        flushAgendaQueue();
+    }
+
+    /** Mayor version_at conocido fuera de la cola: nube y refusal (§4). */
+    private long knownAgendaVersion(String eventId) {
+        long known = 0;
+        for (AgendaCore.Event e : agendaEvents) {
+            if (e.id.equals(eventId)) known = Math.max(known, e.versionAt);
+        }
+        AgendaCore.Refusal refusal = agendaRefusalFor(eventId);
+        if (refusal != null) known = Math.max(known, refusal.versionAt);
+        return known;
+    }
+
+    private List<AgendaQueue.Op> agendaQueueSnapshot() {
+        List<AgendaQueue.Op> out = new ArrayList<>();
+        for (AgendaQueue.Op op : agendaQueue) out.add(op.copy());
+        return out;
+    }
+
+    private void restoreAgendaQueue(List<AgendaQueue.Op> snapshot) {
+        agendaQueue.clear();
+        agendaQueue.addAll(snapshot);
+    }
+
+    /** Descarta un cambio pendiente (y los encadenados tras él de la misma cita). */
+    void discardAgendaPending(String opId) {
+        AgendaQueue.Op target = null;
+        for (AgendaQueue.Op op : agendaQueue) if (op.opId.equals(opId)) target = op;
+        if (target == null) return;
+        if (agendaInFlight.contains(opId)) {
+            showToast("Ese cambio se está enviando ahora mismo; espera a que termine.",
+                    TOAST_INFO);
+            return;
+        }
+        String eventId = target.event.id;
+        boolean seen = false;
+        for (java.util.Iterator<AgendaQueue.Op> it = agendaQueue.iterator(); it.hasNext(); ) {
+            AgendaQueue.Op op = it.next();
+            if (op.opId.equals(opId)) seen = true;
+            if (seen && op.event.id.equals(eventId)) it.remove();
+        }
+        persistAgendaQueue();
+        changed();
+        showToast("Cambio pendiente descartado. No se ha enviado nada.", TOAST_INFO);
+    }
+
+    void dismissAgendaNotice(String noticeId) {
+        agendaNotices.removeIf(n -> n.noticeId.equals(noticeId));
+        persistAgendaQueue();
+        changed();
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Envío de la cola: en orden, parando al primer fallo de red (§4)
+
+    private static final class AgendaSendOutcome {
+        final String opId;
+        final AgendaQueue.Kind kind;
+        final String title;
+        final String elderId;
+        final String eventId;
+        AgendaQueue.Verdict verdict = AgendaQueue.Verdict.KEEP_RETRY;
+        String noticeMessage = "";
+        boolean unavailable;
+
+        AgendaSendOutcome(AgendaQueue.Op op) {
+            opId = op.opId;
+            kind = op.kind;
+            title = op.event.title;
+            elderId = op.event.elderId;
+            eventId = op.event.id;
+        }
+    }
+
+    /**
+     * Intenta enviar los pendientes en orden. Se llama al apuntar un cambio y
+     * en cada refresco (antes de leer, para que la lectura ya lo refleje; el
+     * ejecutor de red es de un solo hilo y respeta el orden de envío).
+     */
+    void flushAgendaQueue() {
+        if (agendaFlushing || agendaQueue.isEmpty() || !isCloudConfigured()) return;
+        agendaFlushing = true;
+        List<AgendaQueue.Op> batch = new ArrayList<>();
+        for (AgendaQueue.Op op : agendaQueue) {
+            // Marcar intentado antes de salir: si el proceso muere con la
+            // respuesta en el aire, al volver no se fusionará encima de una
+            // escritura que pudo llegar (se encadenará, §4).
+            op.attempted = true;
+            op.attemptedVersionAt = op.versionAt;
+            batch.add(op.copy());
+            agendaInFlight.add(op.opId);
+        }
+        persistAgendaQueue();
         String url = supabaseUrl, key = supabaseKey;
-        String path = AgendaCore.patchPath(event.id, event.updatedAt,
-                CloudClient.enc(event.updatedAt));
-        String body = AgendaCore.deletePayload(version);
-        background(() -> CloudClient.request(url, key, "PATCH", path, body,
-                "return=representation"), r -> {
-            if (r == null || r.error != null) {
-                showToast("No se pudo borrar la cita: "
-                        + (r == null ? "error inesperado." : r.error), TOAST_WARNING);
+        int identity = cloudIdentityGeneration;
+        background(() -> {
+            List<AgendaSendOutcome> outcomes = new ArrayList<>();
+            for (AgendaQueue.Op op : batch) {
+                AgendaSendOutcome outcome = sendAgendaOpBlocking(url, key, op);
+                outcomes.add(outcome);
+                // Sin red o sin la 023, el resto esperaría lo mismo: parar aquí
+                // (un solo timeout por intento, no uno por cambio).
+                if (outcome.verdict == AgendaQueue.Verdict.KEEP_OFFLINE
+                        || outcome.verdict == AgendaQueue.Verdict.KEEP_UNAVAILABLE) break;
+            }
+            return outcomes;
+        }, outcomes -> {
+            agendaFlushing = false;
+            for (AgendaQueue.Op op : batch) agendaInFlight.remove(op.opId);
+            if (outcomes == null) return;
+            if (identity != cloudIdentityGeneration || !url.equals(supabaseUrl)) {
+                // La nube cambió mientras se enviaba: la cola ya es de otra
+                // identidad (o se limpió); no aplicar resultados viejos.
                 return;
             }
-            if (!r.ok()) {
-                showToast("La nube no aceptó el borrado: HTTP " + r.status + cloudMessage(r) + ".",
-                        TOAST_WARNING);
-                return;
-            }
-            if (r.rows().length() == 0) {
-                showToast("La cita cambió en la nube antes de borrar. "
-                        + "Mira la versión nueva y vuelve a intentarlo.", TOAST_WARNING);
-                refresh();
-                return;
-            }
-            showToast("Cita borrada. Dejará de avisarle.", TOAST_SUCCESS);
-            refresh();
+            applyAgendaSendOutcomes(batch, outcomes);
         });
+    }
+
+    private void applyAgendaSendOutcomes(List<AgendaQueue.Op> batch,
+                                         List<AgendaSendOutcome> outcomes) {
+        boolean progress = false;
+        boolean needRefresh = false;
+        for (AgendaSendOutcome outcome : outcomes) {
+            AgendaQueue.Op current = null;
+            for (AgendaQueue.Op op : agendaQueue) {
+                if (op.opId.equals(outcome.opId)) current = op;
+            }
+            if (current == null) continue; // descartado mientras se enviaba
+            current.attempted = true;
+            current.attemptedVersionAt = current.versionAt;
+            switch (outcome.verdict) {
+                case DONE:
+                    agendaQueue.remove(current);
+                    progress = true;
+                    needRefresh = true;
+                    showToast(AgendaQueue.sentToast(outcome.kind), TOAST_SUCCESS);
+                    break;
+                case REJECTED:
+                    agendaQueue.remove(current);
+                    progress = true;
+                    needRefresh = true;
+                    addAgendaNotice(outcome);
+                    showToast("«" + outcome.title + "»: " + outcome.noticeMessage,
+                            TOAST_WARNING);
+                    break;
+                case KEEP_UNAVAILABLE:
+                    agendaStatus = "unavailable";
+                    announcePending(current);
+                    break;
+                case KEEP_OFFLINE:
+                case KEEP_RETRY:
+                default:
+                    announcePending(current);
+                    break;
+            }
+        }
+        // Todo lo que sigue pendiente merece el aviso la primera vez: también
+        // lo que ni se intentó (tras parar por red/023) y lo apuntado mientras
+        // este lote estaba en vuelo.
+        for (AgendaQueue.Op op : agendaQueue) announcePending(op);
+        persistAgendaQueue();
+        changed();
+        if (needRefresh && !refreshing) refresh();
+        // Encadenados que esperaban a un op que acaba de salir: seguir ahora.
+        if (progress && !agendaQueue.isEmpty()) flushAgendaQueue();
+    }
+
+    private void announcePending(AgendaQueue.Op op) {
+        if (op.announcedPending) return;
+        op.announcedPending = true;
+        showToast(AgendaQueue.queuedToast(op.kind), TOAST_INFO);
+    }
+
+    private void addAgendaNotice(AgendaSendOutcome outcome) {
+        AgendaQueue.Notice notice = new AgendaQueue.Notice();
+        notice.noticeId = java.util.UUID.randomUUID().toString();
+        notice.elderId = outcome.elderId;
+        notice.eventId = outcome.eventId;
+        notice.title = outcome.title;
+        notice.message = outcome.noticeMessage;
+        notice.atMs = System.currentTimeMillis();
+        agendaNotices.add(notice);
+        while (agendaNotices.size() > 50) agendaNotices.remove(0);
+    }
+
+    /** Red: manda un op y clasifica. Nunca pisa sin mirar (§4). */
+    private static AgendaSendOutcome sendAgendaOpBlocking(String url, String key,
+                                                          AgendaQueue.Op op) {
+        AgendaSendOutcome outcome = new AgendaSendOutcome(op);
+        try {
+            if (op.kind == AgendaQueue.Kind.CREATE) {
+                String body = AgendaCore.eventPayload(op.event, op.versionAt);
+                CloudClient.Response r = CloudClient.request(url, key, "POST",
+                        AgendaCore.createPath(), body, AgendaCore.CREATE_PREFER);
+                outcome.verdict = AgendaQueue.classify(r.error != null ? 0 : r.status, r.body);
+                if (outcome.verdict == AgendaQueue.Verdict.DONE && r.rows().length() == 0) {
+                    // Ya existía (respuesta perdida): solo vale si es esta versión
+                    // con este contenido; si no, conflicto honesto.
+                    JSONObject row = fetchAgendaRowBlocking(url, key, op.event.id);
+                    if (row == null) {
+                        outcome.verdict = AgendaQueue.Verdict.KEEP_RETRY;
+                    } else if (row.optLong("version_at", 0) == op.versionAt
+                            && agendaRowMatches(row, op.event)) {
+                        outcome.verdict = AgendaQueue.Verdict.DONE;
+                    } else {
+                        outcome.verdict = AgendaQueue.Verdict.REJECTED;
+                        outcome.noticeMessage = AgendaQueue.conflictMessage(op.kind);
+                    }
+                }
+                if (outcome.verdict == AgendaQueue.Verdict.REJECTED
+                        && outcome.noticeMessage.isEmpty()) {
+                    outcome.noticeMessage = AgendaQueue.rejectionMessage(
+                            AgendaQueue.errorCode(r.body), r.status, cloudMessage(r));
+                }
+                return outcome;
+            }
+            // UPDATE / DELETE: PATCH condicionado. Encadenado (sin updated_at
+            // leído): primero leer la fila y exigir la versión esperada.
+            String baseUpdatedAt = op.baseUpdatedAt;
+            if (baseUpdatedAt == null || baseUpdatedAt.isEmpty()) {
+                JSONObject row = fetchAgendaRowBlocking(url, key, op.event.id);
+                if (row == null) {
+                    outcome.verdict = AgendaQueue.Verdict.KEEP_RETRY;
+                    return outcome;
+                }
+                AgendaSendOutcome settled = settleAgainstRow(op, outcome, row);
+                if (settled != null) return settled;
+                if (row.optLong("version_at", 0) != op.baseVersionAt) {
+                    outcome.verdict = AgendaQueue.Verdict.REJECTED;
+                    outcome.noticeMessage = AgendaQueue.conflictMessage(op.kind);
+                    return outcome;
+                }
+                baseUpdatedAt = str(row, "updated_at", "");
+            }
+            return patchAgendaOpBlocking(url, key, op, outcome, baseUpdatedAt, true);
+        } catch (IllegalArgumentException bad) {
+            outcome.verdict = AgendaQueue.Verdict.REJECTED;
+            outcome.noticeMessage = "El cambio pendiente no se puede enviar: "
+                    + bad.getMessage();
+            return outcome;
+        }
+    }
+
+    private static AgendaSendOutcome patchAgendaOpBlocking(String url, String key,
+            AgendaQueue.Op op, AgendaSendOutcome outcome, String baseUpdatedAt,
+            boolean mayRetryOwnWrite) {
+        String body = op.kind == AgendaQueue.Kind.DELETE
+                ? AgendaCore.deletePayload(op.versionAt)
+                : AgendaCore.eventPayload(op.event, op.versionAt);
+        String path = AgendaCore.patchPath(op.event.id, baseUpdatedAt,
+                CloudClient.enc(baseUpdatedAt));
+        CloudClient.Response r = CloudClient.request(url, key, "PATCH", path, body,
+                "return=representation");
+        outcome.verdict = AgendaQueue.classify(r.error != null ? 0 : r.status, r.body);
+        if (outcome.verdict == AgendaQueue.Verdict.REJECTED) {
+            outcome.noticeMessage = AgendaQueue.rejectionMessage(
+                    AgendaQueue.errorCode(r.body), r.status, cloudMessage(r));
+            return outcome;
+        }
+        if (outcome.verdict != AgendaQueue.Verdict.DONE) return outcome;
+        JSONArray rows = r.rows();
+        if (rows.length() == 1) {
+            JSONObject row = CloudClient.Response.row(rows, 0);
+            boolean deletedOk = op.kind != AgendaQueue.Kind.DELETE
+                    || !row.optBoolean("active", true);
+            if (row.optLong("version_at", 0) == op.versionAt && deletedOk) {
+                outcome.verdict = AgendaQueue.Verdict.DONE;
+            } else {
+                // Respondió una fila pero no es la que mandamos: no darlo por hecho.
+                outcome.verdict = AgendaQueue.Verdict.KEEP_RETRY;
+            }
+            return outcome;
+        }
+        // Cero filas: la fila cambió antes (o nuestra respuesta se perdió).
+        JSONObject row = fetchAgendaRowBlocking(url, key, op.event.id);
+        if (row == null) {
+            outcome.verdict = AgendaQueue.Verdict.KEEP_RETRY;
+            return outcome;
+        }
+        AgendaSendOutcome settled = settleAgainstRow(op, outcome, row);
+        if (settled != null) return settled;
+        if (mayRetryOwnWrite && op.attemptedVersionAt > 0
+                && op.attemptedVersionAt < op.versionAt
+                && row.optLong("version_at", 0) == op.attemptedVersionAt
+                && row.optBoolean("active", true)) {
+            // Es nuestra propia escritura anterior (se fusionó un cambio más
+            // encima): reintentar condicionado a la fila que hay ahora.
+            return patchAgendaOpBlocking(url, key, op, outcome,
+                    str(row, "updated_at", ""), false);
+        }
+        outcome.verdict = AgendaQueue.Verdict.REJECTED;
+        outcome.noticeMessage = AgendaQueue.conflictMessage(op.kind);
+        return outcome;
+    }
+
+    /**
+     * Si la fila de la nube ya refleja este op (respuesta perdida) o ya no
+     * existe, devuelve el resultado cerrado; si no, null y se sigue.
+     */
+    private static AgendaSendOutcome settleAgainstRow(AgendaQueue.Op op,
+            AgendaSendOutcome outcome, JSONObject row) {
+        if (row.length() == 0) {
+            outcome.verdict = AgendaQueue.Verdict.REJECTED;
+            outcome.noticeMessage = AgendaQueue.goneMessage(op.kind);
+            return outcome;
+        }
+        long rowVersion = row.optLong("version_at", 0);
+        boolean active = row.optBoolean("active", true);
+        if (op.kind == AgendaQueue.Kind.DELETE && !active && rowVersion >= op.versionAt) {
+            outcome.verdict = AgendaQueue.Verdict.DONE;
+            return outcome;
+        }
+        if (op.kind == AgendaQueue.Kind.UPDATE && active
+                && rowVersion == op.versionAt && agendaRowMatches(row, op.event)) {
+            outcome.verdict = AgendaQueue.Verdict.DONE;
+            return outcome;
+        }
+        if (!active && op.kind == AgendaQueue.Kind.UPDATE) {
+            outcome.verdict = AgendaQueue.Verdict.REJECTED;
+            outcome.noticeMessage = AgendaQueue.goneMessage(op.kind);
+            return outcome;
+        }
+        return null;
+    }
+
+    /** Lee una fila de elder_events (también borrada), o null si no se pudo. */
+    private static JSONObject fetchAgendaRowBlocking(String url, String key, String eventId) {
+        CloudClient.Response r = CloudClient.request(url, key, "GET",
+                "elder_events?id=eq." + CloudClient.enc(eventId)
+                        + "&select=id,elder_id,title,place,event_date,event_time,repeat,"
+                        + "remind_day_before,remind_same_day,lead_minutes,version_at,"
+                        + "updated_at,active&limit=1", null, null);
+        if (r.error != null || !r.ok()) return null;
+        JSONArray rows = r.rows();
+        return rows.length() == 0 ? new JSONObject() : CloudClient.Response.row(rows, 0);
+    }
+
+    private static boolean agendaRowMatches(JSONObject row, AgendaCore.Event e) {
+        String rowTime = row.isNull("event_time") ? null
+                : AgendaCore.timeHmFromRow(str(row, "event_time", ""));
+        return str(row, "elder_id", "").equals(e.elderId)
+                && str(row, "title", "").equals(e.title == null ? "" : e.title.trim())
+                && str(row, "place", "").equals(e.place == null ? "" : e.place.trim())
+                && str(row, "event_date", "").equals(e.dateIso)
+                && (rowTime == null ? e.timeHm == null : rowTime.equals(e.timeHm))
+                && str(row, "repeat", "").equals(e.repeat)
+                && row.optBoolean("remind_day_before", true) == e.remindDayBefore
+                && row.optBoolean("remind_same_day", true) == e.remindSameDay
+                && row.optInt("lead_minutes", 60) == e.leadMinutes;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Persistencia de la cola (atada a la identidad de la nube)
+
+    private String agendaIdentity() {
+        return supabaseUrl + "|" + authEmail;
+    }
+
+    /** Guarda cola y avisos ahora mismo; false si no se pudo (no fingir). */
+    private boolean persistAgendaQueue() {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("identity", agendaIdentity());
+            JSONArray ops = new JSONArray();
+            for (AgendaQueue.Op op : agendaQueue) ops.put(agendaOpToJson(op));
+            root.put("ops", ops);
+            JSONArray notices = new JSONArray();
+            for (AgendaQueue.Notice n : agendaNotices) {
+                JSONObject o = new JSONObject();
+                o.put("notice_id", n.noticeId);
+                o.put("elder_id", n.elderId);
+                o.put("event_id", n.eventId);
+                o.put("title", n.title);
+                o.put("message", n.message);
+                o.put("at_ms", n.atMs);
+                notices.put(o);
+            }
+            root.put("notices", notices);
+            return prefs.edit().putString(KEY_AGENDA_QUEUE, root.toString()).commit();
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    private static JSONObject agendaOpToJson(AgendaQueue.Op op) throws JSONException {
+        AgendaCore.Event e = op.event;
+        JSONObject o = new JSONObject();
+        o.put("op_id", op.opId);
+        o.put("kind", op.kind.name());
+        o.put("version_at", op.versionAt);
+        o.put("base_updated_at", op.baseUpdatedAt);
+        o.put("base_version_at", op.baseVersionAt);
+        o.put("queued_at_ms", op.queuedAtMs);
+        o.put("attempted", op.attempted);
+        o.put("attempted_version_at", op.attemptedVersionAt);
+        o.put("announced_pending", op.announcedPending);
+        JSONObject ev = new JSONObject();
+        ev.put("id", e.id);
+        ev.put("elder_id", e.elderId);
+        ev.put("title", e.title);
+        ev.put("place", e.place == null ? "" : e.place);
+        ev.put("event_date", e.dateIso);
+        ev.put("event_time", e.timeHm == null ? JSONObject.NULL : e.timeHm);
+        ev.put("repeat", e.repeat);
+        ev.put("remind_day_before", e.remindDayBefore);
+        ev.put("remind_same_day", e.remindSameDay);
+        ev.put("lead_minutes", e.leadMinutes);
+        ev.put("version_at", e.versionAt);
+        ev.put("updated_at", e.updatedAt == null ? "" : e.updatedAt);
+        o.put("event", ev);
+        return o;
+    }
+
+    private void loadAgendaQueue() {
+        agendaQueue.clear();
+        agendaNotices.clear();
+        String raw = prefs.getString(KEY_AGENDA_QUEUE, null);
+        if (raw == null) return;
+        if (!isCloudConfigured()) {
+            // Nube desconectada: los pendientes quedan guardados, ocultos,
+            // para cuando se vuelva a conectar la misma cuenta.
+            return;
+        }
+        try {
+            JSONObject root = new JSONObject(raw);
+            if (!agendaIdentity().equals(root.optString("identity", ""))) {
+                // Otra nube u otra cuenta: esos cambios no son de esta familia.
+                prefs.edit().remove(KEY_AGENDA_QUEUE).apply();
+                return;
+            }
+            JSONArray ops = root.optJSONArray("ops");
+            for (int i = 0; ops != null && i < ops.length()
+                    && agendaQueue.size() < AgendaQueue.MAX_PENDING; i++) {
+                AgendaQueue.Op op = agendaOpFromJson(ops.optJSONObject(i));
+                if (AgendaQueue.opLooksValid(op)) agendaQueue.add(op);
+            }
+            JSONArray notices = root.optJSONArray("notices");
+            for (int i = 0; notices != null && i < notices.length(); i++) {
+                JSONObject o = notices.optJSONObject(i);
+                if (o == null) continue;
+                AgendaQueue.Notice n = new AgendaQueue.Notice();
+                n.noticeId = str(o, "notice_id", "");
+                n.elderId = str(o, "elder_id", "");
+                n.eventId = str(o, "event_id", "");
+                n.title = str(o, "title", "");
+                n.message = str(o, "message", "");
+                n.atMs = o.optLong("at_ms", 0);
+                if (!n.noticeId.isEmpty() && !n.message.isEmpty()) agendaNotices.add(n);
+            }
+        } catch (JSONException e) {
+            agendaQueue.clear();
+            agendaNotices.clear();
+        }
+    }
+
+    private static AgendaQueue.Op agendaOpFromJson(JSONObject o) {
+        if (o == null) return null;
+        AgendaQueue.Kind kind = AgendaQueue.kindFromName(str(o, "kind", ""));
+        JSONObject ev = o.optJSONObject("event");
+        if (kind == null || ev == null) return null;
+        AgendaQueue.Op op = new AgendaQueue.Op();
+        op.opId = str(o, "op_id", "");
+        op.kind = kind;
+        op.versionAt = o.optLong("version_at", 0);
+        op.baseUpdatedAt = str(o, "base_updated_at", "");
+        op.baseVersionAt = o.optLong("base_version_at", 0);
+        op.queuedAtMs = o.optLong("queued_at_ms", 0);
+        op.attempted = o.optBoolean("attempted", false);
+        op.attemptedVersionAt = o.optLong("attempted_version_at", 0);
+        op.announcedPending = o.optBoolean("announced_pending", false);
+        AgendaCore.Event e = new AgendaCore.Event();
+        e.id = str(ev, "id", "");
+        e.elderId = str(ev, "elder_id", "");
+        e.title = str(ev, "title", "");
+        e.place = str(ev, "place", "");
+        e.dateIso = str(ev, "event_date", "");
+        e.timeHm = ev.isNull("event_time") ? null : str(ev, "event_time", null);
+        e.repeat = str(ev, "repeat", "none");
+        e.remindDayBefore = ev.optBoolean("remind_day_before", true);
+        e.remindSameDay = ev.optBoolean("remind_same_day", true);
+        e.leadMinutes = ev.optInt("lead_minutes", 60);
+        e.versionAt = ev.optLong("version_at", 0);
+        e.updatedAt = str(ev, "updated_at", "");
+        op.event = e;
+        return op;
+    }
+
+    /** Limpia cola y avisos (otra identidad de nube o vuelta a datos de ejemplo). */
+    private int clearAgendaQueue() {
+        int dropped = agendaQueue.size();
+        agendaQueue.clear();
+        agendaNotices.clear();
+        prefs.edit().remove(KEY_AGENDA_QUEUE).apply();
+        return dropped;
     }
 
     /** Guarda los mínimos de volumen (upsert elder_volume_settings, solo admin por RLS). */
@@ -1586,6 +2096,15 @@ final class FamilyStore {
         boolean loginChanged = !u.equals(supabaseUrl) || !e.equals(authEmail) || !p.equals(authPassword);
         String newKey = key == null ? "" : key.trim();
         if (loginChanged || !newKey.equals(supabaseKey)) clearExpiredNotices();
+        if (!u.equals(supabaseUrl) || !e.equals(authEmail)) {
+            // Otra nube u otra cuenta: los pendientes de agenda son de la
+            // familia anterior y no deben salir hacia esta.
+            int droppedAgenda = clearAgendaQueue();
+            if (droppedAgenda > 0) {
+                showToast("Se descartaron " + droppedAgenda + " cambios de agenda pendientes "
+                        + "de la cuenta anterior: no se han enviado a esta nube.", TOAST_WARNING);
+            }
+        }
         supabaseUrl = u;
         supabaseKey = newKey;
         cloudElderColumns = null; // puede ser otra nube: se reaprende en el próximo refresco
@@ -1594,6 +2113,8 @@ final class FamilyStore {
         prefs.edit().putString(KEY_URL, supabaseUrl).putString(KEY_KEY, supabaseKey)
                 .putString(KEY_EMAIL, authEmail)
                 .putString(KEY_PASS, SecretCrypto.encrypt(authPassword)).apply();
+        // Pendientes guardados de esta misma cuenta (p. ej. tras desconectar).
+        if (agendaQueue.isEmpty() && agendaNotices.isEmpty()) loadAgendaQueue();
         if (loginChanged) {
             SupabaseAuth.signOut(app);
             resetAlertBaseline();
@@ -1801,6 +2322,9 @@ final class FamilyStore {
         }
         refreshing = true;
         notifyChrome();
+        // Pendientes de agenda primero: el ejecutor de red es de un solo hilo,
+        // así que el envío sale antes que la lectura y esta ya lo refleja.
+        flushAgendaQueue();
 
         // Settings that did not reach the cloud (failed push, or saved before a restart) go first:
         // the executor runs them before fetchAll, and they stay blocked until they land.
@@ -1858,7 +2382,18 @@ final class FamilyStore {
     private String fingerprint() {
         return Models.toArray(elders).toString() + Models.toArray(contacts) + Models.toArray(reminders)
                 + Models.toArray(geofences) + Models.toArray(bandStates) + alertsFingerprint()
-                + expiredNotices + expiredNoticesStatus + agendaEvents.size() + agendaStatus + volumeLevels + volumeStatus + pendingDeletes + pendingUpserts + selectedElderId;
+                + expiredNotices + expiredNoticesStatus + agendaEvents.size() + agendaStatus
+                + agendaQueueFingerprint() + volumeLevels + volumeStatus + pendingDeletes + pendingUpserts + selectedElderId;
+    }
+
+    private String agendaQueueFingerprint() {
+        StringBuilder sb = new StringBuilder();
+        for (AgendaQueue.Op op : agendaQueue) {
+            sb.append(op.opId).append('|').append(op.kind).append('|')
+                    .append(op.versionAt).append('|').append(op.event.title).append('\n');
+        }
+        for (AgendaQueue.Notice n : agendaNotices) sb.append(n.noticeId).append('\n');
+        return sb.toString();
     }
 
     private String alertsFingerprint() {
@@ -2531,6 +3066,7 @@ final class FamilyStore {
 
     private void resetToSampleNow() {
         clearExpiredNotices();
+        clearAgendaQueue();
         for (Runnable r : elderPushTasks.values()) main.removeCallbacks(r);
         elderPushTasks.clear();
         pendingElderFields.clear();

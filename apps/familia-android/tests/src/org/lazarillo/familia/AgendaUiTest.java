@@ -62,6 +62,27 @@ public class AgendaUiTest {
     }
 
     @Test
+    public void pendingCardSaysNotYetInCloud() {
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        AgendaCore.Event e = new AgendaCore.Event();
+        e.id = AgendaCore.bindId("demo", "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b");
+        e.elderId = "demo";
+        e.title = "Médico";
+        e.dateIso = "2026-12-20";
+        e.timeHm = "10:00";
+        List<AgendaQueue.Op> queue = new ArrayList<>();
+        AgendaQueue.enqueueSave(queue, e, true, 1_000L, 0L,
+                java.util.Collections.emptyList(), "op1");
+        View card = AgendaScreen.pendingCard(a, queue, () -> {}, op -> {}, op -> {});
+        assertTrue(shows(card, "pendiente de enviar"));
+        assertTrue("no finge guardado", shows(card, "aún no está en la nube"));
+        assertTrue(shows(card, "su móvil no los ve"));
+        assertTrue(shows(card, "Enviar ahora"));
+        assertTrue(shows(card, "Descartar"));
+        assertFalse(shows(card, "Cita apuntada"));
+    }
+
+    @Test
     public void volumeCardPaintsGroupsFloorsAndDisabledSave() {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         FamilyStore store = a.store();

@@ -13,8 +13,14 @@ este documento.
 Agenda de familia Android ya existe (`AgendaScreen` + núcleo puro
 `AgendaCore`: crear/cambiar/borrar con versión monótona y PATCH
 condicionado, estado con acks/refusals, regla de texto §5 antes de
-mandar); sin red no finge guardado ni encola todavía (la cola offline de
-§4 y las borradas/refusals por revisar quedan como siguiente paso).
+mandar) **con la cola offline de §4 cableada en Android** (`AgendaQueue`, núcleo
+puro): sin red el cambio se guarda en el móvil de la familia, se enseña
+como pendiente («aún no está en la nube y su móvil no la ve», nunca como
+guardado) y se manda al volver la conexión con la misma condición de
+`updated_at`; si choca, aviso que queda hasta leerlo y nunca se pisa;
+rechazada por la nube sale de pendientes con el motivo; sin la 023 lo
+pendiente se queda. Quedan como siguiente paso las borradas/refusals por
+revisar de §4.
 En su móvil la agenda ya existe tras **flag apagado por defecto**
 (`agenda_enabled`, solo lo enciende la familia en el panel con PIN;
 apagarlo borra las copias locales): descarga con la sesión `device`,
@@ -31,7 +37,8 @@ esto está probado en dispositivo). La pestaña Agenda de familia iOS
 ya existe (`AgendaTab` + núcleo puro `AgendaCore`, espejo del de
 Android: mismos vectores de id, regla §5, PATCH condicionado y
 estado con acks/refusals; sin nube o sin 023 lo explica y no inventa
-citas; sin red no finge guardado, igual que Android). El volumen
+citas; sin red no finge guardado, pero aún no encola: la cola offline
+de §4 en iOS queda como siguiente paso). El volumen
 mínimo remoto es la migración `026` (nació como `022` y se renumeró: la `022` es el
 escalado de avisos).
 
@@ -48,7 +55,7 @@ pide confirmación («ENTENDIDO» tocando o diciendo «sí» tras tocar el botó
 | tablas, reglas y límites | `supabase/migrations/023_elder_events.sql` |
 | prueba de las reglas y del RLS | `supabase/tests/test_023_elder_events.sql` (en `run_local_tests.sh`) |
 | móvil: reglas, almacén, avisos, voz | `AgendaRules`/`AgendaStore`/`AgendaScheduler`/`AgendaActivity` tras flag apagado |
-| familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore` (adaptado de AbueloOS) |
+| familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore`/`AgendaQueue` (adaptado de AbueloOS) |
 | familia iOS: pestaña Agenda | `AgendaTab`/`AgendaCore` (adaptado de AbueloOS) |
 
 ## 2. Autorización: Auth + RLS, nunca la clave anon
@@ -246,7 +253,18 @@ viejo que lo que ya vio.
   volver la red, con la misma condición de `updated_at`; si choca, como
   arriba. Rechazada por la nube (códigos `22…`, `23…`, `42501`, `54000`):
   sale de pendientes, se avisa con el motivo (`54000`: «su agenda está
-  llena (300 cosas)») y no se reintenta sola.
+  llena (300 cosas)») y no se reintenta sola. En Android la cola vive en
+  `AgendaQueue`/`FamilyStore`: se apunta antes de intentar el envío (así
+  un cambio con red y sin red sigue el mismo camino), persiste atada a la
+  identidad de la nube (otra cuenta la descarta avisando; desconectar la
+  deja guardada y oculta para la misma cuenta), se intenta al apuntar y en
+  cada refresco parando al primer fallo de red, y se enseña en la pestaña
+  como pendiente con enviar ahora/cambiar/descartar. Editar un pendiente
+  que aún no se ha intentado lo fusiona con la misma condición; editar uno
+  ya intentado (la respuesta pudo perderse) encadena un cambio nuevo que
+  al enviar exige la versión esperada, y un PATCH con cero filas lee la
+  fila para distinguir nuestra propia escritura de un conflicto ajeno.
+  Tope: 100 cambios pendientes; al llegar se dice y no se encola más.
 - **Sin la 023** (404 `PGRST205`): tarjeta «La agenda necesita la migración
   023 en la nube…»; lo pendiente se queda para cuando esté.
 - Antes de mandar, aplicar la regla de texto de §5 y decirlo en pantalla;
