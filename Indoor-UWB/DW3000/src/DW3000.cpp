@@ -407,9 +407,10 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     setMode(1);
     // Wire contract: byte 0x01 (what the receiver reads as getSenderID())
     // carries the anchor ID (the `destination` variable, which anchor.ino
-    // sets to ID_PONG), and byte 0x02 (getDestinationID()) carries `sender`
-    // (0). The tag's stage-3 check uses byte 0x01 to reject a report from
-    // another anchor; do not swap these fields without updating uwb_tag.ino.
+    // sets to ID_PONG), and byte 0x02 (getDestinationID()) carries the peer
+    // that polled (the `sender` variable: TAG_ID, or 0xA0|anchor for maint).
+    // Receivers validate BOTH bytes; do not swap these fields without
+    // updating anchor.ino and uwb_tag.ino together.
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
     write(0x14, 0x03, 4);
@@ -855,12 +856,21 @@ float DW3000Class::getTempInC() {
  @return The RX Timestamp in units of ~15.65ps
 */
 unsigned long long DW3000Class::readRXTimestamp() {
-    uint32_t ts_low = read(0x0C, 0x00);
+    // High-low-high snapshot: the 40-bit register is read over two SPI
+    // transactions, and a frame landing between them would splice the low
+    // word of one timestamp with the high byte of the next. If the high
+    // byte moved, re-read the low word against the new high (bounded:
+    // after 3 rounds return the freshest pair; the callers' delta bound
+    // rejects anything still inconsistent).
     unsigned long long ts_high = read(0x0C, 0x04) & 0xFF;
-
-    unsigned long long rx_timestamp = (ts_high << 32) | ts_low;
-
-    return rx_timestamp;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        uint32_t ts_low = read(0x0C, 0x00);
+        unsigned long long ts_high2 = read(0x0C, 0x04) & 0xFF;
+        if (ts_high2 == ts_high) return (ts_high << 32) | ts_low;
+        ts_high = ts_high2;
+    }
+    uint32_t ts_low = read(0x0C, 0x00);
+    return (ts_high << 32) | ts_low;
 }
 
 /*
@@ -868,12 +878,17 @@ unsigned long long DW3000Class::readRXTimestamp() {
  @return The TX Timestamp in units of ~15.65ps
 */
 unsigned long long DW3000Class::readTXTimestamp() {
-    unsigned long long ts_low = read(0x00, 0x74);
+    // High-low-high snapshot, same splice hazard as readRXTimestamp: a
+    // late TX completing between the two reads must not mix timestamps.
     unsigned long long ts_high = read(0x00, 0x78) & 0xFF;
-
-    unsigned long long tx_timestamp = (ts_high << 32) + ts_low;
-
-    return tx_timestamp;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        uint32_t ts_low = (uint32_t)read(0x00, 0x74);
+        unsigned long long ts_high2 = read(0x00, 0x78) & 0xFF;
+        if (ts_high2 == ts_high) return (ts_high << 32) | ts_low;
+        ts_high = ts_high2;
+    }
+    uint32_t ts_low = (uint32_t)read(0x00, 0x74);
+    return (ts_high << 32) | ts_low;
 }
 
 
