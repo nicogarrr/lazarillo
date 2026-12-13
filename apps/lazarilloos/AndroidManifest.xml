@@ -89,6 +89,7 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Lazarillo"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:directBootAware="true"
         android:supportsRtl="false">
 
