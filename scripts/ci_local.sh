@@ -49,6 +49,9 @@ python3 Indoor-UWB/security/secretos.py .
 step "Guarda de marca"
 python3 scripts/check_branding.py .
 
+step "Guarda de distribucion (versiones, manifiestos, privacidad iOS)"
+python3 scripts/check_distribution.py .
+
 step "Guarda del 112 (solo ACTION_DIAL manual)"
 python3 scripts/check_112_guard.py .
 
