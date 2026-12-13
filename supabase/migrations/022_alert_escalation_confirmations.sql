@@ -146,7 +146,11 @@ grant execute on function public.lazarillo_confirm_alert(bigint, text)
 -- pone un vencimiento provisional de +15 min: si el proceso muere antes de
 -- enviar, el aviso vuelve a ser reclamable; si envia, el proceso fija el
 -- siguiente vencimiento segun la politica (o null al agotarse).
-create or replace function public.lazarillo_claim_due_escalations(
+-- Drop + create (no create or replace): la 028 amplia el tipo de retorno
+-- con escalation_attempts y reaplicar la cadena en orden debe poder
+-- recrear esta version sin chocar con la de la 028.
+drop function if exists public.lazarillo_claim_due_escalations(int);
+create function public.lazarillo_claim_due_escalations(
     p_limit int default 50
 )
 returns table (
