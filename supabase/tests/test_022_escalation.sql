@@ -1,7 +1,7 @@
 -- Test de la migracion 022: confirmaciones de la familia y claim de
 -- escalados vencidos. Tras 001-022. Seed de test_004: A1=1111 admin F1,
 -- V1=2222 viewer F1, D1=3333 device F1, A2=4444 admin F2; elders 'carmen'
--- (F1) y 'manuel' (F2).
+-- (F1) y 'rosa' (F2).
 
 \set ON_ERROR_STOP on
 
@@ -17,7 +17,7 @@ end $$;
 reset role;
 
 -- Fixtures como superusuario (sin RLS): dos avisos vencidos de carmen y uno
--- de manuel; solo el primero debe reclamarse tras confirmar el segundo.
+-- de rosa; solo el primero debe reclamarse tras confirmar el segundo.
 insert into public.elder_alert_messages
     (elder_id, alerta_id, nivel, accion, destinatarios, texto, occurred_at,
      next_escalation_at)
@@ -27,7 +27,7 @@ values ('carmen', 'A-022-1', 'CRITICO', 'escalar', '["familia-1"]',
        ('carmen', 'A-022-2', 'CRITICO', 'escalar', '["familia-1"]',
         '[Lazarillo SIMULADO] SOS atendido 022', now() - interval '6 minutes',
         now() - interval '1 minute'),
-       ('manuel', 'A-022-3', 'AVISO', 'escalar', '["familia-2"]',
+       ('rosa', 'A-022-3', 'AVISO', 'escalar', '["familia-2"]',
         '[Lazarillo SIMULADO] aviso F2 022', now() - interval '20 minutes',
         now() - interval '1 minute');
 
