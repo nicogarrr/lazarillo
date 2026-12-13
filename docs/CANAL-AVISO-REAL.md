@@ -12,7 +12,9 @@ una decisión de piloto de Nicolás (ver «Decisiones pendientes»).
   cerrada (`AlertsPollScheduler`, alarma inexacta: Doze puede retrasarla).
   iOS no notifica avisos.
 - `push-dispatch` tiene adaptadores FCM/APNs/webhook probados con fetch
-  simulado, pero las apps no registran tokens y no hay credenciales reales.
+  simulado, pero las apps no registran tokens y no hay credenciales
+  reales. Solo el device del mayor o un admin pueden dispararlo (un
+  viewer no), con enums cerrados, `data` minimizada y límite de envíos.
 - El acuse/resolución existe (015). Lo que faltaba: un canal que llegue a
   una persona, escalado si nadie responde, y confirmaciones con significado
   («voy», «llamo», «no puedo»), no solo «visto».
@@ -73,11 +75,14 @@ Reglas que no se negocian:
   CRITICO acusado sin acción confirmada sigue escalando: ver no es ir.
 - Nivel desconocido no escala (falla cerrado).
 
-Estado en BD (migración 022): `escalation_step`, `next_escalation_at`,
-`last_escalated_at` y `lazarillo_claim_due_escalations()` para que un
-proceso de servidor reclame vencidos con `SKIP LOCKED` sin duplicar
-envíos. Falta el proceso que lo invoque en bucle (cron de Supabase o
-equivalente): decisión de despliegue, no de código de aviso.
+Estado en BD (migraciones 022+025): `escalation_step`,
+`next_escalation_at`, `last_escalated_at` y
+`lazarillo_claim_due_escalations()` para que un proceso de servidor
+reclame vencidos con `SKIP LOCKED` sin duplicar envíos. Desde la 025 el
+escalado arranca solo al abrir el aviso (+2 min CRITICO, +15 AVISO) y se
+detiene al resolver el motor, acusar un AVISO o confirmar voy/llamo;
+acusar un CRITICO no lo detiene. Falta el proceso que reclame en bucle
+(cron de Supabase o equivalente): decisión de despliegue, no de código.
 
 ## Confirmaciones de la familia
 
@@ -89,9 +94,9 @@ detienen el escalado; «resuelto» resuelve; «no puedo» adelanta el
 vencimiento a ahora. Idempotente por (aviso, persona, tipo). La familia lee
 las confirmaciones de su mayor por RLS; nadie escribe por API directa.
 
-Pendiente de cliente: botones «Voy» / «Llamo yo» / «No puedo» en la pestaña
-Avisos de Familia Android/iOS llamando a esta RPC (hoy solo hay
-«Me encargo»/«Resolver» vía 015).
+Cliente: Familia Android ya tiene «Voy» / «Llamo» / «No puedo» en Avisos
+llamando a esta RPC; iOS sigue con «Me encargo»/«Resolver» vía 015
+(hueco declarado, junto al de notificaciones iOS).
 
 ## Onboarding piloto (mayor + familia)
 
