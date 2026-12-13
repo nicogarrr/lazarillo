@@ -7,7 +7,8 @@
 #   bash scripts/ci_local.sh --guards   # solo guardas rapidas (sin cargo/JDK)
 #   SKIP_ANDROID=1 SKIP_SUPABASE=1 SKIP_IOS=1 bash scripts/ci_local.sh
 #
-# Variables: SKIP_ANDROID, SKIP_SUPABASE, SKIP_IOS (1/true/yes para omitir).
+# Variables: SKIP_QUICK, SKIP_ANDROID, SKIP_SUPABASE, SKIP_IOS (1/true/yes).
+# SKIP_QUICK permite correr Android/Supabase sin cargo (banco quick).
 # Requisitos por banco:
 #   escaner + quick : python3, cargo, node
 #   Android         : java, mvn, unzip, Pillow, ANDROID_SDK_ROOT con
@@ -41,16 +42,17 @@ for arg in "$@"; do
 done
 
 SKIPPED=()
+if is_skip "${SKIP_QUICK:-0}"; then SKIPPED+=("quick"); fi
 if is_skip "${SKIP_ANDROID:-0}"; then SKIPPED+=("Android"); fi
 if is_skip "${SKIP_SUPABASE:-0}"; then SKIPPED+=("Supabase"); fi
 if is_skip "${SKIP_IOS:-0}"; then SKIPPED+=("iOS"); fi
 
 step "Dependencias base"
 need python3
-if [ "$GUARDS_ONLY" = "0" ]; then need cargo; fi
+if [ "$GUARDS_ONLY" = "0" ] && ! is_skip "${SKIP_QUICK:-0}"; then need cargo; fi
 need node
 python3 --version
-if [ "$GUARDS_ONLY" = "0" ]; then cargo --version; fi
+if [ "$GUARDS_ONLY" = "0" ] && ! is_skip "${SKIP_QUICK:-0}"; then cargo --version; fi
 node --version
 
 step "Escaner anti-secretos"
@@ -90,7 +92,11 @@ if [ "$GUARDS_ONLY" = "1" ]; then
 fi
 
 step "Banco rapido (scripts/test_lazarillo.sh quick)"
-bash scripts/test_lazarillo.sh quick
+if is_skip "${SKIP_QUICK:-0}"; then
+  echo "SKIP: SKIP_QUICK=${SKIP_QUICK} (no es un PASS del banco quick)"
+else
+  bash scripts/test_lazarillo.sh quick
+fi
 
 step "Android host (JUnit + Robolectric)"
 if is_skip "${SKIP_ANDROID:-0}"; then
@@ -116,12 +122,15 @@ if is_skip "${SKIP_SUPABASE:-0}"; then
   echo "SKIP: SKIP_SUPABASE=${SKIP_SUPABASE}"
 else
   HAVE_LOCAL_PG=0
-  if command -v psql >/dev/null 2>&1; then
-    if command -v initdb >/dev/null 2>&1; then
-      HAVE_LOCAL_PG=1
-    elif [ -n "${PG_BIN:-}" ] && [ -x "$PG_BIN/initdb" ]; then
-      HAVE_LOCAL_PG=1
-    fi
+  # PG_BIN puede traer psql+initdb juntos (p. ej. Postgres embebido) sin
+  # estar en PATH: cuenta igual que el Postgres del sistema.
+  if [ -n "${PG_BIN:-}" ] && [ -x "$PG_BIN/initdb" ] && [ -x "$PG_BIN/psql" ]; then
+    HAVE_LOCAL_PG=1
+    export PSQL_BIN="${PSQL_BIN:-$PG_BIN/psql}"
+  elif command -v psql >/dev/null 2>&1 && command -v initdb >/dev/null 2>&1; then
+    HAVE_LOCAL_PG=1
+  elif command -v psql >/dev/null 2>&1 && [ -n "${PG_BIN:-}" ] && [ -x "$PG_BIN/initdb" ]; then
+    HAVE_LOCAL_PG=1
   fi
   if [ "$HAVE_LOCAL_PG" = 1 ]; then
     bash supabase/tests/run_local_tests.sh
