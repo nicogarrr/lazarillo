@@ -55,7 +55,7 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 La seguridad física de tags/ánclas, el hardening del SO anfitrión y el
 despliegue real del broker quedan fuera de esta página.
 
-## Nube LazarilloOS: Auth, RLS 001-025 y device por elder
+## Nube LazarilloOS: Auth, RLS 001-026 y device por elder
 
 La nube es Supabase (Postgres + Auth + Storage + Edge Functions). La clave
 `anon` puede viajar en las apps; no da acceso por sí sola desde la 004. La
@@ -247,7 +247,7 @@ validar la config contra el Mosquitto real con autorización de Nico.
   evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
-- Nube real: desplegar 001-025, probar Auth/RLS/Storage/Edge en un proyecto
+- Nube real: desplegar 001-026, probar Auth/RLS/Storage/Edge en un proyecto
   real y definir retención (los avisos y la telemetria no caducan solos:
   sin politica de retencion aprobada no se borra nada por defecto).
 - Aviso real a personas: canal construido tras flag `PUSH_REAL_CHANNEL`
