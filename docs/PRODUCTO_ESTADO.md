@@ -40,12 +40,12 @@ para regenerarlo tras tocar tests, migraciones o flags):
 | migraciones_total | 30 |
 | proxima_migracion_libre | 031 |
 | tests_sql_ficheros | 24 |
-| tests_java_kiosco | 402 |
+| tests_java_kiosco | 425 |
 | tests_java_familia_android | 168 |
 | tests_xctest_ios | 69 |
 | workflows | 4 |
 | flags_apagados | PUSH_REAL_CHANNEL, agenda_enabled, med_escalation_enabled, remote_volume_enabled, RemoteVolumeCard.ENABLED=false, RemoteVolumeCard.enabled=false, internet_enabled, PushTokenCore.REGISTRATION_ENABLED=false, PHOTO_ORPHAN_DRAIN, DATA_RETENTION_ENABLED, PushTokenCore.registrationEnabled=false |
-| prs_fusionadas_hasta | 272 |
+| prs_fusionadas_hasta | 276 |
 <!-- docs-drift:end -->
 
 Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (foto
