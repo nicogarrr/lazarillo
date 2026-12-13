@@ -9,6 +9,14 @@ FCM/APNs reales. Las apps de familia todavia no registran tokens de push, asi
 que este canal queda **preparado pero no conectado** hasta completar el alta de
 FCM/APNs y el registro de tokens en Android/iOS.
 
+**Flag del canal real:** sin `PUSH_REAL_CHANNEL=1` (defecto) ningun envio
+sale de verdad aunque haya adaptadores configurados: la respuesta es
+`dry_run: true`, `channel: "simulado"`, `flag_off: true`. Encenderlo es una
+decision de piloto con onboarding completado, no un efecto de desplegar.
+Diseno, escalado y confirmaciones: `docs/CANAL-AVISO-REAL.md`; politica de
+escalado pura en `supabase/functions/_shared/escalation.ts` con evals en
+`escalation.test.mjs`.
+
 ## Contrato
 
 `POST /functions/v1/push-dispatch`
@@ -89,6 +97,7 @@ ni sobre mayores ajenos: solo a los dispositivos registrados de su familia.
 | `SUPABASE_URL` | URL del proyecto (verificacion de usuario) |
 | `SUPABASE_ANON_KEY` | `apikey` de `auth/v1/user` |
 | `SUPABASE_SERVICE_ROLE_KEY` | opcional: aceptar llamadas de servidor |
+| `PUSH_REAL_CHANNEL` | `1`/`true` enciende el canal real; sin el, todo es simulado (defecto) |
 | `PUSH_DRY_RUN` | `1`/`true` para no enviar nada |
 | `PUSH_TIMEOUT_MS` | timeout por envio (por defecto 8000) |
 | `PUSH_IDEMPOTENCY_TTL_MS` | TTL de la cache de idempotencia (10 min) |
@@ -155,8 +164,8 @@ reintentar tras un fallo definitivo, usar una clave nueva.
 node supabase/functions/push-dispatch/test.mjs
 ```
 
-19 ensayos sin red: dry-run, webhook, FCM (access token y service account),
+20 ensayos sin red (incluye flag del canal real apagado): dry-run, webhook, FCM (access token y service account),
 APNs (.p8 generada en memoria), idempotencia, auth usuario/anon/service_role,
 autorizacion (miembro OK, ajeno 403, mayor inexistente 403/404, tokens desde
 BD y targets del payload ignorados para usuarios), timeout, errores claros y
-no fuga de tokens. Resultado medido en Node 22: **19/19 OK**.
+no fuga de tokens. Resultado medido en Node 24: **20/20 OK**, mas **21 evals de escalado** (`node escalation.test.mjs`).
