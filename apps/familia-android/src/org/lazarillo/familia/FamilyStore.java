@@ -194,7 +194,7 @@ final class FamilyStore {
         alertsBaselineLoaded = alertBaseline.loaded;
         // Sample telemetry should look like "today", not like the day it was seeded.
         String today = Models.todayString();
-        for (Models.Elder e : elders) if (e.telemetryIsSample) e.morningCheckinDate = today;
+        for (Models.Elder e : elders) if (e.isSample) e.morningCheckinDate = today;
         // Registro de token push (028) tras flag apagado: hoy no-op.
         maybeRegisterPushToken();
     }
@@ -2800,9 +2800,7 @@ final class FamilyStore {
     private void mergeTelemetry(JSONObject row) {
         Models.Elder e = elder(str(row, "elder_id", ""));
         if (e == null) return;
-        if (!row.isNull("battery_percent")) e.batteryPercent = row.optInt("battery_percent", e.batteryPercent);
-        if (!row.isNull("is_charging")) e.isCharging = row.optBoolean("is_charging", e.isCharging);
-        if (!row.isNull("in_quiet_mode")) e.inQuietMode = row.optBoolean("in_quiet_mode", e.inQuietMode);
+        e.readPhoneValues(row);
         e.morningCheckinDate = str(row, "morning_checkin_date", "");
         // A2 (migración 021): modo de posición declarado por el móvil; NULL (app
         // anterior) se trata como 'casa_uwb', es decir, comportamiento de siempre.
