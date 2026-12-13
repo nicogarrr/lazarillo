@@ -70,6 +70,8 @@ CONFIG_VALUE_CHECKS = [
     ("password", lambda value: value is not None),
     ("ota_psk", lambda value: value is not None),
     ("clear_ota_psk", bool),
+    ("csi_auth_key", lambda value: value is not None),
+    ("clear_csi_auth_key", bool),
     ("target_ip", bool),
     ("target_port", lambda value: value is not None),
     ("node_id", lambda value: value is not None),
@@ -122,6 +124,19 @@ MERGEABLE_ATTRS = [
 
 # Cache only whether this tool armed OTA, never the firmware-upload credential.
 OTA_PSK_STATE_KEY = "_ota_psk_configured"
+# Same for the CSI vitals signing key: presence only, never the key itself.
+CSI_AUTH_STATE_KEY = "_csi_auth_configured"
+# Secrets that must never be cached in host state: attr -> presence flag.
+UNCACHED_SECRETS = {"ota_psk": OTA_PSK_STATE_KEY,
+                    "csi_auth_key": CSI_AUTH_STATE_KEY}
+
+
+def _scrub_uncached_secrets(state: dict) -> dict:
+    """Replace any cached uncached-secret value by its presence flag."""
+    for attr, flag in UNCACHED_SECRETS.items():
+        if attr in state:
+            state[flag] = bool(state.pop(attr))
+    return state
 
 
 def _default_state_dir() -> str:
@@ -161,7 +176,7 @@ STATE_DIR_MODE = 0o700
 STATE_FILE_MODE = 0o600
 
 # Values `--state` hides unless `--show-secrets` is passed (#1754).
-SECRET_ATTRS = ("password", "seed_token")
+SECRET_ATTRS = ("password", "seed_token", "csi_auth_key")
 
 
 def _restrict_mode(path: str, mode: int) -> None:
@@ -315,6 +330,56 @@ def read_ota_psk_file(path: str) -> str:
     return validate_ota_psk(value)
 
 
+# Mirror of the firmware/service window (main/csi_auth.h,
+# modules/fusion/csi_wire.py): the service secret is text of at least 32
+# characters; the node stores at most 128 printable ASCII bytes so the
+# NVS/CSV round-trip is byte-exact.
+CSI_AUTH_KEY_MIN_LEN = 32
+CSI_AUTH_KEY_MAX_LEN = 128
+
+
+def validate_csi_auth_key(value: str) -> str:
+    """32-128 printable ASCII characters, no whitespace."""
+    if (not isinstance(value, str)
+            or not CSI_AUTH_KEY_MIN_LEN <= len(value) <= CSI_AUTH_KEY_MAX_LEN
+            or any(not 0x21 <= ord(c) <= 0x7E for c in value)):
+        raise ValueError(
+            "CSI auth key must contain 32-128 printable ASCII characters "
+            "without whitespace (the same secret the service loads for "
+            "udp.auth; generate e.g. 64 hex characters)")
+    return value
+
+
+def read_csi_auth_key_file(path: str) -> str:
+    """Read a bounded regular file; enforce POSIX privacy and refuse symlinks."""
+    try:
+        before = os.lstat(path)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("--csi-auth-key-file must be a regular file, not a symlink")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        flags |= getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(opened.st_mode)
+                    or (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino)):
+                raise ValueError("--csi-auth-key-file changed while opening")
+            if sys.platform != "win32" and stat.S_IMODE(opened.st_mode) & 0o077:
+                raise ValueError("--csi-auth-key-file must be owner-only; run chmod 600 on it")
+            # 128 key bytes plus an optional LF/CRLF; one extra byte detects overflow.
+            data = stream.read(CSI_AUTH_KEY_MAX_LEN + 3)
+    except OSError:
+        raise ValueError("could not open --csi-auth-key-file as a regular file") from None
+    try:
+        value = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise ValueError("CSI auth key file must contain printable ASCII text") from None
+    if value.endswith("\r\n"):
+        value = value[:-2]
+    elif value.endswith("\n"):
+        value = value[:-1]
+    return validate_csi_auth_key(value)
+
+
 def load_state(port: str, state_dir: str) -> dict:
     """Return the merged-state dict for `port`, or `{}` if absent / unreadable."""
     path = _state_path_for(port, state_dir)
@@ -330,11 +395,10 @@ def load_state(port: str, state_dir: str) -> dict:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            if "ota_psk" in data:
-                # Some earlier external provisioners cached this credential.
-                # Drop it from inspection/merge without mutating a read-only
-                # request. The next successful state write scrubs the file.
-                data[OTA_PSK_STATE_KEY] = bool(data.pop("ota_psk"))
+            # Some earlier external provisioners cached these credentials.
+            # Drop them from inspection/merge without mutating a read-only
+            # request. The next successful state write scrubs the file.
+            _scrub_uncached_secrets(data)
             return data
     except (OSError, json.JSONDecodeError) as exc:
         print(f"WARNING: could not read state file {path}: {exc}", file=sys.stderr)
@@ -346,9 +410,7 @@ def save_state(port: str, state_dir: str, state: dict) -> str:
 
     The file holds secrets, so it is written 0600 inside a 0700 dir (#1754).
     """
-    state = dict(state)
-    if "ota_psk" in state:
-        state[OTA_PSK_STATE_KEY] = bool(state.pop("ota_psk"))
+    state = _scrub_uncached_secrets(dict(state))
     os.makedirs(state_dir, mode=STATE_DIR_MODE, exist_ok=True)
     harden_state_dir(state_dir)
     path = _state_path_for(port, state_dir)
@@ -494,9 +556,7 @@ def merge_state_into_args(args, prior: dict) -> dict:
     Returns the merged dict (for state persistence) and mutates `args`
     in place so downstream `build_nvs_csv` sees the merged values.
     """
-    merged = dict(prior)
-    if "ota_psk" in merged:
-        merged[OTA_PSK_STATE_KEY] = bool(merged.pop("ota_psk"))
+    merged = _scrub_uncached_secrets(dict(prior))
     for name in MERGEABLE_ATTRS:
         cli_val = getattr(args, name, None)
         if cli_val is not None:
@@ -507,7 +567,8 @@ def merge_state_into_args(args, prior: dict) -> dict:
 
 
 def build_nvs_csv(args):
-    """Build csi_cfg and the optional security/ota_psk namespace."""
+    """Build csi_cfg and the optional security namespace (ota_psk,
+    csi_auth_key)."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["key", "type", "encoding", "value"])
@@ -566,9 +627,15 @@ def build_nvs_csv(args):
         writer.writerow(["swarm_hb", "data", "u16", str(args.swarm_hb)])
     if args.swarm_ingest is not None:
         writer.writerow(["swarm_ingest", "data", "u16", str(args.swarm_ingest)])
-    if getattr(args, "ota_psk", None) is not None:
+    ota_psk = getattr(args, "ota_psk", None)
+    csi_auth_key = getattr(args, "csi_auth_key", None)
+    if ota_psk is not None or csi_auth_key is not None:
         writer.writerow(["security", "namespace", "", ""])
-        writer.writerow(["ota_psk", "data", "string", validate_ota_psk(args.ota_psk)])
+        if ota_psk is not None:
+            writer.writerow(["ota_psk", "data", "string", validate_ota_psk(ota_psk)])
+        if csi_auth_key is not None:
+            writer.writerow(["csi_auth_key", "data", "string",
+                             validate_csi_auth_key(csi_auth_key)])
     return buf.getvalue()
 
 
@@ -684,6 +751,20 @@ def main():
     ota_source.add_argument("--clear-ota-psk", action="store_true",
                             help="Explicitly remove the OTA key during this NVS rewrite; "
                             "firmware updates will be refused until a key is provisioned.")
+    csi_auth_source = parser.add_mutually_exclusive_group()
+    csi_auth_source.add_argument("--csi-auth-key", metavar="KEY",
+                            help="CSI vitals signing key: 32-128 printable ASCII "
+                            "characters, the same secret the service loads for "
+                            "udp.auth. Visible in process arguments/history; "
+                            "prefer --csi-auth-key-file. Never cached in state.")
+    csi_auth_source.add_argument("--csi-auth-key-file", metavar="PATH",
+                            help="Read the CSI auth key from a regular file. Requires "
+                            "owner-only POSIX permissions; protect Windows files "
+                            "with ACLs.")
+    csi_auth_source.add_argument("--clear-csi-auth-key", action="store_true",
+                            help="Explicitly remove the CSI auth key during this NVS "
+                            "rewrite; vitals go back to unsigned legacy and a "
+                            "service requiring udp.auth will reject this node.")
     parser.add_argument("--target-ip", help="Aggregator host IP (e.g. 192.168.1.20)")
     parser.add_argument("--target-port", type=int, help="Aggregator UDP port (default: 5005)")
     parser.add_argument("--node-id", type=int, help="Node ID 0-255 (default: 1)")
@@ -752,6 +833,16 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
+    try:
+        if args.csi_auth_key_file is not None:
+            args.csi_auth_key = read_csi_auth_key_file(args.csi_auth_key_file)
+        elif args.csi_auth_key is not None:
+            args.csi_auth_key = validate_csi_auth_key(args.csi_auth_key)
+            print("WARNING: --csi-auth-key is visible in process arguments and shell "
+                  "history; use --csi-auth-key-file instead.", file=sys.stderr)
+    except ValueError as exc:
+        parser.error(str(exc))
+
     if args.password_file is not None:
         try:
             args.password = read_password_file(
@@ -811,6 +902,10 @@ def main():
         merged[OTA_PSK_STATE_KEY] = True
     elif args.clear_ota_psk:
         merged[OTA_PSK_STATE_KEY] = False
+    if args.csi_auth_key is not None:
+        merged[CSI_AUTH_STATE_KEY] = True
+    elif args.clear_csi_auth_key:
+        merged[CSI_AUTH_STATE_KEY] = False
 
     # A new --ssid with no password given: ask for it on a terminal instead of
     # requiring it on the command line. The saved password is reused only when
@@ -836,6 +931,16 @@ def main():
         print("WARNING: this rewrites the whole NVS partition without an OTA key. "
               "OTA uploads will be disabled; supply --ota-psk-file to keep them enabled.",
               file=sys.stderr)
+
+    if args.csi_auth_key is None:
+        if merged.get(CSI_AUTH_STATE_KEY) and not args.clear_csi_auth_key:
+            parser.error("CSI auth was previously configured. Resupply "
+                         "--csi-auth-key-file (keys are not cached), or pass "
+                         "--clear-csi-auth-key to disable signing.")
+        print("WARNING: this rewrites the whole NVS partition without a CSI auth "
+              "key. Vitals will be unsigned (legacy); a service requiring "
+              "udp.auth will reject this node. Supply --csi-auth-key-file to "
+              "keep signing enabled.", file=sys.stderr)
 
     if not has_config_value(args):
         parser.error(
@@ -930,13 +1035,18 @@ def main():
         print(f"  Swarm HB:      {args.swarm_hb}s")
     if args.swarm_ingest is not None:
         print(f"  Swarm Ingest:  {args.swarm_ingest}s")
+    if args.csi_auth_key is not None:
+        print("  CSI Auth Key:  (set)")
 
     csv_content = build_nvs_csv(args)
 
     try:
         nvs_bin = generate_nvs_binary(csv_content, NVS_PARTITION_SIZE)
     except Exception as e:
-        detail = str(e).replace(args.ota_psk, "(redacted)") if args.ota_psk else str(e)
+        detail = str(e)
+        for secret in (args.ota_psk, args.csi_auth_key):
+            if secret:
+                detail = detail.replace(secret, "(redacted)")
         print(f"\nError generating NVS binary: {detail}", file=sys.stderr)
         print("\nFallback: save CSV and flash manually with ESP-IDF tools.", file=sys.stderr)
         fallback_path = "nvs_config.csv"
