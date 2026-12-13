@@ -137,7 +137,7 @@ final class Header {
     private static TextView oneLine(TextView t, int maxDp) {
         t.setMaxLines(1);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setAutoSizeTextTypeUniformWithConfiguration(14, maxDp, 1, TypedValue.COMPLEX_UNIT_DIP);
+        t.setAutoSizeTextTypeUniformWithConfiguration(14, maxDp, 1, TypedValue.COMPLEX_UNIT_SP);
         return t;
     }
 
