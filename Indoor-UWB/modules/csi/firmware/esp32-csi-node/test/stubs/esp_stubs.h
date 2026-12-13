@@ -189,6 +189,7 @@ static inline const char *esp_err_to_name(esp_err_t code) { (void)code; return "
 /* ---- NVS stubs ---- */
 typedef uint32_t nvs_handle_t;
 #define NVS_READONLY 0
+#define ESP_ERR_NVS_NOT_FOUND 0x1102 /* ESP-IDF value */
 static inline esp_err_t nvs_open(const char *ns, int mode, nvs_handle_t *h) { (void)ns; (void)mode; (void)h; return ESP_FAIL; }
 static inline void nvs_close(nvs_handle_t h) { (void)h; }
 static inline esp_err_t nvs_get_str(nvs_handle_t h, const char *k, char *v, size_t *l) { (void)h; (void)k; (void)v; (void)l; return ESP_FAIL; }
