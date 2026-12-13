@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests del orquestador del tunel de viento UWB."""
+import csv
 import json
 import math
 import os
@@ -287,6 +288,30 @@ class WindTunnelHardeningTest(unittest.TestCase):
             self.assertEqual(anchor["n"], 0)
             self.assertIsNone(anchor["bias"])
             self.assertIsNone(anchor["sigma"])
+
+    def test_rejected_ranges_are_not_used_in_export(self):
+        trial = self._run(dead=[1, 2, 3], collect_fixes=True, sigma_los=0.0)
+        run = trial["results"][0]
+        self.assertEqual(run["mean_anchors_available"], 3.0)
+        self.assertEqual(run["mean_anchors_used"], 0.0)
+        path = os.path.join(self.tmp, "fixes.csv")
+        wt.write_fixes_csv(path, trial)
+        with open(path, newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(len(rows), run["n_samples"])
+        self.assertTrue(all(row["fix_valid"] == "False" for row in rows))
+        self.assertEqual({int(row["n_used"]) for row in rows}, {0})
+
+    def test_available_count_is_independent_of_solver_subset(self):
+        def drop_last(anchors, ranges, valid, prior, **kwargs):
+            return wt.solve_position(anchors, ranges, valid[:-1] + [False], prior)
+
+        trial = self._run(solver=drop_last, collect_fixes=True, sigma_los=0.0)
+        run = trial["results"][0]
+        self.assertEqual(run["fix_rate"], 1.0)
+        self.assertEqual(run["mean_anchors_available"], 6.0)
+        self.assertEqual(run["mean_anchors_used"], 5.0)
+        self.assertEqual({f["n_used"] for f in run["fixes"]}, {5})
 
     def test_robust_solver_noise_free_and_coplanar(self):
         metrics = self._run(

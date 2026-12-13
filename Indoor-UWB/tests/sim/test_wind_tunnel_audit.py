@@ -101,6 +101,16 @@ class WindTunnelAuditTest(unittest.TestCase):
         self.assertGreater(missing["dop_z_p95"]["mean"],
                            base["dop_z_p95"]["mean"])
 
+    def test_used_anchors_exclude_rejected_samples(self):
+        # With one anchor offline, every accepted fix can use at most
+        # five anchors; a retained prior contributes zero.
+        n_online = len(audit.load_house("es_t2_65")["anchors"]) - 1
+        for run in self.report["runs"]:
+            if run["outage"] == "low_missing":
+                m = run["metrics"]
+                self.assertLessEqual(m["mean_anchors_used"],
+                                     n_online * m["fix_rate"] + 1e-12)
+
     def test_fall_settles_nominal_and_stress(self):
         for profile in ("nominal", "stress"):
             run = next(
