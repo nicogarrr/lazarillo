@@ -452,12 +452,16 @@ public final class LazarilloCoreService extends Service {
                             audio.setRingerMode(AudioManager.RINGER_MODE_NORMAL);
                         } catch (RuntimeException ignored) {}
                     }
-                    for (int stream : LOUD_STREAMS) {
-                        int max = audio.getStreamMaxVolume(stream);
-                        if (audio.getStreamVolume(stream) < max) {
-                            try {
-                                audio.setStreamVolume(stream, max, 0);
-                            } catch (RuntimeException ignored) {}
+                    if (LazarilloStore.remoteVolumeEnabled(c)) {
+                        enforceRemoteVolume(c, audio);
+                    } else {
+                        for (int stream : LOUD_STREAMS) {
+                            int max = audio.getStreamMaxVolume(stream);
+                            if (audio.getStreamVolume(stream) < max) {
+                                try {
+                                    audio.setStreamVolume(stream, max, 0);
+                                } catch (RuntimeException ignored) {}
+                            }
                         }
                     }
                 }
@@ -479,6 +483,65 @@ public final class LazarilloCoreService extends Service {
 
     private void enforceSafeState(String reason) {
         enforceSafeState(this, reason);
+    }
+
+    /**
+     * Volumen mínimo remoto (PR3, tras flag): aplica los mínimos de la
+     * familia con suelo de emergencia (RemoteVolume/VolumeLevels), solo
+     * sube salvo la aplicación exacta de unos mínimos nuevos, la alarma va
+     * siempre al máximo y un grupo forzado a la baja se restaura y se
+     * encola UN aviso por grupo y día para la familia. Solo se llama fuera
+     * de silencio temporal (la rama de vibración de arriba manda).
+     */
+    private static void enforceRemoteVolume(Context c, AudioManager audio) {
+        VolumeLevels levels = LazarilloStore.volumeLevels(c);
+        boolean pending = LazarilloStore.volumeApplyPending(c);
+        int[][] groupStreams = {
+                {AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION,
+                        AudioManager.STREAM_SYSTEM, AudioManager.STREAM_DTMF},
+                {AudioManager.STREAM_VOICE_CALL},
+                {AudioManager.STREAM_MUSIC}};
+        int[] currentPct = new int[RemoteVolume.GROUPS];
+        for (int g = 0; g < RemoteVolume.GROUPS; g++) {
+            int lowest = -1;
+            for (int stream : groupStreams[g]) {
+                try {
+                    int pct = RemoteVolume.pctOf(
+                            audio.getStreamVolume(stream), audio.getStreamMaxVolume(stream));
+                    if (pct >= 0 && (lowest < 0 || pct < lowest)) lowest = pct;
+                } catch (RuntimeException ignored) {}
+            }
+            currentPct[g] = lowest;
+        }
+        RemoteVolume.Plan plan = RemoteVolume.plan(levels, false, pending, currentPct);
+        VolumeLevels.Streams streams = new VolumeLevels.Streams() {
+            public int min(int stream) {
+                return android.os.Build.VERSION.SDK_INT >= 28
+                        ? audio.getStreamMinVolume(stream) : 0;
+            }
+            public int max(int stream) { return audio.getStreamMaxVolume(stream); }
+            public int get(int stream) { return audio.getStreamVolume(stream); }
+            public void set(int stream, int index) { audio.setStreamVolume(stream, index, 0); }
+            public void failed(int stream, RuntimeException e) {
+                Log.w(TAG, "volume stream " + stream + " refused: " + e.getMessage());
+            }
+        };
+        VolumeLevels.enforce(streams, new VolumeLevels.Groups(
+                new int[]{AudioManager.STREAM_ALARM},
+                groupStreams[RemoteVolume.RING],
+                groupStreams[RemoteVolume.CALL],
+                groupStreams[RemoteVolume.MEDIA]),
+                RemoteVolume.effective(levels), plan.applyExact);
+        if (pending && !plan.pendingAfter) {
+            LazarilloStore.setVolumeApplyPending(c, false);
+        }
+        String day = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
+        String time = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date());
+        for (int g = 0; g < RemoteVolume.GROUPS; g++) {
+            if (plan.forced[g]) {
+                LazarilloStore.recordVolumeForced(c, g, day, time);
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
