@@ -154,5 +154,227 @@ class WindTunnelTest(unittest.TestCase):
         self.assertEqual(len(rows), 5)
 
 
+class WindTunnelHardeningTest(unittest.TestCase):
+    """Fail-closed validation, honest output and the robust solver."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.house = wt.normalize_house(wt.example_house())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def _run(self, house=None, **kwargs):
+        defaults = dict(
+            trajectory="static", duration=4.0, rate_hz=5.0, seeds=[3],
+            static_position=(3.0, 2.5, 1.2), sigma_los=0.05,
+            p_nlos=0.0, p_drop=0.0)
+        defaults.update(kwargs)
+        return wt.run_wind_tunnel(house or self.house, **defaults)
+
+    def test_all_trajectories_stay_in_house(self):
+        for kind in wt.TRAJECTORIES:
+            traj = wt.generate_trajectory(
+                self.house, kind=kind, duration=10.0, rate_hz=5.0)
+            pos = traj.positions
+            self.assertEqual(pos.shape, (50, 3), kind)
+            xmin, ymin, xmax, ymax = self.house["bounds"]
+            self.assertTrue((pos[:, 0] >= xmin).all()
+                            and (pos[:, 0] <= xmax).all(), kind)
+            self.assertTrue((pos[:, 1] >= ymin).all()
+                            and (pos[:, 1] <= ymax).all(), kind)
+            self.assertTrue((pos[:, 2] >= 0.0).all()
+                            and (pos[:, 2] <= self.house["ceiling_m"]).all(),
+                            kind)
+        fall = wt.generate_trajectory(
+            self.house, kind="fall", duration=10.0, rate_hz=5.0)
+        self.assertAlmostEqual(fall.positions[0, 2], 1.5)
+        self.assertAlmostEqual(fall.positions[-1, 2], 0.15)
+        lie = wt.generate_trajectory(
+            self.house, kind="lie", duration=2.0, rate_hz=5.0)
+        self.assertTrue((lie.positions[:, 2] == 0.2).all())
+        sit = wt.generate_trajectory(
+            self.house, kind="sit", duration=2.0, rate_hz=5.0)
+        self.assertTrue((sit.positions[:, 2] == 0.75).all())
+
+    def test_invalid_run_parameters_fail_closed(self):
+        bad = [
+            dict(seeds=[1, 1]), dict(seeds=2.5), dict(seeds=[1.5]),
+            dict(seeds="1,,2"), dict(dead=[99]), dict(dead=[-1]),
+            dict(dead=[1.5]), dict(nlos_bias=(0.5, 0.1)),
+            dict(nlos_bias=(-0.1, 0.2)), dict(body=-0.35),
+            dict(body=(1.0, 1.0, 0.0)), dict(body=(1.0, 1.0, 0.3, 9)),
+            dict(sigma_los=True), dict(solver="magic"),
+            dict(static_position=(100.0, 100.0, 1.2)),
+            dict(static_position=(3.0,)), dict(static_position="121"),
+            dict(static_position=(3.0, 2.5, 1.2, 0.0)),
+        ]
+        for kwargs in bad:
+            with self.assertRaises(ValueError, msg=str(kwargs)):
+                self._run(**kwargs)
+
+    def test_invalid_house_pieces_fail_closed(self):
+        base = wt.example_house()
+        degenerate_zone = dict(base, zones={"bad": {"rect": [0, 0, 1, 0]}})
+        junk_wall = dict(base, walls=["junk"])
+        zero_wall = dict(base, walls=[[[1.0, 1.0], [1.0, 1.0]]])
+        high_anchor = json.loads(json.dumps(base))
+        high_anchor["anchors"][0]["z"] = 9.9
+        dup_anchor = json.loads(json.dumps(base))
+        dup_anchor["anchors"][1] = dict(dup_anchor["anchors"][0])
+        for raw in (degenerate_zone, junk_wall, zero_wall,
+                    high_anchor, dup_anchor):
+            with self.assertRaises(ValueError):
+                wt.normalize_house(raw)
+
+    def test_house_format_variants_parse(self):
+        raw = {
+            "bounds": {"xmin": 0, "ymin": 0, "xmax": 8, "ymax": 6},
+            "ceiling_m": 2.7,
+            "walls": [{"x1": 0, "y1": 4, "x2": 8, "y2": 4}],
+            "zones": [{"name": "salon", "rect": [0.5, 0.5, 5, 3.8]}],
+            "anchors": {"a": [0.5, 0.5, 2.4], "b": [7.5, 0.5, 2.4],
+                        "c": [7.5, 5.5, 2.4], "d": [0.5, 5.5, 0.3]},
+        }
+        house = wt.normalize_house(raw)
+        self.assertEqual(len(house["anchors"]), 4)
+        self.assertEqual(len(house["walls"]), 1)
+        self.assertIn("salon", house["zones"])
+
+    def test_walk_zone_matching_is_whole_token(self):
+        raw = wt.example_house()
+        raw["zones"] = {
+            "ensalada": {"rect": [0.0, 0.0, 2.0, 2.0]},
+            "dormitorio": {"rect": [5.2, 0.5, 7.5, 3.8]},
+        }
+        house = wt.normalize_house(raw)
+        # "ensalada" contains "sala" but is not a living room; with no
+        # walk zone the preferred centre falls back to the house centre.
+        self.assertEqual(wt._preferred_zone_center(house), (4.0, 3.0))
+
+    def test_output_declares_simulated_source_and_limits(self):
+        result = self._run()
+        self.assertEqual(result["source"], "SIMULADO")
+        self.assertEqual(result["solver"], "ls")
+        self.assertEqual(len(result["house"]["anchors"]), 6)
+        self.assertTrue(any(w.startswith("walls_not_modelled")
+                            for w in result["warnings"]))
+        self.assertTrue(any("no physical fidelity" in limit
+                            for limit in result["model_limitations"]))
+        metrics = result["results"][0]
+        for key in ("rmse_xy_valid", "rmse_z_valid", "p95_xy",
+                    "mean_anchors_available"):
+            self.assertIn(key, metrics)
+            self.assertTrue(math.isfinite(metrics[key]), key)
+        summary = result["summary"]["rmse_z_valid"]
+        self.assertLessEqual(summary["min"], summary["mean"])
+        self.assertLessEqual(summary["mean"], summary["max"])
+        self.assertEqual(summary["n"], 1)
+
+    def test_no_fix_metrics_are_honest(self):
+        coplanar = _house_with_heights([2.5] * 6)
+        metrics = self._run(
+            coplanar, static_position=(3.0, 2.5, 2.0))["results"][0]
+        self.assertEqual(metrics["fix_rate"], 0.0)
+        self.assertIsNone(metrics["rmse_xy_valid"])
+        self.assertIsNone(metrics["rmse_z_valid"])
+        # Rejected samples used no anchors, however many were available.
+        self.assertEqual(metrics["mean_anchors_used"], 0.0)
+        self.assertEqual(metrics["mean_anchors_available"], 6.0)
+        dead_all = self._run(dead=list(range(6)))["results"][0]
+        self.assertEqual(dead_all["fix_rate"], 0.0)
+        for anchor in dead_all["per_anchor"]:
+            self.assertEqual(anchor["n"], 0)
+            self.assertIsNone(anchor["bias"])
+            self.assertIsNone(anchor["sigma"])
+
+    def test_robust_solver_noise_free_and_coplanar(self):
+        metrics = self._run(
+            duration=2.0, sigma_los=0.0, solver="robust")["results"][0]
+        self.assertLess(metrics["rmse_xy"], 0.01)
+        self.assertLess(metrics["rmse_z"], 0.01)
+        self.assertEqual(metrics["solver"], "robust")
+        coplanar = _house_with_heights([2.5] * 6)
+        metrics = self._run(
+            coplanar, static_position=(3.0, 2.5, 2.0),
+            solver="robust")["results"][0]
+        self.assertEqual(metrics["fix_rate"], 0.0)
+
+    def test_robust_solver_beats_linearized_under_outliers(self):
+        kwargs = dict(duration=10.0, rate_hz=5.0, seeds=list(range(5)),
+                      sigma_los=0.05, p_out=0.10)
+        ls = self._run(**kwargs)["summary"]
+        robust = self._run(solver="robust", **kwargs)["summary"]
+        self.assertLess(robust["rmse_xy"]["mean"],
+                        0.75 * ls["rmse_xy"]["mean"])
+        self.assertLess(robust["rmse_z"]["mean"],
+                        0.75 * ls["rmse_z"]["mean"])
+        self.assertGreaterEqual(robust["fix_rate"]["mean"],
+                                ls["fix_rate"]["mean"] - 0.02)
+
+    def test_robust_solver_dead_low_anchor_z(self):
+        # The linearized solver's z error with the low anchor dead is
+        # mostly solver artefact; the nonlinear refinement must show it.
+        kwargs = dict(duration=10.0, rate_hz=5.0, seeds=list(range(5)),
+                      sigma_los=0.05, dead=[4])
+        ls = self._run(**kwargs)["summary"]
+        robust = self._run(solver="robust", **kwargs)["summary"]
+        self.assertLess(robust["rmse_z_valid"]["mean"],
+                        0.35 * ls["rmse_z_valid"]["mean"])
+
+    def test_channel_knobs_smoke(self):
+        result = self._run(
+            duration=4.0, seeds=[1, 2], p_nlos=0.2,
+            nlos_bias=(0.1, 0.4), bias_anchor=0.02, body=(3.0, 2.5, 0.35),
+            p_out=0.05, clock_drift=True, k_el=0.05)
+        self.assertTrue(any(w.startswith("body_fixed_obstacle")
+                            for w in result["warnings"]))
+        self.assertEqual(result["channel"]["nlos_bias"], [0.1, 0.4])
+        for metrics in result["results"]:
+            self.assertTrue(math.isfinite(metrics["rmse_xy"]))
+            self.assertTrue(math.isfinite(metrics["rmse_z"]))
+
+    def test_solve_position_shape_validation(self):
+        anchors = self.house["anchors"]
+        with self.assertRaises(ValueError):
+            wt.solve_position(anchors, [1.0, 2.0], [True, True],
+                              [0.0, 0.0, 1.0])
+        with self.assertRaises(ValueError):
+            wt.solve_position(anchors, [0.0] * 6, [False] * 6,
+                              [0.0, 0.0, 1.0], min_anchors=0)
+        sol, fixed, _ = wt.solve_position(
+            anchors, [0.0] * 6, [False] * 6, [0.0, 0.0, 1.0])
+        self.assertFalse(fixed)
+
+    def test_cli_solver_nlos_bias_and_strict_dead(self):
+        house_path = os.path.join(self.tmp, "house.json")
+        with open(house_path, "w", encoding="utf-8") as handle:
+            json.dump(wt.example_house(), handle)
+        out_path = os.path.join(self.tmp, "out.json")
+        rc = wt.main([
+            "--house", house_path, "--duration", "2", "--rate", "2",
+            "--seeds", "1", "--solver", "robust",
+            "--nlos-bias", "0.1,0.4", "--p-nlos", "0.2",
+            "--out", out_path])
+        self.assertEqual(rc, 0)
+        with open(out_path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+        self.assertEqual(payload["solver"], "robust")
+        self.assertEqual(payload["source"], "SIMULADO")
+        self.assertEqual(payload["channel"]["nlos_bias"], [0.1, 0.4])
+        # Fractional / out-of-range dead indices fail closed (rc=2),
+        # they do not truncate or silently no-op.
+        for dead in ("1.5", "99", "-1"):
+            rc = wt.main([
+                "--house", house_path, "--duration", "1", "--rate", "1",
+                "--seeds", "1", "--dead", dead, "--out", out_path])
+            self.assertEqual(rc, 2, dead)
+
+    def test_write_fixes_csv_requires_fixes(self):
+        result = self._run()
+        with self.assertRaises(ValueError):
+            wt.write_fixes_csv(os.path.join(self.tmp, "fixes.csv"), result)
+
+
 if __name__ == "__main__":
     unittest.main()

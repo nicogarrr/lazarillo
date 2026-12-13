@@ -352,6 +352,25 @@ void DW3000Class::setupGPIO() {
 */
 
 
+// Wait for TX done. Two fixes over the old 50-poll loop:
+//  - Clear TXFRS before starting: sentFrameSucc() only reads that bit, so
+//    a stale TXFRS from an earlier TX (e.g. a responder RTInfo, after
+//    which resetToStage0 does not clear status) made the next
+//    ds_sendFrame report success instantly and the caller read the
+//    PREVIOUS frame's TX timestamp. SYS_STATUS is write-1-to-clear
+//    (see clearSystemStatus), so writing only the TX bit preserves any
+//    pending RX status.
+//  - Bound by time, not poll count: 50 SPI polls is ~0.75 ms at 8 MHz but
+//    shrinks with SPI speed and can expire before the frame has left the
+//    chip, reporting failure for a frame that then transmits late.
+static bool waitTxDone() {
+    unsigned long start = millis();
+    while (millis() - start < 2) {
+        if (DW3000.sentFrameSucc()) return true;
+    }
+    return DW3000.sentFrameSucc() != 0;
+}
+
 /*
  Sends a Frame that is supposed to work in double sided ranging (See DW3000 User Manual 12.3 for more)
  @param stage Double-sided Ranging is more complicated than regular single-sided Ranging. Therefore,
@@ -363,14 +382,11 @@ bool DW3000Class::ds_sendFrame(int stage) {
     write(0x14, 0x02, destination & 0xFF);
     write(0x14, 0x03, stage & 0x7);
     setFrameLength(4);
+    write(GEN_CFG_AES_LOW_REG, 0x44, SYS_STATUS_FRAME_TX_SUCC);
 
     TXInstantRX(); //Await response
 
-    for (int i = 0; i < 50; i++) {
-        if (sentFrameSucc()) {
-            return true;
-        }
-    };
+    if (waitTxDone()) return true;
     Serial.println("[ERROR] Could not send frame successfully!");
     return false;
 }
@@ -401,14 +417,11 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     write(0x14, 0x08, t_replyB);
 
     setFrameLength(12);
+    write(GEN_CFG_AES_LOW_REG, 0x44, SYS_STATUS_FRAME_TX_SUCC);
 
     TXInstantRX();
 
-    for (int i = 0; i < 50; i++) {
-        if (sentFrameSucc()) {
-            return true;
-        }
-    };
+    if (waitTxDone()) return true;
     Serial.println("[ERROR] Could not send RTInfo frame successfully!");
     return false;
 }
@@ -498,7 +511,7 @@ void DW3000Class::setChannel(uint8_t data) {
  @param data See all options below or in DW3000Constants.h
 */
 void DW3000Class::setPreambleLength(uint8_t data) {
-    if (data == PREAMBLE_32 || data == PREAMBLE_64 || data == PREAMBLE_1024 ||
+    if (data == PREAMBLE_32 || data == PREAMBLE_64 || data == PREAMBLE_128 ||
         data == PREAMBLE_256 || data == PREAMBLE_512 || data == PREAMBLE_1024 ||
         data == PREAMBLE_1536 || data == PREAMBLE_2048 || data == PREAMBLE_4096) config[1] = data;
 }
@@ -719,7 +732,7 @@ double DW3000Class::getSignalStrength() {
     int PAC_val = read(0x0C, 0x58) & 0xFFF;
     unsigned int DGC_decision = (read(0x03, 0x60) >> 28) & 0x7;
     double PRF_const = 121.7;
-    if (PAC_val == 0) return -120.0; // sin datos PAC: evita inf/NaN (mismo centinela que el tag)
+    if (PAC_val == 0 || CIRpower == 0) return -120.0; // sin datos: evita log10(0)=-inf (rompia el JSON de mantenimiento)
 
     /*Serial.println("Signal Strength Data:");
     Serial.print("CIR Power: ");
@@ -754,7 +767,7 @@ double DW3000Class::getFirstPathSignalStrength() {
     int PAC_val = read(0x0C, 0x58) & 0xFFF;
     unsigned int DGC_decision = (read(0x03, 0x60) >> 28) & 0x7;
     double PRF_const = 121.7;
-    if (PAC_val == 0) return -120.0; // idem getSignalStrength
+    if (PAC_val == 0 || (f1 == 0 && f2 == 0 && f3 == 0)) return -120.0; // idem getSignalStrength
 
     return 10 * log10((pow(f1, 2) + pow(f2, 2) + pow(f3, 2)) / pow(PAC_val, 2)) + (6 * DGC_decision) - PRF_const;
 }
@@ -1365,7 +1378,9 @@ uint32_t DW3000Class::readOrWriteFullAddress(uint32_t base, uint32_t sub, uint32
             }
         }
         else {
-            payload_bytes = dataLen;
+            // data is 32-bit: >4 payload bytes can only clock out zeros,
+            // and an unbounded dataLen sizes a stack VLA below.
+            payload_bytes = dataLen > 4 ? 4 : dataLen;
         }
         int payload[header_size + payload_bytes];
 
@@ -1451,7 +1466,10 @@ void DW3000Class::clearAONConfig() {
  return length of a number in bits
 */
 unsigned int DW3000Class::countBits(unsigned int number) {
-    return (int)log2(number) + 1;
+    // Integer exact (the old (int)log2(n)+1 was software double on ESP32
+    // in every write() on the ranging hot path, and log2(0) cast is UB).
+    if (number == 0) return 0;
+    return 32u - (unsigned int)__builtin_clz(number);
 }
 
 /*

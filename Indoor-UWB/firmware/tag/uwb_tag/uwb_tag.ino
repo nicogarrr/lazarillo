@@ -8,6 +8,8 @@
 #include <PubSubClient.h>
 #include <cmath>  // For fabs, sqrt, etc.
 #include <cstring>  // strlen for optional MQTT auth/TLS macros
+#include <new>      // std::nothrow: OOM en handlers HTTP no debe abortar el tag
+#include <cstdarg>  // va_list para cfgJsonAppend
 #include <ArduinoJson.h>
 #include <Preferences.h>  // NVS: config de anclas de la casa, sobrevive reinicios
 #include "mbedtls/md.h"  // HMAC-SHA256: primitiva criptografica de la plataforma
@@ -170,6 +172,8 @@ struct TagDataPacket {
     bool z_clamped;                 // true if the floor fix rejected an out-of-band z this cycle (previous z retained; z is NOT a measurement)
 };
 QueueHandle_t uwbQueue;
+TaskHandle_t uwbTaskHandle = nullptr;
+TaskHandle_t commsTaskHandle = nullptr;
 
 // ===== DYNAMIC ANCHOR SKIPPING (Core 1 Local) =====
 bool anchor_is_active[NUM_ANCHORS] = {true, true, true, true, true, true};
@@ -186,11 +190,18 @@ const unsigned long RETRY_BASE_MS = 250;    // primera sonda tras desactivar
 unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
 
 // Counts a failed exchange and deactivates the anchor after MAX_FAILURES in a
-// row (it is probed again after RETRY_INTERVAL). Single place for what used
+// row (it is probed again after the backoff). Single place for what used
 // to be the same 4-line snippet in three failure paths.
+// A failed PROBE (anchor already inactive, backoff elapsed) re-benches at
+// once with doubled backoff: before, fail_count had been reset at
+// deactivation, so one probe failure only counted 1/2 and the next sweep
+// probed again immediately -- a dead anchor cost TWO 3 ms timeouts inside
+// the 33 ms TDMA slot per backoff period instead of one.
+// BEGIN TAG-AUDIT HOST-TESTABLE
 static void registerAnchorFailure(int anchor_idx) {
+    bool was_probe = !anchor_is_active[anchor_idx];
     anchor_fail_count[anchor_idx]++;
-    if (anchor_fail_count[anchor_idx] >= MAX_FAILURES) {
+    if (was_probe || anchor_fail_count[anchor_idx] >= MAX_FAILURES) {
         anchor_is_active[anchor_idx] = false;
         anchor_inactive_ts[anchor_idx] = millis();
         anchor_fail_count[anchor_idx] = 0;
@@ -199,9 +210,11 @@ static void registerAnchorFailure(int anchor_idx) {
             : RETRY_BASE_MS;
     }
 }
+// END TAG-AUDIT HOST-TESTABLE
 
 // Variables for Kalman Filter (Core 1 Local)
 float kalman_dist[NUM_ANCHORS][2] = { {0} };
+bool kalman_dist_init[NUM_ANCHORS] = {false};  // primera medida: sembrar, no tirar hacia 0
 float kalman_dist_q = 0.06; 
 float kalman_dist_r = 0.06; 
 
@@ -222,6 +235,7 @@ const int MEDIAN_WINDOW_SIZE = 5;
 float median_buffer[NUM_ANCHORS][MEDIAN_WINDOW_SIZE] = {0};
 int median_idx[NUM_ANCHORS] = {0};
 bool median_init[NUM_ANCHORS] = {false};
+unsigned long median_last_ms[NUM_ANCHORS] = {0};  // hueco largo = ventana caducada
 
 // ===== GLOBAL ANCHOR POSITIONS (anchors 1-6) =====
 // anchorsPosDefault: geometria de fabrica (la sala del TFG), valor de arranque.
@@ -256,6 +270,20 @@ bool anchorConfigValid(const float pos[][3], int n) {
     }
     if (fabs(pos[i][0]) > ANCHOR_CFG_MAX_XY || fabs(pos[i][1]) > ANCHOR_CFG_MAX_XY) return false;
     if (pos[i][2] < ANCHOR_CFG_MIN_Z || pos[i][2] > ANCHOR_CFG_MAX_Z) return false;
+  }
+  // Geometria degenerada: si un eje no tiene recorrido, el WLSQ de 4
+  // parametros es singular (p. ej. las 6 anclas a la misma altura en el
+  // techo: instalacion plausible que dejaba el tag ciego sin ningun error).
+  // Rechazar en la escritura (400) antes que aceptar una config inservible.
+  // 5 cm de recorrido minimo por eje; el despliegue de fabrica tiene
+  // 10.6 / 6.35 / 1.0 m.
+  for (int k = 0; k < 3; k++) {
+    float lo = pos[0][k], hi = pos[0][k];
+    for (int i = 1; i < n; i++) {
+      if (pos[i][k] < lo) lo = pos[i][k];
+      if (pos[i][k] > hi) hi = pos[i][k];
+    }
+    if (hi - lo < 0.05f) return false;
   }
   return true;
 }
@@ -451,7 +479,8 @@ bool anchorCfgUploadBegin(AnchorCfgUpload& up, size_t total) {
 }
 
 bool anchorCfgUploadAppend(AnchorCfgUpload& up, const uint8_t* data, size_t len, size_t index) {
-  if (up.overflow || index + len > up.total) { up.overflow = true; return false; }
+  // Sin index+len: en 32 bits esa suma puede envolver y pasar el chequeo.
+  if (up.overflow || index > up.total || len > up.total - index) { up.overflow = true; return false; }
   memcpy(up.buf + index, data, len);
   up.buf[up.total] = '\0';
   return true;
@@ -520,6 +549,18 @@ float selectKalmanZInput(float z_measured, bool &z_clamped) {
 // la p_z previa y crecer despacio: z retenida = prediccion, no observacion.
 void floorFixRestorePz(float p_z_before) {
   kalman_p_z = p_z_before + FLOOR_FIX_PZ_GROW;
+  // Tope: con z retenida para siempre p_z crecia sin limite (sigma_z de
+  // metros tras minutos); 4.0 m^2 = sigma 2 m ya dice "no se sabe".
+  if (kalman_p_z > 4.0f) kalman_p_z = 4.0f;
+}
+
+// Sin fix, la posicion publicada es la ultima conocida: su covarianza debe
+// crecer por ciclo (la persona se mueve), no quedarse congelada fingiendo
+// la precision del ultimo fix. Mismo ritmo y tope que la z retenida.
+void kalmanGrowPNoFix() {
+  kalman_p_x += FLOOR_FIX_PZ_GROW; if (kalman_p_x > 4.0f) kalman_p_x = 4.0f;
+  kalman_p_y += FLOOR_FIX_PZ_GROW; if (kalman_p_y > 4.0f) kalman_p_y = 4.0f;
+  kalman_p_z += FLOOR_FIX_PZ_GROW; if (kalman_p_z > 4.0f) kalman_p_z = 4.0f;
 }
 // END HOST-TESTABLE
 
@@ -705,19 +746,37 @@ bool anchorCfgBootedFromBackup = false;
 static char anchorCfgJsonBuf[2][512];
 static int anchorCfgJsonActive = 0;
 
+// Append acotado: snprintf devuelve la longitud QUE HABRIA escrito; sumarla
+// sin tope hacia off > 512 y el siguiente 512-off envolvia size_t a un
+// tamano gigante -> escritura fuera del buffer estatico. Con 6 anclas no
+// cabia el desborde, pero el propio comentario preveia mas anclas.
+// Devuelve false si no cabe entero (el caller sirve "{}").
+static bool cfgJsonAppend(char* w, size_t cap, size_t* off, const char* fmt, ...) {
+  if (*off >= cap) return false;
+  va_list ap; va_start(ap, fmt);
+  int n = vsnprintf(w + *off, cap - *off, fmt, ap);
+  va_end(ap);
+  if (n < 0 || (size_t)n >= cap - *off) { w[*off] = '\0'; return false; }
+  *off += (size_t)n;
+  return true;
+}
+
 void buildConfigJson() {
     char* w = anchorCfgJsonBuf[1 - anchorCfgJsonActive];  // inactivo: nadie lo lee
-    float lim_xmax = anchorsPos[0][0], lim_ymax = anchorsPos[0][1];
+    float lim_xmin = anchorsPos[0][0], lim_xmax = anchorsPos[0][0];
+    float lim_ymin = anchorsPos[0][1], lim_ymax = anchorsPos[0][1];
     for (int i = 1; i < NUM_ANCHORS; i++) {
+      if (anchorsPos[i][0] < lim_xmin) lim_xmin = anchorsPos[i][0];
       if (anchorsPos[i][0] > lim_xmax) lim_xmax = anchorsPos[i][0];
+      if (anchorsPos[i][1] < lim_ymin) lim_ymin = anchorsPos[i][1];
       if (anchorsPos[i][1] > lim_ymax) lim_ymax = anchorsPos[i][1];
     }
     lim_ymax += SOFT_LIMIT_MARGIN_Y;
     size_t off = 0;
-    off += snprintf(w + off, 512 - off, "{\"anchors_xy\":[");
-    for (int i = 0; i < NUM_ANCHORS; i++) {
-      off += snprintf(w + off, 512 - off, "%s[%.2f,%.2f]",
-                      i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
+    bool ok = cfgJsonAppend(w, 512, &off, "{\"anchors_xy\":[");
+    for (int i = 0; ok && i < NUM_ANCHORS; i++) {
+      ok = cfgJsonAppend(w, 512, &off, "%s[%.2f,%.2f]",
+                         i ? "," : "", anchorsPos[i][0], anchorsPos[i][1]);
     }
     // Estado de persistencia declarado con honestidad (auditoria v4):
     // slot = de donde cargo la config en uso ("A"/"B"/"fab" = defaults);
@@ -725,11 +784,14 @@ void buildConfigJson() {
     // respaldo. Lectura de int/bool alineados: atomica en ESP32, sin lock.
     const char* slotName = anchorCfgRunningSlot == 0 ? "A"
                          : anchorCfgRunningSlot == 1 ? "B" : "fab";
-    off += snprintf(w + off, 512 - off,
-                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\",\"slot\":\"%s\",\"backup\":%s}}",
-                    lim_xmax, lim_ymax, (unsigned long)anchorCfgVersion, anchorCfgSource,
+    // limits x/y = maximos (contrato historico); x_min/y_min aditivos para
+    // despliegues con origen no en la esquina (coordenadas negativas validas).
+    ok = ok && cfgJsonAppend(w, 512, &off,
+                    "],\"limits\":{\"x\":%.2f,\"y\":%.2f,\"x_min\":%.2f,\"y_min\":%.2f},\"cfg\":{\"v\":%lu,\"src\":\"%s\",\"slot\":\"%s\",\"backup\":%s}}",
+                    lim_xmax, lim_ymax, lim_xmin, lim_ymin,
+                    (unsigned long)anchorCfgVersion, anchorCfgSource,
                     slotName, anchorCfgBootedFromBackup ? "true" : "false");
-    if (off >= 512) {
+    if (!ok) {
       // Mas anclas de las que caben: JSON vacio antes que truncado
       // (presupuesto medido en tests/host/test_json_sizes.cpp).
       w[0] = '{'; w[1] = '}'; w[2] = '\0';
@@ -740,6 +802,7 @@ void buildConfigJson() {
 }
 
 void anchorCfgJsonSnapshot(char* out, size_t n) {
+  if (n == 0) return;  // n-1 envolvia size_t y strncpy escribia sin limite
   portENTER_CRITICAL(&anchorCfgMux);
   strncpy(out, anchorCfgJsonBuf[anchorCfgJsonActive], n - 1);
   out[n - 1] = '\0';
@@ -772,6 +835,15 @@ enum AnchorCfgSaveResult {
 };
 
 const char* anchorCfgSlotKey(int i) { return i ? "cfgB" : "cfgA"; }
+
+// La version debe crecer: sin esto, reenviar una config vieja firmada (o un
+// reintento de la app que llega tarde) pisaba una calibracion mas nueva en
+// silencio, y dos POST seguidos podian dejar NVS y buzon en orden distinto
+// al aceptado. last_accepted lo mantiene el handler (tarea AsyncTCP) desde
+// la version cargada al arrancar; solo avanza tras guardar OK.
+static bool anchorCfgVersionAcceptable(uint32_t version, uint32_t last_accepted) {
+  return version > last_accepted;
+}
 
 int saveAnchorConfig(const float pos[][3], uint32_t version, const char* source) {
   AnchorCfgRecord rec;
@@ -1406,6 +1478,14 @@ float kalmanFilterDistance(float measurement, int anchor_id) {
     // igual antes o despues de la mediana; aqui cubre pipeline y emulador.
     measurement -= ANCHOR_BIAS_M[anchor_id];
     if (measurement < 0.2f) measurement = 0.2f;
+    if (!kalman_dist_init[anchor_id]) {
+        // Primera medida del ancla: sembrar el estado. Desde 0 con p=0 el
+        // primer fix salia ~6% corto (10 m -> 9.43 m) tirando a origen.
+        kalman_dist_init[anchor_id] = true;
+        kalman_dist[anchor_id][0] = measurement;
+        kalman_dist[anchor_id][1] = kalman_dist_r;
+        return measurement;
+    }
   // Innovation-scaled process noise (same idea as kalmanFilterPosition3D):
   // a fast tag (futsal sprint) changes ranges ~0.3 m between cycles and the
   // fixed q lagged ~2 updates behind; static tags keep the smooth q=0.06.
@@ -1532,7 +1612,15 @@ size_t getDataJson(char* out, size_t out_len) {
 }
 
 // Median Filter Function
+// BEGIN TAG-AUDIT HOST-TESTABLE
 float calculateMedian(float new_val, int anchor_idx) {
+    // Ventana caducada: tras >1 s sin medidas (ancla en backoff, tag fuera
+    // de alcance) la mediana de valores viejos retenia la distancia antigua
+    // 2-3 ciclos aunque la persona se hubiera movido.
+    if (median_init[anchor_idx] && millis() - median_last_ms[anchor_idx] > 1000UL) {
+        median_init[anchor_idx] = false;
+    }
+    median_last_ms[anchor_idx] = millis();
     // Initialize buffer if first run
     if (!median_init[anchor_idx]) {
         for(int i=0; i<MEDIAN_WINDOW_SIZE; i++) median_buffer[anchor_idx][i] = new_val;
@@ -1563,6 +1651,7 @@ float calculateMedian(float new_val, int anchor_idx) {
     // Return Median
     return sorted[MEDIAN_WINDOW_SIZE / 2];
 }
+// END TAG-AUDIT HOST-TESTABLE
 
 // ===== RANGING FRAME VALIDATION =====
 // BEGIN HOST-TESTABLE
@@ -1611,6 +1700,17 @@ static bool isExpectedReportFrame(int rx_status, int expected_sender) {
     if (!isExpectedRangingFrame(rx_status, 4, -1)) return false;
     if (expected_sender >= 0 && DW3000.getSenderID() != expected_sender) return false;
     return true;
+}
+// Decision al recibir algo esperando RESP/REPORT. Clave: tras una trama
+// ajena o un error RX el DW3000 sale de RX (sin RXAUTR en SYS_CFG; el
+// firmware de ancla rearma con standardRX() tras cada trama ajena). La
+// gracia anterior solo extendia el timeout SIN rearmar: esperaba con la
+// radio apagada y la respuesta real se perdia igual. Rearmar siempre que
+// lo recibido no sea lo esperado; la gracia (una extension) es aparte.
+enum RxWaitAction { RX_WAIT_ACCEPT, RX_WAIT_REARM_GRACE, RX_WAIT_REARM_ONLY };
+static RxWaitAction rxWaitAction(bool is_expected, bool grace_used) {
+    if (is_expected) return RX_WAIT_ACCEPT;
+    return grace_used ? RX_WAIT_REARM_ONLY : RX_WAIT_REARM_GRACE;
 }
 // DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
 // Masking the delta to 40 bits survives the wrap; the result must still fit
@@ -1678,6 +1778,25 @@ static bool tdmaIsMySlot(unsigned long time_in_cycle, int tag_id) {
 // models one sweep per slot (tests/host/emu/tag_runner.inc, last_slot_idx);
 // this makes the sketch match it. probe_due is false between the 1 Hz probes
 // while the tag sleeps in low power, so the same helper also throttles those.
+// No empezar un intercambio pegado al fin del slot: el chequeo anterior
+// solo miraba "sigo en mi slot" antes de cada ancla, asi que un poll a
+// 32.9 ms con timeout de 3 ms (+gracia) transmitia/esperaba dentro del
+// slot del otro tag. Exigir un minimo restante acota el cruce al caso de
+// gracia por trama ajena (el otro tag ya esta en el aire).
+static bool tdmaCanStartExchange(unsigned long time_in_cycle, int tag_id,
+                                 unsigned long min_remaining_ms) {
+    if (!tdmaIsMySlot(time_in_cycle, tag_id)) return false;
+    unsigned long slot_end = (unsigned long)tag_id * TDMA_SLOT_DURATION_MS;
+    return slot_end - time_in_cycle >= min_remaining_ms;
+}
+
+// Orden de barrido rotado por ciclo: si el slot se agota a mitad, el
+// truncamiento ya no castiga siempre a las ultimas anclas (la 6 quedaba
+// sistematicamente sin medir cuando las respuestas iban lentas).
+static int tdmaAnchorOrderIndex(int position, uint64_t cycle_index, int num_anchors) {
+    return (int)((position + (int)(cycle_index % (uint64_t)num_anchors)) % num_anchors);
+}
+
 static bool tdmaSweepDue(bool probe_due, unsigned long time_in_cycle, int tag_id,
                          uint64_t cycle_index, uint64_t* last_cycle) {
     if (!probe_due) return false;
@@ -1698,6 +1817,10 @@ static bool tdmaSweepDue(bool probe_due, unsigned long time_in_cycle, int tag_id
 #define NLOS_MARGIN_DB 6.0f
 #define NLOS_WEIGHT_FACTOR 0.25f
 static bool isLikelyNLOS(float total_dbm, float first_path_dbm) {
+    // getSignalStrength puede dar -inf (CIRpower=0 -> log10(0)): con total
+    // -inf y fp finito el margen era -inf y la calidad salia plena (1.0)
+    // para una medida sin senal valida. Sin datos finitos: desconfiar.
+    if (isnan(total_dbm) || isinf(total_dbm) || isnan(first_path_dbm) || isinf(first_path_dbm)) return true;
     return (total_dbm - first_path_dbm) > NLOS_MARGIN_DB;
 }
 static float rangingQuality(float total_dbm, float first_path_dbm) {
@@ -1802,7 +1925,14 @@ void TaskUWB(void *pvParameters) {
         consecutive_tx_fails++;
         if (consecutive_tx_fails >= NUM_ANCHORS) {
             consecutive_tx_fails = 0;
-            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+            // init() acotado pero largo (esperas IDLE 2+2 s + PGF 1 s si el
+            // chip esta muerto): sin alimentar el TWDT (5 s) la recuperacion
+            // moria en panic-reboot antes de poder devolver false.
+            esp_task_wdt_reset();
+            DW3000.softReset(); delay(1);
+            if (!DW3000.init()) Serial.println("[UWB] re-init tras TX fails: IDLE no alcanzado");
+            esp_task_wdt_reset();
+            DW3000.configureAsTX(); DW3000.clearSystemStatus();
         } else {
             DW3000.clearSystemStatus(); DW3000.standardRX();
         }
@@ -1841,14 +1971,26 @@ void TaskUWB(void *pvParameters) {
         if (tdmaSweepDue(probe_due, tick.in_cycle, TAG_ID, tick.cycle, &last_swept_cycle)) {
             if (lowPowerMode) lastProbeMs = currentMillis;
                 
-            // Reset local status
-            for(int k=0; k<NUM_ANCHORS; k++) local_anchor_responded[k] = false;
+            // Reset local status. Distancia/RSSI/FP/NLOS a centinela: antes
+            // un ancla saltada (backoff, fin de slot) publicaba el valor
+            // filtrado viejo con resp=false; quien no mire resp leia una
+            // distancia fantasma como si fuera de este ciclo.
+            for(int k=0; k<NUM_ANCHORS; k++) {
+                local_anchor_responded[k] = false;
+                local_anchor_distance[k] = 0;
+                local_pot_sig[k] = -120.0f;
+                local_anchor_fp[k] = -120.0f;
+                local_anchor_nlos[k] = false;
+                local_anchor_quality[k] = 0;
+            }
+            bool any_report_received = false;  // contacto radio aunque la distancia sea basura
 #ifdef UWB_DIAG_RAW
             for(int k=0; k<NUM_ANCHORS; k++) local_diag_ok[k] = false;
 #endif
 
-            // Ranging Loop
-            for (int ii = 0; ii < NUM_ANCHORS; ii++) {
+            // Ranging Loop (orden rotado por ciclo: ver tdmaAnchorOrderIndex)
+            for (int pos_i = 0; pos_i < NUM_ANCHORS; pos_i++) {
+                int ii = tdmaAnchorOrderIndex(pos_i, tick.cycle, NUM_ANCHORS);
                 // Dynamic Skipping Check
                 if (!anchor_is_active[ii]) {
                     if (millis() - anchor_inactive_ts[ii] < anchor_backoff_ms[ii]) {
@@ -1859,10 +2001,11 @@ void TaskUWB(void *pvParameters) {
                 }
 
                 // A slow anchor (or its recovery) may have eaten the rest
-                // of our slot: stop before transmitting in the NEXT tag's
-                // slot. The remaining anchors are simply not ranged this
-                // cycle (their last filtered value is published).
-                if (!tdmaIsMySlot(tdmaTimeInCycle(millis()), TAG_ID)) {
+                // of our slot: do not START an exchange that cannot fit
+                // (poll + 3 ms timeout) before the next tag's slot. The
+                // remaining anchors are simply not ranged this cycle
+                // (published as resp=false with sentinel values).
+                if (!tdmaCanStartExchange(tdmaTimeInCycle(millis()), TAG_ID, RESPONSE_TIMEOUT + 1)) {
                     break;
                 }
 
@@ -1886,7 +2029,11 @@ void TaskUWB(void *pvParameters) {
                         // which points to a wedged radio, not a lost frame.
                         if (consecutive_timeouts >= NUM_ANCHORS) {
                             consecutive_timeouts = 0;
-                            DW3000.softReset(); delay(1); DW3000.init(); DW3000.configureAsTX(); DW3000.clearSystemStatus();
+                            esp_task_wdt_reset();  // ver txFailRecover: init largo acotado
+                            DW3000.softReset(); delay(1);
+                            if (!DW3000.init()) Serial.println("[UWB] re-init tras timeouts: IDLE no alcanzado");
+                            esp_task_wdt_reset();
+                            DW3000.configureAsTX(); DW3000.clearSystemStatus();
                         } else {
                             DW3000.clearSystemStatus(); DW3000.standardRX();
                         }
@@ -1897,6 +2044,12 @@ void TaskUWB(void *pvParameters) {
                     // State Machine
                     switch (curr_stage) {
                         case 0: // Poll
+                            // Limpiar SYS_STATUS antes de TX: ds_sendFrame
+                            // espera TXFRS sin limpiarlo; un bit viejo (p.
+                            // ej. tras descartar por deltaTs40, que no
+                            // limpiaba) lo daba por enviado al instante y
+                            // readTXTimestamp leia el TX anterior.
+                            DW3000.clearSystemStatus();
                             if (!DW3000.ds_sendFrame(1)) {
                                 // POLL never left the chip: the old code read a
                                 // stale TX timestamp and burned a whole
@@ -1913,24 +2066,26 @@ void TaskUWB(void *pvParameters) {
                         case 1: // Wait for Response
                             if ((rx_status = DW3000.receivedFrameSucc())) {
                                 DW3000.clearSystemStatus();
-                                if (isExpectedRangingFrame(rx_status, 2, ID_PONG[ii])) {
+                                bool expected = isExpectedRangingFrame(rx_status, 2, ID_PONG[ii]);
+                                RxWaitAction act = rxWaitAction(expected, foreign_grace_used);
+                                if (act == RX_WAIT_ACCEPT) {
                                     curr_stage = 2; waitingForResponse = false;
-                                } else if (!foreign_grace_used) {
-                                    // Foreign frame received while waiting: our RESP may sit
-                                    // right behind it. Grant ONE extra timeout window instead
-                                    // of counting an anchor failure on someone else's traffic.
-                                    foreign_grace_used = true; timeoutStart = millis();
+                                } else {
+                                    // Trama ajena o error RX: el DW3000 ha
+                                    // salido de RX (sin RXAUTR). Rearmar o la
+                                    // RESP real, que puede venir justo detras,
+                                    // se pierde con la radio apagada. Una
+                                    // sola extension de gracia por intercambio.
+                                    DW3000.standardRX();
+                                    if (act == RX_WAIT_REARM_GRACE) {
+                                        foreign_grace_used = true; timeoutStart = millis();
+                                    }
                                 }
-                                // Any other frame (the other tag's traffic,
-                                // an error frame, a wrong stage) is ignored
-                                // here: RESPONSE_TIMEOUT above handles the
-                                // failure. Before, a foreign frame counted
-                                // as an anchor failure AND triggered a
-                                // 300+ ms full radio re-init.
                             }
                             break;
                         case 2: // Send Final
                             rx = DW3000.readRXTimestamp();
+                            DW3000.clearSystemStatus();  // idem poll: TXFRS fresco
                             if (!DW3000.ds_sendFrame(3)) {
                                 // FINAL never left the chip: the anchor times
                                 // out on its side; drop the exchange now with
@@ -1957,21 +2112,29 @@ void TaskUWB(void *pvParameters) {
                         case 3: // Wait for Report
                             if ((rx_status = DW3000.receivedFrameSucc())) {
                                 DW3000.clearSystemStatus();
-                                if (isExpectedReportFrame(rx_status, ID_PONG[ii])) {
+                                bool expected = isExpectedReportFrame(rx_status, ID_PONG[ii]);
+                                RxWaitAction act = rxWaitAction(expected, foreign_grace_used);
+                                if (act == RX_WAIT_ACCEPT) {
                                     clock_offset = DW3000.getRawClockOffset(); curr_stage = 4; waitingForResponse = false;
-                                } else if (!foreign_grace_used) {
-                                    foreign_grace_used = true; timeoutStart = millis();
+                                } else {
+                                    DW3000.standardRX();  // rearmar: ver etapa 1
+                                    if (act == RX_WAIT_REARM_GRACE) {
+                                        foreign_grace_used = true; timeoutStart = millis();
+                                    }
                                 }
-                                // Same as stage 1: ignore foreign/late
-                                // frames, let RESPONSE_TIMEOUT fail the
-                                // exchange. The RT report carries
-                                // destination 0 by library design, so its
-                                // sender byte (the anchor ID set by
-                                // ds_sendRTInfo) is what rejects another
-                                // anchor's report; see isExpectedReportFrame.
+                                // The RT report carries destination 0 by
+                                // library design, so its sender byte (the
+                                // anchor ID set by ds_sendRTInfo) is what
+                                // rejects another anchor's report; see
+                                // isExpectedReportFrame.
                             }
                             break;
                         case 4: // Calculate
+                            // Report recibido: la radio vive aunque la
+                            // distancia salga implausible; no debe sumar a
+                            // la racha que dispara el re-init completo.
+                            any_report_received = true;
+                            consecutive_timeouts = 0;
                             ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, DW3000.read(0x12, 0x04), DW3000.read(0x12, 0x08), clock_offset);
                             float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
                             local_pot_sig[ii] = DW3000.getSignalStrength();
@@ -2053,15 +2216,19 @@ void TaskUWB(void *pvParameters) {
                     last_valid_position_3d[1] = kalman_y;
                     last_valid_position_3d[2] = kalman_z;
                 }
-            } else {
-                if (millis() - last_wlsq_time < 2000) {
+            }
+            if (!fix_ok) {
+                // Posicion retenida, no medida: sigma crece (con tope) en
+                // vez de fingir la precision del ultimo fix para siempre.
+                kalmanGrowPNoFix();
+                if (responding_anchors < 4 && millis() - last_wlsq_time < 2000) {
                     kalman_x = last_valid_position_3d[0];
                     kalman_y = last_valid_position_3d[1];
                     kalman_z = last_valid_position_3d[2];
                 }
             }
 
-            if (responding_anchors > 0) {
+            if (responding_anchors > 0 || any_report_received) {
                 lastActivityTime = currentMillis;
                 if (lowPowerShouldExit(true) && lowPowerMode) {
                     lowPowerMode = false;
@@ -2105,8 +2272,27 @@ void TaskUWB(void *pvParameters) {
             // Overwrite if full (we want latest data)
             xQueueOverwrite(uwbQueue, &packet);
         }
-        vTaskDelay(1); // Yield
+        // En low power despertar cada 1 ms para sondear 1 vez/s es gasto
+        // puro; 10 ms sigue cayendo dentro de la ventana de slot (33 ms).
+        vTaskDelay(pdMS_TO_TICKS(lowPowerMode ? 10 : 1));
     }
+}
+
+// Subidas de config en curso (handlers HTTP): el cuerpo se ensambla en heap
+// ANTES de autenticar; sin tope, N POST lentos sin autenticar retenian N
+// buffers de 1 KB y N conexiones. Maximo 2 simultaneas.
+static int anchorCfgUploadsInFlight = 0;
+static bool anchorCfgUploadAcquire() {
+    portENTER_CRITICAL(&anchorCfgMux);
+    bool ok = anchorCfgUploadsInFlight < 2;
+    if (ok) anchorCfgUploadsInFlight++;
+    portEXIT_CRITICAL(&anchorCfgMux);
+    return ok;
+}
+static void anchorCfgUploadRelease() {
+    portENTER_CRITICAL(&anchorCfgMux);
+    if (anchorCfgUploadsInFlight > 0) anchorCfgUploadsInFlight--;
+    portEXIT_CRITICAL(&anchorCfgMux);
 }
 
 // CORE 0: Communications Task
@@ -2187,8 +2373,46 @@ void TaskComms(void *pvParameters) {
         },
         NULL,
         [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
+            // Ensamblar por peticion igual que /config/anchors: exigir
+            // len==total rechazaba cualquier POST fragmentado en varios
+            // chunks TCP (y respondia 400 una vez por chunk).
+            if (index == 0) {
+                if (!anchorCfgUploadAcquire()) {
+                    req->send(503, "application/json", "{\"error\":\"busy\"}");
+                    return;
+                }
+                auto* up = new (std::nothrow) AnchorCfgUpload();
+                if (!up || !anchorCfgUploadBegin(*up, total)) {
+                    delete up;
+                    anchorCfgUploadRelease();
+                    req->send(413, "application/json", "{\"error\":\"too large\"}");
+                    return;
+                }
+                req->_tempObject = up;
+                // Si el cliente aborta a mitad de cuerpo, liberar buffer y
+                // cupo: sin esto, dos abortos bloqueaban la config para
+                // siempre (y el buffer se fugaba, como en el codigo previo).
+                req->onDisconnect([req]() {
+                    auto* u = (AnchorCfgUpload*)req->_tempObject;
+                    if (u) { delete u; req->_tempObject = nullptr; anchorCfgUploadRelease(); }
+                });
+            }
+            auto* up = (AnchorCfgUpload*)req->_tempObject;
+            if (!up) { req->send(400, "application/json", "{\"error\":\"bad upload state\"}"); return; }
+            if (!anchorCfgUploadAppend(*up, data, len, index)) {
+                delete up;
+                req->_tempObject = nullptr;
+                anchorCfgUploadRelease();
+                req->send(413, "application/json", "{\"error\":\"too large\"}");
+                return;
+            }
+            if (index + len < total) return;
+            AnchorCfgUpload done = *up;
+            delete up;
+            req->_tempObject = nullptr;
+            anchorCfgUploadRelease();
             StaticJsonDocument<256> doc;
-            if (index != 0 || len != total || deserializeJson(doc, data, len)) {
+            if (deserializeJson(doc, done.buf, done.total)) {
                 req->send(400, "application/json", "{\"error\":\"bad json\"}");
                 return;
             }
@@ -2231,19 +2455,32 @@ void TaskComms(void *pvParameters) {
         NULL,
         [](AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t index, size_t total){
             if (index == 0) {
-                auto* up = new AnchorCfgUpload();
-                if (!anchorCfgUploadBegin(*up, total)) {
+                if (!anchorCfgUploadAcquire()) {
+                    req->send(503, "application/json", "{\"error\":\"busy\"}");
+                    return;
+                }
+                auto* up = new (std::nothrow) AnchorCfgUpload();
+                if (!up || !anchorCfgUploadBegin(*up, total)) {
                     delete up;
+                    anchorCfgUploadRelease();
                     req->send(413, "application/json", "{\"error\":\"too large\"}");
                     return;
                 }
                 req->_tempObject = up;
+                // Si el cliente aborta a mitad de cuerpo, liberar buffer y
+                // cupo: sin esto, dos abortos bloqueaban la config para
+                // siempre (y el buffer se fugaba, como en el codigo previo).
+                req->onDisconnect([req]() {
+                    auto* u = (AnchorCfgUpload*)req->_tempObject;
+                    if (u) { delete u; req->_tempObject = nullptr; anchorCfgUploadRelease(); }
+                });
             }
             auto* up = (AnchorCfgUpload*)req->_tempObject;
-            if (!up) return;
+            if (!up) { req->send(400, "application/json", "{\"error\":\"bad upload state\"}"); return; }
             if (!anchorCfgUploadAppend(*up, data, len, index)) {
                 delete up;
                 req->_tempObject = nullptr;
+                anchorCfgUploadRelease();
                 req->send(413, "application/json", "{\"error\":\"too large\"}");
                 return;
             }
@@ -2251,6 +2488,7 @@ void TaskComms(void *pvParameters) {
             AnchorCfgUpload done = *up;
             delete up;
             req->_tempObject = nullptr;
+            anchorCfgUploadRelease();
             if (!anchorCfgInstallActive(millis())) {
                 req->send(403, "application/json",
                           "{\"error\":\"install mode required: POST /config/install {\\\"enable\\\":true}\"}");
@@ -2273,6 +2511,14 @@ void TaskComms(void *pvParameters) {
             uint32_t version = doc["version"] | 0U;
             if (arr.isNull() || arr.size() != NUM_ANCHORS || version == 0) {
                 req->send(400, "application/json", "{\"error\":\"need version>=1 and anchors[NUM_ANCHORS][3]\"}");
+                return;
+            }
+            // Version estrictamente creciente (ver anchorCfgVersionAcceptable).
+            // static: solo lo toca esta tarea (AsyncTCP); arranca de la
+            // version cargada de NVS en setup().
+            static uint32_t lastAcceptedCfgVersion = anchorCfgVersion;
+            if (!anchorCfgVersionAcceptable(version, lastAcceptedCfgVersion)) {
+                req->send(409, "application/json", "{\"error\":\"stale config version\"}");
                 return;
             }
             float pos[NUM_ANCHORS][3];
@@ -2311,6 +2557,7 @@ void TaskComms(void *pvParameters) {
                 req->send(500, "application/json", "{\"error\":\"nvs index flip unconfirmed; boot config unknown, runtime not updated\"}");
                 return;
             }
+            lastAcceptedCfgVersion = version;  // solo tras guardar OK
             anchorCfgMailboxPut(pos, version, source);  // entrega atomica a TaskUWB
             anchorCfgInstallDisarm(); // un solo uso por armado
             req->send(202, "application/json", "{\"status\":\"queued; applied at next solver cycle\"}");
@@ -2329,6 +2576,10 @@ void TaskComms(void *pvParameters) {
     }
 #endif
     client.setServer(mqtt_server, mqtt_port);
+    // Sin esto, connect()/publish() contra un broker inalcanzable bloquean
+    // TaskComms hasta el timeout de socket por defecto (15 s): WS, salud
+    // WiFi y OTA quedaban parados ese tiempo en cada reintento.
+    client.setSocketTimeout(3);
     snprintf(status_topic, sizeof(status_topic), "uwb/tag/%d/status", TAG_ID);
 #ifdef UWB_DIAG_RAW
     snprintf(diag_topic, sizeof(diag_topic), "uwb/tag/%d/diag", TAG_ID);
@@ -2338,7 +2589,21 @@ void TaskComms(void *pvParameters) {
     unsigned long lastMqttReconnect = 0;
     unsigned long lastWsSend = 0;
 
+    // Watchdog tambien para comms: si MQTT/WiFi se cuelga, reboot en vez de
+    // tag mudo con el UWB vivo. Suscribirse AQUI (tras la espera WiFi de
+    // arranque) y alimentar cada vuelta; los bloqueos conocidos (connect
+    // con socket timeout 3 s) quedan por debajo del TWDT de 5 s.
+    esp_task_wdt_add(nullptr);
+    unsigned long lastStackLog = millis();
+
     for(;;) {
+        esp_task_wdt_reset();
+        if (millis() - lastStackLog > 60000) {
+            lastStackLog = millis();
+            Serial.printf("[STACK] comms libre>=%u B, uwb libre>=%u B\n",
+                          (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+                          uwbTaskHandle ? (unsigned)uxTaskGetStackHighWaterMark(uwbTaskHandle) : 0u);
+        }
         // 1. Receive Data from Queue
         if (xQueueReceive(uwbQueue, &packet, pdMS_TO_TICKS(10)) == pdTRUE) {
             // Update Globals (Protected)
@@ -2405,7 +2670,15 @@ void TaskComms(void *pvParameters) {
                         mqtt_json_overflow++; // JSON text would truncate even if the pool fits
                     } else {
                         size_t n = serializeJson(doc, buffer, sizeof(buffer));
-                        client.publish(status_topic, buffer, n);
+                        if (!client.publish(status_topic, buffer, n)) {
+                            // Antes el fallo se ignoraba: paquetes perdidos
+                            // sin rastro. Contar y loguear con moderacion.
+                            static uint32_t mqtt_publish_fail = 0;
+                            if (++mqtt_publish_fail == 1 || mqtt_publish_fail % 100 == 0) {
+                                Serial.printf("[MQTT] publish fallo (total %lu)\n",
+                                              (unsigned long)mqtt_publish_fail);
+                            }
+                        }
 #ifdef UWB_DIAG_RAW
                         { char dbuf[768];
                           size_t dn = formatDiagJson(dbuf, sizeof dbuf, packet.seq, boot_id, packet.anchor_diag_ok, packet.anchor_raw_m, packet.anchor_diag, ID_PONG, NUM_ANCHORS);
@@ -2421,12 +2694,18 @@ void TaskComms(void *pvParameters) {
         // alimentacion. Desconectar y re-asociar cada 10 s hasta volver.
         if (!USE_AP_MODE) {
             static unsigned long lastWifiCheck = 0;
+            static bool wifiWasDown = false;
             if (millis() - lastWifiCheck > 10000) {
                 lastWifiCheck = millis();
                 if (WiFi.status() != WL_CONNECTED) {
                     Serial.println("[WiFi] caida; reasociando");
+                    wifiWasDown = true;
                     WiFi.disconnect();
                     WiFi.begin(STA_SSID, STA_PASS);
+                } else if (wifiWasDown) {
+                    wifiWasDown = false;
+                    WiFi.setTxPower(WIFI_POWER_19_5dBm);  // como al arrancar
+                    Serial.println("[WiFi] reconectado");
                 }
             }
         }
@@ -2489,9 +2768,15 @@ void setup() {
   Serial.begin(115200);
   boot_id = esp_random();
   
-  // Init Mutex & Queue
+  // Init Mutex & Queue (sin comprobar, un fallo de heap dejaba punteros
+  // nulos que explotaban en la primera tarea; reboot con log es mejor)
   dataMutex = xSemaphoreCreateMutex();
   uwbQueue = xQueueCreate(1, sizeof(TagDataPacket)); // Size 1, overwrite mode
+  if (!dataMutex || !uwbQueue) {
+    Serial.println("[ERROR] sin heap para mutex/queue; reiniciando");
+    delay(100);
+    ESP.restart();
+  }
 
   // Init DW3000
   SPI.begin();
@@ -2514,6 +2799,7 @@ void setup() {
   // The OTP 0x0B per-unit factory value is a candidate source (format
   // undocumented; see DW3000.cpp setRXAntennaDelay note).
   
+  esp_task_wdt_reset();  // init acotado pero puede acercarse al TWDT si el chip no responde
   if (!DW3000.init()) {
     // Chip never reached IDLE (wiring/power/dead chip). The old library hung
     // here forever; now boot continues so WiFi/MQTT/HTTP stay up for
@@ -2523,6 +2809,13 @@ void setup() {
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
+  // Identidad en el aire: el sender byte viajaba a 0 en ambos tags, asi que
+  // ningun ancla puede distinguir de que tag es un poll/final (solo el TDMA
+  // separa). El ancla actual ignora el sender (valida destino+etapa), asi
+  // que enviar TAG_ID es compatible y habilita que el ancla lo devuelva
+  // ecoado para validar RESP/REPORT por tag (cambio coordinado pendiente,
+  // ver informe; reflashear anclas y tags juntos si se activa la validacion).
+  DW3000.setSenderID(TAG_ID);
 
   loadAnchorConfig();  // anchorsPos: default de fabrica + NVS si es valida
   // Clave UNICA del tag (1er arranque la genera). NUNCA se imprime en
@@ -2533,12 +2826,18 @@ void setup() {
   if (digitalRead(0) == LOW) anchorCfgShowInstallKey();
   buildConfigJson();
 
-  // Create Tasks
+  // Create Tasks (comprobar: si una no nace, el tag quedaba medio vivo en
+  // silencio; reboot con log)
   // Core 1: UWB (High Priority)
-  xTaskCreatePinnedToCore(TaskUWB, "UWB_Task", 10000, NULL, 2, NULL, 1);
-  
+  BaseType_t uwb_ok = xTaskCreatePinnedToCore(TaskUWB, "UWB_Task", 10000, NULL, 2, &uwbTaskHandle, 1);
   // Core 0: Comms (Standard Priority)
-  xTaskCreatePinnedToCore(TaskComms, "Comms_Task", 10000, NULL, 1, NULL, 0);
+  BaseType_t comms_ok = xTaskCreatePinnedToCore(TaskComms, "Comms_Task", 10000, NULL, 1, &commsTaskHandle, 0);
+  if (uwb_ok != pdPASS || comms_ok != pdPASS) {
+    Serial.printf("[ERROR] xTaskCreate fallo (uwb=%ld comms=%ld); reiniciando\n",
+                  (long)uwb_ok, (long)comms_ok);
+    delay(100);
+    ESP.restart();
+  }
 }
 
 void loop() {
