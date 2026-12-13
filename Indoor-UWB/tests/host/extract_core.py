@@ -68,6 +68,11 @@ DECL_LINES = [
 
 # Declaraciones opcionales (lote 4: backoff por ancla; ausentes en el snapshot BEFORE).
 DECL_LINES_OPT = [
+    # Estado nuevo del tag (semilla Kalman / caducidad de la mediana):
+    # las funciones extraidas lo usan; sin declararlo el pipeline host
+    # no compila (rojo real del banco tuning, 2026-12-13).
+    r"bool kalman_dist_init\[NUM_ANCHORS\].*;",
+    r"unsigned long median_last_ms\[NUM_ANCHORS\].*;",
     r"const unsigned long RETRY_BASE_MS.*;",
     r"unsigned long anchor_backoff_ms\[NUM_ANCHORS\].*;",
     r"static const float ANCHOR_BIAS_M.*;",
