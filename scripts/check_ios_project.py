@@ -256,6 +256,22 @@ def _check_info_plist(ios, spec, errors):
         if not isinstance(value, str) or not value.strip():
             errors.append(f"Info.plist: {key} falta o esta vacio")
 
+    # Version: una sola fuente (project.yml). El plist debe usar el
+    # placeholder o el mismo valor; un valor duro divergente gana en
+    # silencio al compilar (paso real: plist 1.0 vs MARKETING_VERSION 2.0).
+    settings = _base_settings(spec, _as_dict(_as_dict(spec.get("targets")).get(APP)))
+    for key, setting, placeholder in (
+        ("CFBundleShortVersionString", "MARKETING_VERSION", "$(MARKETING_VERSION)"),
+        ("CFBundleVersion", "CURRENT_PROJECT_VERSION", "$(CURRENT_PROJECT_VERSION)"),
+    ):
+        want = settings.get(setting)
+        seen = data.get(key)
+        if seen not in (placeholder, want, str(want) if want is not None else None):
+            errors.append(
+                f"Info.plist: {key}={seen!r} diverge de {setting}={want!r} "
+                f"en project.yml; usa {placeholder}"
+            )
+
     target = _as_dict(_as_dict(spec.get("targets")).get(APP))
     properties = _as_dict(_as_dict(target.get("info")).get("properties"))
     for key, want in properties.items():
