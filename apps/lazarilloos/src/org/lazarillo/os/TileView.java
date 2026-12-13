@@ -74,7 +74,7 @@ final class TileView extends LinearLayout {
             badge.setGravity(Gravity.CENTER);
             badge.setMaxLines(1);
             badge.setAutoSizeTextTypeUniformWithConfiguration(10, (int) Math.ceil(textSp * 2f), 1,
-                    TypedValue.COMPLEX_UNIT_DIP);
+                    TypedValue.COMPLEX_UNIT_SP);
             badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
@@ -91,7 +91,7 @@ final class TileView extends LinearLayout {
         pill.setGravity(Gravity.CENTER);
         pill.setMaxLines(1);
         pill.setAutoSizeTextTypeUniformWithConfiguration(12, (int) Math.ceil(textSp), 1,
-                TypedValue.COMPLEX_UNIT_DIP);
+                TypedValue.COMPLEX_UNIT_SP);
         pill.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         GradientDrawable pillBg = new GradientDrawable();
