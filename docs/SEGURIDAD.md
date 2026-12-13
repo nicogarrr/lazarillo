@@ -154,8 +154,13 @@ Huecos de identidad del device (P0):
   huérfanos (borrar contacto, cambiar foto, borrar familia, objetos sin
   referencia) entran en la cola `elder_photo_orphans`: un admin o
   `service_role` los lista (`lazarillo_photo_orphans()`), los borra por la
-  Storage API y confirma (`lazarillo_photo_orphan_done()`). Aún sin cliente
-  que lo llame: la cola los hace visibles, no los borra sola.
+  Storage API y confirma (`lazarillo_photo_orphan_done()`). Desde la 030
+  el cliente es la Edge Function `retention-worker` (service_role, tras
+  flag `PHOTO_ORPHAN_DRAIN`, apagado por defecto): lista, borra por la
+  Storage API, confirma, y si Storage falla registra el intento
+  (`lazarillo_photo_orphan_failed()`, intentos/error en la cola). La lista
+  excluye rutas que un contacto ha vuelto a referenciar. Sin desplegar ni
+  programar en un Supabase real todavía.
 
 ### Edge Function `emtusa-bus` (014)
 
@@ -193,7 +198,14 @@ Huecos de identidad del device (P0):
   sigue visible para viewer.
 - Anon cerrado del todo (029): barrido de políticas `pilot_*` de la 002 y de
   grants a `anon`/`public` en todo `public`, defaults revocados.
-- Sin retención definida: hueco P1 antes de usuarios reales.
+- Retención definida en la 030 tras flag `DATA_RETENTION_ENABLED`
+  (apagado; `RETENTION_DRY_RUN=1` solo cuenta): avisos terminales 365 d
+  (un CRÍTICO sin confirmar o con escalado pendiente no caduca), banda,
+  caducados, volumen y tokens push sin refrescar 180 d, TV terminal e
+  intentos de unión/vinculación 90 d, acuses de agenda 365 d y
+  coordenadas de telemetría de más de 180 d limpias. Plazos propuestos:
+  aprobarlos y encender el flag es decisión de Nicolás/familia antes de
+  usuarios reales.
 
 ## Auth del servicio local y del broker
 
@@ -280,9 +292,10 @@ deliberado). La CSI sigue sin autoridad de alarma con o sin auth.
   evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
-- Nube real: desplegar 001-026, probar Auth/RLS/Storage/Edge en un proyecto
-  real y definir retención (los avisos y la telemetria no caducan solos:
-  sin politica de retencion aprobada no se borra nada por defecto).
+- Nube real: desplegar 001-030, probar Auth/RLS/Storage/Edge en un proyecto
+  real, desplegar/programar `retention-worker` y aprobar los plazos de
+  retención de la 030 (tras flag apagado: sin aprobarlos no se borra nada
+  por defecto; primer paso, un dry-run y mirar los conteos).
 - Aviso real a personas: canal construido tras flag `PUSH_REAL_CHANNEL`
   (apagado) + sondeo Familia; encenderlo para una familia piloto es
   decision de Nicolas con onboarding (docs/CANAL-AVISO-REAL.md). Sin
