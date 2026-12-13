@@ -140,6 +140,10 @@ public final class ReminderActivity extends Activity {
             if (!"demo".equals(target.id)) { // the family menu's test screen is not a real reminder
                 LazarilloStore.markReminderConfirmed(this, target.id, today);
                 ReminderScheduler.scheduleNext(this, target.withConfirmedDate(today), true);
+                // Si la familia ya recibió el aviso de sin confirmar (027),
+                // la confirmación tardía lo cierra por la misma vía; sin flag
+                // o sin aviso previo es un no-op.
+                MedEscalationRunner.onConfirmed(getApplicationContext(), target);
                 new Thread(() -> FamilySyncClient.reportReminderConfirmed(getApplicationContext(), target.id),
                         "confirm-med").start();
             }
