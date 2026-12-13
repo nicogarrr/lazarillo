@@ -15,20 +15,28 @@ solo producto.
   apps de familia en Android e iOS, y una nube Supabase con seguridad por
   familia (RLS) que los conecta.
 
-> **Estado honesto, 13-dic-2026:** producto completo en fase de validación de
-> piloto, **todavía no validado como producto sanitario**. El TFG 2025
-> midió localización UWB en hardware real (5 anclas + 1 tag, futsal, P95
-> 27,6 cm). El HEAD actual —6 anclas/1 tag, firmware de 2 tags, CSI, apps y
-> nube— está probado en host, emulador y simulación, **no validado en placa,
-> móvil ni Supabase reales**. Todo aviso a personas es hoy **SIMULADO**: no
-> hay canal real (push/SMS/llamada) con acuse. No sustituye a la
-> teleasistencia ni al 112.
+> **Estado honesto, 13-dic-2026 — nota interna 0,75, techo de código
+> (~0,76 sin hardware ni cuentas):** producto completo en fase de
+> validación de piloto, **todavía no validado como producto sanitario**.
+> El TFG 2025 midió localización UWB en hardware real (5 anclas + 1 tag,
+> futsal, P95 27,6 cm). El HEAD actual (`ca9eca10`) —6 anclas/1 tag,
+> firmware de 2 tags, CSI, apps y nube— tiene el **banco entero verde en
+> un log-foto sobre el HEAD exacto**: kiosco 426/426, Familia 169/169,
+> SQL 001–030, Edge Functions en Deno real, ESP32 compila y tests del
+> solver z ejecutados. Aun así está probado en host, emulador y
+> simulación, **no validado en placa, móvil ni Supabase reales**. El canal
+> de aviso real existe **tras flag apagado** (`PUSH_REAL_CHANNEL`, con
+> escalado y confirmaciones Voy/Llamo/No puedo), sin credenciales
+> FCM/APNs ni familia piloto: hasta encenderlo, todo aviso a personas es
+> **SIMULADO**. No sustituye a la teleasistencia ni al 112. Seguir
+> iterando solo código da rendimiento decreciente: la nota ya solo sube
+> con CI, placa, móvil y Supabase reales.
 
 | Pregunta | Respuesta |
 |---|---|
 | ¿Qué problema resuelve? | Que el mayor viva solo con red: ayuda en un toque, medicinas y agenda sin fricción, familia informada, y detección indoor de caídas/inactividad sin cámaras |
 | ¿Qué está medido? | UWB del TFG 2025 en hardware real; cadena de migraciones Supabase en PostgreSQL local; suites de tests en host; túnel de viento en simulación |
-| ¿Qué falta para piloto? | Canal de aviso real con acuse, validación en placa y móvil reales, Supabase real desplegado, CI verde y validación con un mayor |
+| ¿Qué falta para piloto? | Encender el canal de aviso tras flag con credenciales y familia piloto, validación en placa y móvil reales, Supabase/Firebase/Apple reales, CI verde (billing de Actions + scope `workflow`) y decisiones de marca/licencia/firma |
 | ¿Es teleasistencia? | No. Es una capa de accesibilidad y conexión familiar; sin central 24 h |
 
 ## Cómo encaja todo
@@ -103,9 +111,12 @@ fiable según el autor, sin CSI ni multi-tag en esa medición.
 del 13-dic-2026: 24 hallazgos parcheados (timestamps TX/RX obsoletos que
 corrompían rangos, rearmado de RX tras trama ajena, TDMA invadiendo slot
 ajeno, sigma congelada que fingía precisión, watchdogs MQTT, Serial
-bloqueante en el camino caliente), con tests ASan/UBSan verdes en host.
-**Pendiente imprescindible:** compilar con el toolchain real y banco con
-ancla y tag juntos antes de afirmar nada en placa.
+bloqueante en el camino caliente), bug grave de PLL que pisaba la
+configuración en cada arranque e identidad coordinada ancla↔tag
+fail-closed, con tests host ASan/UBSan verdes (ancla 130, tag 188) y
+**compilación ESP32 verificada** en el banco de HEAD. **Pendiente
+imprescindible:** banco con ancla y tag juntos en placa real
+(reflasheando ambos a la vez) antes de afirmar nada en hardware.
 
 ### Túnel de viento
 
@@ -143,7 +154,11 @@ se pueda romper tocando.
   a otra hora), confirmación por toma y escalado a la familia a los
   30/60/120 min sin confirmar; las de ayunas nunca escalan.
 - **Agenda** de citas, cumpleaños y visitas con aviso la víspera y el mismo
-  día, por voz; solo eventos firmados por la familia.
+  día, por voz; solo eventos firmados por la familia, en las tres apps
+  con cola offline que sincroniza al volver la red.
+- **Micrófono de confirmación** «toca y di que sí»: un turno de escucha
+  tras toque y permiso, sin escucha continua. **OTA** de la app con
+  verificación de firma, tras flag.
 - **Bus** (EMTUSA): ficha de parada y horarios; Edge Function en modo
   SIMULADO sin secrets, sin probar contra EMTUSA real.
 - **Escudo anti-estafa:** navegador INTERNET sencillo **apagado por
@@ -165,10 +180,13 @@ La familia configura y acompaña sin convertir el móvil del mayor en un
 panel de control: vinculación por invitación de 128 bits con caducidad y
 cuotas, estado, contactos y fotos, medicinas con confirmación visible,
 agenda, avisos, bus, volumen mínimo y descubrimiento de mayores. Android
-con Keystore; iOS con Keychain, **escrita y sin compilar** aquí (sin Xcode;
-46 XCTest sin ejecutar). Registro de tokens push cableado tras flag
-apagado (028), sin credenciales FCM/APNs todavía: la familia lee y sondea,
-no recibe push inmediata.
+con Keystore; iOS con Keychain y **paridad de código** (medicinas,
+agenda, avisos), **sin compilar** aquí (sin Xcode; XCTest sin ejecutar).
+Canal de aviso real tras flag apagado: escalado CRÍTICO 0/2/5/10 min,
+confirmaciones Voy/Llamo/No puedo y claim para que una sola persona se
+encargue; tokens push cableados (028) sin credenciales FCM/APNs
+todavía: hasta encenderlo la familia lee y sondea, no recibe push
+inmediata.
 
 ### Nube Supabase
 
@@ -198,7 +216,7 @@ licencia MIT se respeta en cada fichero importado.
 
 | Área | Hoy | Límite honesto |
 |---|---|---|
-| Avisos a personas | Cola local + registro en Supabase | Sin canal real, acuse ni resolución; **el P0 número uno** |
+| Avisos a personas | Canal real tras flag apagado + cola local y registro en Supabase | Sin credenciales FCM/APNs, familia piloto ni acuse en vivo; **el P0 número uno** |
 | Caídas | Detector del móvil como CANDIDATO, umbrales sintéticos | Sin caídas reales ni validación clínica |
 | 112 / teleasistencia | Etiquetas; 112 apagado por defecto | Legal pendiente; sin llamada automática |
 | Pulsera BLE | Puente simulado | Sin hardware ni firmware |
@@ -220,8 +238,11 @@ real, borrado GDPR completo de cuenta, ni uso con un mayor de verdad.
 - **Anti-estafa:** antibanco, bloqueo en llamada, lista blanca y registro
   local sin contenido; navegador apagado hasta que la familia lo activa.
 - **Secretos:** escáner en el repo (0 hallazgos en la última pasada
-  heurística), auth por tokens, ACL MQTT de diseño y SBOM/checksums;
-  broker Mosquitto/TLS real **sin probar**.
+  heurística), auth por tokens en MQTT y CSI (firmante), ACL MQTT y
+  SBOM/checksums; broker Mosquitto/TLS real **sin probar**.
+- **Distribución:** guarda única con firma fail-closed sin secretos,
+  instalador web y bootstrap reproducible; firma de tienda y keystores
+  con copia cifrada pendientes de decisión.
 - **Salud:** bienestar de bajo riesgo mientras no haya validación clínica;
   sin PPG/ECG ni constantes vitales médicas. Ver [docs/SALUD.md](docs/SALUD.md).
 
@@ -266,12 +287,12 @@ declarado, no garantía médica ni de instalación.
 
 | Banco | Alcance |
 |---|---|
-| Java `@Test` | 593 definidos (425 app del mayor + 168 Familia Android); ejecución local 13-dic: kiosco completo en verde (426 tests) con el micrófono de confirmación |
+| Java `@Test` | Banco de HEAD `ca9eca10` verde en log-foto: kiosco **426/426** y Familia Android **169/169** |
 | XCTest iOS | 69 escritos, no ejecutados (sin macOS/Xcode) |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |
-| SQL | 24 ficheros de test; cadena 001-030 verificada en PostgreSQL 16 local |
-| Firmware ESP32 | Tests host ASan/UBSan verdes; sin toolchain ni placa |
+| SQL / Edge | Cadena 001-030 verificada en PostgreSQL 16 local y Edge Functions ejecutadas en Deno real, en el mismo banco de HEAD |
+| Firmware ESP32 | Tests host ASan/UBSan verdes y compilación verificada; sin placa real |
 | Túnel de viento | 20 tests, cobertura 81,5 % en simulación |
 | CI remota | 4 workflows (`ci`, `android-tests`, `ios-build`, `supabase-tests`) definidos; **sin jobs desde el 8-dic** |
 
@@ -282,7 +303,7 @@ Sin fechas inventadas; prioridades y criterios de salida en
 
 | Fase | Objetivo | Estado |
 |---|---|---|
-| P0 producto | Canal real de aviso con acuse y resolución («Me encargo») | DISEÑO |
+| P0 producto | Encender el canal de aviso tras flag: credenciales, familia piloto con RGPD y acuse en vivo | CÓDIGO TRAS FLAG |
 | P0 producto | CI que vuelva a ejecutar checks; móvil y Supabase reales | Pendiente |
 | P0 TFM | Medir el HEAD en placa (6 anclas/1 tag, 2 tags), `z_true`, fusión UWB+CSI medida | NO PROBADO |
 | 1 | Alcance UWB en vivienda real | DISEÑO |
