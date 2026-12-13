@@ -1675,31 +1675,29 @@ static bool isPlausibleDistance(float d) {
 // qualifies, and ds_processRTInfo then read t_roundB/t_replyB out of a
 // 4-byte frame). That mixed two exchanges and fed garbage timestamps into
 // the median/Kalman filters.
-static bool isExpectedRangingFrame(int rx_status, int expected_stage, int expected_dest) {
+static bool isExpectedRangingFrame(int rx_status, int expected_stage,
+                                   int expected_sender, int expected_dest) {
     if (rx_status != 1) return false; // 0 = no frame yet, 2 = RX error
     if (DW3000.ds_isErrorFrame()) return false;
     if (DW3000.ds_getStage() != expected_stage) return false;
+    if (expected_sender >= 0 && DW3000.getSenderID() != expected_sender) return false;
     if (expected_dest >= 0 && DW3000.getDestinationID() != expected_dest) return false;
     return true;
 }
-// Stage 3 also needs to know WHICH anchor produced the stage-4 report: the
-// report is addressed to destination 0 (library wire format), so the stage
-// check alone accepts a report from any anchor. A tag hearing another
-// exchange's report would then compute a distance to the wrong anchor with
-// the other pair's timestamps.
-//
-// Wire detail (DW3000.cpp, ds_sendRTInfo): the library writes the anchor's
-// `destination` variable into byte 0x12:0x01 (the byte getSenderID() reads)
-// and the anchor's `sender` into 0x12:0x02 (getDestinationID()). This
-// anchor.ino sets destination = ID_PONG before the stage-2 response, so byte
-// 0x12:0x01 carries the anchor ID in its reports. That makes
-// getSenderID()==ID_PONG the correct check even though the field is named
-// "sender" in the driver. An anchor firmware that does not populate that
-// byte would now be rejected (fail closed): reflash anchors and tag together.
-static bool isExpectedReportFrame(int rx_status, int expected_sender) {
-    if (!isExpectedRangingFrame(rx_status, 4, -1)) return false;
-    if (expected_sender >= 0 && DW3000.getSenderID() != expected_sender) return false;
-    return true;
+// Coordinated identity (anchor.ino + this tag; reflash TOGETHER - a mixed
+// fleet fails closed and simply does not range):
+//   poll/final:  sender = TAG_ID,   dest = anchor ID
+//   response:    sender = anchor,   dest = TAG_ID (echo of the poll sender)
+//   RT report:   byte1 = anchor,    byte2 = TAG_ID (ds_sendRTInfo writes
+//                the anchor's destination var to byte1, sender var to byte2;
+//                anchor.ino sets them to ID_PONG / peer before sending)
+// Before this, the response carried sender 0 / dest anchor and the report
+// dest 0, so with two tags in the air either could accept the other's
+// response/report when slots overlapped (fallback clock, grace window).
+// Maint initiators identify as 0xA0|anchor, outside the tag namespace, so
+// their exchanges can never pass these checks either.
+static bool isExpectedReportFrame(int rx_status, int expected_anchor) {
+    return isExpectedRangingFrame(rx_status, 4, expected_anchor, TAG_ID);
 }
 // Decision al recibir algo esperando RESP/REPORT. Clave: tras una trama
 // ajena o un error RX el DW3000 sale de RX (sin RXAUTR en SYS_CFG; el
@@ -1712,14 +1710,25 @@ static RxWaitAction rxWaitAction(bool is_expected, bool grace_used) {
     if (is_expected) return RX_WAIT_ACCEPT;
     return grace_used ? RX_WAIT_REARM_ONLY : RX_WAIT_REARM_GRACE;
 }
-// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 4.8 h.
-// Masking the delta to 40 bits survives the wrap; the result must still fit
-// the 32-bit ints the ranging math uses (~33 ms at 15.65 ps/unit).
+// DW3000 timestamps are 40-bit: they wrap every 2^40 * 15.65 ps ~= 17.2 s
+// (not hours). Masking the delta to 40 bits survives the wrap. The bound
+// is the live exchange, same as anchor.ino: this tag abandons an exchange
+// 3 ms after its last frame, so a round/reply delta beyond 8 ms is a
+// stale/foreign timestamp, not timing - and zero means the same register
+// was read twice. (The old bound, 2^31 units ~= 33 ms, let both through.)
+static const long long MAX_DELTA_TS40 = 511182108LL; // 8 ms / 15.65 ps
 static bool deltaTs40(long long rx_ts, long long tx_ts, int* out) {
     long long d = (rx_ts - tx_ts) & 0xFFFFFFFFFFLL;
-    if (d < 0 || d > 0x7FFFFFFFLL) return false;
+    if (d <= 0 || d > MAX_DELTA_TS40) return false;
     *out = (int)d;
     return true;
+}
+// Same live-exchange bound for the t_roundB/t_replyB that arrive ON THE
+// WIRE in the RT report: a stale/spoofed report claiming a >8 ms round
+// can still land inside the distance plausibility window.
+static bool wireDeltasPlausible(int t_roundB, int t_replyB) {
+    return t_roundB > 0 && t_roundB <= MAX_DELTA_TS40
+        && t_replyB > 0 && t_replyB <= MAX_DELTA_TS40;
 }
 // END HOST-TESTABLE
 
@@ -2014,6 +2023,7 @@ void TaskUWB(void *pvParameters) {
                     break;
                 }
 
+                DW3000.setSenderID(TAG_ID); // restate: identity must not drift
                 DW3000.setDestinationID(ID_PONG[ii]);
                 fin_de_com = 0;
                 curr_stage = 0;
@@ -2071,7 +2081,7 @@ void TaskUWB(void *pvParameters) {
                         case 1: // Wait for Response
                             if ((rx_status = DW3000.receivedFrameSucc())) {
                                 DW3000.clearSystemStatus();
-                                bool expected = isExpectedRangingFrame(rx_status, 2, ID_PONG[ii]);
+                                bool expected = isExpectedRangingFrame(rx_status, 2, ID_PONG[ii], TAG_ID);
                                 RxWaitAction act = rxWaitAction(expected, foreign_grace_used);
                                 if (act == RX_WAIT_ACCEPT) {
                                     // Capture RX_TIME at detection: the next
@@ -2144,11 +2154,8 @@ void TaskUWB(void *pvParameters) {
                                         foreign_grace_used = true; timeoutStart = millis();
                                     }
                                 }
-                                // The RT report carries destination 0 by
-                                // library design, so its sender byte (the
-                                // anchor ID set by ds_sendRTInfo) is what
-                                // rejects another anchor's report; see
-                                // isExpectedReportFrame.
+                                // Report identity (anchor + this tag) is
+                                // checked in isExpectedReportFrame.
                             }
                             break;
                         case 4: // Calculate
@@ -2157,8 +2164,14 @@ void TaskUWB(void *pvParameters) {
                             // la racha que dispara el re-init completo.
                             any_report_received = true;
                             consecutive_timeouts = 0;
-                            ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, report_t_roundB, report_t_replyB, clock_offset);
-                            float distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
+                            // Wire deltas outside the live-exchange bound
+                            // are stale/spoofed: distance -1 routes them
+                            // into the garbage path below, never the solver.
+                            float distance_meters = -1.0f;
+                            if (wireDeltasPlausible(report_t_roundB, report_t_replyB)) {
+                                ranging_time = DW3000.ds_processRTInfo(t_roundA, t_replyA, report_t_roundB, report_t_replyB, clock_offset);
+                                distance_meters = DW3000.convertToCM(ranging_time) / 100.0;
+                            }
                             local_pot_sig[ii] = report_rssi;
 #ifdef UWB_DIAG_RAW
                             local_raw_m[ii] = distance_meters; local_diag[ii] = report_diag; local_diag_ok[ii] = true;
@@ -2831,12 +2844,10 @@ void setup() {
   DW3000.setupGPIO();
   DW3000.configureAsTX();
   DW3000.clearSystemStatus();
-  // Identidad en el aire: el sender byte viajaba a 0 en ambos tags, asi que
-  // ningun ancla puede distinguir de que tag es un poll/final (solo el TDMA
-  // separa). El ancla actual ignora el sender (valida destino+etapa), asi
-  // que enviar TAG_ID es compatible y habilita que el ancla lo devuelva
-  // ecoado para validar RESP/REPORT por tag (cambio coordinado pendiente,
-  // ver informe; reflashear anclas y tags juntos si se activa la validacion).
+  // Identidad en el aire (coordinada con anchor.ino, reflashear juntos;
+  // mezcla de firmwares = sin ranging, fail-closed): poll/final llevan
+  // sender=TAG_ID y el ancla devuelve ese eco en RESP (dest) y REPORT
+  // (byte2), que es lo que validan isExpectedRangingFrame/ReportFrame.
   DW3000.setSenderID(TAG_ID);
 
   loadAnchorConfig();  // anchorsPos: default de fabrica + NVS si es valida
