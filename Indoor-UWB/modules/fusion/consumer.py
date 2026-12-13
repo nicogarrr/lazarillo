@@ -10,6 +10,7 @@ from pathlib import Path
 # Unica definicion de formato wire y de tópicos: nada de literales duplicados.
 from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, packet_node_id,
                       unpack_edge_vitals, verify_edge_vitals)
+from z_observability import assess_z
 _MQTT = Path(__file__).resolve().parents[2] / "mqtt"
 if str(_MQTT) not in sys.path:
     sys.path.insert(0, str(_MQTT))
@@ -134,6 +135,10 @@ class Consumer:
         position=p; mode='UWB_ONLY_CSI_ADVISORY'; refined=False
         rms=None; rejected=[]; rejected_count=0; solver_error=None
         frame=None; time_basis=None
+        # Sin rangos no hay geometria que juzgar: la z del firmware queda
+        # como estaba (z_valid segun z_clamped) y la observabilidad es
+        # UNKNOWN, no un aprobado inventado.
+        z_obs={'status':'UNKNOWN','observable':None,'reason':'sin_rangos'}
         ranges=d.get('experiment_ranges')
         if ranges is not None and not z_valid:
             solver_error='z_clamped: refinamiento 3D omitido (x/y validos)'
@@ -191,9 +196,25 @@ class Consumer:
                                 rejected=ids if len(ids)==rejected_count else []
                         except ValueError:
                             rejected=[];rejected_count=0
+                        # Puerta de observabilidad de z: un numero finito
+                        # del solver no prueba que la altura este medida
+                        # (amplificacion CRLB o espejo coplanar plausible).
+                        # Si no es observable se anula SOLO la z y se
+                        # conserva x/y refinado, como con z_clamped. Las
+                        # anclas rechazadas por el solver no cuentan: la
+                        # geometria que juzga es la que de verdad se uso.
+                        usados=[r for r in ranges
+                                if r['anchor_id'] not in rejected]
+                        z_obs=assess_z(
+                            [self.anchors[str(r['anchor_id'])] for r in usados],
+                            position,
+                            [r['uncertainty_m'] for r in usados])
+                        if not z_obs['observable']:
+                            position=[position[0],position[1],None]
+                            z_valid=False
         self.last[key]=seq
         advisory={node:{'zone':self.zone_nodes[node],'active':active,'freshness':'RECEIVE_AGE_ONLY','max_age_ms':self.csi_max_age_ms,'device_boot':'UNKNOWN'} for node,(at,active) in list(self.csi.items()) if 0<=now-at<=self.csi_max_age_ms}
-        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'fix_valid':d.get('fix_valid'),'z_valid':z_valid,'z_clamped':z_clamped,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_max_age_ms':self.csi_max_age_ms,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
+        return {'tag_id':tag,'boot_id':boot,'seq':seq,'position_m':position,'fix_valid':d.get('fix_valid'),'z_valid':z_valid,'z_clamped':z_clamped,'z_observability':z_obs,'mode':mode,'refined':refined,'rms_residual_sigma':rms,'rejected_anchors':rejected,'rejected_anchor_count':rejected_count,'frame_key':frame,'range_time_basis':time_basis,'error':solver_error,'csi':advisory,'csi_max_age_ms':self.csi_max_age_ms,'csi_person_association':'UNKNOWN','alarm_control':'NONE','evidence':d.get('evidence','UNVERIFIED_TRANSPORT')}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--solver',required=True);p.add_argument('--broker');p.add_argument('--udp-port',type=int);p.add_argument('--udp-bind',default='127.0.0.1');p.add_argument('--port',type=int,default=1883);a=p.parse_args()
     cfg=json.loads(Path(a.config).read_text());c=Consumer(cfg['anchors_m'],a.solver,cfg['zone_nodes'],frame_id=cfg.get('frame_id'),csi_max_age_ms=cfg.get('csi_max_age_ms',2000),solver_timeout_s=cfg.get('solver_timeout_s',2.0))
