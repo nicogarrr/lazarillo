@@ -114,7 +114,7 @@ Checklist por version:
 4. **Cuentas**: Google Play Console y Apple Developer (de pago, a su nombre),
    con sus fichas, privacidad y declaraciones de permisos.
 5. **Firma Android de release**: crear y custodiar la clave (ver arriba).
-6. **Supabase real**: proyecto staging/producción, aplicar 001-024 con
+6. **Supabase real**: proyecto staging/producción, aplicar 001-026 con
    `scripts/supabase_remote_check.sh --apply`, Edge Functions desplegadas y
    canal push real (FCM/APNs) con credenciales suyas.
 7. **Prueba real**: móvil del mayor + Familia en Android/iOS reales contra
