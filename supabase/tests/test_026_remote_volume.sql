@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 begin;
 
--- 022: volumen mínimo remoto. Admin escribe settings, device lee y avisa,
+-- 026: volumen mínimo remoto (renumerado desde test_022_remote_volume). Admin escribe settings, device lee y avisa,
 -- viewer solo lee, otra familia no ve nada, anon nada, suelo de emergencia
 -- en CHECK (rechazo entero, sin recorte).
 insert into public.families (id, name, invite_code) values

@@ -3,14 +3,14 @@
  * bajo licencia MIT. Copyright (c) 2026 AbueloOS contributors.
  * Ver NOTICE y LICENSES/AbueloOS-MIT.txt. Adaptado a LazarilloOs: sin canal
  * de órdenes firmadas; la tarjeta escribe elder_volume_settings con RLS
- * (migración 022, solo admin) usando las reglas puras de VolumeArgs (PR1).
+ * (migración 026, solo admin) usando las reglas puras de VolumeArgs (PR1).
  */
 package org.lazarillo.familia;
 
 /**
  * Tarjeta familia «Volumen mínimo» (PR3): modelo puro tras flag, sin
  * Android, probado en RemoteVolumeCardTest. La vista que la pinta es
- * StatusScreen.volumeCard; sigue tras ENABLED=false hasta aplicar la 022
+ * StatusScreen.volumeCard; sigue tras ENABLED=false hasta aplicar la 026
  * y probar en un móvil real (orden de activación en docs/VOLUMEN_REMOTO.md),
  * y con el flag apagado nada de esto se muestra ni se envía.
  *
@@ -23,7 +23,7 @@ package org.lazarillo.familia;
 final class RemoteVolumeCard {
     private RemoteVolumeCard() {}
 
-    /** Flag de la tarjeta: apagado hasta aplicar la 022 y probar en un móvil real. */
+    /** Flag de la tarjeta: apagado hasta aplicar la 026 y probar en un móvil real. */
     static final boolean ENABLED = false;
 
     static final String TITLE = "Volumen mínimo";

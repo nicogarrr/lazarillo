@@ -1,5 +1,13 @@
 -- ============================================================================
--- 022 — Volumen mínimo remoto (importación AbueloOS v0.3.0, PR3; agenda = 023)
+-- 026 — Volumen mínimo remoto (importación AbueloOS v0.3.0, PR3)
+--
+-- Renumerada el 2026-12-13: nació como 022_remote_volume (#245), pero la
+-- 022 ya era 022_alert_escalation_confirmations (#244, fusionada antes).
+-- La agenda (023), la exposición por columnas (024) y su segunda parte
+-- (025) no dependen de esta migración ni ella de ellas, así que pasa a
+-- ser la 026 sin tocar la
+-- cadena 001-025. Es idempotente: una base que ya aplicó el nombre viejo
+-- la reaplica con el nuevo sin daño (ver docs/SUPABASE-REAL.md).
 --
 -- Lazarillo NO tiene el canal de órdenes firmadas de AbueloOS
 -- (elder_commands/RemoteSigning): su canal real es Supabase Auth + RLS
@@ -41,7 +49,7 @@ create table if not exists public.elder_volume_settings (
 );
 
 comment on table public.elder_volume_settings is
-    'Mínimos de volumen fijados por la familia admin (022). Suelos de emergencia en CHECK: timbre>=50, llamadas>=40, radio>=30. Sin fila = 100/100/100. El device lee, nunca escribe.';
+    'Mínimos de volumen fijados por la familia admin (026). Suelos de emergencia en CHECK: timbre>=50, llamadas>=40, radio>=30. Sin fila = 100/100/100. El device lee, nunca escribe.';
 
 create table if not exists public.elder_volume_notices (
     id         bigint generated always as identity primary key,
@@ -59,7 +67,7 @@ create index if not exists elder_volume_notices_elder_day
     on public.elder_volume_notices (elder_id, day desc);
 
 comment on table public.elder_volume_notices is
-    'Avisos de volumen del móvil a la familia (022): applied/forced, uno por grupo y día con contador. Solo escribe el device de ese mayor; la familia lee. Sin contenido: grupo, día y hora en detail.';
+    'Avisos de volumen del móvil a la familia (026): applied/forced, uno por grupo y día con contador. Solo escribe el device de ese mayor; la familia lee. Sin contenido: grupo, día y hora en detail.';
 
 revoke all on public.elder_volume_settings from public;
 revoke all on public.elder_volume_settings from anon;

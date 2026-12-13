@@ -48,6 +48,21 @@ done
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
+# Guarda anti-colision (2026-12-13: hubo dos 022): prefijos numericos
+# unicos y cadena contigua 001..N, comprobado ANTES de tocar la base.
+python3 - "$MIGRATIONS_DIR" <<'PYEOF' || fail "cadena de migraciones con duplicados o huecos (ver arriba); no se ha tocado ninguna base de datos"
+import glob, os, sys
+files = sorted(os.path.basename(p) for p in glob.glob(os.path.join(sys.argv[1], '*.sql')))
+prefixes = []
+for f in files:
+    head = f.split('_', 1)[0]
+    if len(head) != 3 or not head.isdigit():
+        sys.exit(f'migracion sin prefijo NNN_: {f}')
+    prefixes.append(int(head))
+if prefixes != list(range(1, len(files) + 1)):
+    sys.exit(f'cadena de migraciones no contigua o con duplicados: {files}')
+PYEOF
+
 # ---------------------------------------------------------------------------
 # 1. Variables y herramientas
 # ---------------------------------------------------------------------------

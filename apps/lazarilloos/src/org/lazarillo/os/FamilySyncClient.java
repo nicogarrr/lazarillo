@@ -217,9 +217,9 @@ public final class FamilySyncClient {
                     e.optBoolean("allow_elder_alarms", true),
                     e.optInt("max_elder_alarms", 2));
 
-            // Volumen mínimo remoto (PR3, migración 022, tras flag en el
+            // Volumen mínimo remoto (PR3, migración 026, tras flag en el
             // móvil): baja los mínimos de la familia y sube los avisos de
-            // forzado encolados. Sin la 022 en la nube, PostgREST devuelve
+            // forzado encolados. Sin la 026 en la nube, PostgREST devuelve
             // error y httpJson da null: se conserva el último estado bueno
             // y el sync sigue (fail-closed, sin romper nada).
             pullVolumeSettings(c, base, key, eid);
@@ -567,7 +567,7 @@ public final class FamilySyncClient {
     }
 
     /**
-     * Mínimos de volumen de la familia (elder_volume_settings, 022): el
+     * Mínimos de volumen de la familia (elder_volume_settings, 026): el
      * device de este mayor los lee por RLS; una fila bajo el suelo de
      * emergencia se rechaza entera y se conserva el último estado bueno.
      * Si son nuevos quedan pendientes de aplicar exactos una vez (el
@@ -577,7 +577,7 @@ public final class FamilySyncClient {
         try {
             String raw = httpJson(base + "/rest/v1/elder_volume_settings?elder_id=eq." + eid
                     + "&select=ring_pct,call_pct,media_pct,updated_at", "GET", key, null, null);
-            if (raw == null) return; // sin migración 022 o sin red: último estado bueno
+            if (raw == null) return; // sin migración 026 o sin red: último estado bueno
             JSONArray rows = new JSONArray(raw);
             if (rows.length() == 0) return; // la familia nunca fijó mínimos: 100/100/100
             JSONObject r = rows.getJSONObject(0);
@@ -599,7 +599,7 @@ public final class FamilySyncClient {
 
     /**
      * Avisos de volumen encolados (forzado a la baja) a
-     * elder_volume_notices (022): upsert por (elder, kind, grupo, día), un
+     * elder_volume_notices (026): upsert por (elder, kind, grupo, día), un
      * aviso por grupo y día con contador. Lo que la nube acepta sale de la
      * cola; lo demás se reintenta en el próximo sync (offline-safe).
      */
