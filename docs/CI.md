@@ -55,7 +55,7 @@ puede demostrar que la CI remota pase. No se debe afirmar "CI verde".
 
 `scripts/ci_local.sh` ejecuta, en este orden:
 
-1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`), guarda de marca (`scripts/check_branding.py`) y guarda del 112 (`scripts/check_112_guard.py`).
+1. Escáner anti-secretos (`Indoor-UWB/security/secretos.py`), guarda de marca (`scripts/check_branding.py`), guarda del 112 (`scripts/check_112_guard.py`), guarda de distribución (`scripts/check_distribution.py`) y guarda anti-deriva de docs de estado (`scripts/check_docs_drift.py`: conteos de tests, cadena de migraciones, inventario de flags apagados y última PR fusionada de `ESTADO-2026-12.md`/`PRODUCTO_ESTADO.md`/README contra el árbol; `--fix` regenera el bloque canónico).
 2. Edge Functions completas (`bash scripts/test_edge_functions.sh`): push-dispatch (19), emtusa-bus (11) y family-join/device-claim (14, con Deno si esta o runner Node con shim).
 3. `bash scripts/test_lazarillo.sh quick`.
 4. Tests host de Android (si hay SDK) con JUnit + Robolectric.
@@ -68,7 +68,8 @@ Uso:
 # Todo lo que aplique en la máquina; falla claro si falta una dependencia
 bash scripts/ci_local.sh
 
-# Solo guardas rápidas (secretos, marca, 112, Edge, tests de guardas,
+# Solo guardas rápidas (secretos, marca, 112, distribución, anti-deriva
+# de docs, Edge, tests de guardas,
 # release/distribución, iOS estático, web-installer): sin cargo ni JDK
 bash scripts/ci_local.sh --guards
 
@@ -241,7 +242,8 @@ el cambio en `ci.yml` es exactamente este, sin tocar nada mas:
    cache y el primer `actions/cache@v4` de Cargo (duplicados: quedan el
    setup-python con cache pip y el cache de Cargo con `hashFiles('**/Cargo.lock')`).
 3. En el job `secret-scan`, añadir tras la guarda del 112:
-   `python scripts/check_distribution.py .` y
+   `python scripts/check_distribution.py .`,
+   `python scripts/check_docs_drift.py .` y
    `(cd apps/lazarilloos/web-installer && node --test)` (hoy solo corren
    en local vía `ci_local.sh --guards`; ver [DISTRIBUCION.md](DISTRIBUCION.md)).
 
