@@ -11,6 +11,9 @@ topic write homeassistant/#
 user homeassistant
 topic read lazarillo/#
 topic write homeassistant/status
+user servicio
+topic read uwb/tag/+/status
+topic read lazarillo/csi/+/activity
 user operador
 topic read #
 user admin

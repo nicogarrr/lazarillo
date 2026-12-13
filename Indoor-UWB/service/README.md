@@ -33,7 +33,9 @@ de firmware.
 
 - **Config de servicio** (`schema: lazarillo/service/1`, ver
   `examples/service.sim.json`): `mqtt.mode` = `sim` | `tcp` (tcp solo
-  loopback, QoS0, sin auth/TLS: eso es la brecha 3), `udp` (bind loopback),
+  loopback, QoS0; auth/TLS opt-in tras configuracion segura, ver
+  `examples/service.secure.example.json`), `udp` (bind loopback; auth HMAC
+  de nodos CSI opt-in con `udp.auth`),
   `transport.capacity` + `drop_policy: oldest`, `timers.tick_ms /
   no_data_s / csi_expiry_ms` (null = `max_age_ms` del config de producto),
   `mqtt.reconnect.initial_s/max_s` y `mqtt.keepalive_s` (**dentro de
@@ -119,7 +121,10 @@ vive en el boot nuevo.
 
 ## Limites honestos
 
-- QoS0 sin auth/TLS/ACL: la seguridad del despliegue es la brecha 3.
+- QoS0; auth/TLS MQTT y auth HMAC CSI son opt-in (`mqtt.auth`/`mqtt.tls`/
+  `udp.auth`, secretos fuera del repo) y sin configurar nada cambia la
+  simulacion. El broker real (Mosquitto) y el firmware CSI firmante siguen
+  sin probar: ver docs/SEGURIDAD.md.
 - El `SimBroker` en proceso **no propaga el bit `retained`** al suscriptor;
   la deteccion de retained solo existe en el cliente TCP.
 - `frame_id` lo afirma la configuracion del servicio, no el dispositivo: en

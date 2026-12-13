@@ -35,8 +35,10 @@ Propiedades:
 - REBOOT/SEQ/FRESHNESS por tag: heredados del consumer/Product validados
   (seq estricto por (tag,boot), boot retirado rechazado, fix_age_ms acotado).
 
-LIMITES (etiquetados): solo loopback / broker simulado; QoS0 sin auth/TLS
-(brecha 3); frame_id lo afirma la configuracion, no el dispositivo; el
+LIMITES (etiquetados): solo loopback / broker simulado; QoS0; auth/TLS MQTT
+y auth HMAC de nodos CSI son OPT-IN tras configuracion segura (mqtt.auth/
+mqtt.tls, udp.auth; secretos fuera del repo via security/secretos.py) y sin
+configurar el comportamiento es el historico de simulacion; frame_id lo afirma la configuracion, no el dispositivo; el
 SimBroker en proceso no propaga el bit retained a suscriptores (el cliente
 TCP si); sin publicacion ni egreso; NINGUNA alerta llega a personas: los
 eventos quedan en un flujo JSONL local. SIMULADO en loopback, NO PROBADO en
@@ -47,6 +49,7 @@ import base64
 import json
 import math
 import queue
+import re
 import socket
 import sys
 import threading
@@ -71,6 +74,7 @@ from lazarillo import Product            # tuberia offline validada (intacta)
 from sim_broker import SimBroker         # broker MQTT simulado en proceso
 from lazarillo_topics import FW_STATUS_FILTER
 from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
+from secretos import load_secret         # secretos fuera del repo (env LAZARILLO_* o 0600)
 from identifiers import SCHEMA_SERVICE, EVIDENCE_SIMULATED_SERVICE
 
 # LEGACY/TEST-ONLY: no firmware publishes this topic (the ESP32 node emits
@@ -87,6 +91,95 @@ def _positive(v, name):
             and math.isfinite(v) and v > 0):
         raise ValueError('%s debe ser positivo y finito' % name)
     return v
+
+
+_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+
+
+def _validate_mqtt_security(m, mode):
+    """mqtt.auth / mqtt.tls (opt-in, fail-closed).
+
+    - En modo sim no se aceptan: darian una falsa sensacion de seguridad
+      sobre un broker en proceso sin red.
+    - La contrasena NUNCA va en la config: auth.secret es el NOMBRE del
+      secreto (env LAZARILLO_* o fichero 0600 fuera del repo, secretos.py).
+      Una clave 'password' en la config se rechaza explicitamente.
+    - Auth sin TLS solo con allow_plaintext_loopback=true explicito (la
+      credencial viajaria en claro, aunque sea loopback); por defecto, error.
+    - TLS exige ca_file; no hay opcion de no verificar el certificado.
+    """
+    auth = m.get('auth')
+    tls = m.get('tls')
+    if mode != 'tcp':
+        if auth or tls:
+            raise ValueError('mqtt.auth/mqtt.tls solo en modo tcp (en sim no hay red que proteger)')
+        return
+    if tls is not None:
+        if not isinstance(tls, dict) or set(tls) - {'ca_file', 'server_hostname'}:
+            raise ValueError('mqtt.tls: claves admitidas ca_file, server_hostname')
+        if not (isinstance(tls.get('ca_file'), str) and tls['ca_file']):
+            raise ValueError('mqtt.tls.ca_file requerido (sin CA no hay TLS verificado)')
+        if 'server_hostname' in tls and not (isinstance(tls['server_hostname'], str)
+                                             and tls['server_hostname']):
+            raise ValueError('mqtt.tls.server_hostname invalido')
+    if auth is not None:
+        if not isinstance(auth, dict):
+            raise ValueError('mqtt.auth debe ser objeto')
+        if 'password' in auth:
+            raise ValueError('mqtt.auth.password prohibida: usa auth.secret (nombre, fuera del repo)')
+        if set(auth) - {'username', 'secret', 'secrets_dir',
+                        'allow_plaintext_loopback'}:
+            raise ValueError('mqtt.auth: claves admitidas username, secret, '
+                             'secrets_dir, allow_plaintext_loopback')
+        if not _NAME_RE.match(str(auth.get('username') or '')):
+            raise ValueError('mqtt.auth.username invalido')
+        if not _NAME_RE.match(str(auth.get('secret') or '')):
+            raise ValueError('mqtt.auth.secret (nombre del secreto) requerido')
+        if not tls and auth.get('allow_plaintext_loopback') is not True:
+            raise ValueError('mqtt.auth sin mqtt.tls exige '
+                             'allow_plaintext_loopback=true explicito')
+
+
+def _validate_udp_auth(u):
+    """udp.auth (opt-in): HMAC por nodo CSI. required debe ser true y cada
+    nodo nombra su secreto; con auth activa la trama legacy sin firmar se
+    rechaza aunque la IP este en la allowlist (Consumer.ingest_udp)."""
+    auth = u.get('auth')
+    if auth is None:
+        return
+    if not isinstance(auth, dict) or set(auth) - {'required', 'node_secrets',
+                                                  'secrets_dir'}:
+        raise ValueError('udp.auth: claves admitidas required, node_secrets, secrets_dir')
+    if auth.get('required') is not True:
+        raise ValueError('udp.auth.required debe ser true (o quita udp.auth)')
+    ns = auth.get('node_secrets')
+    if not isinstance(ns, dict) or not ns:
+        raise ValueError('udp.auth.node_secrets no vacio requerido')
+    for node, secret in ns.items():
+        if not str(node).isdigit():
+            raise ValueError('udp.auth.node_secrets: nodo %r no numerico' % (node,))
+        if not _NAME_RE.match(str(secret or '')):
+            raise ValueError('udp.auth.node_secrets[%s]: nombre de secreto invalido' % node)
+
+
+def _load_mqtt_credentials(m):
+    """(username, password, tls_ca_file, tls_server_hostname) o Nones."""
+    auth, tls = m.get('auth'), m.get('tls')
+    username = password = None
+    if auth:
+        username = auth['username']
+        password = load_secret(auth['secret'], auth.get('secrets_dir'))
+    return (username, password,
+            (tls or {}).get('ca_file'), (tls or {}).get('server_hostname'))
+
+
+def _load_csi_node_keys(u):
+    """{node_id_str: clave} desde secretos fuera del repo, o None (legacy)."""
+    auth = u.get('auth')
+    if not auth:
+        return None
+    return {str(node): load_secret(secret, auth.get('secrets_dir'))
+            for node, secret in auth['node_secrets'].items()}
 
 
 def validate_service_config(cfg):
@@ -108,11 +201,13 @@ def validate_service_config(cfg):
             raise ValueError('reconnect.max_s >= initial_s')
         _positive(m.get('keepalive_s', 30), 'keepalive_s')
         m['reconnect'] = r
+    _validate_mqtt_security(m, mode)
     u = dict(cfg.get('udp') or {})
     if u.get('enabled'):
         require_loopback(u.get('bind', '127.0.0.1'))
         if not (isinstance(u.get('port'), int) and 1 <= u['port'] <= 65535):
             raise ValueError('udp.port invalido')
+    _validate_udp_auth(u)
     t = dict(cfg.get('transport') or {})
     cap = t.get('capacity', 1024)
     if not (isinstance(cap, int) and cap > 0):
@@ -141,8 +236,9 @@ class ServiceCore:
     results guarda los dicts EXACTOS de Product.step (flujo de paridad con el
     replay offline); events guarda rechazos, timers y salud del servicio."""
 
-    def __init__(self, product, timers, history=None):
+    def __init__(self, product, timers, history=None, csi_node_keys=None):
         self.p = product
+        self.csi_node_keys = csi_node_keys  # None = legacy/sim sin firmar
         self.no_data_s = timers.get('no_data_s', 900)
         # CSI (~1 Hz) has its own freshness window; UWB keeps max_age_ms.
         self.csi_expiry_ms = timers.get('csi_expiry_ms')
@@ -223,7 +319,8 @@ class ServiceCore:
         sobre la MISMA instancia de consumer que usa Product, y ademas guarda
         la observacion y actualiza el hint CSI de la zona del elder."""
         try:
-            obs = self.p.ingest_udp(packet, source_ip, now)
+            obs = self.p.ingest_udp(packet, source_ip, now,
+                                    node_keys=self.csi_node_keys)
         except (ValueError, KeyError, TypeError) as e:
             self.rejected += 1
             self._event(now, 'REJECTED_UDP', reason=str(e), source_ip=source_ip)
@@ -332,7 +429,8 @@ class LiveService:
         self.p = product
         self.clock = clock or time.monotonic
         self.wall_clock = wall_clock or time.time
-        self.core = ServiceCore(product, self.cfg['timers'], self.cfg['history'])
+        self.core = ServiceCore(product, self.cfg['timers'], self.cfg['history'],
+                                csi_node_keys=_load_csi_node_keys(self.cfg['udp']))
         self.transport = SingleTransport(self.cfg['transport'].get('capacity', 1024),
                                          self.clock, self.wall_clock)
         self.record_path = record_path
@@ -363,6 +461,8 @@ class LiveService:
                 self.transport.put(('mqtt', topic, payload, bool(retained)))
 
             rc = m.get('reconnect') or {}
+            username, password, ca_file, server_hostname = \
+                _load_mqtt_credentials(m)
             self.mqtt_client = mc.MqttClient(
                 m.get('host', '127.0.0.1'), m['port'], 'lazarillo-service',
                 [FW_STATUS_FILTER, CSI_ACTIVITY_FILTER], on_message,
@@ -370,7 +470,9 @@ class LiveService:
                     {'state': s, 'detail': d, 't': self.clock()}),
                 keepalive_s=m.get('keepalive_s', 30),
                 backoff_initial_s=rc.get('initial_s', 0.2),
-                backoff_max_s=rc.get('max_s', 5.0))
+                backoff_max_s=rc.get('max_s', 5.0),
+                username=username, password=password,
+                tls_ca_file=ca_file, tls_server_hostname=server_hostname)
             self.mqtt_client.start()
 
     def _udp_loop(self, bind, port):
@@ -510,7 +612,8 @@ def replay_session(product, service_cfg, session_path):
     resultados y eventos. Registros antiguos sin wall_s: aviso y fallback a
     received_s (documentado, no paridad de hora del dia)."""
     cfg = validate_service_config(service_cfg)
-    core = ServiceCore(product, cfg['timers'], cfg['history'])
+    core = ServiceCore(product, cfg['timers'], cfg['history'],
+                       csi_node_keys=_load_csi_node_keys(cfg['udp']))
     warned = False
     with open(session_path) as f:
         for raw in f:

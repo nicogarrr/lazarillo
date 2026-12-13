@@ -1,0 +1,30 @@
+{
+  "schema": "lazarillo/service/1",
+  "mqtt": {
+    "mode": "tcp",
+    "host": "127.0.0.1",
+    "port": 8883,
+    "auth": {
+      "username": "servicio",
+      "secret": "mqtt-servicio"
+    },
+    "tls": {
+      "ca_file": "/etc/lazarillo/tls/ca.crt",
+      "server_hostname": "localhost"
+    },
+    "reconnect": { "initial_s": 0.2, "max_s": 5.0 },
+    "keepalive_s": 30
+  },
+  "udp": {
+    "enabled": true,
+    "bind": "127.0.0.1",
+    "port": 50550,
+    "auth": {
+      "required": true,
+      "node_secrets": { "1": "csi-nodo-1" }
+    }
+  },
+  "transport": { "capacity": 1024, "drop_policy": "oldest" },
+  "timers": { "tick_ms": 100, "no_data_s": 10, "csi_expiry_ms": null },
+  "history": { "max_results": 10000, "max_events": 10000 }
+}

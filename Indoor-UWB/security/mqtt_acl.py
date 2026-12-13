@@ -65,12 +65,14 @@ def check(rules, principal, op, topic):
     return False
 
 
-def default_policy(tag_ids=(), puente="puente", ha="homeassistant", operador="operador", admin="admin"):
+def default_policy(tag_ids=(), puente="puente", ha="homeassistant", operador="operador", admin="admin", servicio="servicio"):
     """Política por defecto del despliegue local. Deny-by-default.
 
     - tag<N>: write solo en sus ``uwb/tag/<id>/status`` y ``.../diag``.
     - puente: read telemetría de tags; write ``lazarillo/#`` y ``homeassistant/#``.
     - homeassistant: read ``lazarillo/#``; write solo su ``homeassistant/status``.
+    - servicio: read solo lo que el servicio en vivo se suscribe
+      (uwb/tag/+/status y el legacy lazarillo/csi/+/activity); sin write.
     - operador: read todo; sin write (los comandos futuros requerirán rol mayor).
     - admin: readwrite ``#``.
     """
@@ -84,6 +86,8 @@ def default_policy(tag_ids=(), puente="puente", ha="homeassistant", operador="op
     rules.append(AclRule(puente, "allow", "write", "homeassistant/#"))
     rules.append(AclRule(ha, "allow", "read", "lazarillo/#"))
     rules.append(AclRule(ha, "allow", "write", "homeassistant/status"))
+    rules.append(AclRule(servicio, "allow", "read", "uwb/tag/+/status"))
+    rules.append(AclRule(servicio, "allow", "read", "lazarillo/csi/+/activity"))
     rules.append(AclRule(operador, "allow", "read", "#"))
     rules.append(AclRule(admin, "allow", "readwrite", "#"))
     return rules

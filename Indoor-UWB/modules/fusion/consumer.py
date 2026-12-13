@@ -8,7 +8,8 @@ import argparse,json,math,re,subprocess,sys,time,threading,socket
 from pathlib import Path
 
 # Unica definicion de formato wire y de tópicos: nada de literales duplicados.
-from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, unpack_edge_vitals)
+from csi_wire import (BREATHING_SCALE, HEARTRATE_SCALE, packet_node_id,
+                      unpack_edge_vitals, verify_edge_vitals)
 _MQTT = Path(__file__).resolve().parents[2] / "mqtt"
 if str(_MQTT) not in sys.path:
     sys.path.insert(0, str(_MQTT))
@@ -53,9 +54,18 @@ class Consumer:
         self.max_age_ms=max_age_ms; self.csi_max_age_ms=csi_max_age_ms
         self.solver_timeout_s=float(solver_timeout_s); self.frame_id=frame_id
         self.last={}; self.csi={};self.observations={}
-    def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None):
+    def ingest_udp(self, packet, source_ip, allowed_sources, received_ms=None,
+                   node_keys=None):
         # Actual packed LE edge_vitals_pkt_t, 32 bytes. No invented device boot ID.
         # Formato y validaciones de cable viven en csi_wire.py (unica copia).
+        # Auth de nodo (opt-in): con node_keys no vacio SOLO entra el sobre
+        # firmado de 48B con la clave de ese nodo; la trama legacy de 32B se
+        # rechaza aunque la IP este en la allowlist. Sin claves (simulacion/
+        # replay) el comportamiento es el historico, byte a byte.
+        if node_keys:
+            key=node_keys.get(packet_node_id(packet))
+            if key is None:raise ValueError('UDP auth')
+            packet=verify_edge_vitals(key,packet)
         v=unpack_edge_vitals(packet)
         node=v.node
         if allowed_sources.get(node)!=source_ip or node not in self.zone_nodes:raise ValueError('UDP source/magic')

@@ -130,10 +130,11 @@ class Product:
             if 0<=age<=self.cfg.get('csi_max_age_ms',2000):values.append(active)
         if not values:return None
         return not any(values)
-    def ingest_udp(self,packet,source_ip,received_s):
-        """Paquete edge-vitals de 32B -> Consumer (mismo camino validado) +
-        hint CSI de zona para los ElderMonitor que ya estan en esa zona."""
-        obs=self.consumer.ingest_udp(packet,source_ip,self.cfg.get('udp_sources',{}),int(received_s*1000))
+    def ingest_udp(self,packet,source_ip,received_s,node_keys=None):
+        """Paquete edge-vitals de 32B (o sobre firmado de 48B si node_keys)
+        -> Consumer (mismo camino validado) + hint CSI de zona para los
+        ElderMonitor que ya estan en esa zona. Sin node_keys: legacy/sim."""
+        obs=self.consumer.ingest_udp(packet,source_ip,self.cfg.get('udp_sources',{}),int(received_s*1000),node_keys=node_keys)
         zone=obs['room_id'];hint=self._zone_csi_hint(zone,received_s)
         if hint is not None:
             for m in self.elders.values():
