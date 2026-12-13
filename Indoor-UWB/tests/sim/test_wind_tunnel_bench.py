@@ -116,6 +116,49 @@ class WindTunnelBenchTest(unittest.TestCase):
         self.assertLessEqual(gated_overall["rmse_xy_all"]["mean"],
                              base_overall["rmse_xy_all"]["mean"])
 
+    def test_check_rejects_empty_report_against_full_baseline(self):
+        with open(bench.BASELINE_PATH, "r", encoding="utf-8") as handle:
+            baseline = json.load(handle)
+        self.assertEqual(len(baseline["cells"]), 45)
+        for empty in ({}, {"cells": {}}):
+            with self.subTest(empty=empty):
+                report = {"matrix": baseline["matrix"], **empty}
+                problems = bench.check_against_baseline(report, baseline)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("sin celdas", problems[0])
+
+    def test_check_requires_exactly_the_cells_selected_by_report(self):
+        # El baseline admite celdas adicionales, no el informe de --quick.
+        with open(bench.BASELINE_PATH, "r", encoding="utf-8") as handle:
+            baseline = json.load(handle)
+        cells = self.report["cells"].copy()
+        missing = next(iter(cells))
+        del cells[missing]
+        extra = min(baseline["cells"].keys() - self.report["cells"].keys())
+        cells[extra] = baseline["cells"][extra]
+        report = dict(self.report, cells=cells)
+        problems = bench.check_against_baseline(report, baseline)
+        self.assertCountEqual(problems, [
+            f"{missing}: falta en informe",
+            f"{extra}: fuera de la matriz del informe",
+        ])
+
+    def test_check_does_not_pass_without_comparable_metrics(self):
+        # Un recorte declarado de una celda es valido, incluso con tasa entera.
+        selection = dict(houses=["es_t2_65"], trajectories=["static"],
+                         rates_hz=[2])
+        cell = "es_t2_65/static/2.0"
+        report = {"matrix": selection, "cells": {cell: self.report["cells"][cell]}}
+        self.assertEqual(bench.check_against_baseline(report, self.report), [])
+        self.assertTrue(bench.check_against_baseline(report, {"cells": {}}))
+        self.assertTrue(bench.check_against_baseline(
+            dict(report, matrix={}), self.report))
+        self.assertTrue(bench.check_against_baseline(
+            dict(report, matrix=dict(selection, houses=[])), self.report))
+        empty = dict(report, cells={cell: {}})
+        self.assertEqual(bench.check_against_baseline(empty, empty),
+                         [f"{cell}: sin metricas comparables"])
+
     def test_check_detects_regression_and_missing_cells(self):
         baseline = json.loads(
             json.dumps(bench._strip_runs(self.report), sort_keys=True))
