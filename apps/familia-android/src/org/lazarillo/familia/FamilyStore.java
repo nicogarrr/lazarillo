@@ -510,6 +510,7 @@ final class FamilyStore {
         Object v = value == null ? JSONObject.NULL : value;
         switch (column) {
             case "allow_elder_alarms": e.allowElderAlarms = Boolean.TRUE.equals(value); break;
+            case "med_escalation_enabled": e.medEscalationEnabled = Boolean.TRUE.equals(value); break;
             case "max_elder_alarms": e.maxElderAlarms = value instanceof Number ? ((Number) value).intValue() : 2; break;
             case "name": e.name = String.valueOf(value == null ? "" : value); break;
             case "phone": e.phone = String.valueOf(value == null ? "" : value); break;
@@ -1909,7 +1910,7 @@ final class FamilyStore {
         // Columnas explicitas (migracion 025): secret_family_word ya no viaja
         // en la fila; se lee por RPC solo si somos admin (viewer recibe {}).
         res.elders = CloudClient.request(url, key, "GET",
-                "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms&order=created_at.asc,id.asc", null, null);
+                "elders?select=id,family_id,name,age,device_user_id,show_radio_tile,show_bank_tile,show_whatsapp_tile,auto_speakerphone,block_unknown_callers,doctor_window_until,created_at,profile,profile_overrides,profile_chosen_at,profile_version,consent_at,consent_text_version,return_home_mode,return_home_delay_min,whatsapp_open_mode,allow_elder_alarms,max_elder_alarms,med_escalation_enabled&order=created_at.asc,id.asc", null, null);
         res.secretWords = CloudClient.request(url, key, "POST",
                 "rpc/lazarillo_secret_family_words", "{}", null);
         if (res.elders.error != null) {
@@ -2185,6 +2186,7 @@ final class FamilyStore {
         // Missing on a backend without migración 018: the values here stay as they are.
         if (has(row, "allow_elder_alarms", blocked)) e.allowElderAlarms = row.optBoolean("allow_elder_alarms", e.allowElderAlarms);
         if (has(row, "max_elder_alarms", blocked)) e.maxElderAlarms = row.optInt("max_elder_alarms", e.maxElderAlarms);
+        if (has(row, "med_escalation_enabled", blocked)) e.medEscalationEnabled = row.optBoolean("med_escalation_enabled", e.medEscalationEnabled);
     }
 
     /**
@@ -2262,6 +2264,9 @@ final class FamilyStore {
             r.kind = str(row, "kind", Models.KIND_MEDICATION);
             r.createdBy = str(row, "created_by", "family");
             r.confirmedAt = row.isNull("confirmed_at") ? 0 : Models.parseTimestamp(row.optString("confirmed_at", ""));
+            // Ventana 30/60/120 (027); sin la columna, defecto 60.
+            r.medWindowMin = MedConfirmPolicy.normalizeWindow(
+                    row.optInt("med_window_min", MedConfirmPolicy.DEFAULT_WINDOW_MIN));
         }
         // Switched off or deleted by another family member (or the phone): gone here too.
         for (Iterator<Models.Reminder> it = reminders.iterator(); it.hasNext(); ) {
