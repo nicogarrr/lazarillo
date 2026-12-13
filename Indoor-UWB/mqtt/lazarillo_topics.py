@@ -12,6 +12,10 @@ Procedencia de cada familia:
   suprime alarmas.
 - ``lazarillo/alertas``: canal de alertas a personas (expuesto para otros
   carriles; este módulo no publica ni decide alertas).
+- ``lazarillo/band/<tag>/event``: observacion de pulsera BLE host
+  (``modules/fusion/ble_band.py``). Hoy solo la emite el productor
+  SIMULADO tras flag; no hay pulsera real. Advisory: nunca decide alarmas
+  ni identifica a una persona.
 """
 import re
 
@@ -73,6 +77,22 @@ def parse_fw_status_topic(topic):
     if len(parts) == 4 and parts[0] == "uwb" and parts[1] == "tag" and parts[3] == "status" and parts[2].isdigit():
         return int(parts[2])
     return None
+
+# ---------- Pulsera BLE host (advisory; hoy solo productor simulado) ----------
+BAND_EVENT_FILTER = "lazarillo/band/+/event"
+
+def band_event_topic(tag):
+    """'lazarillo/band/7/event'; tag entero >=0 (la identidad no se adivina)."""
+    if type(tag) is not int or tag < 0:
+        raise ValueError(f"tag de pulsera invalido: {tag!r}")
+    return f"lazarillo/band/{tag}/event"
+
+def parse_band_event_topic(topic):
+    """'lazarillo/band/7/event' -> 7; cualquier otra cosa -> None."""
+    if not isinstance(topic, str):
+        return None
+    m = re.fullmatch(r"lazarillo/band/(\d+)/event", topic)
+    return int(m.group(1)) if m else None
 
 # ---------- Auto-discovery de Home Assistant ----------
 def discovery_topic(component, node_id, object_id, prefix="homeassistant"):

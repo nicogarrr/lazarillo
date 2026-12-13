@@ -66,6 +66,24 @@ kept, exactly like `z_clamped`. Without experiment ranges there is no
 geometry to judge: `z_observability.status=UNKNOWN` and the firmware z is
 left as-is. `test_z_fusion_dataset.py` checks with a seeded Monte Carlo
 dataset that the classification predicts real estimator z error (mirror
-attraction included); simulation only, not hardware evidence. BLE has no
-host-fusion producer or contract yet (band bridge is simulated/not
-instantiated), so no BLE observation is fused or invented here.
+attraction included); simulation only, not hardware evidence.
+
+BLE bracelet host contract (`ble_band.py`, iter9): a Python mirror of the
+kiosk's 20-byte v1 frame (`BleFrames.java`/`BandEvent.java`) — same
+kind/certainty/room/zone-state tables, absent fields stay `null` (never a
+guessed 0), malformed frames fail closed, and a shared golden vector pins
+both sides. Observations (`lazarillo/ble-band/observation/1`) travel on
+`lazarillo/band/<tag>/event` and are advisory only: `tag_id` is not a
+person (`ble_person_association=UNKNOWN`), fall certainty is only what the
+source asserted, and BLE never touches position, mode or alarms
+(`alarm_control=NONE`). There is still NO real bracelet or firmware
+producer: the only producer is `SimulatedBleBandProducer`, scripted and
+explicit, and everything it emits is labelled `source=bridge-sim`,
+`evidence=SIMULATED`, `simulated=true` — validation rejects any attempt
+to dress simulated data as real (or vice versa). The whole path is behind
+the `ble_band_enabled` flag, **off by default** (config key of the same
+name; `ble_max_age_ms`, 120 s default, bounds advisory freshness by
+receive age only). With the flag off the consumer rejects the band topic
+loudly instead of swallowing it; turning it on in a real house still
+requires a real bracelet that speaks the v1 frame and hardware
+validation that does not exist yet.
