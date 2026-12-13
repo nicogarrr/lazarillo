@@ -71,13 +71,14 @@ public final class VoiceSpeaker {
 
     /**
      * Voz que nadie pidió tocando nada (aviso de llamada perdida o SMS). Con una llamada en curso
-     * espera a que termine; si espera más de AMBIENT_MAX_WAIT_MS se descarta. Solo se guarda la
-     * frase más reciente.
+     * o un turno de micrófono abierto (MicBusy, importado de AbueloOS v0.3.0) espera a que
+     * termine; si espera más de AMBIENT_MAX_WAIT_MS se descarta. Solo se guarda la frase más
+     * reciente.
      */
     public static synchronized void speakAmbient(Context c, String text) {
         if (text == null || text.trim().isEmpty()) return;
         Context app = c.getApplicationContext();
-        if (LazarilloInCallService.currentCall() == null) {
+        if (LazarilloInCallService.currentCall() == null && !MicBusy.now()) {
             ambientText = null;
             ambientContext = null;
             MAIN.removeCallbacks(CHECK_AMBIENT);
@@ -94,7 +95,7 @@ public final class VoiceSpeaker {
     private static synchronized void checkAmbient() {
         if (ambientText == null || ambientContext == null) return;
         boolean fresh = SystemClock.uptimeMillis() - ambientQueuedAt <= AMBIENT_MAX_WAIT_MS;
-        if (fresh && LazarilloInCallService.currentCall() != null) {
+        if (fresh && (LazarilloInCallService.currentCall() != null || MicBusy.now())) {
             MAIN.postDelayed(CHECK_AMBIENT, AMBIENT_POLL_MS);
             return;
         }
