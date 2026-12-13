@@ -58,8 +58,12 @@ exige nueva versión de la app y nueva migración.
 `RemoteVolumeCard` (familia Android): modelo puro tras flag
 (`ENABLED=false`), pasos de 10 sin ofrecer valores bajo el suelo, payload
 del upsert a `elder_volume_settings` y texto del aviso de forzado,
-probado en `RemoteVolumeCardTest`. Pintarla en StatusScreen/PhoneScreen y
-el equivalente iOS quedan para cuando se encienda el flag.
+probado en `RemoteVolumeCardTest`. Ya está pintada en Estado
+(`StatusScreen.volumeCard`: grupos con −/+, resumen, suelo explicado,
+guardar solo con cambios y avisos de forzado recientes; lectura y
+escritura por `FamilyStore`), pero con el flag apagado no se muestra ni
+se envía nada hasta seguir el orden de activación de abajo. El
+equivalente iOS queda para cuando se encienda el flag.
 
 ## Activación (orden)
 
