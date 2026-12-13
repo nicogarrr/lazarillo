@@ -123,6 +123,80 @@ public class FamilyActivity extends Activity {
             render();
         });
 
+        // INTERNET (AbueloOS v0.3.0): apagado por defecto; solo la familia lo
+        // enciende aquí (panel con PIN), con explicación antes de confirmar.
+        boolean internetOn = LazarilloStore.internetEnabled(this);
+        addBtn(col, (internetOn ? "✅ " : "⬜ ") + "INTERNET en inicio (navegador protegido)", () -> {
+            if (internetOn) {
+                LazarilloStore.setInternetEnabled(this, false);
+                InternetActivity.clearWebData();
+                toast("INTERNET apagado y datos web borrados.");
+                render();
+                return;
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("¿Encender INTERNET?")
+                    .setMessage("Aparecerá el botón INTERNET en inicio: búsqueda por texto con "
+                            + "bloqueo de anuncios/rastreo, antibanco falso y banco cerrado "
+                            + "durante una llamada y 2 minutos después. Opcional: modo lista "
+                            + "blanca para que solo se abran las páginas que apuntes aquí. "
+                            + "No será el navegador por defecto del móvil.")
+                    .setPositiveButton("Encender", (d, w) -> {
+                        LazarilloStore.setInternetEnabled(this, true);
+                        toast("INTERNET encendido.");
+                        render();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        });
+        if (internetOn) {
+            boolean allowlistOn = LazarilloStore.webAllowlistMode(this);
+            addBtn(col, (allowlistOn ? "✅ " : "⬜ ")
+                    + "Modo lista blanca (solo páginas apuntadas)", () -> {
+                LazarilloStore.setWebAllowlistMode(this, !allowlistOn);
+                render();
+            });
+            addBtn(col, "📋 Páginas de la lista blanca ("
+                    + LazarilloStore.webAllowlist(this).size() + ")", () -> {
+                final android.widget.EditText campo = new android.widget.EditText(this);
+                campo.setText(WebAllowlist.join(LazarilloStore.webAllowlist(this)));
+                campo.setHint("una página por línea, p. ej. rtve.es");
+                campo.setContentDescription("Páginas de la lista blanca, una por línea");
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Lista blanca de INTERNET")
+                        .setMessage("Un dominio por línea (máx. " + WebAllowlist.MAX_ENTRIES
+                                + "). Un dominio que parezca un banco falso se rechaza. "
+                                + "El banco oficial puede apuntarse, pero en llamada sigue cerrado.")
+                        .setView(campo)
+                        .setPositiveButton("Guardar", (d, w) -> {
+                            java.util.Set<String> parsed =
+                                    WebAllowlist.parse(campo.getText().toString());
+                            if (parsed == null) {
+                                toast("Alguna página no es válida o parece un banco falso: no se ha guardado nada.");
+                                return;
+                            }
+                            LazarilloStore.setWebAllowlist(this, parsed);
+                            toast("Lista blanca guardada (" + parsed.size() + ").");
+                            render();
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            });
+            java.util.Map<WebBlockLog.Category, Integer> blocks = WebBlockLog.counts(
+                    LazarilloStore.webBlockLog(this), System.currentTimeMillis(), 30);
+            int totalBlocks = 0;
+            for (int n : blocks.values()) totalBlocks += n;
+            addNote(col, "Bloqueos de INTERNET (30 días, solo en este móvil, sin páginas ni "
+                    + "búsquedas): " + totalBlocks
+                    + (blocks.isEmpty() ? "" : " · " + blocks));
+            if (totalBlocks > 0) {
+                addBtn(col, "🧹 Borrar registro de bloqueos", () -> {
+                    LazarilloStore.setWebBlockLog(this, "");
+                    render();
+                });
+            }
+        }
+
         boolean quietOn = LazarilloStore.isTemporaryQuietActive(this);
         addBtn(col, quietOn ? "🔊 Quitar Modo Misa/Médico (Volver sonido 100%)" : "🤫 Probar Silencio 1 hora (Misa / Médico)", () -> {
             LazarilloStore.setTemporaryQuietMinutes(this, quietOn ? 0 : 60);
