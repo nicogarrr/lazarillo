@@ -108,7 +108,9 @@ void manageActivity() {
   // Not during a maint session: a 100-round all-failing session lasts
   // 150 s, so the 90 s ladder would re-init (or reboot) mid-session and
   // silently eat rounds. The ladder resumes when the session ends.
-  if (!maint_active
+  // A poll can arrive just before the silence deadline. Let the responder
+  // finish or hit the stage timeout above before disturbing its RX state.
+  if (curr_stage == 0 && !maint_active
       && currentTime - lastSuccessfulActivityTime > ANCHOR_RECOVER_TIMEOUT_MS) {
     if (!radio.checkSPI()) {
       ser.println("[ERROR] DW3000 does not answer on SPI. Restarting MCU...");
