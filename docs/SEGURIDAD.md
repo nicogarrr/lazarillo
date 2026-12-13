@@ -1,6 +1,6 @@
 # Seguridad de Lazarillo: amenazas, auth, secretos y nube
 
-Estado a 2026-12-09, HEAD `22852e00`. Cubre dos superficies: el pipeline
+Estado a 2026-12-13. Cubre dos superficies: el pipeline
 local/indoor (`Indoor-UWB/`) y la nube LazarilloOS (`supabase/` + apps). Lo
 local es €0 y no toca sistemas reales de Nico; la nube no está desplegada en
 un proyecto real.
@@ -54,7 +54,7 @@ contra el sistema real), **NO PROBADO** (sin evidencia suficiente).
 La seguridad física de tags/ánclas, el hardening del SO anfitrión y el
 despliegue real del broker quedan fuera de esta página.
 
-## Nube LazarilloOS: Auth, RLS 001-016 y device por elder
+## Nube LazarilloOS: Auth, RLS 001-024 y device por elder
 
 La nube es Supabase (Postgres + Auth + Storage + Edge Functions). La clave
 `anon` puede viajar en las apps; no da acceso por sí sola desde la 004. La
@@ -82,26 +82,28 @@ autorización vive en RLS y en funciones `security definer`.
 
 Huecos de identidad del device (P0):
 
-- `elders.device_user_id` no tiene `unique` ni FK a `auth.users`.
+- `elders.device_user_id` tiene FK a `auth.users` desde la 015 (si valida); sigue sin `unique`.
 - Un mismo usuario puede canjear códigos de varios elders y ser device de
   todos; el aislamiento “un móvil, un mayor” no está garantizado.
-- Un admin puede escribir `device_user_id` directamente sin pasar por
-  `lazarillo_claim_device`; la 011 no lo impide.
+- ~~Un admin puede escribir `device_user_id` directamente~~: cerrado en la 024 (grants por columna; solo el canje definer lo escribe).
 - Si un miembro existente canjea el código, conserva su rol anterior y el
   device anterior ya fue expulsado; no hay transacción que lo corrija.
-- `family_members` (SELECT de 004) muestra `apns_voip_token` y
-  `apns_push_token` a cualquier miembro, incluido viewer/device.
+- ~~`family_members` muestra los tokens APNs a cualquier miembro~~: cerrado
+  en la 024 (columnas fuera de select/insert/update; registro propio con
+  `lazarillo_set_my_push_tokens`). Residual: `elders.secret_family_word`
+  sigue legible por la familia porque las apps usan `select=*`; cerrarlo
+  exige lista explicita de columnas en las 3 apps + RPC admin/device.
 
 ### Invitaciones, códigos y seed
 
 | Elemento | Estado | Hueco |
 |---|---|---|
-| Código de familia 001 | 8 hex (`encode(gen_random_bytes(4),'hex')`) | El seed `LAZARILLO01` sigue existiendo y no caduca |
-| Código nuevo 012 | 32 hex, caduca a 90 días; rotación solo admin | Los códigos existentes quedan sin caducidad para no romper el piloto |
-| Unión 009/012 | Case-insensitive; cuotas 5 familias/usuario, 20 miembros/familia, 20 elders/familia | Códigos visibles: `families` y `lazarillo_family_state` devuelven `invite_code` a viewer/device; el device no debería verlo |
-| Rate limit 012 | 20 uniones/h y 10 claims/h contados en tablas privadas | Solo cuenta intentos COMPLETADOS: un `RAISE` revierte la fila del intento |
+| Código de familia 001 | 8 hex al crear en 001; la 012/015 lo suben a 32 hex | El seed `LAZARILLO01` lo rota la 015 (32 hex, caduca 90 días) |
+| Código nuevo 012 | 32 hex, caduca a 90 días; rotación solo admin | Códigos pre-012 sin caducidad hasta rotar |
+| Unión 009/012 | Case-insensitive; cuotas 5 familias/usuario, 20 miembros/familia, 20 elders/familia | ~~Códigos visibles a viewer/device~~: cerrado en la 024 (columna fuera de la API; `family_state` solo lo da a admin) |
+| Rate limit 012 + Edge Functions | 20 uniones/h y 10 claims/h; las Edge Functions cuentan también los fallos (015) | Carrera entre peticiones simultáneas: puede saltarse el límite por uno |
 | Salvaguardas 012 | Salir de familia y borrar familia; el último admin no puede salir | Carreras posibles entre dos admins o dos claims; no hay bloqueo explícito |
-| Borrado 012 | `lazarillo_delete_family` borra familia y datos por cascade | No borra el usuario Auth (exige `service_role`); no hay borrado de cuenta ni exportación/GDPR |
+| Borrado/exportación 012+015 | `lazarillo_delete_family`, `lazarillo_export_my_data`, `lazarillo_delete_my_data` | No borra el usuario Auth (exige `service_role` en servidor) |
 
 ### Storage 013: fotos de contactos
 
@@ -144,12 +146,11 @@ Huecos de identidad del device (P0):
 
 ### GDPR y borrado
 
-- No hay borrado de cuenta desde la app ni desde una función: borrar un
-  usuario Auth exige `service_role`.
-- `lazarillo_delete_family` (012) borra la familia y sus datos por cascade, pero
-  no el usuario Auth ni sus membresías en otras familias.
-- No hay exportación de datos, retención definida ni borrado de objetos de
-  Storage. Es un hueco P0/P1 antes de usuarios reales.
+- Exportación y borrado de datos propios existen desde la 015
+  (`lazarillo_export_my_data` sin credenciales, `lazarillo_delete_my_data`);
+  borrar el usuario Auth sigue exigiendo `service_role` en servidor.
+- Sin retención definida ni limpieza de objetos huérfanos de Storage:
+  hueco P1 antes de usuarios reales.
 
 ## Auth del servicio local y del broker
 
@@ -214,8 +215,8 @@ validar la config contra el Mosquitto real con autorización de Nico.
   evidencia de check. No se afirma que los tests nuevos pasen.
 - Análisis de CVEs sobre el SBOM: sin red aquí; hacerlo en la máquina con
   acceso cuando exista release.
-- Nube real: desplegar 001-016, probar Auth/RLS/Storage/Edge, cerrar los
-  huecos de device/invitaciones/storage y definir borrado/GDPR.
+- Nube real: desplegar 001-024, probar Auth/RLS/Storage/Edge en un proyecto
+  real, cerrar `secret_family_word` por columnas y definir retención.
 - Aviso real a personas: no existe canal autorizado; todo sigue SIMULADO.
 - Rol SMS del escudo: `provision_phone.sh` lo pide como best effort; sin
   `ROLE_SMS` el filtro puede no ver todos los SMS. Es un P0 de producto, no
