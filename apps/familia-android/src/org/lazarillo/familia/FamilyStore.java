@@ -95,6 +95,16 @@ final class FamilyStore {
     private final List<Models.Elder> elders = new ArrayList<>();
     private final List<ExpiredNotice> expiredNotices = new ArrayList<>();
     private String expiredNoticesStatus = "";
+    // Agenda (023, docs/AGENDA.md) y volumen mínimo (022, docs/VOLUMEN_REMOTO.md):
+    // se leen en el refresco como los avisos caducados; una nube sin esas
+    // migraciones responde 404 y el estado queda "unavailable", sin romper nada.
+    private final List<AgendaCore.Event> agendaEvents = new ArrayList<>();
+    private final List<AgendaCore.Ack> agendaAcks = new ArrayList<>();
+    private final List<AgendaCore.Refusal> agendaRefusals = new ArrayList<>();
+    private String agendaStatus = "";
+    private final Map<String, VolumeArgs.Levels> volumeLevels = new HashMap<>();
+    private final Map<String, List<String>> volumeNoticeTexts = new HashMap<>();
+    private String volumeStatus = "";
     private int cloudIdentityGeneration;
     private final List<Models.BandState> bandStates = new ArrayList<>();
     private final List<AlertsCore.AlertMsg> alertMessages = new ArrayList<>();
@@ -341,9 +351,54 @@ final class FamilyStore {
         return out;
     }
 
+    String agendaStatus() { return agendaStatus; }
+
+    /** Citas activas de este mayor, próximas primero. */
+    List<AgendaCore.Event> agendaEventsFor(String elderId) {
+        List<AgendaCore.Event> out = new ArrayList<>();
+        for (AgendaCore.Event e : agendaEvents) {
+            if (e.elderId.equals(elderId)) out.add(e);
+        }
+        return AgendaCore.sortedForFamily(out, Models.todayString());
+    }
+
+    AgendaCore.Ack agendaAckFor(String eventId, String occurrenceDate) {
+        for (AgendaCore.Ack ack : agendaAcks) {
+            if (ack.eventId.equals(eventId) && ack.occurrenceDate.equals(occurrenceDate)) return ack;
+        }
+        return null;
+    }
+
+    AgendaCore.Refusal agendaRefusalFor(String eventId) {
+        for (AgendaCore.Refusal r : agendaRefusals) {
+            if (r.eventId.equals(eventId)) return r;
+        }
+        return null;
+    }
+
+    String volumeStatus() { return volumeStatus; }
+
+    /** Mínimos guardados en la nube, o null si nunca se fijaron (todo al máximo). */
+    VolumeArgs.Levels volumeLevelsFor(String elderId) {
+        return volumeLevels.get(elderId);
+    }
+
+    /** Avisos de forzado recientes en lenguaje llano, recientes primero. */
+    List<String> volumeNoticesFor(String elderId) {
+        List<String> out = volumeNoticeTexts.get(elderId);
+        return out == null ? new ArrayList<>() : new ArrayList<>(out);
+    }
+
     private void clearExpiredNotices() {
         expiredNotices.clear();
         expiredNoticesStatus = "";
+        agendaEvents.clear();
+        agendaAcks.clear();
+        agendaRefusals.clear();
+        agendaStatus = "";
+        volumeLevels.clear();
+        volumeNoticeTexts.clear();
+        volumeStatus = "";
         cloudIdentityGeneration++;
     }
 
@@ -1082,6 +1137,251 @@ final class FamilyStore {
     }
 
     // ==========================================================================================
+    // Agenda (023) y volumen mínimo (022): lectura en el refresco y escrituras
+
+    /** Aplica la lectura de agenda; si falla, se queda con lo que tenía (docs/AGENDA.md §4). */
+    private void applyAgendaRefresh(RefreshResult res) {
+        CloudClient.Response events = res.agendaEvents;
+        if (events == null) return;
+        if (events.status == 404) {
+            agendaStatus = "unavailable";
+            return;
+        }
+        if (!events.ok()) {
+            agendaStatus = "error";
+            return;
+        }
+        agendaStatus = "loaded";
+        agendaEvents.clear();
+        JSONArray rows = events.rows();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = CloudClient.Response.row(rows, i);
+            AgendaCore.Event e = new AgendaCore.Event();
+            e.id = str(row, "id", "");
+            e.elderId = str(row, "elder_id", "");
+            e.title = str(row, "title", "");
+            e.place = str(row, "place", "");
+            e.dateIso = str(row, "event_date", "");
+            e.timeHm = AgendaCore.timeHmFromRow(row.isNull("event_time") ? null
+                    : str(row, "event_time", ""));
+            e.repeat = str(row, "repeat", "none");
+            e.remindDayBefore = row.optBoolean("remind_day_before", true);
+            e.remindSameDay = row.optBoolean("remind_same_day", true);
+            e.leadMinutes = row.optInt("lead_minutes", 60);
+            e.versionAt = row.optLong("version_at", 0);
+            e.updatedAt = str(row, "updated_at", "");
+            if (!e.id.isEmpty() && res.ids.contains(e.elderId)) agendaEvents.add(e);
+        }
+        agendaAcks.clear();
+        if (res.agendaAcks != null && res.agendaAcks.ok()) {
+            JSONArray acks = res.agendaAcks.rows();
+            for (int i = 0; i < acks.length(); i++) {
+                JSONObject row = CloudClient.Response.row(acks, i);
+                AgendaCore.Ack ack = new AgendaCore.Ack();
+                ack.eventId = str(row, "event_id", "");
+                ack.elderId = str(row, "elder_id", "");
+                ack.occurrenceDate = str(row, "occurrence_date", "");
+                ack.dayBeforeAt = str(row, "day_before_at", "");
+                ack.sameDayAt = str(row, "same_day_at", "");
+                ack.spokenAt = str(row, "spoken_at", "");
+                ack.seenAt = str(row, "seen_at", "");
+                ack.confirmedAt = str(row, "confirmed_at", "");
+                ack.confirmMethod = str(row, "confirm_method", "");
+                if (!ack.eventId.isEmpty()) agendaAcks.add(ack);
+            }
+        }
+        agendaRefusals.clear();
+        if (res.agendaRefusals != null && res.agendaRefusals.ok()) {
+            JSONArray refusals = res.agendaRefusals.rows();
+            for (int i = 0; i < refusals.length(); i++) {
+                JSONObject row = CloudClient.Response.row(refusals, i);
+                AgendaCore.Refusal r = new AgendaCore.Refusal();
+                r.eventId = str(row, "event_id", "");
+                r.elderId = str(row, "elder_id", "");
+                r.versionAt = row.optLong("version_at", 0);
+                r.reason = str(row, "reason", "");
+                if (!r.eventId.isEmpty()) agendaRefusals.add(r);
+            }
+        }
+    }
+
+    private void applyVolumeRefresh(RefreshResult res) {
+        CloudClient.Response settings = res.volumeSettings;
+        if (settings == null) return;
+        if (settings.status == 404) {
+            volumeStatus = "unavailable";
+            return;
+        }
+        if (!settings.ok()) {
+            volumeStatus = "error";
+            return;
+        }
+        volumeStatus = "loaded";
+        volumeLevels.clear();
+        JSONArray rows = settings.rows();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = CloudClient.Response.row(rows, i);
+            String elderId = str(row, "elder_id", "");
+            VolumeArgs.Levels levels = RemoteVolumeCard.levelsFromRow(
+                    row.optInt("ring_pct", 100), row.optInt("call_pct", 100),
+                    row.optInt("media_pct", 100));
+            if (!elderId.isEmpty() && levels != null) volumeLevels.put(elderId, levels);
+        }
+        volumeNoticeTexts.clear();
+        if (res.volumeNotices != null && res.volumeNotices.ok()) {
+            JSONArray notices = res.volumeNotices.rows();
+            for (int i = 0; i < notices.length(); i++) {
+                JSONObject row = CloudClient.Response.row(notices, i);
+                String elderId = str(row, "elder_id", "");
+                if (elderId.isEmpty()) continue;
+                List<String> texts = volumeNoticeTexts.get(elderId);
+                if (texts == null) {
+                    texts = new ArrayList<>();
+                    volumeNoticeTexts.put(elderId, texts);
+                }
+                if (texts.size() < 5) {
+                    texts.add(RemoteVolumeCard.forcedNoticeText(
+                            str(row, "grp", ""), row.optInt("count", 1)));
+                }
+            }
+        }
+    }
+
+    /**
+     * Crear o cambiar una cita (docs/AGENDA.md §4): crear es POST con
+     * ignore-duplicates (si la respuesta se perdió, no se pisa); cambiar es
+     * PATCH condicionado al updated_at leído, con versión estrictamente
+     * mayor. Cero filas = la nube cambió antes: se recarga y se dice, nunca
+     * se pisa sin mirar. Sin red no se finge guardado: se avisa y no queda
+     * pendiente silencioso (la cola offline de §4 queda como siguiente paso).
+     */
+    void saveAgendaEvent(AgendaCore.Event draft, boolean isNew) {
+        if (!isCloudConfigured()) {
+            showToast("Conecta la nube para apuntar citas: sin ella su móvil no las vería.",
+                    TOAST_WARNING);
+            return;
+        }
+        AgendaCore.Event event = draft.copy();
+        if (isNew && (event.id == null || event.id.isEmpty())) {
+            event.id = AgendaCore.newId(event.elderId);
+        }
+        long version = AgendaCore.nextVersion(System.currentTimeMillis(), event.versionAt);
+        String body;
+        try {
+            body = AgendaCore.eventPayload(event, version);
+        } catch (IllegalArgumentException e) {
+            showToast(e.getMessage(), TOAST_WARNING);
+            return;
+        }
+        String url = supabaseUrl, key = supabaseKey;
+        String path = isNew ? AgendaCore.createPath()
+                : AgendaCore.patchPath(event.id, event.updatedAt, CloudClient.enc(event.updatedAt));
+        String method = isNew ? "POST" : "PATCH";
+        String prefer = isNew ? AgendaCore.CREATE_PREFER : "return=representation";
+        background(() -> CloudClient.request(url, key, method, path, body, prefer), r -> {
+            if (r == null || r.error != null) {
+                showToast("No se pudo guardar la cita: "
+                        + (r == null ? "error inesperado." : r.error), TOAST_WARNING);
+                return;
+            }
+            if (r.status == 404) {
+                agendaStatus = "unavailable";
+                notifyOnly();
+                showToast("La agenda aún no está en esta nube (falta la migración 023).",
+                        TOAST_WARNING);
+                return;
+            }
+            if (!r.ok()) {
+                showToast("La nube no aceptó la cita: HTTP " + r.status + cloudMessage(r) + ".",
+                        TOAST_WARNING);
+                return;
+            }
+            if (!isNew && r.rows().length() == 0) {
+                showToast("La cita cambió en la nube antes de guardar. "
+                        + "Mira la versión nueva y vuelve a intentarlo.", TOAST_WARNING);
+                refresh();
+                return;
+            }
+            showToast(isNew ? "Cita apuntada. Su móvil la recoge en unos minutos."
+                    : "Cita cambiada. Su móvil la recoge en unos minutos.", TOAST_SUCCESS);
+            refresh();
+        });
+    }
+
+    /** Borrar = tombstone con versión nueva, condicionado a la fila leída (§4). */
+    void deleteAgendaEvent(AgendaCore.Event event) {
+        if (!isCloudConfigured()) {
+            showToast("Conecta la nube para borrar citas.", TOAST_WARNING);
+            return;
+        }
+        long version = AgendaCore.nextVersion(System.currentTimeMillis(), event.versionAt);
+        String url = supabaseUrl, key = supabaseKey;
+        String path = AgendaCore.patchPath(event.id, event.updatedAt,
+                CloudClient.enc(event.updatedAt));
+        String body = AgendaCore.deletePayload(version);
+        background(() -> CloudClient.request(url, key, "PATCH", path, body,
+                "return=representation"), r -> {
+            if (r == null || r.error != null) {
+                showToast("No se pudo borrar la cita: "
+                        + (r == null ? "error inesperado." : r.error), TOAST_WARNING);
+                return;
+            }
+            if (!r.ok()) {
+                showToast("La nube no aceptó el borrado: HTTP " + r.status + cloudMessage(r) + ".",
+                        TOAST_WARNING);
+                return;
+            }
+            if (r.rows().length() == 0) {
+                showToast("La cita cambió en la nube antes de borrar. "
+                        + "Mira la versión nueva y vuelve a intentarlo.", TOAST_WARNING);
+                refresh();
+                return;
+            }
+            showToast("Cita borrada. Dejará de avisarle.", TOAST_SUCCESS);
+            refresh();
+        });
+    }
+
+    /** Guarda los mínimos de volumen (upsert elder_volume_settings, solo admin por RLS). */
+    void saveVolumeLevels(String elderId, VolumeArgs.Levels levels) {
+        if (!isCloudConfigured()) {
+            showToast("Conecta la nube para cambiar el volumen mínimo.", TOAST_WARNING);
+            return;
+        }
+        String body;
+        try {
+            body = RemoteVolumeCard.settingsPayload(elderId, levels);
+        } catch (IllegalArgumentException e) {
+            showToast("Esos niveles están bajo el suelo de seguridad.", TOAST_WARNING);
+            return;
+        }
+        String url = supabaseUrl, key = supabaseKey;
+        background(() -> CloudClient.request(url, key, "POST",
+                "elder_volume_settings?on_conflict=elder_id", body, UPSERT_PREFER), r -> {
+            if (r == null || r.error != null) {
+                showToast("No se pudo guardar el volumen: "
+                        + (r == null ? "error inesperado." : r.error), TOAST_WARNING);
+                return;
+            }
+            if (r.status == 404) {
+                volumeStatus = "unavailable";
+                notifyOnly();
+                showToast("El volumen mínimo aún no está en esta nube (falta la migración 022).",
+                        TOAST_WARNING);
+                return;
+            }
+            if (!r.ok()) {
+                showToast("La nube no aceptó el volumen: HTTP " + r.status + cloudMessage(r)
+                        + ". Solo un admin de la familia puede cambiarlo.", TOAST_WARNING);
+                return;
+            }
+            showToast("Volumen mínimo guardado. Su móvil lo recoge en unos minutos.",
+                    TOAST_SUCCESS);
+            refresh();
+        });
+    }
+
+    // ==========================================================================================
     // Acuse de avisos y datos personales (migración 015)
 
     /** «Me encargo» (resolve=false) o «Resolver» (resolve=true) de un aviso. */
@@ -1557,7 +1857,7 @@ final class FamilyStore {
     private String fingerprint() {
         return Models.toArray(elders).toString() + Models.toArray(contacts) + Models.toArray(reminders)
                 + Models.toArray(geofences) + Models.toArray(bandStates) + alertsFingerprint()
-                + expiredNotices + expiredNoticesStatus + pendingDeletes + pendingUpserts + selectedElderId;
+                + expiredNotices + expiredNoticesStatus + agendaEvents.size() + agendaStatus + volumeLevels + volumeStatus + pendingDeletes + pendingUpserts + selectedElderId;
     }
 
     private String alertsFingerprint() {
@@ -1588,6 +1888,7 @@ final class FamilyStore {
         final Set<String> upsertsDone = new HashSet<>();
         String error;
         CloudClient.Response elders, telemetry, reminders, contacts, geofences, band, alerts, expiredNotices, secretWords;
+        CloudClient.Response agendaEvents, agendaAcks, agendaRefusals, volumeSettings, volumeNotices;
         boolean bandTableMissing;
         boolean alertsTableMissing;
         final List<String> ids = new ArrayList<>();
@@ -1665,6 +1966,27 @@ final class FamilyStore {
         res.expiredNotices = CloudClient.request(url, key, "GET",
                 "elder_expired_notices?elder_id=" + ids + "&select=" + ExpiredNotice.COLUMNS
                 + "&order=expired_at.desc,id.asc", null, null);
+        // Agenda (023) y volumen (022): sin la migración, 404 y se sigue (como la pulsera).
+        res.agendaEvents = CloudClient.request(url, key, "GET",
+                "elder_events?elder_id=" + ids + "&active=is.true"
+                + "&select=id,elder_id,title,place,event_date,event_time,repeat,"
+                + "remind_day_before,remind_same_day,lead_minutes,version_at,updated_at"
+                + "&order=event_date.asc,id.asc&limit=1000", null, null);
+        res.agendaAcks = CloudClient.request(url, key, "GET",
+                "elder_event_acks?elder_id=" + ids
+                + "&select=event_id,elder_id,occurrence_date,day_before_at,same_day_at,"
+                + "spoken_at,seen_at,confirmed_at,confirm_method"
+                + "&order=occurrence_date.desc&limit=1000", null, null);
+        res.agendaRefusals = CloudClient.request(url, key, "GET",
+                "elder_event_refusals?elder_id=" + ids
+                + "&select=event_id,elder_id,version_at,reason&order=refused_at.desc&limit=1000",
+                null, null);
+        res.volumeSettings = CloudClient.request(url, key, "GET",
+                "elder_volume_settings?elder_id=" + ids
+                + "&select=elder_id,ring_pct,call_pct,media_pct,updated_at", null, null);
+        res.volumeNotices = CloudClient.request(url, key, "GET",
+                "elder_volume_notices?elder_id=" + ids + "&kind=eq.forced"
+                + "&select=elder_id,kind,grp,day,count&order=day.desc&limit=60", null, null);
         if (!res.telemetry.ok()) res.error = "HTTP " + res.telemetry.status + " al leer el estado.";
         else if (!res.reminders.ok()) res.error = listError(res.reminders, "las medicinas");
         else if (!res.contacts.ok()) res.error = listError(res.contacts, "los contactos");
@@ -1697,6 +2019,8 @@ final class FamilyStore {
         } else {
             expiredNoticesStatus = history != null && history.status == 404 ? "unavailable" : "error";
         }
+        applyAgendaRefresh(res);
+        applyVolumeRefresh(res);
         if (res.elders == null || !res.elders.ok() || res.ids.isEmpty()) {
             setFailed(res.error != null ? res.error : "error inesperado.");
             return;
