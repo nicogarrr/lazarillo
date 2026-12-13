@@ -205,6 +205,14 @@ public final class FamilySyncClient {
                     e.optBoolean("allow_elder_alarms", true),
                     e.optInt("max_elder_alarms", 2));
 
+            // Volumen mínimo remoto (PR3, migración 022, tras flag en el
+            // móvil): baja los mínimos de la familia y sube los avisos de
+            // forzado encolados. Sin la 022 en la nube, PostgREST devuelve
+            // error y httpJson da null: se conserva el último estado bueno
+            // y el sync sigue (fail-closed, sin romper nada).
+            pullVolumeSettings(c, base, key, eid);
+            uploadVolumeNotices(c, base, key, elderId);
+
             // 4. Pull remote contacts. An empty answer keeps the phone's list while the cloud has
             //    never had any (a brand-new cloud must not wipe her phonebook); once it has, an
             //    empty answer means the family removed them all. Contacts waiting to upload stay.
@@ -539,6 +547,74 @@ public final class FamilySyncClient {
                 }
             } catch (Exception e) {
                 Log.w(TAG, "reminder switch-off failed, will retry: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Mínimos de volumen de la familia (elder_volume_settings, 022): el
+     * device de este mayor los lee por RLS; una fila bajo el suelo de
+     * emergencia se rechaza entera y se conserva el último estado bueno.
+     * Si son nuevos quedan pendientes de aplicar exactos una vez (el
+     * servicio los aplica fuera de silencio temporal).
+     */
+    private static void pullVolumeSettings(Context c, String base, String key, String eid) {
+        try {
+            String raw = httpJson(base + "/rest/v1/elder_volume_settings?elder_id=eq." + eid
+                    + "&select=ring_pct,call_pct,media_pct,updated_at", "GET", key, null, null);
+            if (raw == null) return; // sin migración 022 o sin red: último estado bueno
+            JSONArray rows = new JSONArray(raw);
+            if (rows.length() == 0) return; // la familia nunca fijó mínimos: 100/100/100
+            JSONObject r = rows.getJSONObject(0);
+            long updatedAtMs = parseTimestampMs(r.optString("updated_at", ""));
+            RemoteVolume.Row row = RemoteVolume.fromRow(
+                    r.optInt("ring_pct", -1), r.optInt("call_pct", -1),
+                    r.optInt("media_pct", -1), updatedAtMs, LazarilloStore.volumeUpdatedAtMs(c));
+            if (row.levels == null) {
+                Log.w(TAG, "volume settings rejected: " + row.error);
+                return;
+            }
+            if (LazarilloStore.setVolumeLevelsIfNewer(c, row.levels, updatedAtMs)) {
+                LazarilloCoreService.enforceSafeState(c, "remote_volume");
+            }
+        } catch (Exception ex) {
+            Log.w(TAG, "volume settings pull failed: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Avisos de volumen encolados (forzado a la baja) a
+     * elder_volume_notices (022): upsert por (elder, kind, grupo, día), un
+     * aviso por grupo y día con contador. Lo que la nube acepta sale de la
+     * cola; lo demás se reintenta en el próximo sync (offline-safe).
+     */
+    private static void uploadVolumeNotices(Context c, String base, String key, String elderId) {
+        String queue = LazarilloStore.pendingVolumeNotices(c);
+        if (queue.isEmpty()) return;
+        for (String entry : queue.split(";")) {
+            if (entry.isEmpty()) continue;
+            String[] f = entry.split("\\|", -1);
+            if (f.length != 5) {
+                LazarilloStore.clearVolumeNotice(c, entry); // entrada corrupta: no bloquear la cola
+                continue;
+            }
+            try {
+                JSONObject body = new JSONObject();
+                body.put("elder_id", elderId);
+                body.put("kind", f[0]);
+                body.put("grp", f[1]);
+                body.put("day", f[2]);
+                body.put("count", Integer.parseInt(f[3]));
+                body.put("detail", f[4]);
+                body.put("updated_at", nowIsoUtc());
+                String resp = httpJson(base
+                                + "/rest/v1/elder_volume_notices?on_conflict=elder_id,kind,grp,day",
+                        "POST", key, body.toString(),
+                        "resolution=merge-duplicates,return=minimal");
+                if (resp != null) LazarilloStore.clearVolumeNotice(c, entry);
+            } catch (Exception ex) {
+                Log.w(TAG, "volume notice upload failed: " + ex.getMessage());
+                return; // reintento en el próximo sync, sin perder la cola
             }
         }
     }
