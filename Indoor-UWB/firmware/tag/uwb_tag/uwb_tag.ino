@@ -1532,11 +1532,13 @@ void kalmanFilterPosition3D(float measured_x, float measured_y, float measured_z
 // fragmentation source. StaticJsonDocument lives on the stack.
 // Doc budget measured in host with ArduinoJson 6.21.5
 // (Indoor-UWB/tests/host/test_json_sizes.cpp).
-size_t getDataJson(char* out, size_t out_len) {
+// /data returns diagnostic JSON on failure; /ws must only queue snapshots.
+size_t getDataJson(char* out, size_t out_len, bool allowFallback) {
   if (!out || out_len == 0) return 0;
   out[0] = '\0';
   // Never return partial JSON, including error and mutex-timeout responses.
-  const auto response = [out, out_len](const char* text) -> size_t {
+  const auto response = [out, out_len, allowFallback](const char* text) -> size_t {
+    if (!allowFallback) return 0;
     const size_t n = strlen(text);
     if (n >= out_len) return 0;
     memcpy(out, text, n + 1);
@@ -1609,6 +1611,10 @@ size_t getDataJson(char* out, size_t out_len) {
   }
   // Failed to take mutex, return empty object
   return response("{}");
+}
+
+size_t getDataJson(char* out, size_t out_len) {
+  return getDataJson(out, out_len, true);
 }
 
 // Median Filter Function
@@ -2788,11 +2794,14 @@ void TaskComms(void *pvParameters) {
         static unsigned long lastCleanup = 0;
         if (millis() - lastCleanup > 1000) { lastCleanup = millis(); ws.cleanupClients(); }
         if (ws.count() > 0 && global_seq != last_sent_seq && millis() - lastWsSend > 20) {
-            lastWsSend = millis();
-            last_sent_seq = global_seq; // 32-bit aligned read is atomic on Xtensa
+            lastWsSend = millis(); // throttle failed attempts too
             static char ws_buf[1792];
-            size_t n = getDataJson(ws_buf, sizeof ws_buf);
-            ws.textAll(ws_buf, n);
+            size_t n = getDataJson(ws_buf, sizeof ws_buf, false);
+            // Retry the latest snapshot if nobody could queue it. A partial
+            // enqueue counts: rebroadcasting would duplicate it for fast clients.
+            if (n && ws.textAll(ws_buf, n) != AsyncWebSocket::DISCARDED) {
+                last_sent_seq = global_seq; // only TaskComms advances this
+            }
         }
 
         vTaskDelay(1); // Yield
