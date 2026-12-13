@@ -64,6 +64,8 @@ const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
 
 // Estado global que usan algunos helpers extraidos (en el sketch es global).
 float kalman_z = 0.0f;
+float kalman_p_x = 1.0f; // kalmanGrowPNoFix grows all three axes
+float kalman_p_y = 1.0f;
 float kalman_p_z = 1.0f;
 #include "tag_helpers.inc"
 
@@ -75,49 +77,53 @@ static int failures = 0;
 
 int main() {
     // ---- Frame acceptance matrix (stage 1 waits the anchor's stage-2 response) ----
-    DW3000.current = {1, 5, 2, false};
-    CHECK(isExpectedRangingFrame(1, 2, 5), "resp: anchor stage-2 response accepted");
-    DW3000.current = {1, 5, 1, false};   // another tag's POLL to the same anchor
-    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: other tag's poll rejected (old code accepted it)");
-    DW3000.current = {1, 5, 4, false};   // stale RT report
-    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: stale report rejected");
-    DW3000.current = {1, 6, 2, false};   // frame for another anchor
-    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: other anchor rejected");
-    DW3000.current = {1, 5, 2, true};    // error frame
-    CHECK(!isExpectedRangingFrame(1, 2, 5), "resp: error frame rejected");
-    DW3000.current = {2, 0, 0, false};   // RX error status
-    CHECK(!isExpectedRangingFrame(2, 2, 5), "resp: rx-error status rejected");
+    // Coordinated identity: response sender=anchor 5, dest=TAG_ID (1 here).
+    DW3000.current = {1, 1, 2, false, 5};
+    CHECK(isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: anchor stage-2 response to this tag accepted");
+    DW3000.current = {1, 2, 2, false, 5};   // response to the OTHER tag
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: other tag's response rejected");
+    DW3000.current = {1, 5, 1, false, 1};   // another tag's POLL to the same anchor
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: other tag's poll rejected (old code accepted it)");
+    DW3000.current = {1, 1, 4, false, 5};   // stale RT report
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: stale report rejected");
+    DW3000.current = {1, 1, 2, false, 6};   // response from another anchor
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: other anchor rejected");
+    DW3000.current = {1, 0, 2, false, 0};   // legacy anchor frame (sender 0, dest 0)
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: legacy identity rejected (fail closed)");
+    DW3000.current = {1, 1, 2, true, 5};    // error frame
+    CHECK(!isExpectedRangingFrame(1, 2, 5, TAG_ID), "resp: error frame rejected");
+    DW3000.current = {2, 0, 0, false};
+    CHECK(!isExpectedRangingFrame(2, 2, 5, TAG_ID), "resp: rx-error status rejected");
     DW3000.current = {0, 0, 0, false};
-    CHECK(!isExpectedRangingFrame(0, 2, 5), "resp: no frame rejected");
+    CHECK(!isExpectedRangingFrame(0, 2, 5, TAG_ID), "resp: no frame rejected");
 
-    // ---- Stage 3 waits the stage-4 RT report (destination is 0 by library design) ----
-    DW3000.current = {1, 0, 4, false};
-    CHECK(isExpectedRangingFrame(1, 4, -1), "report: stage-4 report accepted");
-    DW3000.current = {1, 5, 3, false};   // another tag's FINAL
-    CHECK(!isExpectedRangingFrame(1, 4, -1), "report: other tag's final rejected (old code accepted it)");
-    DW3000.current = {1, 0, 2, false};
-    CHECK(!isExpectedRangingFrame(1, 4, -1), "report: wrong stage rejected");
-
-    // ---- Stage 3 ALSO checks the report sender (cross-tag / cross-anchor fix) ----
-    // The mock models the real wire format: the report's byte read by
-    // getSenderID() is the anchor's own ID; destination stays 0.
-    DW3000.current = {1, 0, 4, false, 5};
-    CHECK(isExpectedReportFrame(1, 5), "report: report from the expected anchor accepted");
-    DW3000.current = {1, 0, 4, false, 6};
+    // ---- Stage 3 waits the stage-4 RT report addressed to THIS tag ----
+    DW3000.current = {1, 1, 4, false, 5};
+    CHECK(isExpectedReportFrame(1, 5), "report: report from expected anchor to this tag accepted");
+    DW3000.current = {1, 2, 4, false, 5};   // report for the other tag
+    CHECK(!isExpectedReportFrame(1, 5), "report: other tag's report rejected");
+    DW3000.current = {1, 1, 4, false, 6};   // report from another anchor
     CHECK(!isExpectedReportFrame(1, 5), "report: report from another anchor rejected (was accepted)");
-    DW3000.current = {1, 0, 4, false, 0};
-    CHECK(!isExpectedReportFrame(1, 5), "report: report without an anchor ID rejected");
-    DW3000.current = {1, 0, 3, false, 5}; // another tag's FINAL still cannot pass as a report
-    CHECK(!isExpectedReportFrame(1, 5), "report: stage-3 frame rejected even with a valid sender");
-    DW3000.current = {1, 0, 4, true, 5};  // poisoned report
-    CHECK(!isExpectedReportFrame(1, 5), "report: error frame rejected even with a valid sender");
+    DW3000.current = {1, 0, 4, false, 5};   // legacy dest 0
+    CHECK(!isExpectedReportFrame(1, 5), "report: legacy identity rejected (fail closed)");
+    DW3000.current = {1, 1, 3, false, 5};   // another tag's FINAL
+    CHECK(!isExpectedReportFrame(1, 5), "report: stage-3 frame rejected even with valid identity");
+    DW3000.current = {1, 1, 4, true, 5};    // poisoned report
+    CHECK(!isExpectedReportFrame(1, 5), "report: error frame rejected even with valid identity");
 
-    // ---- 40-bit timestamp deltas (wrap every ~4.8 h) ----
+    // ---- 40-bit timestamp deltas (wrap every ~17.2 s, bound = live exchange) ----
     int dv = 0;
     CHECK(deltaTs40(2000000, 1000000, &dv) && dv == 1000000, "ts40: normal delta");
     CHECK(deltaTs40(10, (1LL << 40) - 10, &dv) && dv == 20, "ts40: across the 40-bit wrap");
     CHECK(!deltaTs40(100, 200, &dv), "ts40: negative (impossible order) rejected");
+    CHECK(!deltaTs40(100, 100, &dv), "ts40: zero (stale register) rejected");
+    CHECK(deltaTs40(511182108LL, 0, &dv), "ts40: exactly 8 ms accepted");
+    CHECK(!deltaTs40(511182109LL, 0, &dv), "ts40: beyond 8 ms rejected (stale/foreign)");
     CHECK(!deltaTs40(3000000000LL, 0, &dv), "ts40: > 32-bit wire range rejected");
+    CHECK(wireDeltasPlausible(100000, 50000), "wire: plausible report deltas accepted");
+    CHECK(!wireDeltasPlausible(0, 50000), "wire: zero round rejected");
+    CHECK(!wireDeltasPlausible(600000000, 50000), "wire: >8 ms round rejected");
+    CHECK(!wireDeltasPlausible(100000, -5), "wire: negative reply rejected");
 
     // ---- Distance sanity ----
     CHECK(!isPlausibleDistance(-1.0f), "dist: -1 m rejected");
