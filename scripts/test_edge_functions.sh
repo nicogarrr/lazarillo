@@ -3,7 +3,7 @@
 # Es el comando que debe llamar la CI: hoy ci.yml solo corre push-dispatch
 # porque el token no tiene scope workflow para tocar .github/workflows;
 # cuando lo tenga, el paso de ci.yml se sustituye por este script y los
-# cuatro bancos quedan cableados de una vez (ver docs/CI.md).
+# bancos quedan cableados de una vez (ver docs/CI.md).
 #
 #   bash scripts/test_edge_functions.sh
 #
@@ -17,6 +17,10 @@ command -v node >/dev/null 2>&1 || { echo "ERROR: falta node >= 22 en PATH" >&2;
 
 echo "== push-dispatch (Node, fetch simulado)"
 node --experimental-strip-types supabase/functions/push-dispatch/test.mjs
+
+echo "== escalado: evals de politica + worker claim (Node, fetch simulado)"
+node --experimental-strip-types supabase/functions/push-dispatch/escalation.test.mjs
+node --experimental-strip-types supabase/functions/escalation-worker/test.mjs
 
 echo "== emtusa-bus (Node, fetch simulado)"
 node --experimental-strip-types supabase/functions/emtusa-bus/test.mjs
