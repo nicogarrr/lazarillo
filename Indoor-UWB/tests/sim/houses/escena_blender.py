@@ -1,7 +1,28 @@
-"""Adaptador opcional para Blender en segundo plano. No requiere complementos."""
+"""Adaptador opcional para Blender en segundo plano. No requiere complementos.
+
+La validación del modelo y las bandas de color son Python puro: se pueden
+probar en el host sin Blender (``bpy`` solo hace falta para guardar la
+escena). Un modelo incoherente se rechaza antes de tocar la escena, para
+no pintar como «sin solución» una celda válida ni colorear por RMSE una
+celda sin ninguna solución aceptada.
+"""
+import math
+import os
+from numbers import Real
+from pathlib import Path
+import re
 import sys
-import bpy
-from mathutils import Vector
+
+try:
+    import bpy
+    from mathutils import Vector
+except ImportError:  # Host sin Blender: solo validación y bandas.
+    bpy = None
+    Vector = None
+
+# Probado en Blender 4.3.2 (houses/README.md); versiones anteriores no
+# están verificadas y se rechazan en vez de fallar a mitad de escena.
+MIN_BLENDER = (4, 3, 0)
 
 # Límites de dibujo, no umbrales de aceptación del sistema.
 BANDS = ((.10, "137877", "< 10 cm"), (.15, "40b89b", "10 a < 15 cm"),
@@ -10,12 +31,182 @@ BANDS = ((.10, "137877", "< 10 cm"), (.15, "40b89b", "10 a < 15 cm"),
 
 
 def rgb(code):
+    if not isinstance(code, str) or not re.fullmatch(r"[0-9a-fA-F]{6}", code):
+        raise ValueError(f"Color hexadecimal inválido: {code!r}")
     return tuple((v / 255) ** 2.2 for v in bytes.fromhex(code)) + (1,)
 
 
+def band_for(error):
+    """Banda de color de un RMSE vertical; ``None`` es «sin solución»."""
+    if error is None:
+        return BANDS[-1]
+    _finite(error, "rmse_z_m")
+    if error < 0:
+        raise ValueError("rmse_z_m no puede ser negativo")
+    return next(band for band in BANDS[:-1] if error < band[0])
+
+
+def _finite(value, name):
+    if isinstance(value, bool) or not isinstance(value, Real) \
+            or not math.isfinite(value):
+        raise ValueError(f"{name} debe ser un número finito: {value!r}")
+    return float(value)
+
+
+def _point(value, name, size):
+    if not isinstance(value, (list, tuple)) or len(value) != size:
+        raise ValueError(f"{name} debe tener {size} coordenadas: {value!r}")
+    return tuple(_finite(v, name) for v in value)
+
+
+def _count(value, name):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} debe ser un entero >= 0: {value!r}")
+    return value
+
+
+def _text(value, name):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} debe ser texto no vacío: {value!r}")
+    return value
+
+
+def _items(value, name, allow_empty=False):
+    if not isinstance(value, list) or (not value and not allow_empty):
+        raise ValueError(f"{name} debe ser una lista{' vacía o no' if allow_empty else ' no vacía'}")
+    return value
+
+
+def validate_model(m):
+    """Rechaza modelos que la escena pintaría de forma engañosa o corrupta.
+
+    Invariante central, el mismo del túnel: ``rmse_z_m`` existe si y solo
+    si hay al menos una solución aceptada (``valid > 0``), y es finito.
+    """
+    if not isinstance(m, dict):
+        raise ValueError("El modelo debe ser un diccionario")
+    if m.get("source") != "SIMULADO":
+        raise ValueError("La escena solo representa modelos SIMULADO")
+    _text(m.get("layout"), "layout")
+    _text(m.get("solver"), "solver")
+    _count(m.get("seed"), "seed")
+    if _finite(m.get("rate_hz"), "rate_hz") <= 0:
+        raise ValueError("rate_hz debe ser positivo")
+    _finite(m.get("z_m"), "z_m")
+    if _finite(m.get("sigma_los_m"), "sigma_los_m") < 0:
+        raise ValueError("sigma_los_m no puede ser negativo")
+    x0, y0, x1, y1 = _point(m.get("bounds"), "bounds", 4)
+    if not (x1 > x0 and y1 > y0):
+        raise ValueError("bounds debe cumplir x1 > x0 e y1 > y0")
+    dx, dy = _point(m.get("cell_size_m"), "cell_size_m", 2)
+    # La celda se dibuja con un hueco de 0,035 m; por debajo la escala
+    # sería cero o negativa y la retícula se invertiría.
+    if not (.035 < dx <= x1 - x0 + 1e-9 and .035 < dy <= y1 - y0 + 1e-9):
+        raise ValueError("cell_size_m no encaja en bounds")
+    for c in _items(m.get("cells"), "cells"):
+        if not isinstance(c, dict):
+            raise ValueError("Cada celda debe ser un diccionario")
+        x, y = _finite(c.get("x"), "cells.x"), _finite(c.get("y"), "cells.y")
+        if not (x0 - 1e-9 <= x <= x1 + 1e-9 and y0 - 1e-9 <= y <= y1 + 1e-9):
+            raise ValueError("Centro de celda fuera de bounds")
+        valid, total = _count(c.get("valid"), "cells.valid"), \
+            _count(c.get("total"), "cells.total")
+        if total == 0 or valid > total:
+            raise ValueError("cells debe cumplir 0 <= valid <= total, total > 0")
+        if (c.get("rmse_z_m") is None) != (valid == 0):
+            raise ValueError("rmse_z_m existe si y solo si valid > 0")
+        if valid:
+            band_for(c["rmse_z_m"])
+    ids = set()
+    for a in _items(m.get("anchors"), "anchors"):
+        if not isinstance(a, dict):
+            raise ValueError("Cada ancla debe ser un diccionario")
+        anchor_id = _text(a.get("id"), "anchors.id")
+        if anchor_id in ids:
+            raise ValueError(f"Ancla repetida: {anchor_id}")
+        ids.add(anchor_id)
+        ax, ay, az = _point(a.get("pos"), "anchors.pos", 3)
+        if not (x0 - 1e-9 <= ax <= x1 + 1e-9 and y0 - 1e-9 <= ay <= y1 + 1e-9
+                and az >= 0):
+            raise ValueError("Posición de ancla fuera del piso o bajo el suelo")
+        if not isinstance(a.get("active"), bool):
+            raise ValueError("anchors.active debe ser booleano")
+    for room in _items(m.get("rooms"), "rooms", allow_empty=True):
+        if not isinstance(room, list) or len(room) < 3:
+            raise ValueError("Cada estancia es un polígono de al menos 3 puntos")
+        for p in room:
+            _point(p, "rooms[]", 2)
+    last_t = None
+    for f in _items(m.get("walk"), "walk"):
+        if not isinstance(f, dict):
+            raise ValueError("Cada muestra del recorrido debe ser un diccionario")
+        t = _finite(f.get("t"), "walk.t")
+        if t < 0 or (last_t is not None and t < last_t):
+            raise ValueError("walk.t debe ser >= 0 y no decrecer")
+        last_t = t
+        _point(f.get("truth"), "walk.truth", 3)
+        if f.get("fix") is not None:
+            _point(f["fix"], "walk.fix", 3)
+    return m
+
+
+def check_blender_version(version):
+    try:
+        parsed = tuple(int(v) for v in version)
+    except (TypeError, ValueError):
+        parsed = ()
+    if len(parsed) < 3 or parsed[:3] < MIN_BLENDER:
+        raise ValueError(
+            f"Se requiere Blender >= {'.'.join(map(str, MIN_BLENDER))} "
+            f"(probado en 4.3.2); versión detectada: {version!r}")
+    return parsed[:3]
+
+
+def _reserve_output(out):
+    """Reserva atómica O_EXCL: cierra la ventana entre comprobar y guardar.
+
+    Sin esto, un .blend creado por otro proceso tras la comprobación de
+    existencia sería sobrescrito en silencio por save_as_mainfile.
+    Devuelve el inode reservado para limpiar solo nuestro marcador.
+    """
+    try:
+        fd = os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        raise ValueError("La ruta .blend ya existe; no se sobrescribe") from None
+    try:
+        return os.fstat(fd).st_ino
+    finally:
+        os.close(fd)
+
+
+def _discard_reserved(out, inode):
+    try:
+        if out.stat().st_ino == inode:
+            out.unlink()
+    except OSError:
+        pass
+
+
 def save_scene(m, out):
+    if bpy is None or Vector is None:
+        raise ValueError("Para guardar la escena ejecuta el script desde Blender")
+    validate_model(m)
+    out = Path(out)
+    if out.suffix != ".blend" or not out.parent.is_dir() \
+            or out.exists() or out.is_symlink():
+        raise ValueError("Usa una ruta nueva .blend en una carpeta existente")
     if not bpy.app.background or bpy.data.filepath or "--factory-startup" not in sys.argv:
         raise ValueError("Ejecuta Blender con -b --factory-startup sin abrir un proyecto")
+    check_blender_version(getattr(bpy.app, "version", None))
+    inode = _reserve_output(out)
+    try:
+        _build_and_save(m, out)
+    except BaseException:
+        _discard_reserved(out, inode)
+        raise
+
+
+def _build_and_save(m, out):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s = bpy.context.scene
     s.name = "SIMULADO · " + m["layout"]
@@ -64,10 +255,12 @@ def save_scene(m, out):
 
     def bar(name, a, b, r, color):
         v = Vector(b) - Vector(a)
+        if v.length < 1e-9:  # Puntos repetidos o ancla a ras de suelo.
+            return None
         bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=r, depth=v.length,
                                            location=Vector(a) + v / 2,
                                            rotation=v.to_track_quat("Z", "Y").to_euler())
-        style(name, color)
+        return style(name, color)
 
     def dot(name, pos, r, color):
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, location=pos, radius=r)
@@ -77,7 +270,7 @@ def save_scene(m, out):
     dx, dy = m["cell_size_m"]
     for c in m["cells"]:
         x, y, error = c["x"], c["y"], c["rmse_z_m"]
-        band = next((b for b in BANDS[:-1] if error is not None and error < b[0]), BANDS[-1])
+        band = band_for(error)
         bpy.ops.mesh.primitive_plane_add(size=1, location=(x, y, 0))
         cell = style("Celda · " + band[2], band[1])
         cell.scale = (dx - .035, dy - .035, 1)
@@ -126,7 +319,10 @@ def save_scene(m, out):
     cells = m["cells"]
     n, total = sum(c["valid"] for c in cells), sum(c["total"] for c in cells)
     text(f"{n} / {total} muestras válidas", at(-9.8, -1.5), .38)
-    text(f"{len(cells)} celdas de {cells[0]['total']} muestras", at(-9.8, -2.02), .30, "b8c6dc")
+    totals = [c["total"] for c in cells]
+    per_cell = (f"{totals[0]} muestras" if min(totals) == max(totals)
+                else f"{min(totals)}–{max(totals)} muestras/celda")
+    text(f"{len(cells)} celdas de {per_cell}", at(-9.8, -2.02), .30, "b8c6dc")
     if any(0 < c["valid"] < c["total"] for c in cells):
         text("Punto blanco: serie parcial", at(-9.8, -2.42), .30, "b8c6dc")
     text("Anclas activas  /", at(-9.8, -3.1), .32, "77eaff")
@@ -143,5 +339,7 @@ def save_scene(m, out):
             area.spaces.active.shading.color_type = "MATERIAL"
             area.spaces.active.shading.light = "FLAT"
             area.spaces.active.overlay.show_overlays = False
+    # out es nuestro marcador O_EXCL: save_as_mainfile lo sustituye por la
+    # escena sin poder pisar un archivo ajeno creado entre medias.
     if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True):
         raise OSError("Blender no pudo guardar la escena")
