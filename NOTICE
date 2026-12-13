@@ -83,9 +83,10 @@ indicados. Este NOTICE no sustituye a esas licencias.
   volumen mínimo (`MedTimes`, `VolumeArgs`, `VolumeLevels`) y sus tests;
   medicinas a varias horas en familia Android (editor y «Copiar a otra hora»
   de `RemindersScreen`, `Models.Reminder.newRowAt`, alta en lote
-  `FamilyStore.addReminders`); navegador INTERNET (`WebRules`, `WebLookalike`,
-  `WebShield`, `WebCalls`, `WebPageMarks`, `WebToolbarGuard`, `res/raw/web_*`)
-  y su test `WebRulesTest`, con mejoras LazarilloOs (apagado por defecto,
-  lista blanca familiar y registro local de bloqueos sin contenido).
+  `FamilyStore.addReminders`).
 - Licencia/aviso: `LICENSES/AbueloOS-MIT.txt`; cabecera de procedencia en
   cada fichero importado.
+- Navegador INTERNET (PR5): `WebRules`, `WebLookalike`, `WebShield`, `WebCalls`,
+  `WebPageMarks`, `WebToolbarGuard`, `res/raw/web_*` y test `WebRulesTest`,
+  con mejoras LazarilloOs (apagado por defecto, lista blanca familiar y
+  registro local de bloqueos sin contenido).
