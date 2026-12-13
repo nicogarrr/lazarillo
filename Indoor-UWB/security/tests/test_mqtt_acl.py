@@ -25,6 +25,14 @@ class TestReglas(unittest.TestCase):
         self.assertTrue(mqtt_acl.check(self.rules, "puente", "write", "homeassistant/sensor/lz/config"))
         self.assertFalse(mqtt_acl.check(self.rules, "puente", "read", "lazarillo/tag/7/state"))
 
+
+    def test_servicio_solo_lee_su_suscripcion(self):
+        self.assertTrue(mqtt_acl.check(self.rules, "servicio", "read", "uwb/tag/7/status"))
+        self.assertTrue(mqtt_acl.check(self.rules, "servicio", "read", "lazarillo/csi/1/activity"))
+        self.assertFalse(mqtt_acl.check(self.rules, "servicio", "write", "uwb/tag/7/status"))
+        self.assertFalse(mqtt_acl.check(self.rules, "servicio", "read", "uwb/tag/7/diag"))
+        self.assertFalse(mqtt_acl.check(self.rules, "servicio", "read", "lazarillo/zone/salon/occupied"))
+
     def test_homeassistant(self):
         self.assertTrue(mqtt_acl.check(self.rules, "homeassistant", "read", "lazarillo/zone/salon/occupied"))
         self.assertFalse(mqtt_acl.check(self.rules, "homeassistant", "read", "uwb/tag/7/status"))
