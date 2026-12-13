@@ -17,20 +17,11 @@ struct AgendaTab: View {
     @EnvironmentObject var store: FamilyStore
     @State private var editing: AgendaDraft?
     @State private var deleting: AgendaCore.Event?
+    @State private var discarding: AgendaQueue.Op?
 
     var body: some View {
         if store.elders.isEmpty {
             EmptyFamilyView()
-        } else if !store.isCloudConfigured {
-            noteList(
-                title: "Conecta la nube para usar la agenda",
-                message: "Las citas viven en la nube de la familia: sin conexión no se apuntan "
-                    + "en este iPhone, porque su móvil no las vería.")
-        } else if store.agendaStatus == "unavailable" {
-            noteList(
-                title: "La agenda aún no está en esta nube",
-                message: "Falta aplicar la migración 023 (elder_events). Hasta entonces no se "
-                    + "pueden apuntar citas.")
         } else {
             agendaList
         }
@@ -40,6 +31,8 @@ struct AgendaTab: View {
         let elder = store.currentElder
         let today = FamilyStore.todayString()
         let events = store.agendaEventsFor(elder.id)
+        let pending = store.agendaPendingFor(elder.id)
+        let notices = store.agendaNoticesFor(elder.id)
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
@@ -52,6 +45,100 @@ struct AgendaTab: View {
                 .padding(.vertical, 4)
             }
 
+            if !store.isCloudConfigured {
+                Section {
+                    Label("Conecta la nube para usar la agenda",
+                          systemImage: "icloud.slash")
+                        .font(.footnote.weight(.semibold))
+                    Text("Las citas viven en la nube de la familia. "
+                         + "Lo que ya quedó pendiente en este iPhone "
+                         + "se enviará al volver a conectar la misma "
+                         + "cuenta; hasta entonces su móvil no lo ve.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if store.agendaStatus == "unavailable" {
+                Section {
+                    Label("La agenda aún no está en esta nube",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text("Falta aplicar la migración 023 "
+                         + "(elder_events). Lo que apuntes quedará "
+                         + "pendiente en este iPhone hasta que esté.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Pendientes y avisos primero: un cambio sin enviar no
+            // debe esconderse detrás de la lista de la nube ni
+            // parecer guardado (§4).
+            if !pending.isEmpty {
+                Section {
+                    Text("Están guardados en este iPhone y se "
+                         + "mandarán al volver la conexión. Hasta "
+                         + "entonces su móvil no los ve.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    ForEach(pending) { op in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(AgendaQueue.kindLabel(op.kind)
+                                 + ": «\(op.event.title)» · "
+                                 + AgendaCore.whenLabel(
+                                    op.event, todayIso: today))
+                                .font(.subheadline.weight(.semibold))
+                            Text(AgendaQueue.pendingLabel(op))
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                            HStack(spacing: 8) {
+                                if op.kind != .delete {
+                                    Button("Cambiar") {
+                                        editing = AgendaDraft(
+                                            event: op.event,
+                                            isNew: false)
+                                    }
+                                }
+                                Button("Descartar", role: .destructive) {
+                                    discarding = op
+                                }
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    Button("Enviar ahora") {
+                        store.flushAgendaQueueSoon()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.bordered)
+                } header: {
+                    Text(pending.count == 1
+                         ? "1 cambio pendiente de enviar"
+                         : "\(pending.count) cambios pendientes de enviar")
+                }
+            }
+
+            if !notices.isEmpty {
+                Section {
+                    ForEach(notices) { notice in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("«\(notice.title)»: \(notice.message)")
+                                .font(.footnote)
+                            Button("Entendido") {
+                                store.dismissAgendaNotice(notice.noticeId)
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } header: {
+                    Text("Cambios que no llegaron")
+                }
+            }
+
             if store.agendaStatus == "error" {
                 Section {
                     Label("No se pudo leer la agenda. Se enseña lo último que se leyó.",
@@ -59,7 +146,9 @@ struct AgendaTab: View {
                         .font(.footnote)
                         .foregroundStyle(.orange)
                 }
-            } else if store.agendaStatus != "loaded" {
+            } else if store.isCloudConfigured
+                && store.agendaStatus != "loaded"
+                && store.agendaStatus != "unavailable" {
                 Section {
                     Label("Leyendo su agenda…", systemImage: "clock")
                         .font(.footnote)
@@ -68,7 +157,8 @@ struct AgendaTab: View {
             }
 
             Section {
-                if events.isEmpty && store.agendaStatus == "loaded" {
+                if events.isEmpty && pending.isEmpty
+                    && store.agendaStatus == "loaded" {
                     ContentUnavailableView {
                         Label("Sin citas apuntadas", systemImage: "calendar.badge.plus")
                     } description: {
@@ -76,17 +166,27 @@ struct AgendaTab: View {
                     }
                 }
                 ForEach(events) { event in
+                    let pendingOp = store.agendaPendingForEvent(event.id)
                     Button {
-                        editing = AgendaDraft(event: event, isNew: false)
+                        // Cambiar edita lo último apuntado (también
+                        // si aún no ha salido). Con el borrado
+                        // pendiente no se edita encima.
+                        if pendingOp?.kind != .delete {
+                            editing = AgendaDraft(
+                                event: pendingOp?.event ?? event,
+                                isNew: false)
+                        }
                     } label: {
                         AgendaRow(event: event, todayIso: today,
                                   ack: ack(for: event, todayIso: today),
-                                  refusal: store.agendaRefusalFor(event.id))
+                                  refusal: store.agendaRefusalFor(event.id),
+                                  pending: pendingOp)
                     }
                     .buttonStyle(.plain)
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
-                            deleting = event
+                            deleting = store.agendaPendingForEvent(
+                                event.id)?.event ?? event
                         } label: {
                             Label("Borrar", systemImage: "trash")
                         }
@@ -103,7 +203,11 @@ struct AgendaTab: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if store.agendaStatus == "loaded" {
+            // También sin red o sin la 023: apuntar encola en este
+            // iPhone (§4) y la tarjeta de pendientes lo dice sin
+            // fingir guardado. Solo tras una primera lectura, para
+            // no apuntar sobre la familia de ejemplo.
+            if store.isCloudConfigured && !store.agendaStatus.isEmpty {
                 AddButton(title: "Añadir cita") {
                     var draft = AgendaCore.Event()
                     draft.elderId = elder.id
@@ -132,6 +236,23 @@ struct AgendaTab: View {
             Text("Dejará de avisarle. La cita borrada se conserva 30 días en la nube "
                  + "para que su móvil vea el borrado.")
         }
+        .confirmationDialog(
+            "Descartar cambio pendiente",
+            isPresented: Binding(get: { discarding != nil },
+                                 set: { if !$0 { discarding = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Descartar", role: .destructive) {
+                if let discarding {
+                    store.discardAgendaPending(discarding.opId)
+                }
+                discarding = nil
+            }
+            Button("Cancelar", role: .cancel) { discarding = nil }
+        } message: {
+            Text("«\(discarding?.event.title ?? "")» no se enviará. "
+                 + "La nube y su móvil se quedan como están.")
+        }
     }
 
     /// Ack de la próxima vez que toca; la víspera de mañana ya puede tener ack de hoy.
@@ -143,19 +264,6 @@ struct AgendaTab: View {
             ?? store.agendaAckFor(eventId: event.id, occurrenceDate: todayIso)
     }
 
-    private func noteList(title: String, message: String) -> some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-            }
-        }
-    }
 }
 
 struct AgendaRow: View {
@@ -163,6 +271,7 @@ struct AgendaRow: View {
     let todayIso: String
     let ack: AgendaCore.Ack?
     let refusal: AgendaCore.Refusal?
+    var pending: AgendaQueue.Op? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -171,12 +280,19 @@ struct AgendaRow: View {
                  + (event.place.isEmpty ? "" : " · \(event.place)"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(AgendaCore.statusLabel(event, ack: ack, refusal: refusal, todayIso: todayIso))
+            Text(statusText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private var statusText: String {
+        let status = AgendaCore.statusLabel(
+            event, ack: ack, refusal: refusal, todayIso: todayIso)
+        guard let pending else { return status }
+        return AgendaQueue.pendingLabel(pending) + " " + status
     }
 }
 

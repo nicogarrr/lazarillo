@@ -13,7 +13,7 @@ este documento.
 Agenda de familia Android ya existe (`AgendaScreen` + núcleo puro
 `AgendaCore`: crear/cambiar/borrar con versión monótona y PATCH
 condicionado, estado con acks/refusals, regla de texto §5 antes de
-mandar) **con la cola offline de §4 cableada en Android** (`AgendaQueue`, núcleo
+mandar) **con la cola offline de §4 cableada en Android e iOS** (`AgendaQueue`, núcleo
 puro): sin red el cambio se guarda en el móvil de la familia, se enseña
 como pendiente («aún no está en la nube y su móvil no la ve», nunca como
 guardado) y se manda al volver la conexión con la misma condición de
@@ -37,9 +37,10 @@ esto está probado en dispositivo). La pestaña Agenda de familia iOS
 ya existe (`AgendaTab` + núcleo puro `AgendaCore`, espejo del de
 Android: mismos vectores de id, regla §5, PATCH condicionado y
 estado con acks/refusals; sin nube o sin 023 lo explica y no inventa
-citas; sin red no finge guardado, pero aún no encola: la cola offline
-de §4 en iOS queda como siguiente paso). El volumen
-mínimo remoto es la migración `026` (nació como `022` y se renumeró: la `022` es el
+citas; con la cola offline de §4 espejo de Android: sin red o sin la
+023 encola en el iPhone, se enseña pendiente y se manda al volver,
+sin fingir guardado; escrita sin compilar, como el resto de iOS).
+El volumen mínimo remoto es la migración `026` (nació como `022` y se renumeró: la `022` es el
 escalado de avisos).
 
 La familia apunta una cita, un cumpleaños o una visita. Su móvil le avisa la
@@ -56,7 +57,7 @@ pide confirmación («ENTENDIDO» tocando o diciendo «sí» tras tocar el botó
 | prueba de las reglas y del RLS | `supabase/tests/test_023_elder_events.sql` (en `run_local_tests.sh`) |
 | móvil: reglas, almacén, avisos, voz | `AgendaRules`/`AgendaStore`/`AgendaScheduler`/`AgendaActivity` tras flag apagado |
 | familia Android: pestaña Agenda | `AgendaScreen`/`AgendaCore`/`AgendaQueue` (adaptado de AbueloOS) |
-| familia iOS: pestaña Agenda | `AgendaTab`/`AgendaCore` (adaptado de AbueloOS) |
+| familia iOS: pestaña Agenda | `AgendaTab`/`AgendaCore`/`AgendaQueue` (adaptado de AbueloOS) |
 
 ## 2. Autorización: Auth + RLS, nunca la clave anon
 
@@ -253,7 +254,7 @@ viejo que lo que ya vio.
   volver la red, con la misma condición de `updated_at`; si choca, como
   arriba. Rechazada por la nube (códigos `22…`, `23…`, `42501`, `54000`):
   sale de pendientes, se avisa con el motivo (`54000`: «su agenda está
-  llena (300 cosas)») y no se reintenta sola. En Android la cola vive en
+  llena (300 cosas)») y no se reintenta sola. En Android e iOS la cola vive en
   `AgendaQueue`/`FamilyStore`: se apunta antes de intentar el envío (así
   un cambio con red y sin red sigue el mismo camino), persiste atada a la
   identidad de la nube (otra cuenta la descarta avisando; desconectar la

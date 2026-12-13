@@ -22,7 +22,7 @@ Supabase real, CI remota (muerta desde el 8-dic) ni piloto.
 |---|---|---|
 | Kiosco LazarilloOS (Android) | Agenda tras `agenda_enabled`, escalado de medicinas tras flag (027), volumen remoto (026), navegador tras `internet_enabled`, onboarding y letra del sistema | Móvil real (OEM, Device Owner, escapes, TalkBack real); flags apagados |
 | Familia Android | Pestaña Agenda con cola offline (#267), Voy/Llamo/No puedo (022), tarjeta de volumen pintada tras `ENABLED=false`, confirmaciones de medicinas, registro de token FCM tras flag apagado (028) | Push/FCM real (proyecto Firebase + SDK); contraseña precargada en `FamilyLinkDialog`; móvil real |
-| Familia iOS | Pestaña Agenda (#266), medicinas a varias horas con ventana de escalado 30/60/120 e interruptor del flag 027 (paridad MedTimes/MedConfirmPolicy, tests escritos); login Supabase + Keychain | Compilar y correr XCTest (sin macOS); paridad: volumen, Voy/Llamo/No puedo, token APNs, persistir `pendingElderFields` |
+| Familia iOS | Pestaña Agenda con cola offline §4 (#266 + espejo de #267), medicinas a varias horas con ventana 30/60/120 y flag 027, Voy/Llamo/No puedo (022), tarjeta de volumen tras `enabled=false` (026), `pendingElderFields` persistido; login Supabase + Keychain; tests escritos | Compilar y correr XCTest (sin macOS); token APNs real; móvil/Supabase reales |
 | Supabase | Cadena 001-028 única/contigua (colisión `022` resuelta, volumen=026), RLS, exposición por columnas 024-025, tokens push + complete/fail escalado (028), 22 tests SQL locales | Supabase real; políticas anon heredadas (002) por re-auditar; objetos huérfanos de Storage (013) |
 | Avisos | Motor + escalado + acuse/resolución en BD y Android; push-dispatch y escalation-worker (claim en bucle) probados con fetch simulado; registro de tokens tras flag | Worker desplegado/programado (cron), credenciales y tokens reales, acuse real de una persona; 112 sigue simbólico/apagado |
 | Indoor UWB/CSI | Host/simulación y contratos en verde; identidad anchor/tag coordinada (#258); TFG 2025 medido 5/1 | Placa del HEAD (6/1, 2 tags, `z`, fusión CSI): sin captura real |
@@ -42,10 +42,10 @@ para regenerarlo tras tocar tests, migraciones o flags):
 | tests_sql_ficheros | 22 |
 | tests_java_kiosco | 392 |
 | tests_java_familia_android | 168 |
-| tests_xctest_ios | 46 |
+| tests_xctest_ios | 69 |
 | workflows | 4 |
-| flags_apagados | PUSH_REAL_CHANNEL, agenda_enabled, med_escalation_enabled, remote_volume_enabled, RemoteVolumeCard.ENABLED=false, internet_enabled, PushTokenCore.REGISTRATION_ENABLED=false, PushTokenCore.registrationEnabled=false |
-| prs_fusionadas_hasta | 269 |
+| flags_apagados | PUSH_REAL_CHANNEL, agenda_enabled, med_escalation_enabled, remote_volume_enabled, RemoteVolumeCard.ENABLED=false, RemoteVolumeCard.enabled=false, internet_enabled, PushTokenCore.REGISTRATION_ENABLED=false, PushTokenCore.registrationEnabled=false |
+| prs_fusionadas_hasta | 272 |
 <!-- docs-drift:end -->
 
 Documentos hermanos: [ESTADO-2026-12.md](ESTADO-2026-12.md) (foto
