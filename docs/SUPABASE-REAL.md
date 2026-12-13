@@ -12,7 +12,7 @@ via Docker `postgres:16` con los stubs de Supabase (roles `anon`/`authenticated`
 
 El script:
 
-- Aplica todas las migraciones `supabase/migrations/*.sql` en orden (001-028 a 2026-12-13; el historial guarda el nombre completo). El volumen remoto nació como `022_remote_volume` y se renumeró a `026_remote_volume` por colisión con `022_alert_escalation_confirmations` (#244 fusionada antes que #245): una base que ya aplicó el nombre viejo reaplica la 026 con el nuevo —es idempotente— y la fila vieja del historial queda huérfana sin efecto; `--check` solo verifica los ficheros presentes.
+- Aplica todas las migraciones `supabase/migrations/*.sql` en orden (001-029 a 2026-12-13; el historial guarda el nombre completo). El volumen remoto nació como `022_remote_volume` y se renumeró a `026_remote_volume` por colisión con `022_alert_escalation_confirmations` (#244 fusionada antes que #245): una base que ya aplicó el nombre viejo reaplica la 026 con el nuevo —es idempotente— y la fila vieja del historial queda huérfana sin efecto; `--check` solo verifica los ficheros presentes.
 - Guarda version, nombre, checksum SHA-256 y fecha en
   `lazarilloos.applied_migrations`.
 - En modo `--check` compara checksums y falla si una migracion falta o cambio
