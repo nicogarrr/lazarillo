@@ -155,6 +155,15 @@ public final class LazarilloCoreService extends Service {
                 android.util.Log.e("LazarilloCore", "tick del motor de alertas falló", ex);
                 LazarilloStore.incrAlertTickErrors(LazarilloCoreService.this);
             }
+            // Escalado de medicinas sin confirmar (027): mismo tick de 30 s.
+            // Tras flag de familia apagado por defecto: sin flag es un no-op
+            // inmediato. Nunca lanza: un fallo aquí no tumba las guardias.
+            try {
+                MedEscalationRunner.tick(LazarilloCoreService.this);
+            } catch (RuntimeException ex) {
+                android.util.Log.e("LazarilloCore", "tick de escalado de medicinas falló", ex);
+                LazarilloStore.incrAlertTickErrors(LazarilloCoreService.this);
+            }
             handler.postDelayed(this, TICK_MS);
         }
     };
