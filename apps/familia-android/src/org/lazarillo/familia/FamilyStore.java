@@ -1069,6 +1069,44 @@ final class FamilyStore {
                 });
     }
 
+    /**
+     * Confirmación con significado (migración 022): "voy"/"llamo" detienen el
+     * escalado, "no_puedo" lo acelera. Mismo patrón que acknowledgeAlert.
+     */
+    void confirmAlert(AlertsCore.AlertMsg m, String kind) {
+        if (m == null || m.messageId <= 0) {
+            showToast("Ese aviso no se puede confirmar: la nube no le dio número.", TOAST_INFO);
+            return;
+        }
+        if (!isCloudConfigured()) {
+            showToast("Conecta la nube para avisar a la familia.", TOAST_WARNING);
+            return;
+        }
+        if (!alertsBeingAcknowledged.add(m.messageId)) return;
+        String url = supabaseUrl, key = supabaseKey;
+        String body = AlertsCore.confirmBody(m.messageId, kind);
+        background(() -> CloudClient.request(url, key, "POST", "rpc/lazarillo_confirm_alert", body, null),
+                r -> {
+                    alertsBeingAcknowledged.remove(m.messageId);
+                    if (r == null) {
+                        showToast("error inesperado.", TOAST_WARNING);
+                        return;
+                    }
+                    if (r.error != null) {
+                        showToast(r.error, TOAST_WARNING);
+                        return;
+                    }
+                    if (!r.ok()) {
+                        showToast(rpcFailure(r), TOAST_WARNING);
+                        return;
+                    }
+                    showToast("voy".equals(kind) ? "Confirmado: vas tú."
+                            : "llamo".equals(kind) ? "Confirmado: llamas tú."
+                            : "Confirmado: no puedes. Se avisa al siguiente.", TOAST_SUCCESS);
+                    refresh();
+                });
+    }
+
     interface DataResult {
         void done(boolean ok, String body, String error);
     }
