@@ -1,0 +1,32 @@
+name: Mejora
+description: Una necesidad o idea para el producto
+title: "[Mejora] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lazarillo no promete detección clínica ni sustituye teleasistencia
+        o 112. Si tu idea toca salud, privacidad o avisos, explica la
+        evidencia y los riesgos.
+  - type: textarea
+    id: necesidad
+    attributes:
+      label: Necesidad
+      description: ¿Qué problema tiene la persona mayor, la familia o quien instala?
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: Cómo lo resolverías manteniendo sin cámaras, local-first y accesibilidad.
+    validations:
+      required: true
+  - type: textarea
+    id: verificacion
+    attributes:
+      label: Cómo se verificaría
+      description: Tests, banco, hardware o piloto necesarios; etiqueta MEDIDO, SIMULADO o DISEÑO.
+    validations:
+      required: true
