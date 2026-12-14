@@ -72,7 +72,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from lazarillo import Product            # tuberia offline validada (intacta)
 from sim_broker import SimBroker         # broker MQTT simulado en proceso
-from lazarillo_topics import FW_STATUS_FILTER
+from lazarillo_topics import FW_STATUS_FILTER, topic_match
+from espectre.espectre_motion import EspectreMotion, PREFIX as ESPECTRE_PREFIX
 from auth import require_loopback        # guarda compartida (Indoor-UWB/security)
 from secretos import load_secret         # secretos fuera del repo (env LAZARILLO_* o 0600)
 from identifiers import SCHEMA_SERVICE, EVIDENCE_SIMULATED_SERVICE
@@ -81,6 +82,7 @@ from identifiers import SCHEMA_SERVICE, EVIDENCE_SIMULATED_SERVICE
 # 32-byte edge-vitals over UDP; Product.ingest_udp is the real path). Kept for
 # backwards-compatible replay/tests, never presented as the primary CSI path.
 CSI_ACTIVITY_FILTER = 'lazarillo/csi/+/activity'
+_PRIMARY_MQTT_FILTERS = (FW_STATUS_FILTER, CSI_ACTIVITY_FILTER)
 # Aliases conservados por compatibilidad con tests y llamadores externos.
 SERVICE_SCHEMA = SCHEMA_SERVICE
 EVIDENCE = EVIDENCE_SIMULATED_SERVICE
@@ -275,6 +277,11 @@ class ServiceCore:
 
     def handle_mqtt(self, envelope, now):
         """Un sobre normalizado {received_s,wall_s,frame_id,topic,payload,retained}."""
+        topic = envelope.get('topic')
+        if isinstance(topic, str) and (topic == ESPECTRE_PREFIX or
+                                      topic.startswith(ESPECTRE_PREFIX + '/')):
+            # El núcleo del servicio no comparte el ingress ESPectre del replay offline.
+            return None
         try:
             r = self.p.step(envelope)
         except (ValueError, KeyError, TypeError) as e:
@@ -444,6 +451,12 @@ class LiveService:
         self._threads = []
         self.broker = None        # SimBroker cuando mqtt.mode == sim
         self.mqtt_client = None   # MqttClient cuando mqtt.mode == tcp
+        # Aislamiento: no usa la cola/drop budget de UWB, replay, alertas ni persistencia.
+        self._espectre_lock = threading.Lock()
+        self._espectre_client = None
+        self._espectre_running = False
+        self._espectre_devices = dict(product.cfg.get('espectre_devices', {}))
+        self._espectre = self._new_espectre_session()
         self.state_lock=threading.RLock()
         self.conn_events = deque(maxlen=1000)     # CONNECTED/DISCONNECTED/RECONNECTING (fuera del registro)
 
@@ -455,22 +468,17 @@ class LiveService:
             client = self.broker.connect('lazarillo-service')
             # SimBroker no propaga el bit retained al suscriptor (limitacion
             # etiquetada); retained se detecta en el cliente TCP.
-            client.subscribe(FW_STATUS_FILTER,
-                             lambda t, p: self.transport.put(('mqtt', t, p, False)))
-            client.subscribe(CSI_ACTIVITY_FILTER,
-                             lambda t, p: self.transport.put(('mqtt', t, p, False)))
+            for filt in _PRIMARY_MQTT_FILTERS:
+                client.subscribe(filt, lambda t, p: self._on_primary_mqtt(t, p, False))
         else:
             import mqtt_client as mc
-
-            def on_message(topic, payload, retained):
-                self.transport.put(('mqtt', topic, payload, bool(retained)))
 
             rc = m.get('reconnect') or {}
             username, password, ca_file, server_hostname = \
                 _load_mqtt_credentials(m)
             self.mqtt_client = mc.MqttClient(
                 m.get('host', '127.0.0.1'), m['port'], 'lazarillo-service',
-                [FW_STATUS_FILTER, CSI_ACTIVITY_FILTER], on_message,
+                _PRIMARY_MQTT_FILTERS, self._on_primary_mqtt,
                 on_state=lambda s, d: self.conn_events.append(
                     {'state': s, 'detail': d, 't': self.clock()}),
                 keepalive_s=m.get('keepalive_s', 30),
@@ -479,6 +487,77 @@ class LiveService:
                 username=username, password=password,
                 tls_ca_file=ca_file, tls_server_hostname=server_hostname)
             self.mqtt_client.start()
+
+    def _on_primary_mqtt(self, topic, payload, retained):
+        # No delegar el filtro al broker: una entrega fuera de suscripción
+        # no debe llegar a la cola, a los registros ni al producto principal.
+        if isinstance(topic, str) and any(topic_match(f, topic) for f in _PRIMARY_MQTT_FILTERS):
+            self.transport.put(('mqtt', topic, payload, bool(retained)))
+
+    def _new_espectre_session(self):
+        return EspectreMotion(self._espectre_devices,
+                              [z['id'] for z in self.p.cfg['plan']['zones']])
+
+    def _start_espectre(self):
+        m = self.cfg['mqtt']
+        if not self._espectre_devices or m.get('mode', 'sim') != 'tcp':
+            return
+        import mqtt_client as mc
+
+        username, password, ca_file, server_hostname = _load_mqtt_credentials(m)
+        rc = m.get('reconnect') or {}
+        filters = [f'{ESPECTRE_PREFIX}/{device}/{kind}'
+                   for device in self._espectre_devices for kind in ('health', 'motion')]
+        self._espectre_client = mc.MqttClient(
+            m.get('host', '127.0.0.1'), m['port'], 'lazarillo-espectre', filters,
+            self._on_espectre_message, on_state=self._on_espectre_state,
+            keepalive_s=m.get('keepalive_s', 30),
+            backoff_initial_s=rc.get('initial_s', 0.2),
+            backoff_max_s=rc.get('max_s', 5.0),
+            username=username, password=password,
+            tls_ca_file=ca_file, tls_server_hostname=server_hostname)
+        with self._espectre_lock:
+            self._espectre_running = True
+        self._espectre_client.start()
+
+    def _close_espectre(self):
+        with self._espectre_lock:
+            self._espectre_running = False
+            self._espectre.invalidate_transport()
+            client, self._espectre_client = self._espectre_client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception as e:
+                self._espectre_diagnostic('ESPECTRE_CLEANUP_FAILED', e)
+
+    def _espectre_diagnostic(self, state, exc):
+        # Solo tipo; un mensaje de excepción puede contener datos privados.
+        self.conn_events.append({'state': state, 'detail': {'error_type': type(exc).__name__},
+                                 't': self.clock()})
+
+    def _on_espectre_state(self, state, _detail):
+        if state == 'DISCONNECTED':
+            with self._espectre_lock:
+                # La sesión limpia del nuevo enlace no prueba reinicio de placa.
+                self._espectre.invalidate_transport()
+
+    def _on_espectre_message(self, topic, payload, retained):
+        with self._espectre_lock:
+            if self._stop.is_set() or not self._espectre_running:
+                return
+            try:
+                self._espectre.ingest(topic, payload, retained, int(self.clock() * 1000))
+            except (ValueError, TypeError, RecursionError):
+                # El movimiento auxiliar mal formado no altera el servicio principal.
+                return
+
+    def espectre_advisory(self):
+        """Consulta local, sin HTTP, ocupación ni inferencia de salud/alerta."""
+        with self._espectre_lock:
+            if self._stop.is_set():
+                return {}
+            return self._espectre.advisory(int(self.clock() * 1000))
 
     def _udp_loop(self, bind, port):
         if self._udp_socket_factory is not None:
@@ -505,6 +584,12 @@ class LiveService:
         if self.record_path:
             self._record = open(self.record_path, 'w')
         self._start_mqtt()
+        try:
+            self._start_espectre()
+        except Exception as e:
+            # El sensor es opcional: conservar UWB y arrancar UDP/núcleo.
+            self._close_espectre()
+            self._espectre_diagnostic('ESPECTRE_START_FAILED', e)
         u = self.cfg['udp']
         if u.get('enabled'):
             th = threading.Thread(target=self._udp_loop, daemon=True,
@@ -519,6 +604,7 @@ class LiveService:
 
     def stop(self, timeout=5):
         self._stop.set()
+        self._close_espectre()
         if self.mqtt_client is not None:
             self.mqtt_client.close()
         for th in self._threads:
@@ -567,6 +653,8 @@ class LiveService:
         t, wall = entry[0], entry[1]
         if entry[2] == 'mqtt':
             _t, _w, _k, topic, payload, retained = entry
+            if not isinstance(topic, str) or not any(topic_match(f, topic) for f in _PRIMARY_MQTT_FILTERS):
+                return
             if isinstance(payload, bytes):
                 try:
                     payload = payload.decode('utf-8')
