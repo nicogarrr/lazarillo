@@ -249,29 +249,54 @@ final class StatusScreen {
                     R.drawable.ic_clock, Ui.TEXT_SECONDARY));
             return card;
         }
+        // La migración 005 conserva la zona anterior al actualizar, por ejemplo, solo la
+        // batería. updated_at fecha el evento, no el fix. Ni una fila reciente ni una
+        // consulta correcta permiten presentar la habitación como posición en directo.
+        long now = System.currentTimeMillis();
         long updated = Models.parseTimestamp(b.updatedAt);
-        String subtitle = updated > 0 ? "Actualizado " + FamilyStore.relative(updated) : null;
+        boolean reliable = updated > 0 && updated - now <= Models.Elder.FUTURO_SKEW_MS;
+        String subtitle;
+        if (b.isSample) {
+            subtitle = "Datos de ejemplo";
+        } else if (!reliable) {
+            subtitle = "Copia guardada · sin fecha fiable";
+        } else {
+            boolean saved = !store.hasLiveData() || now - updated > Models.Elder.EXTERIOR_FRESCO_MS;
+            String when = new java.text.SimpleDateFormat("dd/MM/yyyy · HH:mm", Locale.ROOT)
+                    .format(new java.util.Date(updated));
+            subtitle = (saved ? "Copia guardada · " : "") + "Último evento: " + when;
+        }
         card.addView(Ui.cardHeader(a, "Pulsera", subtitle, R.drawable.ic_clock, Ui.ACCENT));
 
-        // A2 (migración 021): con el modo exterior declarado por el móvil Y
-        // telemetría fresca, la habitación de la pulsera es un dato viejo de
-        // casa y "sin posición" no es alarma: es lo esperado fuera. Con dato
-        // vencido NO se esconde la pulsera (auditoría 10 dic 2026).
-        boolean fueraDeCasa = e.exteriorFresco(System.currentTimeMillis());
-        LinearLayout tiles = Ui.row(a);
-        tiles.setPadding(0, Ui.dp(a, 10), 0, 0);
-        tiles.addView(Ui.statTile(a, R.drawable.ic_location,
-                        fueraDeCasa ? "Exterior" : b.roomLabel(), "Habitación", Ui.ACCENT),
-                Ui.weight1());
-        tiles.addView(Ui.statTile(a, R.drawable.ic_battery,
-                        b.bandBattery == null ? "Sin dato" : b.bandBattery + " %", "Batería",
-                        b.bandBattery != null && b.bandBattery <= 20 ? Ui.DANGER : Ui.ACCENT),
-                Ui.weight1());
-        tiles.addView(Ui.statTile(a, R.drawable.ic_check,
-                        fueraDeCasa ? "Fuera de casa" : b.zoneStateLabel(), "Señal",
-                        fueraDeCasa ? Ui.ACCENT : ("ok".equals(b.zoneState) ? Ui.CALL_GREEN : Ui.ORANGE)),
-                Ui.weight1());
-        card.addView(tiles, Ui.matchWrap());
+        // Solo una posición exterior reciente del móvil puede sustituir el dato de casa.
+        // La pérdida de señal de la pulsera por sí sola no indica que haya salido.
+        boolean outside = e.phoneData(store.hasLiveData(), now) == Models.PhoneData.RECENT
+                && e.exteriorFresco(now);
+        String room = b.room == null ? "" : b.room.trim();
+        boolean knownRoom = !room.isEmpty() && !"UNKNOWN".equalsIgnoreCase(room)
+                && !"null".equalsIgnoreCase(room);
+        String location;
+        if (outside) {
+            location = "Fuera de casa (según el móvil)";
+        } else if (!"ok".equals(b.zoneState)) {
+            location = "Último estado: " + b.zoneStateLabel();
+        } else if (!knownRoom || (!reliable && !b.isSample)) {
+            location = "Zona sin confirmar";
+        } else if (b.isSample) {
+            location = b.roomLabel() + " · " + b.zoneStateLabel();
+        } else {
+            location = "Última zona registrada: " + b.roomLabel() + "\nNo confirma la ubicación actual.";
+        }
+        // Filas completas: el estado y la advertencia no deben quedar cortados con letra grande.
+        LinearLayout zone = iconLine(a, R.drawable.ic_location, location, 15);
+        zone.setPadding(0, Ui.dp(a, 10), 0, 0);
+        card.addView(zone, Ui.matchWrap());
+        String battery = b.bandBattery == null ? "Sin dato" : b.bandBattery + " %";
+        boolean low = b.bandBattery != null && b.bandBattery <= 20;
+        TextView batteryLine = Ui.text(a, "Última batería: " + battery, 15,
+                low ? Ui.DANGER : Ui.TEXT, true);
+        batteryLine.setPadding(0, Ui.dp(a, 6), 0, 0);
+        card.addView(batteryLine, Ui.matchWrap());
 
         if (b.lastFallAt != null && !"NOT_INFERRED".equals(b.lastFallCertainty)) {
             long at = Models.parseTimestamp(b.lastFallAt);
