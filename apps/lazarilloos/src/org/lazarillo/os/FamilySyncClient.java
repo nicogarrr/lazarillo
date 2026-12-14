@@ -530,36 +530,35 @@ public final class FamilySyncClient {
         }
     }
 
-    public static void reportReminderConfirmed(Context c, String reminderId) {
-        String base = LazarilloStore.supabaseUrl(c);
-        String key = LazarilloStore.supabaseAnonKey(c);
-        if (base.isEmpty() || key.isEmpty() || reminderId == null || "demo".equals(reminderId)) return;
-        try {
-            sessionBearer = SupabaseAuth.bearerToken(c);
-            String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-                    .format(new java.util.Date());
-            JSONObject body = new JSONObject();
-            body.put("confirmed_date", today);
-            httpJson(base + "/rest/v1/elder_reminders?id=eq." + enc(reminderId), "PATCH", key,
-                    body.toString(), "return=minimal");
-        } catch (Exception ignored) {}
+    /** El hilo no recalcula la fecha ni adopta al usuario que haya iniciado sesión después. */
+    static String confirmationPath(Context c, LazarilloStore.ReminderItem confirmed, String owner) {
+        if (owner == null || owner.isEmpty() || !owner.equals(LazarilloStore.elderId(c))
+                || confirmed == null || confirmed.id == null || confirmed.id.isEmpty()
+                || "demo".equals(confirmed.id) || confirmed.confirmedDate == null
+                || confirmed.confirmedDate.isEmpty()) return null;
+        LazarilloStore.ReminderItem saved = LazarilloStore.findReminder(c, confirmed.id);
+        if (saved == null || !saved.sameReminder(confirmed)) return null;
+        return "/rest/v1/elder_reminders?id=eq." + enc(confirmed.id)
+                + "&elder_id=eq." + enc(owner) + "&time_hm=eq." + enc(confirmed.timeHm) + "&active=eq.true";
     }
 
-    /**
-     * Tells the family she switched a wake-up alarm off: confirmed_date like any reminder, then
-     * confirmed_at (migración 018) para "Apagada hoy a las 8:31". Sin esa columna la segunda
-     * PATCH fails alone and the first one still counts.
-     */
-    public static void reportAlarmStopped(Context c, String reminderId) {
-        reportReminderConfirmed(c, reminderId);
+    static void reportReminderConfirmed(Context c, LazarilloStore.ReminderItem confirmed, String owner) {
         String base = LazarilloStore.supabaseUrl(c);
         String key = LazarilloStore.supabaseAnonKey(c);
-        if (base.isEmpty() || key.isEmpty() || reminderId == null) return;
+        String path = confirmationPath(c, confirmed, owner);
+        if (base.isEmpty() || key.isEmpty() || path == null) return;
         try {
+            sessionBearer = SupabaseAuth.bearerToken(c);
+            if (!owner.equals(LazarilloStore.elderId(c))) return;
             JSONObject body = new JSONObject();
-            body.put("confirmed_at", nowIsoUtc());
-            httpJson(base + "/rest/v1/elder_reminders?id=eq." + enc(reminderId), "PATCH", key,
-                    body.toString(), "return=minimal");
+            body.put("confirmed_date", confirmed.confirmedDate);
+            httpJson(base + path, "PATCH", key, body.toString(), "return=minimal");
+            // Migración 018: si falta confirmed_at, la primera marca sigue siendo válida.
+            if (confirmed.isAlarm() && owner.equals(LazarilloStore.elderId(c))) {
+                JSONObject stopped = new JSONObject();
+                stopped.put("confirmed_at", nowIsoUtc());
+                httpJson(base + path, "PATCH", key, stopped.toString(), "return=minimal");
+            }
         } catch (Exception ignored) {}
     }
 

@@ -118,6 +118,16 @@ public final class LazarilloStore {
             return "elder".equals(createdBy);
         }
 
+        // La misma id puede conservarse al editar la toma o cambiar el tipo de aviso.
+        boolean sameReminder(ReminderItem other) {
+            return other != null && id.equals(other.id) && timeHm.equals(other.timeHm)
+                    && title.equals(other.title) && kind.equals(other.kind) && dateIso.equals(other.dateIso)
+                    && fastingAlert == other.fastingAlert && createdBy.equals(other.createdBy)
+                    && medWindowMin == other.medWindowMin && confirmedDate.equals(other.confirmedDate)
+                    && boxPhotoPath.equals(other.boxPhotoPath) && voicePath.equals(other.voicePath)
+                    && voiceUrl.equals(other.voiceUrl);
+        }
+
         ReminderItem withConfirmedDate(String date) {
             return new ReminderItem(id, timeHm, title, boxPhotoPath, voicePath, fastingAlert, date, dateIso,
                     kind, createdBy, voiceUrl, medWindowMin);
@@ -201,12 +211,14 @@ public final class LazarilloStore {
 
     public static void setElderProfile(Context c, String elderId, String name, String secretWord) {
         if (!elderId(c).equals(elderId)) NoticeCenter.resetForIdentityChange(c);
-        prefs(c).edit()
-                .putString("elder_id", elderId)
-                .putString("elder_name", name)
-                .putString("secret_word",
-                        secretWord == null || secretWord.isEmpty() ? "" : SecretCrypto.encrypt(secretWord))
-                .apply();
+        synchronized (LazarilloStore.class) {
+            prefs(c).edit()
+                    .putString("elder_id", elderId)
+                    .putString("elder_name", name)
+                    .putString("secret_word",
+                            secretWord == null || secretWord.isEmpty() ? "" : SecretCrypto.encrypt(secretWord))
+                    .apply();
+        }
         // Si el AlertEngine ya existía (p. ej. un aviso antes de provisionar),
         // que el siguiente salga ya con este tag y nombre (D3, 9 dic).
         try {
@@ -816,7 +828,9 @@ public final class LazarilloStore {
     public static void setElderId(Context c, String elderId) {
         String id = elderId == null ? "" : elderId.trim();
         if (!elderId(c).equals(id)) NoticeCenter.resetForIdentityChange(c);
-        prefs(c).edit().putString("elder_id", id).apply();
+        synchronized (LazarilloStore.class) {
+            prefs(c).edit().putString("elder_id", id).apply();
+        }
     }
 
     // ---- Rows created on the phone that the cloud has not accepted yet ----
@@ -1074,7 +1088,7 @@ public final class LazarilloStore {
     }
 
     /** Saves the list and says whether it differs from what was stored. */
-    public static boolean saveReminders(Context c, List<ReminderItem> items) {
+    public static synchronized boolean saveReminders(Context c, List<ReminderItem> items) {
         JSONArray arr = new JSONArray();
         for (ReminderItem it : items) {
             try {
@@ -1174,17 +1188,43 @@ public final class LazarilloStore {
     /** Pending-upload "table" of reminders removed on the phone and still active in the cloud. */
     public static final String PENDING_REMINDER_OFF = "elder_reminders_off";
 
-    public static void markReminderConfirmed(Context c, String reminderId, String todayIso) {
-        List<ReminderItem> list = reminders(c);
-        List<ReminderItem> updated = new ArrayList<>();
-        for (ReminderItem r : list) {
-            if (r.id.equals(reminderId)) {
-                updated.add(r.withConfirmedDate(todayIso));
-            } else {
-                updated.add(r);
-            }
+    private static int matchReminder(Context c, List<ReminderItem> items, ReminderItem shown,
+                                     String owner, String day) {
+        if (shown == null || shown.id == null || shown.id.isEmpty() || "demo".equals(shown.id)
+                || !elderId(c).equals(owner) || !reminderDay().equals(day)
+                || (shown.isOneDayOnly() && !day.equals(shown.dateIso))
+                || day.equals(shown.confirmedDate)) return -1;
+        int found = -1;
+        for (int i = 0; i < items.size(); i++) {
+            ReminderItem current = items.get(i);
+            if (!shown.id.equals(current.id)) continue;
+            if (found != -1 || !current.sameReminder(shown)) return -1;
+            found = i;
         }
-        saveReminders(c, updated);
+        return found;
+    }
+
+    /** Comparar y guardar en la misma sección crítica que los cambios de perfil y de lista. */
+    static synchronized boolean confirmIfCurrent(Context c, ReminderItem shown,
+                                                  String owner, String day) {
+        List<ReminderItem> items = reminders(c);
+        int found = matchReminder(c, items, shown, owner, day);
+        if (found == -1) return false;
+        items.set(found, items.get(found).withConfirmedDate(day));
+        return saveReminders(c, items);
+    }
+
+    static synchronized boolean stillPending(Context c, ReminderItem shown, String owner, String day) {
+        return matchReminder(c, reminders(c), shown, owner, day) >= 0;
+    }
+
+    static String reminderDay() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date());
+    }
+
+    public static synchronized void markReminderConfirmed(Context c, String reminderId, String todayIso) {
+        confirmIfCurrent(c, findReminder(c, reminderId), elderId(c), todayIso);
     }
 
     public static List<GeofenceZone> geofences(Context c) {

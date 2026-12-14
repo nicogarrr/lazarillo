@@ -23,18 +23,39 @@ import java.util.Collections;
 public class VoiceConfirmCoreTest {
 
     private static VoiceConfirmCore.Verdict parse(String... heard) {
-        return VoiceConfirmCore.parse(Arrays.asList(heard));
+        return VoiceConfirmCore.parse(VoiceConfirmCore.Prompt.MEDICATION, Arrays.asList(heard));
     }
 
     // ---- Lo oído -------------------------------------------------------
 
     @Test
-    public void siClaroConfirma() {
-        assertEquals(VoiceConfirmCore.Verdict.YES, parse("sí"));
+    public void soloLaDeclaracionCompletaConfirmaUnaToma() {
         assertEquals(VoiceConfirmCore.Verdict.YES, parse("¡Sí, ya me la tomé!"));
-        assertEquals(VoiceConfirmCore.Verdict.YES, parse("ya me la he tomado"));
-        assertEquals(VoiceConfirmCore.Verdict.YES, parse("vale, hecho"));
-        assertEquals(VoiceConfirmCore.Verdict.YES, parse("sí, ya me he levantado"));
+        assertEquals(VoiceConfirmCore.Verdict.YES, parse("ya me la he tomado", "ya la tomé"));
+        assertEquals(VoiceConfirmCore.Verdict.YES, parse("ya me lo tomé"));
+        for (String raw : new String[]{"sí", "vale, hecho", "sí, ya me he levantado",
+                "estoy despierta", "creo que sí", "¿Ya me la tomé?", "ya me la tomé?",
+                "ya me la tomé ayer", "si me acuerdo mañana me la tomo", "dudo si me la he tomado"}) {
+            assertEquals(raw, VoiceConfirmCore.Verdict.UNCLEAR, parse(raw));
+        }
+    }
+
+    @Test
+    public void hipotesisIncompletasOContradictoriasNoConfirman() {
+        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, parse("ya me la tomé", "sí"));
+        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, parse("¿cuál?", "ya me la tomé"));
+        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, parse("ya me la tomé", null));
+        assertEquals(VoiceConfirmCore.Verdict.NO, parse("creo que sí", "ya me la tomé", "no"));
+    }
+
+    @Test
+    public void elDespertadorYElAvisoDeAyunasNoExigenUnaToma() {
+        assertEquals(VoiceConfirmCore.Verdict.YES, VoiceConfirmCore.parse(
+                VoiceConfirmCore.Prompt.ALARM, Arrays.asList("estoy despierta", "sí, ya me he levantado")));
+        assertEquals(VoiceConfirmCore.Verdict.YES, VoiceConfirmCore.parse(
+                VoiceConfirmCore.Prompt.FASTING, Arrays.asList("sí", "entendido", "vale, hecho")));
+        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, VoiceConfirmCore.parse(
+                VoiceConfirmCore.Prompt.FASTING, Collections.singletonList("estoy despierta")));
     }
 
     @Test
@@ -61,8 +82,8 @@ public class VoiceConfirmCoreTest {
         assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, parse("la pastilla azul"));
         assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, parse("silla"));
         assertEquals(VoiceConfirmCore.Verdict.UNCLEAR,
-                VoiceConfirmCore.parse(Collections.emptyList()));
-        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, VoiceConfirmCore.parse(null));
+                VoiceConfirmCore.parse(VoiceConfirmCore.Prompt.MEDICATION, Collections.emptyList()));
+        assertEquals(VoiceConfirmCore.Verdict.UNCLEAR, VoiceConfirmCore.parse(VoiceConfirmCore.Prompt.MEDICATION, null));
     }
 
     @Test
