@@ -97,3 +97,16 @@ indicados. Este NOTICE no sustituye a esas licencias.
   `WebPageMarks`, `WebToolbarGuard`, `res/raw/web_*` y test `WebRulesTest`,
   con mejoras LazarilloOs (apagado por defecto, lista blanca familiar y
   registro local de bloqueos sin contenido).
+- Voces locales (AbueloOS 3.4, commit `ec3ff0d` de `htsecurity/movil-abuelos`):
+  `VoiceBank` y `VoiceCheck` adaptados a `org.lazarillo.os`, integración en
+  `VoiceSpeaker` (grabación exacta primero, TTS local de respaldo) y el banco
+  de locuciones en `apps/lazarilloos/tools/voice_assets/voz/` (212 frases en
+  `index.json`, 198 mp3). Las locuciones son contenido de AbueloOS bajo la
+  misma licencia MIT: `tools/voice_assets/voz/LICENSE.txt` (idéntica a
+  `LICENSES/AbueloOS-MIT.txt`), con la procedencia y atribuciones en
+  `tools/voice_assets/voz/AVISOS.txt` y el texto Apache-2.0 de las
+  herramientas de generación (tiny-voca-es / Qwen3-TTS) en
+  `tools/voice_assets/voz/Apache-2.0.txt`; los conjuntos de entrenamiento se
+  acreditan en `AVISOS.txt` (CC BY 4.0) y no se redistribuyen grabaciones de
+  esos conjuntos. Esos tres ficheros viajan también dentro del APK como
+  assets, junto a los mp3.
