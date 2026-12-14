@@ -49,6 +49,8 @@ const float anchorsPosDefault[NUM_ANCHORS][3] = {
 // Estado que el bloque extraido (config runtime v2) referencia; en el sketch
 // es global. Version/origen activos los declara el propio bloque.
 bool median_init[NUM_ANCHORS] = {false};
+bool kalman_dist_init[NUM_ANCHORS] = {false};
+float kalman_x = 0.0f, kalman_y = 0.0f;
 bool anchor_is_active[NUM_ANCHORS] = {true};
 int anchor_fail_count[NUM_ANCHORS] = {0};
 unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
@@ -309,6 +311,9 @@ int main() {
         };
         anchorCfgMailboxPut(casa, 7, "test");
         median_init[2] = true;           // estado del marco viejo
+        kalman_dist_init[2] = true;
+        kalman_x = 8.0f; kalman_y = 4.0f; kalman_z = 1.8f;
+        kalman_p_x = kalman_p_y = kalman_p_z = 0.05f;
         anchor_fail_count[1] = 3;
         last_wlsq_time = 12345;
         last_valid_position_3d[0] = 9.9f;
@@ -322,9 +327,16 @@ int main() {
         CHECK(!median_init[2] && anchor_fail_count[1] == 0 && last_wlsq_time == 0
               && fabsf(last_valid_position_3d[0]) < 1e-6f,
               "cfgv2: apply reinicia el estado dependiente del marco");
+        CHECK(!kalman_dist_init[2] && kalman_x == 0 && kalman_y == 0 && kalman_z == 0 &&
+              kalman_p_x == 1 && kalman_p_y == 1 && kalman_p_z == 1,
+              "cfgv2: sin distancias, coordenadas ni confianza del marco anterior");
         AnchorCfgSnapshot so;
         CHECK(!anchorCfgMailboxTake(&so), "cfgv2: buzon vacio tras apply");
+        kalman_dist_init[2] = true;
+        kalman_x = 2.0f; kalman_p_x = 0.05f;
         CHECK(!anchorCfgApplyMailbox(), "cfgv2: apply sin buzon es no-op");
+        CHECK(kalman_dist_init[2] && kalman_x == 2.0f && kalman_p_x == 0.05f,
+              "cfgv2: sin cambio no se reinician los filtros");
         CHECK(fabsf(anchorsPos[0][2] - 2.2f) < 1e-6f, "cfgv2: no-op no muta la geometria");
         // restaurar la sala para los tests que siguen
         float sala[NUM_ANCHORS][3] = {
