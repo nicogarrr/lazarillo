@@ -86,6 +86,39 @@ propiedades. La escena es una foto del ensayo: mover objetos en Blender
   contexto: el canal no modela paredes ni muebles. Sin validación en
   vivienda, hardware ni personas.
 
+### Verificar qué ensayo produjo una escena
+
+En el editor de texto de Blender, `Lazarillo.modelo.json` contiene una copia
+de los datos que originaron la escena, incluidas las coordenadas, la semilla,
+las anclas activas, los recuentos por celda y los `null` del recorrido.
+Es un bloque de datos, no un script. La propiedad de escena
+`lazarillo_model_sha256` corresponde a ese JSON en UTF-8 con saltos LF.
+
+Para recuperar la **copia exacta** sin volver a simular, ejecuta desde
+la carpeta del ejemplo. Si el hash no coincide o ya existe
+`sin-a5-escena.json`, no escribe:
+
+```bash
+blender -b --disable-autoexec --threads 1 --python-exit-code 1 sin-a5.blend \
+  --python-expr '
+import bpy, hashlib
+raw = bpy.data.texts["Lazarillo.modelo.json"].as_string().encode("utf-8")
+if hashlib.sha256(raw).hexdigest() != bpy.context.scene["lazarillo_model_sha256"]:
+    raise ValueError("El modelo ha cambiado")
+with open("sin-a5-escena.json", "xb") as archivo:
+    archivo.write(raw)'
+```
+
+El hash identifica **el modelo de partida**, no certifica el estado actual
+de objetos editables ni promete que dos binarios `.blend` sean idénticos.
+El fichero `sin-a5.json` generado por el Python del sistema es *otra*
+simulación. Incluso con la misma semilla, versiones distintas de NumPy
+o del solver pueden cambiar decimales. Prueba de reapertura opcional:
+
+```bash
+LAZARILLO_TEST_BLENDER=1 python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_escena_modelo.py'
+```
+
 ## Cómo añadir un piso
 
 1. Copia una entrada de `LAYOUTS` en `make_layouts.py` o crea un JSON a mano

@@ -181,6 +181,21 @@ class _Bag:
     def __init__(self, **kw):
         self.__dict__.update(kw)
 
+    def __setitem__(self, key, value):
+        self.__dict__[key] = value
+
+    def __getitem__(self, key):
+        return self.__dict__[key]
+
+
+class _Text:
+    def __init__(self, name):
+        self.name = name
+        self.body = ""
+
+    def write(self, text):
+        self.body += text
+
 
 class _Nodes(list):
     def new(self, _kind):
@@ -226,6 +241,7 @@ class FakeBlender:
         self.bpy = types.ModuleType("bpy")
         self.bpy.app = _Bag(background=True, version=(4, 3, 2))
         self.bpy.data = _Bag(filepath="", worlds=_Registry(lambda n: _Bag(name=n)),
+                             texts=_Registry(_Text),
                              collections=_Registry(lambda n: _Bag(name=n)),
                              materials=_Registry(_Material))
         self.bpy.context = _Bag(
@@ -337,6 +353,23 @@ class SaveSceneMockTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 escena.save_scene(model(), out)
             self.assertFalse(out.exists())
+
+    def test_snapshot_matches_the_model_including_missing_fixes(self):
+        import hashlib
+        import json
+
+        m = model()
+        with tempfile.TemporaryDirectory() as d:
+            escena.save_scene(m, Path(d) / "prueba.blend")
+        text = self.fake.bpy.data.texts.get("Lazarillo.modelo.json")
+        self.assertIsNotNone(text)
+        self.assertTrue(text.use_fake_user)
+        self.assertFalse(text.use_module)
+        self.assertEqual(json.loads(text.body), m)
+        self.assertEqual(text.body, json.dumps(m, indent=2, ensure_ascii=False) + "\n")
+        scene = self.fake.bpy.context.scene
+        self.assertEqual(scene["lazarillo_model_sha256"],
+                         hashlib.sha256(text.body.encode("utf-8")).hexdigest())
 
 
 if __name__ == "__main__":
