@@ -58,11 +58,19 @@ python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_mapa_uwb.py'
 python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_escena_blender.py'
 
 # Opcional: Blender >= 4.3 con NumPy y Cycles (probado en 4.3.2).
-# No abrir otro proyecto; la salida se reserva sin sobrescribir nada.
-blender -b --factory-startup --python-exit-code 1 \
+# Prueba de integración opcional: solo crea escenas y copias temporales.
+LAZARILLO_TEST_BLENDER=1 python3 -m unittest discover -s Indoor-UWB/tests/sim -p 'test_mapa_uwb.py'
+# No abrir otro proyecto. Usar nombres nuevos para la escena y el render.
+blender -b --factory-startup --disable-autoexec --threads 1 --python-exit-code 1 \
   --python Indoor-UWB/tests/sim/houses/mapa_uwb.py -- --layout es_t2_65 --offline A5 --out sin-a5.blend
-blender -b sin-a5.blend -o //sin-a5- -f 1
+blender -b --disable-autoexec --threads 1 sin-a5.blend -o //sin-a5- -f 1
 ```
+
+El exportador guarda primero en una carpeta temporal privada junto al destino.
+Al publicar el `.blend` usa un enlace físico que no reemplaza archivos: si
+el nombre se ocupa durante el guardado o la unidad no admite enlaces físicos,
+la operación falla sin publicar un archivo parcial. Blender nunca guarda sobre
+el nombre final: las copias `.blend1` anteriores quedan intactas.
 
 El último comando crea `sin-a5-0001.png` junto a la escena. En Blender
 se pueden ocultar por separado anclas, estancias, recorrido y leyenda.
