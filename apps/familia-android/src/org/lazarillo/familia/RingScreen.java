@@ -23,7 +23,7 @@ public final class RingScreen extends Activity {
     private final Runnable check=new Runnable(){
         public void run(){
             if(isFinishing())return;
-            if(!sample&&!enabled(this)){finish();return;}
+            if(!sample&&!enabled(RingScreen.this)){finish();return;}
         if(!live()){finish();return;}
             CallBell.ui.postDelayed(this,350);
         }
