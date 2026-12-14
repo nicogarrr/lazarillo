@@ -189,6 +189,12 @@ const unsigned long RETRY_BASE_MS = 250;    // primera sonda tras desactivar
 // still not hammering a dead anchor.
 unsigned long anchor_backoff_ms[NUM_ANCHORS] = {0};
 
+// Optional recovery experiment: only after normal TDMA work has finished.
+// Disabled pending a two-tag board test (timing, interference and power).
+#ifndef UWB_HANDOVER_PROBE
+#define UWB_HANDOVER_PROBE 0
+#endif
+
 // Counts a failed exchange and deactivates the anchor after MAX_FAILURES in a
 // row (it is probed again after the backoff). Single place for what used
 // to be the same 4-line snippet in three failure paths.
@@ -1963,6 +1969,12 @@ void TaskUWB(void *pvParameters) {
     bool lowPowerMode = false;
     unsigned long lastProbeMs = millis(); // low power: at most one probe per second
     uint64_t last_swept_cycle = UINT64_MAX;
+#if UWB_HANDOVER_PROBE
+    unsigned long handover_last_probe[NUM_ANCHORS] = {};
+    constexpr int sweep_limit = NUM_ANCHORS + 1;
+#else
+    constexpr int sweep_limit = NUM_ANCHORS;
+#endif
 
     for(;;) {
         unsigned long currentMillis = millis();
@@ -2009,11 +2021,42 @@ void TaskUWB(void *pvParameters) {
 #endif
 
             // Ranging Loop (orden rotado por ciclo: ver tdmaAnchorOrderIndex)
-            for (int pos_i = 0; pos_i < NUM_ANCHORS; pos_i++) {
+#if UWB_HANDOVER_PROBE
+            int candidate = -1;
+#endif
+            for (int pos_i = 0; pos_i < sweep_limit; pos_i++) {
                 int ii = tdmaAnchorOrderIndex(pos_i, tick.cycle, NUM_ANCHORS);
-                // Dynamic Skipping Check
-                if (!anchor_is_active[ii]) {
-                    if (millis() - anchor_inactive_ts[ii] < anchor_backoff_ms[ii]) {
+#if UWB_HANDOVER_PROBE
+                const bool extra = pos_i == NUM_ANCHORS;
+                unsigned long saved_since = 0, saved_backoff = 0;
+                if (extra) {
+                    // A recent fix disappeared but at least one link survived:
+                    // a previously hidden anchor may now be in view. Never
+                    // displace normal polls or repeat an anchor in this sweep.
+                    if (candidate < 0 || !last_wlsq_time || lowPowerMode ||
+                        millis() - last_wlsq_time >= RETRY_INTERVAL) break;
+                    int seen = 0;
+                    for (bool ok : local_anchor_responded) seen += ok;
+                    if (!seen || seen >= 4) break;
+                    // Reserve both waits, one foreign-frame grace and guard.
+                    // Does not bound SPI or radio recovery time.
+                    if (!tdmaCanStartExchange(tdmaTimeInCycle(millis()), TAG_ID,
+                                              3 * RESPONSE_TIMEOUT + 1)) break;
+                    ii = candidate;
+                    saved_since = anchor_inactive_ts[ii];
+                    saved_backoff = anchor_backoff_ms[ii];
+                    handover_last_probe[ii] = millis();
+                }
+#endif
+                if (pos_i < NUM_ANCHORS && !anchor_is_active[ii]) {
+                    const unsigned long now = millis();
+                    const unsigned long age = now - anchor_inactive_ts[ii];
+                    if (age < anchor_backoff_ms[ii]) {
+#if UWB_HANDOVER_PROBE
+                        if (candidate < 0 && age >= RETRY_BASE_MS &&
+                            now - handover_last_probe[ii] >= RETRY_BASE_MS)
+                            candidate = ii;
+#endif
                         local_anchor_distance[ii] = 0;
                         local_pot_sig[ii] = -120.0f;
                         continue;
@@ -2212,6 +2255,14 @@ void TaskUWB(void *pvParameters) {
                             break;
                     }
                 }
+#if UWB_HANDOVER_PROBE
+                if (extra && !local_anchor_responded[ii]) {
+                    // A failed opportunistic probe must never defer the
+                    // regular retry. The separate cooldown still applies.
+                    anchor_inactive_ts[ii] = saved_since;
+                    anchor_backoff_ms[ii] = saved_backoff;
+                }
+#endif
             } // End Anchor Loop
             int responding_anchors = 0;
             int responded_idx[NUM_ANCHORS];
