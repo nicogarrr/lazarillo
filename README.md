@@ -1,43 +1,74 @@
+<div align="center">
+
 # Lazarillo
 
-**Cuidar en casa sin convertir la casa en un hospital.** Lazarillo es el
-producto completo de cuidado domiciliario para personas mayores que viven
-solas: localización indoor y sensores en la casa, el sistema LazarilloOS en
-el móvil del mayor, apps para la familia y la nube que los conecta, en un
-solo producto.
+### Cuidar en casa sin convertir la casa en un hospital
 
-- **Lazarillo (localización indoor y sensores):** sabe en qué habitación está
-  la persona y si algo va mal, con anclas y tag UWB (DW3000), WiFi CSI como
-  sensor de presencia/vitales sin cámara, y un solver de fusión con túnel de
-  viento propio para probar antes de instalar.
-- **LazarilloOS (sistema y apps):** un móvil Android barato convertido en
-  kiosco sencillo para el mayor (llamar, pedir ayuda, medicinas, agenda, bus),
-  apps de familia en Android e iOS, y una nube Supabase con seguridad por
-  familia (RLS) que los conecta.
+**Producto completo de cuidado domiciliario para personas mayores que viven solas:**<br>
+localización indoor sin cámaras, móvil simplificado, apps de familia y nube segura por familia.
 
-> **Estado honesto, 13-dic-2026 — nota interna 0,75, techo de código
-> (~0,76 sin hardware ni cuentas):** producto completo en fase de
-> validación de piloto, **todavía no validado como producto sanitario**.
-> El TFG 2025 midió localización UWB en hardware real (5 anclas + 1 tag,
-> futsal, P95 27,6 cm). El HEAD actual (`ca9eca10`) —6 anclas/1 tag,
-> firmware de 2 tags, CSI, apps y nube— tiene el **banco entero verde en
-> un log-foto sobre el HEAD exacto**: kiosco 426/426, Familia 169/169,
-> SQL 001–030, Edge Functions en Deno real, ESP32 compila y tests del
-> solver z ejecutados. Aun así está probado en host, emulador y
-> simulación, **no validado en placa, móvil ni Supabase reales**. El canal
-> de aviso real existe **tras flag apagado** (`PUSH_REAL_CHANNEL`, con
-> escalado y confirmaciones Voy/Llamo/No puedo), sin credenciales
-> FCM/APNs ni familia piloto: hasta encenderlo, todo aviso a personas es
-> **SIMULADO**. No sustituye a la teleasistencia ni al 112. Seguir
-> iterando solo código da rendimiento decreciente: la nota ya solo sube
-> con CI, placa, móvil y Supabase reales.
+[![Estado](https://img.shields.io/badge/estado-piloto_en_validaci%C3%B3n-14705f)](#estado-y-evidencia)
+[![Sin cámaras](https://img.shields.io/badge/privacidad-sin_c%C3%A1maras-123c36)](#seguridad-y-privacidad)
+[![ESP32 UWB CSI](https://img.shields.io/badge/hardware-ESP32_%C2%B7_UWB_DW3000_%C2%B7_Wi--Fi_CSI-f2a541)](#1-lazarillo-localización-indoor-y-sensores)
+[![Android e iOS](https://img.shields.io/badge/apps-Android_%C2%B7_iOS-2e9b7f)](#2-lazarilloos-sistema-del-mayor-y-apps-de-familia)
+[![Licencias](https://img.shields.io/badge/licencias-mapa_por_componente-496b65)](LICENSE)
+
+[Producto](#el-producto-completo) · [Capturas](#así-se-ve) · [Evidencia](#estado-y-evidencia) ·
+[Inicio rápido](#inicio-rápido-banco-local-sin-hardware) · [Documentación](#documentación) ·
+[Contribuir](CONTRIBUTING.md) · [English](README.en.md)
+
+![Lazarillo: vivienda con anclas ESP32 y tag UWB, móvil simplificado LazarilloOS y app de familia](docs/assets/lazarillo-hero.svg)
+
+</div>
+
+> **En una frase:** anclas ESP32 con UWB DW3000 y Wi-Fi CSI ayudan a saber
+> en qué habitación está la persona sin cámaras; lleva un **tag** —un
+> colgante pequeño— y tiene un móvil simplificado para llamar, seguir sus
+> medicinas y pedir ayuda; la familia acompaña desde su app. Todo conectado.
+
+## El producto completo
+
+| Pieza | Qué hace por la persona | Qué hay en este repo |
+|---|---|---|
+| **Casa sin cámaras** | Localización por habitación y contexto de actividad sin grabar imagen | Anclas y tag ESP32/DW3000, nodo Wi-Fi CSI, sensores IMU, solver de fusión y túnel de viento |
+| **LazarilloOS** | Un móvil que no da miedo: llamar, fotos, radio, medicinas, agenda, bus y **AYUDA** en botones grandes | Kiosco Android con perfiles Esencial/Medio/Avanzado, SOS, anti-estafa y funcionamiento sin red |
+| **App Familia** | Acompañar sin vigilar: estado, contactos, medicinas, agenda, volumen y avisos | Apps Android e iOS, vinculación por invitación y confirmaciones Voy / Llamo / No puedo |
+| **Nube por familia** | Cada familia ve solo a su mayor; lo local sigue funcionando si cae la red | Supabase Auth + Postgres con RLS, Storage privado y Edge Functions |
+| **Banco de pruebas** | Probar casas, fallos y anclas muertas antes de instalar en una vivienda real | Simulador, casas sintéticas, HIL, visualización Blender de simulación y tests host |
+
+### Así se ve
+
+<p align="center">
+  <img src="apps/lazarilloos/tests/out/profile-esencial.png" width="240" alt="LazarilloOS en perfil Esencial: llamar, fotos, radio y ayuda en botones grandes">
+  <img src="apps/lazarilloos/tests/out/mejora5-sos-confirmacion.png" width="240" alt="Confirmación de ayuda de LazarilloOS con cuenta atrás y botones Estoy bien y Necesito ayuda">
+  <img src="apps/familia-android/tests/out/mejora6-familia-estado-pulsera.png" width="240" alt="App Familia con datos de ejemplo: estado, habitación, mapa y lugares en silencio">
+</p>
+
+<p align="center"><em>Capturas de banco con datos de ejemplo: LazarilloOS Esencial · confirmación de ayuda · app Familia.</em></p>
+
+## Estado y evidencia
+
+> **Estado honesto, 14-dic-2026 — producto completo en validación de
+> piloto, todavía no validado como producto sanitario.** El TFG 2025 midió
+> localización UWB en hardware real (5 anclas + 1 tag, futsal, P95
+> 27,6 cm). El código actual suma 6 anclas/1 tag, firmware de 2 tags, CSI,
+> apps y nube, con el banco de host verde sobre el HEAD auditado el
+> 13-dic-2026: kiosco 426/426, Familia 169/169, SQL 001–030, Edge
+> Functions en Deno real, ESP32 compila y tests del solver z ejecutados.
+> Aun así está probado en host, emulador y simulación, **no validado en
+> placa, móvil ni Supabase reales**. El canal de aviso real existe **tras
+> flag apagado** (`PUSH_REAL_CHANNEL`, con escalado y confirmaciones
+> Voy/Llamo/No puedo), sin credenciales FCM/APNs ni familia piloto: hasta
+> encenderlo, todo aviso a personas es **SIMULADO**. No sustituye a la
+> teleasistencia ni al 112.
 
 | Pregunta | Respuesta |
 |---|---|
-| ¿Qué problema resuelve? | Que el mayor viva solo con red: ayuda en un toque, medicinas y agenda sin fricción, familia informada, y detección indoor de caídas/inactividad sin cámaras |
-| ¿Qué está medido? | UWB del TFG 2025 en hardware real; cadena de migraciones Supabase en PostgreSQL local; suites de tests en host; túnel de viento en simulación |
-| ¿Qué falta para piloto? | Encender el canal de aviso tras flag con credenciales y familia piloto, validación en placa y móvil reales, Supabase/Firebase/Apple reales, CI verde (billing de Actions + scope `workflow`) y decisiones de marca/licencia/firma |
+| ¿Qué problema resuelve? | Que el mayor viva solo con red: ayuda en un toque, medicinas y agenda sin fricción, familia informada y contexto indoor sin cámaras |
+| ¿Qué está medido? | UWB del TFG 2025 en hardware real; migraciones Supabase en PostgreSQL local; suites en host; túnel de viento en simulación |
+| ¿Qué falta para piloto? | Canal de aviso con credenciales y familia piloto, placa y móvil reales, Supabase/Firebase/Apple reales, CI verde y decisiones de marca/licencia/firma |
 | ¿Es teleasistencia? | No. Es una capa de accesibilidad y conexión familiar; sin central 24 h |
+| ¿Es código abierto? | El repo es público y cada componente conserva su licencia; no hay una licencia global única. Ver [LICENSE](LICENSE) y [NOTICE](NOTICE) |
 
 ## Cómo encaja todo
 
@@ -126,7 +157,10 @@ españoles CC0 con schema y validador) y diseño HIL. Mejoras del 13-dic-2026:
 tests 6 → 20, cobertura 69,8 % → 81,5 %, métricas sin contaminar y
 fail-closed. Diseño, matriz de experimentos y criterios de salida en
 [docs/TUNEL_VIENTO.md](docs/TUNEL_VIENTO.md). Un PASS en el túnel es
-evidencia de simulación, no fidelidad de instalación.
+evidencia de simulación, no fidelidad de instalación. La escena Blender
+(`Indoor-UWB/tests/sim/houses/escena_blender.py`) visualiza ese túnel
+—mapa de error, anclas y recorrido, rotulado SIMULADO—; visualizar no
+valida precisión de campo.
 
 ### Producto físico
 
@@ -291,7 +325,7 @@ declarado, no garantía médica ni de instalación.
 | XCTest iOS | 69 escritos, no ejecutados (sin macOS/Xcode) |
 | Python `test_` | 836 en `Indoor-UWB/` + `scripts/`; subconjuntos ejecutados en host |
 | Rust | Solver y crate `vitals`; conteo en [docs/ESTADO-2026-12.md](docs/ESTADO-2026-12.md) |
-| SQL / Edge | Cadena 001-030 verificada en PostgreSQL 16 local y Edge Functions ejecutadas en Deno real, en el mismo banco de HEAD |
+| SQL / Edge | Cadena 001-030 verificada en PostgreSQL 16 local y Edge Functions ejecutadas en Deno real, en el mismo banco auditado |
 | Firmware ESP32 | Tests host ASan/UBSan verdes y compilación verificada; sin placa real |
 | Túnel de viento | 20 tests, cobertura 81,5 % en simulación |
 | CI remota | 4 workflows (`ci`, `android-tests`, `ios-build`, `supabase-tests`) definidos; **sin jobs desde el 8-dic** |
@@ -356,6 +390,15 @@ Lazarillo LLC y riesgo de confusión de marca; decisión en
 
 Si un documento histórico contradice a `ESTADO-2026-12.md`, prevalece el
 estado fechado y con evidencia.
+
+## Contribuir y seguridad
+
+- Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir una PR: evidencia
+  etiquetada (MEDIDO / SIMULADO / DISEÑO), tests del área tocada y nada de
+  datos personales, secretos ni afirmaciones clínicas sin validación.
+- Vulnerabilidades: sigue [SECURITY.md](SECURITY.md); no publiques detalles
+  explotables en un issue.
+- Conducta: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Licencias y atribución
 
