@@ -1155,6 +1155,8 @@ const ROOM_HOLD_S = 1.5;       // histeresis: cambio de habitacion solo si se ma
 const NO_DATA_MS = 3000;       // sin mensajes del tag durante esto = sin datos
 const S = { room: undefined, roomSince: 0, cand: undefined, candSince: 0, lastMsg: 0, freshSince: 0, staleSince: 0, lost: false, fall: false, fallSince: 0, fallAcked: false, hadFix: false, outside: false, z: null, ever: false };
 let lastPacketSeq = null, lastPacketBoot = null;
+const retiredPacketBoots = []; // acotado: descarta respuestas tardías de arranques anteriores
+const RETIRED_PACKET_BOOTS_MAX = 8;
 const logs = [];
 const fmt = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function logEv(msg, bad) { logs.unshift({ t: Date.now(), msg, bad: !!bad }); logs.length = Math.min(logs.length, 30); renderLog(); }
@@ -1173,8 +1175,24 @@ function onData(d, now) {
   if (!Number.isSafeInteger(d.seq) || d.seq < 0 || d.seq > 0xFFFFFFFF || (!Number.isSafeInteger(d.boot_id) || d.boot_id < 0 || d.boot_id > 0xFFFFFFFF)) {
     S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return;
   }
-  if (d.seq === lastPacketSeq && d.boot_id === lastPacketBoot) return;
-  if (d.boot_id !== lastPacketBoot) S.fallSince = 0;
+  if (d.boot_id === lastPacketBoot) {
+    // Distancia unsigned: acepta el rollover a cero, no duplicados ni
+    // muestras fuera de orden. Los paquetes descartados no renuevan lastMsg.
+    const step = (d.seq - lastPacketSeq) >>> 0;
+    if (step === 0 || step >= 0x80000000) return;
+  } else {
+    if (retiredPacketBoots.includes(d.boot_id)) return;
+    if (lastPacketBoot !== null) {
+      retiredPacketBoots.push(lastPacketBoot);
+      if (retiredPacketBoots.length > RETIRED_PACKET_BOOTS_MAX) retiredPacketBoots.shift();
+    }
+    // No mezclar una candidata a habitación ni una caída en formación
+    // entre arranques. Un aviso ya presentado sigue pendiente de atender.
+    S.fallSince = 0;
+    S.freshSince = 0;
+    S.cand = undefined;
+    S.candSince = 0;
+  }
   lastPacketSeq = d.seq; lastPacketBoot = d.boot_id;
   if (S.lastMsg && now - S.lastMsg > STALE_FIX_MS) S.fallSince = 0;
   S.lastMsg = now; window.currentAnchorsData = d.anchors; renderAnchors(d);
