@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lingue dell'app (AbueloOS 3.4.1, MIT). Perché Android 13+ le mostri nel
+  selettore di lingua per-app serve dichiararlo nel manifest
+  (android:localeConfig="@xml/locales_config" in <application>); finché
+  non si tocca il manifest, l'app segue la lingua di sistema e lo
+  spagnolo resta il fallback.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="es"/>
+    <locale android:name="it"/>
+</locale-config>

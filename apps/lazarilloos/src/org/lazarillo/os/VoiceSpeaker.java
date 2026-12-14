@@ -3,6 +3,7 @@ package org.lazarillo.os;
 import android.content.Context;
 import android.media.AudioManager;
 import android.os.Handler;
+import android.os.LocaleList;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
@@ -13,7 +14,9 @@ import android.util.Log;
 import java.util.Locale;
 
 /**
- * Speaks Spanish aloud with the warmest Spanish voice installed on the phone (Android TextToSpeech).
+ * Speaks aloud with the warmest voice installed on the phone for the app
+ * language (Android TextToSpeech): Spanish, or Italian when the phone is
+ * in Italian (AbueloOS 3.4.1). Spanish is the fallback.
  */
 public final class VoiceSpeaker {
     private static final String TAG = "LazarilloVoice";
@@ -38,6 +41,8 @@ public final class VoiceSpeaker {
     public static synchronized void speakWithCallback(Context c, String text, Runnable onDone) {
         if (text == null || text.trim().isEmpty()) return;
         Context app = c.getApplicationContext();
+        LocaleList locales = app.getResources().getConfiguration().getLocales();
+        if (!locales.isEmpty()) Language.select(locales.get(0));
         if (tts == null) {
             pendingText = humanizePhoneNumbersForSpeech(text);
             pendingDone = onDone;
@@ -45,9 +50,8 @@ public final class VoiceSpeaker {
             tts = new TextToSpeech(app, status -> {
                 synchronized (VoiceSpeaker.class) {
                     if (status == TextToSpeech.SUCCESS && tts != null) {
-                        Locale es = new Locale("es", "ES");
-                        tts.setLanguage(es);
-                        selectWarmestSpanishVoice(tts);
+                        tts.setLanguage(Language.locale());
+                        selectWarmestVoice(tts, Language.locale());
                         tts.setSpeechRate(0.91f);
                         tts.setPitch(0.98f);
                         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -67,6 +71,8 @@ public final class VoiceSpeaker {
                 }
             });
         } else if (ttsReady) {
+            tts.setLanguage(Language.locale());
+            selectWarmestVoice(tts, Language.locale());
             LazarilloCoreService.enforceSafeState(app, "tts_speak");
             speakNow(humanizePhoneNumbersForSpeech(text), onDone);
         } else {
@@ -168,16 +174,16 @@ public final class VoiceSpeaker {
                 && (am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL);
     }
 
-    private static void selectWarmestSpanishVoice(TextToSpeech engine) {
+    private static void selectWarmestVoice(TextToSpeech engine, Locale wanted) {
         try {
             if (engine.getVoices() == null) return;
             Voice best = null;
             int bestScore = -1;
             for (Voice v : engine.getVoices()) {
                 Locale loc = v.getLocale();
-                if (loc != null && "es".equalsIgnoreCase(loc.getLanguage())) {
+                if (loc != null && wanted.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
                     int score = v.getQuality();
-                    if ("ES".equalsIgnoreCase(loc.getCountry())) score += 200;
+                    if (wanted.getCountry().equalsIgnoreCase(loc.getCountry())) score += 200;
                     if (v.getName().toLowerCase().contains("network")
                             || v.getName().toLowerCase().contains("wavenet")
                             || v.getName().toLowerCase().contains("neural")) {
@@ -199,8 +205,12 @@ public final class VoiceSpeaker {
             "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"
     };
 
+    private static final String[] ITALIAN_DIGITS = {
+            "zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove"
+    };
+
     private static final java.util.regex.Pattern PHONE_IN_SPEECH = java.util.regex.Pattern.compile(
-            "(?<![0-9:])(?:\\+34[\\s-]*)?([0-9][0-9\\s-]{5,16}[0-9])(?![0-9:])");
+            "(?<![0-9:])(?:\\+(?:34|39)[\\s-]*)?([0-9][0-9\\s-]{5,16}[0-9])(?![0-9:])");
 
     /**
      * Converts any 6..13 digit phone number (e.g. "622 331 204") into natural Spanish blocks of three
@@ -215,11 +225,12 @@ public final class VoiceSpeaker {
             if (digits.length() == 11 && digits.startsWith("34")) {
                 digits = digits.substring(2);
             }
+            String[] digitWords = Language.italian() ? ITALIAN_DIGITS : SPANISH_DIGITS;
             if (digits.length() >= 6 && digits.length() <= 13) {
                 StringBuilder words = new StringBuilder();
                 for (int i = 0; i < digits.length(); i++) {
                     int d = digits.charAt(i) - '0';
-                    words.append(SPANISH_DIGITS[d]);
+                    words.append(digitWords[d]);
                     if (i < digits.length() - 1) {
                         words.append(((i + 1) % 3 == 0) ? ", " : " ");
                     }

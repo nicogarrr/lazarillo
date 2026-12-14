@@ -15,6 +15,8 @@ final class SpokenTime {
 
     /** "las ocho y media de la mañana" for (8, 30); h 0..23, m 0..59. */
     static String of(int h, int m) {
+        // Italiano (AbueloOS 3.4.1): "le otto e mezza di mattina".
+        if (Language.italian()) return ItalianTime.time(h, m, false);
         int shownHour = h;
         String minutes;
         if (m == 0) {
@@ -36,6 +38,13 @@ final class SpokenTime {
 
     /** "de la madrugada", "de la mañana", "del mediodía", "de la tarde" or "de la noche". */
     static String dayPeriod(int h) {
+        if (Language.italian()) {
+            if (h >= 1 && h < 6) return "di notte";
+            if (h >= 6 && h < 12) return "di mattina";
+            if (h == 12) return "a mezzogiorno";
+            if (h >= 13 && h < 21) return "di pomeriggio";
+            return "di sera";
+        }
         if (h >= 1 && h < 6) return "de la madrugada";
         if (h >= 6 && h < 12) return "de la mañana";
         if (h == 12) return "del mediodía";
