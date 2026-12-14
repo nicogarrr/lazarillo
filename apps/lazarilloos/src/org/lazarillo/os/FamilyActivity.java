@@ -102,6 +102,9 @@ public class FamilyActivity extends Activity {
 
         // Modular screen toggles & Default Dialer role
         col.addView(sectionHeader("1. Funciones y Permisos Clave:"));
+        // Videollamadas familiares (AbueloOS 3.4): apagadas por defecto; aquí se
+        // activan y se vincula a cada familiar con su clave personal.
+        addBtn(col, "📹 Videollamadas familiares (apagadas por defecto)", () -> Lines.open(this));
         addBtn(col, "📞 Activar LazarilloOS como Teléfono Principal (Pantalla XXL)", () -> {
             Intent req = TelecomHelper.buildDefaultDialerRequestIntent(this);
             if (req != null) {
