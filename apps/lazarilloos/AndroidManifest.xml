@@ -393,5 +393,22 @@
         <receiver
             android:name=".OtaInstallReceiver"
             android:exported="false" />
+
+        <!-- Videollamadas familiares (AbueloOS 3.4, MIT): tras flag apagado por
+             defecto; sin flag, sin clave o sin nube no hay servicio ni red. -->
+        <activity android:name=".RingScreen" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".LinesActivity" android:exported="false" android:directBootAware="false" />
+        <service android:name=".CallBell" android:exported="false" android:directBootAware="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receive encrypted incoming family video calls until the user pauses availability" />
+        </service>
+        <receiver android:name=".CallBell$Decline" android:exported="false" />
+        <receiver android:name=".CallBell$Boot" android:exported="false" android:directBootAware="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".VideoActivity" android:directBootAware="false" android:exported="false"
+            android:screenOrientation="portrait" android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 </manifest>
