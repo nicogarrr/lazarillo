@@ -44,6 +44,13 @@ final class Header {
         view.setPadding(side, baseVertPad, side, baseVertPad);
 
         clock = Ui.text(c, "", 56, R.color.on_band, Ui.WEIGHT_HEAVY);
+        clock.setMaxLines(1);
+        // AbueloOS 3.4 (TitleBar): en pantalla estrecha el reloj se
+        // auto-ajusta en vez de recortar el día y la batería.
+        if (Ui.isTiny(c)) {
+            clock.setAutoSizeTextTypeUniformWithConfiguration(28, 56, 1,
+                    TypedValue.COMPLEX_UNIT_SP);
+        }
         clock.setContentDescription(c.getString(R.string.clock_description));
         view.addView(clock);
 

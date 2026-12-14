@@ -123,6 +123,32 @@ public class FamilyActivity extends Activity {
             render();
         });
 
+        // Pictogramas y accesos opcionales (AbueloOS 3.4): apagados por
+        // defecto, también en móviles ya desplegados; solo la familia los
+        // enciende aquí, en el panel con PIN.
+        boolean plainOn = LazarilloStore.plainLabelsEnabled(this);
+        addBtn(col, (plainOn ? "✅ " : "⬜ ")
+                + getString(R.string.family_plain_labels), () -> {
+            LazarilloStore.setPlainLabelsEnabled(this, !plainOn);
+            render();
+        });
+
+        boolean youtubeOn = LazarilloStore.youtubeEnabled(this);
+        boolean youtubeInstalled = Tile.isInstalled(this, Tile.YOUTUBE);
+        addBtn(col, (youtubeOn ? "✅ " : "⬜ ")
+                + getString(R.string.family_toggle_youtube)
+                + (youtubeInstalled ? "" : " (YouTube no está instalado)"), () -> {
+            LazarilloStore.setYoutubeEnabled(this, !youtubeOn);
+            render();
+        });
+
+        boolean mapsOn = LazarilloStore.isTileEnabled(this, "maps", false);
+        addBtn(col, (mapsOn ? "✅ " : "⬜ ")
+                + getString(R.string.family_toggle_maps), () -> {
+            LazarilloStore.setTileEnabled(this, "maps", !mapsOn);
+            render();
+        });
+
         // INTERNET (AbueloOS v0.3.0): apagado por defecto; solo la familia lo
         // enciende aquí (panel con PIN), con explicación antes de confirmar.
         boolean internetOn = LazarilloStore.internetEnabled(this);

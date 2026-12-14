@@ -51,6 +51,16 @@ public final class Ui {
                 TypedValue.COMPLEX_UNIT_DIP, dp, c.getResources().getDisplayMetrics()));
     }
 
+    /**
+     * Pantalla estrecha (AbueloOS 3.4: su TitleBar/Ui auto-ajustan el reloj
+     * y ocultan lo accesorio en pantallas diminutas). LazarilloOs no tiene
+     * TitleBar: el equivalente es Header, que usa esto para que el reloj
+     * nunca empuje el día/batería fuera en un móvil estrecho.
+     */
+    public static boolean isTiny(Context c) {
+        return c.getResources().getConfiguration().screenWidthDp < 360;
+    }
+
     public static TextView text(Context c, CharSequence s, float sizeDp, int colorRes, int weight) {
         TextView t = new TextView(c);
         t.setText(s);

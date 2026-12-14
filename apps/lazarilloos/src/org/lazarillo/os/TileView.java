@@ -17,6 +17,12 @@ import android.widget.TextView;
  *
  * El tamaño de la palabra sigue al perfil de simplificación (Esencial ~28sp,
  * Medio ~22sp, Avanzado ~18sp; diseño v2.5), con auto-ajuste si no cabe.
+ *
+ * Modo pictogramas opcional (AbueloOS 3.4, MIT, © 2026 AbueloOS
+ * contributors; adaptado): si la familia lo encendió en el panel, la foto
+ * se cambia por el pictograma simple de Pictograms y la palabra va en
+ * minúsculas con inicial mayúscula. Apagado por defecto; AYUDA conserva
+ * sus mayúsculas y su pictograma va en rojo de peligro.
  */
 final class TileView extends LinearLayout {
     private static final float RADIUS_DP = 24f;
@@ -42,12 +48,19 @@ final class TileView extends LinearLayout {
         int side = Ui.dp(c, 8);
         setPadding(side, Ui.dp(c, 8), side, Ui.dp(c, 12));
         String label = c.getString(tile.labelRes);
+        boolean plain = LazarilloStore.plainLabelsEnabled(c);
+        // La descripción accesible conserva siempre la palabra original.
         setContentDescription(label);
+        if (plain) label = Pictograms.plainLabel(tile.key, label);
 
         float textSp = LazarilloStore.profileConfig(c).tileTextSp;
 
         android.graphics.drawable.Drawable icon = null;
-        if (tile.iconRes != 0) {
+        int symbol = plain ? Pictograms.symbolRes(tile.key) : 0;
+        if (symbol != 0) {
+            icon = c.getDrawable(symbol).mutate();
+            icon.setTint(c.getColor("sos".equals(tile.key) ? R.color.danger : R.color.ink));
+        } else if (tile.iconRes != 0) {
             icon = c.getDrawable(tile.iconRes);
         } else {
             // Optional apps (WhatsApp, Mensajes, Mapas) show their own installed icon:
@@ -64,7 +77,7 @@ final class TileView extends LinearLayout {
             illustration.setImageDrawable(icon);
             illustration.setScaleType(ImageView.ScaleType.FIT_CENTER);
             illustration.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            int imgPad = Ui.dp(c, tile.iconRes == 0 ? 14 : 4);
+            int imgPad = Ui.dp(c, symbol != 0 ? 12 : tile.iconRes == 0 ? 14 : 4);
             illustration.setPadding(imgPad, imgPad, imgPad, imgPad);
             addView(illustration, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
         } else {
@@ -106,7 +119,7 @@ final class TileView extends LinearLayout {
         Ui.stylePhysicalKey(this,
                 c.getColor(R.color.card),
                 c.getColor(tile.lipColorRes),
-                RADIUS_DP,
+                plain ? 20f : RADIUS_DP,
                 onTap);
     }
 }

@@ -67,6 +67,11 @@ public class HomeActivity extends Activity {
     private TextView message;
     private View splash;
     private long lastLaunchAt;
+    /** Página de accesos visible (AbueloOS 3.4); 0 = la de siempre. */
+    private int homePage = 0;
+    private final Runnable backToFirstPage = () -> {
+        if (homePage > 0) { homePage = 0; rebuildContent(); }
+    };
     /** Ficha armada esperando el segundo toque (confirm_tap del perfil), null si ninguna. */
     private String pendingConfirmTileKey;
     private long pendingConfirmAt;
@@ -191,6 +196,7 @@ public class HomeActivity extends Activity {
         } catch (RuntimeException ignored) {}
         handler.removeCallbacks(openFamily);
         handler.removeCallbacks(ensureLocked);
+        handler.removeCallbacks(backToFirstPage);
     }
 
     private TextView buildMaintenanceBanner() {
@@ -260,6 +266,8 @@ public class HomeActivity extends Activity {
                     .append('|').append(it.photoPath).append('|').append(it.speedDial).append(';');
         }
         for (Tile t : Tile.homeTiles(this)) k.append(t.key).append(',');
+        // Pictogramas/minúsculas (AbueloOS 3.4): encenderlo la familia redibuja Inicio.
+        k.append(LazarilloStore.plainLabelsEnabled(this));
         for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(this)) {
             k.append(r.id).append(r.timeHm).append(r.fastingAlert).append(r.confirmedDate).append(';');
         }
@@ -303,7 +311,13 @@ public class HomeActivity extends Activity {
         int columns = LazarilloStore.profileConfig(this).columns;
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        List<Tile> tiles = Tile.homeTiles(this);
+        // Más páginas de accesos (AbueloOS 3.4) solo si no caben en una:
+        // MÁS COSAS avanza, VOLVER regresa y AYUDA va en cada página.
+        List<List<Tile>> pages = Tile.pages(Tile.homeTiles(this), columns);
+        if (homePage >= pages.size()) homePage = 0;
+        List<Tile> tiles = pages.get(homePage);
+        handler.removeCallbacks(backToFirstPage);
+        if (homePage > 0) handler.postDelayed(backToFirstPage, 60_000L);
         LinearLayout row = null;
         for (int i = 0; i < tiles.size(); i++) {
             if (i % columns == 0) {
@@ -498,6 +512,20 @@ public class HomeActivity extends Activity {
     private void launchTile(Tile tile) {
         long now = SystemClock.elapsedRealtime();
         if (now - lastLaunchAt < LazarilloStore.profileConfig(this).launchDebounceMs) return;
+
+        // Navegación entre páginas de accesos: no abre ninguna app.
+        if ("more_page".equals(tile.key)) {
+            lastLaunchAt = now;
+            homePage++;
+            rebuildContent();
+            return;
+        }
+        if ("back_page".equals(tile.key)) {
+            lastLaunchAt = now;
+            homePage = 0;
+            rebuildContent();
+            return;
+        }
 
         // AYUDA tile (mejora 5): 30 s de confirmación en pantalla y, si el
         // mayor no cancela, el AlertEngine escala por niveles (familia 1/2/3;

@@ -21,6 +21,14 @@
     <string name="btn_sos">AYUDA</string>
     <string name="tile_alarm">DESPERTADOR</string>
     <string name="tile_internet">INTERNET</string>
+    <!-- Pictogramas y accesos opcionales (AbueloOS 3.4, MIT): apagados por
+         defecto; la familia los enciende en el panel con PIN. -->
+    <string name="tile_youtube">YOUTUBE</string>
+    <string name="tile_more_page">MÁS COSAS</string>
+    <string name="tile_back_page">VOLVER</string>
+    <string name="family_plain_labels">Inicio con pictogramas y minúsculas</string>
+    <string name="family_toggle_youtube">Mostrar botón YOUTUBE en inicio</string>
+    <string name="family_toggle_maps">Mostrar botón MAPAS en inicio</string>
 
     <string name="btn_home">VOLVER AL INICIO</string>
 
