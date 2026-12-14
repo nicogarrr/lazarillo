@@ -28,7 +28,8 @@ final class Tile {
     /** Drawable de reserva con marca propia (WhatsApp), 0 = distintivo de letras. */
     final int fallbackRes;
 
-    private Tile(String key, int labelRes, int iconRes, int pillColorRes, int lipColorRes,
+    // Package-private (no private) para que los tests host construyan fichas por clave.
+    Tile(String key, int labelRes, int iconRes, int pillColorRes, int lipColorRes,
                  Class<?> internalActivity, String fallbackText, int fallbackRes,
                  String... externalPackages) {
         this.key = key;
@@ -43,6 +44,7 @@ final class Tile {
     }
 
     static final String WHATSAPP = "com.whatsapp";
+    static final String YOUTUBE = "com.google.android.youtube";
 
     static boolean isInstalled(Context c, String pkg) {
         try {
@@ -84,6 +86,16 @@ final class Tile {
             list.add(new Tile("internet", R.string.tile_internet, 0,
                     R.color.photos_blue, R.color.photos_blue_dark,
                     InternetActivity.class, "WEB", 0));
+        }
+        // YOUTUBE (AbueloOS 3.4): acceso opcional, APAGADO por defecto y
+        // solo si la familia lo encendió en el panel con PIN y la app está
+        // instalada. Sin app no hay ficha ni atajo web: el navegador
+        // INTERNET de LazarilloOs sigue apagado salvo que la familia lo
+        // encienda aparte, y este acceso no lo salta. Delante de AYUDA.
+        if (LazarilloStore.youtubeEnabled(c) && isInstalled(c, YOUTUBE)) {
+            list.add(new Tile("youtube", R.string.tile_youtube, 0,
+                    R.color.danger, R.color.danger_dark, null, null,
+                    R.drawable.simple_play, YOUTUBE));
         }
         // AYUDA is never conditional on the profile or the number of tiles: the elder must
         // always see it. It is one more tile, the same size as the rest (Nico, mejora 1b):
@@ -144,6 +156,57 @@ final class Tile {
             default:
                 return null;
         }
+    }
+
+    /** Ficha de navegación a la página siguiente de accesos (no abre app). */
+    static Tile morePageTile() {
+        return new Tile("more_page", R.string.tile_more_page, R.drawable.simple_grid,
+                R.color.more_apps_gray, R.color.more_apps_gray_dark, null, "+", 0);
+    }
+
+    /** Ficha de vuelta a la primera página de accesos (no abre app). */
+    static Tile backPageTile() {
+        return new Tile("back_page", R.string.tile_back_page, R.drawable.simple_grid,
+                R.color.more_apps_gray, R.color.more_apps_gray_dark, null, "+", 0);
+    }
+
+    /**
+     * Más páginas de accesos (AbueloOS 3.4: su rejilla pasa de 2 páginas a
+     * las que hagan falta), adaptado a LazarilloOs: aquí Inicio es cero
+     * scroll y AYUDA/SOS va SIEMPRE visible, así que si las fichas no caben
+     * en una página (columns x 4 celdas según el perfil) se reparten en
+     * páginas con MÁS COSAS para avanzar, VOLVER en la última y AYUDA
+     * fijada como última celda de CADA página. Si caben, una sola página
+     * idéntica a la de siempre: ningún dispositivo desplegado cambia.
+     */
+    static List<List<Tile>> pages(List<Tile> tiles, int columns) {
+        List<List<Tile>> out = new ArrayList<>();
+        int maxCells = Math.max(4, columns * 4);
+        if (tiles.size() <= maxCells) {
+            out.add(new ArrayList<>(tiles));
+            return out;
+        }
+        Tile sos = null;
+        List<Tile> content = new ArrayList<>();
+        for (Tile t : tiles) {
+            if ("sos".equals(t.key)) sos = t; else content.add(t);
+        }
+        // Cada página reserva 1 celda para navegar (MÁS COSAS o VOLVER) y,
+        // si existe, 1 para AYUDA fijada.
+        int perPage = maxCells - 1 - (sos != null ? 1 : 0);
+        int start = 0;
+        while (content.size() - start > perPage) {
+            List<Tile> page = new ArrayList<>(content.subList(start, start + perPage));
+            page.add(morePageTile());
+            if (sos != null) page.add(sos);
+            out.add(page);
+            start += perPage;
+        }
+        List<Tile> last = new ArrayList<>(content.subList(start, content.size()));
+        last.add(backPageTile());
+        if (sos != null) last.add(sos);
+        out.add(last);
+        return out;
     }
 
     Intent launchIntent(Context c) {
