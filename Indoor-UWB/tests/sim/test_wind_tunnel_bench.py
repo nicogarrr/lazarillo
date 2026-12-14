@@ -11,11 +11,121 @@ import os
 import sys
 import unittest
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import wind_tunnel as wt
 import wind_tunnel_bench as bench
+
+
+class BenchGeometryTest(unittest.TestCase):
+    @staticmethod
+    def _house():
+        # z = 1 + x/4: un metro de desnivel no basta para distinguir
+        # el tag de su reflejo. Solo la septima ancla sale de ese plano.
+        house = wt.example_house()
+        house["anchors"] = [(x, y, 1 + x / 4) for x, y in
+                            [(0, 0), (4, 0), (0, 4), (4, 4), (2, 1), (1, 2)]]
+        house["anchors"].append((3, 2, 0.3))
+        return wt.normalize_house(house)
+
+    def _trial(self, variant, seed, **channel):
+        house = self._house()
+        trajectory = wt.generate_trajectory(
+            house, kind="static", duration=1, rate_hz=5,
+            static_position=(1, 2, 1.9))
+        solver = bench.variants()[variant].solver_factory()
+        result = wt.run_seed(house, trajectory, seed=seed, solver=solver,
+                             prior=(1.5, 1.5, 1.2), collect_fixes=True, **channel)
+        return result, bench.compute_metrics(result["fixes"], "static", 1)
+
+    def test_tilted_plane_outage_and_positive_control(self):
+        for variant in bench.STRESS_VARIANTS:
+            for seed in bench.MATRIX_SEEDS:
+                for sigma in (0.0, 0.01):
+                    with self.subTest(variant=variant, seed=seed, sigma=sigma):
+                        _, live = self._trial(variant, seed, sigma_los=sigma)
+                        self.assertEqual(live["n_fixes"], 5)
+                        self.assertLess(live["rmse_z"], 0.05 if sigma else 0.01)
+                        run, lost = self._trial(
+                            variant, seed, sigma_los=sigma, dead=[6])
+                        self.assertEqual(run["mean_anchors_available"], 6)
+                        self.assertEqual(lost["n_fixes"], 0)
+                        self.assertEqual(lost["mean_anchors_used"], 0)
+                        self.assertIsNone(lost["rmse_z"])
+
+    def test_old_range_and_last_fix_are_not_a_new_measurement(self):
+        anchors = np.asarray(self._house()["anchors"])
+        ranges = np.linalg.norm(anchors - (1, 2, 1.9), axis=1)
+        for variant in bench.STRESS_VARIANTS:
+            with self.subTest(variant=variant):
+                solver = bench.variants()[variant].solver_factory()
+                live, ok, _ = solver(anchors, ranges, [True] * 7, (1.5, 1.5, 1.2))
+                self.assertTrue(ok)
+                # El rango sigue en memoria, pero A7 no respondio en este ciclo.
+                held, ok, _ = solver(anchors, ranges, [True] * 6 + [False], live)
+                self.assertFalse(ok)
+                np.testing.assert_array_equal(held, live)
+                recovered, ok, n_used = solver(anchors, ranges, [True] * 7, held)
+                self.assertTrue(ok)
+                self.assertEqual(n_used, 7)
+                np.testing.assert_allclose(recovered, (1, 2, 1.9), atol=0.01)
+
+    def test_inlier_refit_cannot_rely_on_a_rejected_anchor(self):
+        for variant in ("robust_cauchy", "robust_gated", "rssi_weighted"):
+            with self.subTest(variant=variant):
+                # La septima responde pero queda fuera del subconjunto.
+                run, metrics = self._trial(
+                    variant, 11, sigma_los=0, bias_anchor=[0] * 6 + [1])
+                self.assertEqual(run["mean_anchors_available"], 7)
+                self.assertEqual(metrics["n_fixes"], 0)
+                self.assertEqual(metrics["mean_anchors_used"], 0)
+
+    def test_refit_counts_only_its_observable_subset(self):
+        for variant in bench.STRESS_VARIANTS:
+            with self.subTest(variant=variant):
+                # Se descarta la primera: aun hay seis anclas no coplanares.
+                run, metrics = self._trial(
+                    variant, 11, sigma_los=0, bias_anchor=[5] + [0] * 6)
+                self.assertEqual(run["mean_anchors_available"], 7)
+                self.assertEqual(metrics["n_fixes"], 5)
+                self.assertLess(metrics["rmse_z"], 0.01)
+                self.assertEqual({f["n_used"] for f in run["fixes"]}, {6})
+                self.assertEqual(metrics["mean_anchors_used"], 6)
+
+    def test_refit_needs_four_ranges_even_when_the_seed_had_four(self):
+        for variant in ("robust_cauchy", "robust_gated"):
+            with self.subTest(variant=variant):
+                kwargs = dict(sigma_los=0, dead=[3, 4, 5])
+                _, live = self._trial(variant, 11, **kwargs)
+                self.assertEqual(live["n_fixes"], 5)
+                self.assertEqual(live["mean_anchors_used"], 4)
+                run, lost = self._trial(
+                    variant, 11, bias_anchor=[0] * 6 + [1], **kwargs)
+                self.assertEqual(run["mean_anchors_available"], 4)
+                self.assertEqual(lost["n_fixes"], 0)
+                self.assertIsNone(lost["rmse_z"])
+
+    def test_jump_gate_uses_the_count_of_the_accepted_linear_fix(self):
+        anchors = np.asarray(self._house()["anchors"])
+        ranges = np.linalg.norm(anchors - (1, 2, 1.9), axis=1)
+        ranges[0] += 1
+        valid = [True] * 7
+        prior = (1.5, 1.5, 1.2)
+        linear, ok, _ = wt.solve_position(anchors, ranges, valid, prior)
+        self.assertTrue(ok)
+        solver = bench.GatedCauchySolver(gate_m=0.1)
+        warm, ok, _ = solver(anchors, np.linalg.norm(anchors - linear, axis=1),
+                             valid, prior)
+        self.assertTrue(ok)
+        # Cauchy descarta A1 y salta mas de 10 cm; la puerta acepta LS.
+        fitted, ok, n_used = solver(anchors, ranges, valid, warm)
+        self.assertTrue(ok)
+        np.testing.assert_allclose(fitted, linear, atol=1e-8)
+        self.assertEqual(n_used, 7)
 
 
 class WindTunnelBenchTest(unittest.TestCase):
