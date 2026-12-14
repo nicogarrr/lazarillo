@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Seguridad
+    url: https://github.com/nicogarrr/lazarillo/blob/main/SECURITY.md
+    about: Vulnerabilidades y datos sensibles; no los publiques en un issue.
+  - name: Contribuir
+    url: https://github.com/nicogarrr/lazarillo/blob/main/CONTRIBUTING.md
+    about: Reglas de evidencia, privacidad y preparación de PRs.
