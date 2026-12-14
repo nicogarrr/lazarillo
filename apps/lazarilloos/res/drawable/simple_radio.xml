@@ -1,0 +1,6 @@
+<!-- AbueloOS (htsecurity/movil-abuelos), MIT, (c) 2026 AbueloOS contributors. Pictograma portado a LazarilloOs; ver LICENSES/AbueloOS-MIT.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#101B32" android:strokeWidth="2" android:strokeLineJoin="round"
+        android:strokeLineCap="round" android:pathData="M3,8H21V21H3Z M3,8L19,2 M10,14.5m-3,0a3,3 0,1 0,6 0a3,3 0,1 0,-6 0 M16,13H18 M16,16H18" />
+</vector>
