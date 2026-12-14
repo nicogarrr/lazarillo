@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE.parent))
 import wind_tunnel as wt  # noqa: E402
-from houses.escena_blender import validate_model  # noqa: E402
+from houses.escena_blender import model_json, validate_model  # noqa: E402
 from houses.validate_house import validate  # noqa: E402
 
 LAYOUTS = ("es_t2_65", "es_t2_78", "es_t3_88")
@@ -82,9 +82,9 @@ def main(argv):
         if out.suffix == ".blend":
             save_scene(model, out)
         else:
-            with out.open("x", encoding="utf-8") as f:
-                json.dump(model, f, indent=2, allow_nan=False, ensure_ascii=False)
-                f.write("\n")
+            payload = model_json(model)
+            with out.open("x", encoding="utf-8", newline="\n") as f:
+                f.write(payload)
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     cells = model["cells"]

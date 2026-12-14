@@ -6,6 +6,8 @@ escena). Un modelo incoherente se rechaza antes de tocar la escena, para
 no pintar como «sin solución» una celda válida ni colorear por RMSE una
 celda sin ninguna solución aceptada.
 """
+import hashlib
+import json
 import math
 import os
 from numbers import Real
@@ -151,6 +153,22 @@ def validate_model(m):
     return m
 
 
+def model_json(model):
+    """El mismo JSON de datos UTF-8 y LF para el archivo y la escena."""
+    return json.dumps(model, indent=2, allow_nan=False, ensure_ascii=False) + "\n"
+
+
+def _attach_model(scene, model):
+    # Texto de datos, no un módulo ejecutable. Sin usuario ficticio Blender
+    # puede purgar el bloque cuando no hay un editor que lo tenga abierto.
+    payload = model_json(model)
+    text = bpy.data.texts.new("Lazarillo.modelo.json")
+    text.use_module = False
+    text.use_fake_user = True
+    text.write(payload)
+    scene["lazarillo_model_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def check_blender_version(version):
     try:
         parsed = tuple(int(v) for v in version)
@@ -209,6 +227,7 @@ def _build_and_save(m, out):
     s.cycles.use_denoising = False
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = 1920, 1080, 100
     s.view_settings.view_transform = "Standard"
+    _attach_model(s, m)
     s.world = bpy.data.worlds.new("Fondo")
     s.world.color = rgb("101d2d")[:3]
     x0, y0, x1, y1 = m["bounds"]
