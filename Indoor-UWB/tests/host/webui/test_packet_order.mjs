@@ -9,6 +9,44 @@ const start = sketch.indexOf('// ---- estado de la persona ----');
 const end = sketch.indexOf('function raiseFall()', start);
 assert.ok(start >= 0 && end > start, 'packet handler not found');
 const handler = sketch.slice(start, end);
+const ts = sketch.indexOf('// ---- transporte: WebSocket');
+const te = sketch.indexOf('// ---- navegacion y ajustes ----', ts);
+assert.ok(ts > end && te > ts, 'transport handler not found');
+const transport = sketch.slice(ts, te);
+
+function fakeTransport() {
+  const requests = [], sockets = [];
+  let now = 1000;
+  class WebSocket {
+    static OPEN = 1;
+    readyState = 0;
+    handlers = {};
+    constructor() { sockets.push(this); }
+    addEventListener(type, cb) { this.handlers[type] = cb; }
+    close() { this.readyState = 3; }
+    message(data) { this.handlers.message({data: JSON.stringify(data)}); }
+  }
+  const ctx = vm.createContext({ WebSocket, console,
+    Date: class extends Date { static now() { return now; } },
+    fetch() { return new Promise(resolve => requests.push(data => resolve({json: async () => data}))); },
+    setInterval() {}, setTimeout() {},
+  });
+  vm.runInContext(`
+    const window = {location: {host: 'example.invalid'}}, plan = {}, cfg = {fallOn: false};
+    const tagTarget = {x: 0, y: 0}, tagPosition = {x: 0, y: 0};
+    let havePoint = false;
+    const $ = () => ({textContent: ''});
+    const renderAnchors = () => {}, roomAt = () => undefined, render = () => {};
+    ${handler}
+    ${transport}
+    function snapshot() { return {boot: lastPacketBoot, seq: lastPacketSeq, seen: S.lastMsg}; }
+  `, ctx);
+  return {request: ctx.fetchData, snapshot: ctx.snapshot, resolve: requests, sockets,
+    advance(delta) { now += delta; }};
+}
+const packet = (boot_id, seq) => ({boot_id, seq, fix_valid: true, fix_age_ms: 10, position: {x: 1, y: 1, z: 1}});
+const drain = () => new Promise(resolve => setImmediate(resolve));
+
 
 function setup() {
   const ctx = vm.createContext({});
@@ -75,4 +113,34 @@ test('regular ordered fresh low frames still sustain the existing alert', () => 
   const receive = setup();
   for (let k = 0; k < 4; k++) assert.equal(receive(3, k, 1000 + k * 300, 0.2).raised, 0);
   assert.equal(receive(3, 4, 2200, 0.2).raised, 1);
+});
+
+
+test('an HTTP result in flight cannot replace a WebSocket fix after reconnect', async () => {
+  const t = fakeTransport();
+  t.request();
+  t.advance(100);
+  t.sockets[0].readyState = 1;
+  t.sockets[0].message(packet(22, 1));
+  t.advance(100);
+  t.resolve[0](packet(11, 2500));
+  await drain();
+  assert.equal(t.snapshot().boot, 22);
+  assert.equal(t.snapshot().seen, 1100);
+  t.sockets[0].message(packet(22, 2));
+  assert.equal(t.snapshot().seq, 2);
+});
+
+test('the earlier HTTP result is ignored only after a newer result was accepted', async () => {
+  const t = fakeTransport();
+  t.request(); t.request(); t.request();
+  t.resolve[1](packet(22, 1)); // latest accepted result; third request still pending.
+  await drain();
+  assert.equal(t.snapshot().boot, 22);
+  t.resolve[0](packet(11, 2500)); // older request now arrives late.
+  await drain();
+  assert.equal(t.snapshot().boot, 22);
+  t.resolve[2](packet(22, 2));
+  await drain();
+  assert.equal(t.snapshot().seq, 2);
 });
