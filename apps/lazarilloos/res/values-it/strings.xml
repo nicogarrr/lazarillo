@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Italiano (AbueloOS 3.4.1, htsecurity/movil-abuelos, MIT; vedi
+  LICENSES/AbueloOS-MIT.txt). Solo chiavi che esistono in res/values:
+  17 arrivano dai values-it di AbueloOS (marca adattata a LazarilloOS),
+  le altre 39 sono state tradotte in questo port perché LazarilloOS le
+  ha aggiunte dopo. Lo spagnolo resta il fallback: se il telefono non è
+  in italiano, Android usa res/values.
+-->
+<resources>
+    <string name="app_name">LazarilloOS</string>
+    <string name="brand">LazarilloOS</string>
+    <string name="brand_name">LazarilloOS</string>
+
+    <string name="tile_phone">CHIAMA</string>
+    <string name="tile_teleasistencia">TELEASSISTENZA</string>
+    <string name="tile_photos">FOTO</string>
+    <string name="tile_camera">FOTOCAMERA</string>
+    <string name="tile_radio">RADIO</string>
+    <string name="tile_bank">LA MIA BANCA</string>
+    <string name="tile_whatsapp">WHATSAPP</string>
+    <string name="tile_messages">MESSAGGI</string>
+    <string name="tile_maps">MAPPE</string>
+    <string name="tile_bus">AUTOBUS</string>
+    <string name="tile_more_apps">ALTRE APP</string>
+    <string name="btn_sos">EMERGENZA</string>
+    <string name="tile_alarm">SVEGLIA</string>
+    <string name="tile_internet">INTERNET</string>
+
+    <string name="btn_home">TORNA ALL\'INIZIO</string>
+
+    <string name="splash_starting">Avvio di LazarilloOS</string>
+    <string name="lock_title">LazarilloOS</string>
+    <string name="lock_subtitle"></string>
+
+    <string name="battery_normal">Batteria %1$d\u00A0%%</string>
+    <string name="battery_charging">In carica %1$d\u00A0%%</string>
+    <string name="battery_low">Carica il telefono! %1$d\u00A0%%</string>
+    <string name="clock_description">Ora attuale</string>
+
+    <string name="app_missing">%1$s non è disponibile. Avvisa la tua famiglia.</string>
+    <string name="confirm_open">%1$s: TOCCA DI NUOVO PER APRIRE</string>
+    <string name="vishing_block">SICUREZZA FAMILIARE: Sei in chiamata. Nessuno della banca ti chiede di entrare qui per telefono.</string>
+
+    <string name="alarm_title">Sveglia</string>
+    <string name="alarm_setup_title">⏰ SVEGLIA</string>
+    <string name="alarm_card">⏰ %1$s</string>
+    <string name="alarm_remove">TOGLI</string>
+    <string name="alarm_hours">ORA</string>
+    <string name="alarm_minutes">MINUTI</string>
+    <string name="alarm_save">SALVA</string>
+    <string name="alarm_saved">Ti sveglierò alle %1$s.</string>
+    <string name="alarm_removed">Ho tolto la sveglia delle %1$s.</string>
+    <string name="alarm_duplicate">Hai già una sveglia alle %1$s.</string>
+    <string name="alarm_limit_one">Hai già la tua sveglia. Toglila per metterne un\'altra.</string>
+    <string name="alarm_limit_many">Hai già %1$d sveglie. Togline una per metterne un\'altra.</string>
+    <string name="alarm_greeting">Buongiorno, %1$s. Oggi è %2$s.</string>
+    <string name="alarm_stop">ECCOMI, SONO IN PIEDI!</string>
+    <string name="next_alarm_today">⏰ Oggi %1$s</string>
+    <string name="next_alarm_tomorrow">⏰ Domani %1$s</string>
+
+    <string name="family_title">Pannello famiglia · LazarilloOS</string>
+    <string name="family_hint">Nascosto per la persona anziana (tieni premuto l\'angolo in alto a destra per 4 s).</string>
+    <string name="family_settings">Impostazioni di sistema</string>
+    <string name="family_splash">Prova la schermata di benvenuto</string>
+    <string name="family_lock">Applica lo sfondo di blocco ad alto contrasto</string>
+    <string name="family_home">Selettore della schermata iniziale</string>
+    <string name="family_all_apps">Tutte le app installate</string>
+    <string name="lock_done">Sfondo applicato.</string>
+    <string name="lock_failed">Non è stato possibile cambiare lo sfondo.</string>
+    <string name="notice_arrival_call">%1$s ti ha chiamato. Tocca la scheda in alto.</string>
+    <string name="notice_arrival_sms">Hai un messaggio da %1$s. Tocca la scheda in alto.</string>
+    <string name="notice_arrival_unknown">Attenzione, è un numero che non conosci. Tocca la scheda in alto.</string>
+</resources>
