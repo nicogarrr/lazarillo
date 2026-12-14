@@ -60,3 +60,20 @@ deriva, colisiones, multitrayecto, consumo, IMU ni precisión en una casa real.
 La opción queda desactivada. Antes de plantear activarla, repetir las transiciones
 con dos tags simultáneos en placas, registrar pérdidas y duración hasta el final
 de cada intercambio, comprobar que no invade otro slot y medir consumo.
+
+## Barrido opcional de geometrías
+
+Añade `--quartets` a `run.sh` para probar también los 15 grupos de cuatro
+anclas, sin seleccionar sólo los que funcionan. Son 210 cambios dirigidos ×
+8 fases fijas (0, 4, …, 28), siempre en el trayecto de ida. La referencia de
+geometría es el rango de las diferencias entre coordenadas: las combinaciones
+1/2/3/4, 1/2/5/6 y 3/4/5/6 son coplanares en **este** plano.
+
+A diferencia de la tabla anterior, aquí se evalúan sólo los **69 barridos
+posteriores** al cambio, incluido el primero. Entre dos cuartetos aptos hay
+1056 cruces: 58608 → 72192 fixes frescos de 72864 (80,43 → 99,08 %), p95
+del primer fix 1793 → 80 ms. En 924 se recupera antes y en 132 hay empate;
+los sondeos totales pasan de 281232 a 301548. Si se parte de cuatro coplanares
+no hay fix previo que active este mecanismo y no se obtiene esa mejora.
+Si se acaba en cuatro coplanares no se obtiene fix 3D con ninguno de los
+dos perfiles. No extrapolar estas cifras a otras ubicaciones ni a RF.

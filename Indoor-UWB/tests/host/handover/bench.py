@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Replay a synthetic two-room walk. NOT radio/IMU, ESP32 timing or field data."""
 import argparse
+from itertools import combinations, permutations
 import json
 from pathlib import Path
 import subprocess
@@ -152,6 +153,56 @@ def long_loss(base, variant):
                           "extra_polls": int(extra.sum())}))
 
 
+def quartets(base, variant):
+    """Cover every ordered change of four IDs, even when geometry cannot fix."""
+    rank_ok = {}
+    for ids in combinations(range(6), 4):
+        points = ANCHORS[list(ids)]
+        mask = sum(1 << i for i in ids)
+        rank_ok[mask] = bool(np.linalg.matrix_rank(points[1:] - points[0]) == 3)
+    print(json.dumps({"coplanar_ids": [[i + 1 for i in range(6) if mask & (1 << i)]
+                                       for mask, ok in rank_ok.items() if not ok]}))
+
+    rows = {}
+    # Reuse the same path for each pair. The reverse ID transition is tested
+    # separately; this sweep measures only the 69 cycles AFTER the change.
+    for phase in range(0, 32, 4):
+        index, xyz, _ = trial("hard", phase, False)
+        after = (index >= 0) & (index <= 68)
+        for old, new in permutations(rank_ok, 2):
+            masks = np.where(index < 0, old, new)
+            visible = ((masks[:, None] >> np.arange(6)) & 1).astype(bool)
+            pair = []
+            for exe in (base, variant):
+                good, _, polls, early, elapsed = run_tag(exe, xyz, visible)
+                valid = good & after
+                if bool(good[index == -1].item()) != rank_ok[old] or valid.any() != rank_ok[new]:
+                    raise ValueError(f"{old}->{new}: fix disagrees with geometry")
+                if early.any() and (exe == base or not rank_ok[old]):
+                    raise ValueError(f"{old}->{new}: unexpected early poll")
+                hits = np.flatnonzero(valid)
+                ms = index[hits[0]] * MS + elapsed[hits[0]] if hits.size else -1
+                pair.append([valid.sum(), ms, polls[after].sum(), early[after].sum()])
+            if pair[1][0] < pair[0][0] or pair[1][1] > pair[0][1]:
+                raise ValueError(f"{old}->{new} phase {phase}: handover regression")
+            rows.setdefault((rank_ok[old], rank_ok[new]), []).append(pair)
+
+    for (old_ok, new_ok), samples in rows.items():
+        data = np.asarray(samples)
+        improved = int((data[:, 1, 1] < data[:, 0, 1]).sum())
+        if old_ok and new_ok and not improved:
+            raise ValueError("no earlier fixes across eligible groups")
+        summary = {"eligible_before": old_ok, "eligible_after": new_ok,
+                   "walks": len(samples), "faster": improved}
+        for profile, scores in zip(("factory", "experiment"), data.transpose(1, 0, 2)):
+            summary[profile] = {
+                "fresh_after_pct": round(100 * scores[:, 0].mean() / after.sum(), 2),
+                "first_ms_p50_p95": [int(np.percentile(scores[:, 1], p, method="higher"))
+                                     for p in (50, 95)] if new_ok else None,
+                "polls": int(scores[:, 2].sum()), "early": int(scores[:, 3].sum())}
+        print(json.dumps(summary))
+
+
 def compare(base, variant, phases):
     long_loss(base, variant)
     for name in BANDS:
@@ -176,6 +227,10 @@ if __name__ == "__main__":
     parser.add_argument("factory", type=Path)
     parser.add_argument("experiment", type=Path)
     parser.add_argument("--phases", type=int, default=32, choices=range(1, 65), metavar="N")
+    parser.add_argument("--quartets", action="store_true",
+                        help="also test all 210 transitions with eight fixed phases")
     args = parser.parse_args()
     compare(args.factory.resolve(), args.experiment.resolve(), args.phases)
 
+    if args.quartets:
+        quartets(args.factory.resolve(), args.experiment.resolve())
