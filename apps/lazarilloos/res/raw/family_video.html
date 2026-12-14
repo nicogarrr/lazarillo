@@ -1,0 +1,223 @@
+<!-- Videollamadas familiares: portado de AbueloOS 3.4 (htsecurity/movil-abuelos, MIT, Copyright (c) 2026 AbueloOS contributors; LICENSES/AbueloOS-MIT.txt). -->
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src wss:; media-src blob:">
+<title>Videollamada</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b32;color:white;font: bold 22px system-ui;height:100vh;height:100dvh;display:flex;flex-direction:column;text-align:center;padding:16px;gap:12px}
+h1{font-size:clamp(22px,6vw,32px);margin:0;overflow-wrap:anywhere}main{flex:1;min-height:0;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:20px;background:#1a2c4b}
+video{position:absolute;width:100%;height:100%;object-fit:contain;background:#081324}#self{right:6px;bottom:6px;width:28%;height:30%;border-radius:12px;object-fit:cover;transform:scaleX(-1)}
+#msg{padding:16px;line-height:1.35;overflow:auto;max-height:100%}button{border:0;border-radius:16px;min-height:64px;color:#101b32;font:inherit;padding:10px;background:white}button:focus-visible{outline:5px solid #ffcc32}#call,#accept{background:#96efb5}#stop{background:#b71632;color:white}button:disabled{opacity:.55}[hidden]{display:none}
+@media(max-height:560px){body{padding:8px;gap:6px;font-size:18px}button{min-height:48px}#msg{padding:6px}}
+</style>
+<h1 id="who">Videollamada</h1>
+<main><div role="status" id="msg">Conectando…</div><video autoplay playsinline id="remote" hidden></video><video autoplay playsinline muted id="self" hidden></video></main>
+<button id="call" hidden>LLAMAR</button><button id="accept" hidden>CONTESTAR</button>
+<button id="stop" hidden>COLGAR</button><button id="retry" hidden>REINTENTAR</button>
+<button id="back">VOLVER AL INICIO</button>
+<script>
+'use strict';
+const ui=id=>document.getElementById(id);
+let socket,secret,topic,role,session,peer,media,heartbeat,deadline,connected=false,phase='idle',seq=0;
+const enc=new TextEncoder(),rand=n=>crypto.getRandomValues(new Uint8Array(n));
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+const me=b64(rand(16));
+let lobby=false,ticket=null,autoDial=false,answer=false,invites;
+let other='',outbox=Promise.resolve(),inbox=Promise.resolve();
+function state(next,text){
+ phase=next;ui('msg').textContent=text;
+ for(const id of ['call','accept','retry','stop'])ui(id).hidden=true;
+ if(next==='idle')ui('call').hidden=!connected;
+ if(next==='offline')ui('retry').hidden=false;
+ if(next==='ringing')ui('accept').hidden=false;
+ if(!['idle','offline'].includes(next)){
+  ui('stop').hidden=false;ui('stop').textContent=next==='ringing'?'RECHAZAR':next==='calling'?'CANCELAR':'COLGAR';
+ }
+}
+function wire(event,payload,channel=topic){
+ if(socket && socket.readyState===1)socket.send(JSON.stringify({topic:channel,event,payload,ref:String(++seq)}));
+}
+function send(kind,data=null,renewBy=0){
+ const message=JSON.stringify({kind,data,role,iceVersion:1,renewBy,from:me,to:other,id:session,at:Date.now()});
+ outbox=outbox.then(async()=>{
+  const iv=rand(12);
+  const body=await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,enc.encode(message));
+  wire('broadcast',{type:'broadcast',event:'video',payload:{iv:b64(iv),body:b64(body)}});
+ }).catch(()=>{});
+ return outbox;
+}
+// An optional native provider can supply a short-lived relay after both people accept.
+const direct={urls:'stun:stun.l.google.com:19302'};
+let pendingIce,serial=0,renewal,initiator=false,canRenew=false,relayExpiry=0;
+function iceReply(n,o){
+ if(!pendingIce||n!==pendingIce.n)return;
+ const {timer,resolve}=pendingIce;
+ pendingIce=null;clearTimeout(timer);
+ resolve(o&&o.server&&o.expiresAt>Date.now()+20000?o:null);
+}
+function getIce(){
+ if(!window.CallIce)return Promise.resolve(null);
+ return new Promise(resolve=>{
+  const n=++serial;
+  pendingIce={n,resolve,timer:setTimeout(()=>iceReply(n,null),4000)};
+  try{CallIce.request(n)}catch(e){iceReply(n,null)}
+ });
+}
+function servers(o){return {iceServers:o?[direct,o.server]:[direct]}}
+async function refresh(pc){
+ const o=await getIce();
+ if(pc!==peer||!o)return false;
+ pc.setConfiguration(servers(o));relayExpiry=o.expiresAt;
+ return true;
+}
+function schedule(pc,remoteExpiry){
+ clearTimeout(renewal);
+ if(!canRenew||!initiator||pc!==peer)return;
+ const expires=Math.min(relayExpiry||Infinity,Number(remoteExpiry)||Infinity);
+ if(!Number.isFinite(expires))return;
+ const left=expires-Date.now();
+ renewal=setTimeout(async()=>{
+  if(pc!==peer||pc.signalingState!=='stable')return;
+  try{
+   if(!await refresh(pc)&&relayExpiry)return;
+   if(pc===peer)await describe(pc,await pc.createOffer({iceRestart:true}));
+  }catch(e){/* Keep working media if renewal is unavailable. */}
+ },Math.max(20000,left-Math.min(90000,left/3)));
+}
+function release(){
+ clearTimeout(renewal);if(pendingIce)iceReply(pendingIce.n,null);
+ relayExpiry=0;initiator=canRenew=false;
+ clearTimeout(deadline);clearInterval(invites);
+ if(peer){peer.oniceconnectionstatechange=peer.onconnectionstatechange=peer.ontrack=null;peer.close();peer=null}
+ if(media)media.getTracks().forEach(t=>t.stop());
+ media=null;
+ for(const id of ['remote','self']){ui(id).srcObject=null;ui(id).hidden=true}
+ session=null;other='';
+}
+function end(text,notify=true){
+ const live=!!session;const sent=session&&notify?send('bye'):Promise.resolve();
+ release();state(connected?'idle':'offline',text);if(live)sent.finally(()=>VideoHost.done?.(text));return sent;
+}
+function limit(ms){clearTimeout(deadline);deadline=setTimeout(()=>end('No se pudo conectar. Revisa la conexión y los avisos del otro móvil.'),ms)}
+async function begin(caller){
+ clearInterval(invites);VideoHost.picked?.();const id=session;state('connecting','Conectando la cámara y el micrófono…');limit(35000);
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:{echoCancellation:true}});
+  if(id!==session){stream.getTracks().forEach(t=>t.stop());return}
+  media=stream;ui('self').srcObject=stream;ui('self').hidden=false;
+  initiator=caller;
+  const ice=await getIce();
+  if(id!==session)return;
+  try{peer=new RTCPeerConnection(servers(ice));relayExpiry=ice?ice.expiresAt:0}
+  catch(e){peer=new RTCPeerConnection(servers(null))}
+  const pc=peer;
+  for(const t of stream.getTracks())pc.addTrack(t,stream);
+  const remote=new MediaStream();
+  pc.ontrack=e=>{if(pc===peer){remote.addTrack(e.track);ui('remote').srcObject=remote}};
+  const check=()=>{
+   if(pc!==peer)return;
+   const status=pc.connectionState||pc.iceConnectionState;
+   if(status==='connected'||status==='completed'){clearTimeout(deadline);state('active','');ui('remote').hidden=false}
+   if(status==='failed')end('La red no permite conectar. Prueba otra red.');
+   if(status==='disconnected'&&phase==='active'){ui('remote').hidden=true;state('connecting','Recuperando la llamada…');limit(15000)}
+  };
+  pc.onconnectionstatechange=pc.oniceconnectionstatechange=check;
+  if(caller)await describe(pc,await pc.createOffer());else send('accepted');
+ }catch(e){if(id===session)end(media?'No se pudo conectar. Comprueba Internet y vuelve a llamar.':'No se pudo usar la cámara o el micrófono. Revisa los permisos y vuelve a llamar.')}
+}
+async function describe(pc,sdp){
+ await pc.setLocalDescription(sdp);
+ // On an ICE restart some WebViews still report the previous 'complete'
+ // until the next event. Never send that generation's empty description.
+ await new Promise(resolve=>{
+  let grace;
+  function finish(){
+   clearTimeout(timer);clearTimeout(grace);
+   pc.removeEventListener('icegatheringstatechange',check);
+   pc.removeEventListener('icecandidate',check);
+   resolve();
+  }
+  function check(event){
+   const sdp=pc.localDescription?.sdp||'';
+   if(pc!==peer||(pc.iceGatheringState==='complete'&&sdp.includes('a=candidate:'))){finish();return}
+   // Preserve the full timeout for direct calls. Once this generation has a
+   // relay, leave time for alternative routes without waiting on failed NICs.
+   if(!grace&&event?.candidate?.type==='relay'){
+    grace=setTimeout(()=>{
+     if(pc===peer&&pc.localDescription?.sdp.includes(' typ relay'))finish();
+    },1200);
+   }
+  }
+  const timer=setTimeout(finish,relayExpiry?7500:5000);
+  pc.addEventListener('icegatheringstatechange',check);
+  pc.addEventListener('icecandidate',check);
+  check();
+ });
+ if(peer===pc)send(sdp.type,pc.localDescription,sdp.type==='answer'&&canRenew?relayExpiry:0);
+}
+const seen=new Map();
+async function receive(raw){
+ if(typeof raw!=='string'||raw.length>90000)return;
+ const m=JSON.parse(raw);
+ if(m.event==='phx_reply'&&m.topic===topic&&m.payload.status==='ok'&&!connected){
+  connected=true;clearTimeout(deadline);
+  if(ticket){
+   const left=ticket.left||30000;session=ticket.id;other=ticket.from;ticket=null;
+   state('ringing','Te llaman por vídeo. ¿Quieres contestar?');limit(left);if(answer)begin(false);
+  }else {state('idle','Pulsa LLAMAR para empezar.');if(autoDial){autoDial=false;ui('call').click()}}
+  return
+ }
+ if(m.event==='phx_error'||m.event==='phx_close'){socket.close();return}
+ if(!connected||m.topic!==topic||m.event!=='broadcast'||m.payload.event!=='video')return;
+ const {iv,body}=m.payload.payload;
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv)},secret,bytes(body));
+ const p=JSON.parse(new TextDecoder().decode(data));
+ if(p.role===role||!p.id||!p.from||(p.to&&p.to!==me)||!Number.isFinite(p.at)||Math.abs(Date.now()-p.at)>45000)return;
+ if(p.kind==='invite'&&phase==='idle'&&!ui('call').style.display){
+  for(const [id,t] of seen)if(t<Date.now()-90000)seen.delete(id);
+  if(seen.has(p.id))return;
+  seen.set(p.id,Date.now());
+  if(lobby){VideoHost.incoming(p.id,p.from);return}
+  session=p.id;other=p.from;
+  state('ringing','Te están llamando por vídeo. ¿Quieres contestar?');limit(30000);return
+ }
+ if(p.id!==session||(other&&p.from!==other))return;
+ if(p.kind==='bye'){end('La videollamada ha terminado.',false);return}
+ if(p.kind==='accepted'&&phase==='calling'){other=p.from;begin(true);return}
+ if(!peer||!['connecting','active'].includes(phase))return;
+ const pc=peer;
+ if(p.kind==='offer'&&!initiator&&pc.signalingState==='stable'){
+  if(pc.remoteDescription){
+   if(!canRenew||p.iceVersion!==1)return;
+   await refresh(pc);if(pc!==peer)return;
+  }
+  canRenew=p.iceVersion===1;
+  await pc.setRemoteDescription(p.data);await describe(pc,await pc.createAnswer())
+ }else if(p.kind==='answer'&&initiator&&pc.signalingState==='have-local-offer'){
+  await pc.setRemoteDescription(p.data);
+  if(pc!==peer)return;
+  canRenew=p.iceVersion===1;schedule(pc,p.renewBy);
+ }
+}
+async function connect(cfg){
+ if(cfg.nativeButtons){ui('stop').style.display='none';ui('back').style.display='none';ui('call').style.display='none';}
+ autoDial=!!cfg.dial;answer=!!cfg.answer;lobby=!!cfg.lobby;ticket=cfg.ticket;role=cfg.role;ui('who').textContent=cfg.name.slice(0,36);ui('call').textContent='LLAMAR · '+cfg.name.slice(0,30);
+ secret=await crypto.subtle.importKey('raw',bytes(cfg.key),'AES-GCM',false,['encrypt','decrypt']);
+ topic='realtime:video-'+cfg.channel;
+ const ws=socket=new WebSocket(cfg.url);
+ deadline=setTimeout(()=>ws.close(),15000);
+ ws.onopen=()=>{
+  wire('phx_join',{config:{broadcast:{self:false,ack:false},presence:{enabled:false},postgres_changes:[],private:false}});
+  heartbeat=setInterval(()=>wire('heartbeat',{},'phoenix'),20000);
+ };
+ ws.onmessage=e=>{inbox=inbox.then(()=>receive(e.data)).catch(()=>{})};
+ ws.onclose=()=>{clearInterval(heartbeat);if(lobby)setTimeout(()=>connect(cfg),15000);connected=false;end('Sin conexión. Comprueba Internet y vuelve a intentarlo.',false)};
+}
+ui('call').onclick=()=>{if(phase!=='idle'||!connected)return;session=b64(rand(24));state('calling','Llamando…');send('invite');limit(30000)};
+ui('accept').onclick=()=>{if(phase==='ringing')begin(false)};
+ui('stop').onclick=()=>end('Llamada finalizada.');
+ui('retry').onclick=()=>VideoHost.retry();
+ui('back').onclick=()=>end('Hasta pronto').finally(()=>VideoHost.leave());
+document.addEventListener('visibilitychange',()=>{if(!lobby&&document.hidden&&session)end('Llamada finalizada.')});
+window.onpagehide=()=>end('',true);
+</script></html>
