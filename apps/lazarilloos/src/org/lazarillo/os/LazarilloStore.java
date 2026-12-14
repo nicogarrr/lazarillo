@@ -670,6 +670,30 @@ public final class LazarilloStore {
         prefs(c).edit().putBoolean("internet_enabled", enabled).apply();
     }
 
+    // ---- Pictogramas y accesos opcionales (AbueloOS 3.4, MIT) ----
+    // APAGADOS por defecto siempre (instalación nueva y dispositivo ya
+    // desplegado): solo los enciende la familia en el panel con PIN.
+    // Claves propias, fuera de tile_/perfiles, para que ningún perfil ni
+    // override remoto cambie el Inicio de un mayor sin pasar por el panel.
+
+    /** Inicio con pictogramas y minúsculas en vez de fotos y MAYÚSCULAS. */
+    public static boolean plainLabelsEnabled(Context c) {
+        return prefs(c).getBoolean("plain_labels", false);
+    }
+
+    public static void setPlainLabelsEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("plain_labels", enabled).apply();
+    }
+
+    /** Acceso opcional a YouTube en Inicio (solo si la app está instalada). */
+    public static boolean youtubeEnabled(Context c) {
+        return prefs(c).getBoolean("youtube_enabled", false);
+    }
+
+    public static void setYoutubeEnabled(Context c, boolean enabled) {
+        prefs(c).edit().putBoolean("youtube_enabled", enabled).apply();
+    }
+
     /** Modo lista blanca familiar (opcional, además del antibanco). */
     public static boolean webAllowlistMode(Context c) {
         return prefs(c).getBoolean("web_allowlist_mode", false);
