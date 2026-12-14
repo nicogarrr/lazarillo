@@ -57,7 +57,10 @@ Image.new("RGB", (1080, 720), (15, 23, 42)).save(sys.argv[1], "JPEG", quality=90
   fi
   "$BT/aapt2" compile --dir "$OUT/res-gen" -o "$OUT/res-gen.zip"
 fi
-"$BT/aapt2" link -I "$JAR" --manifest ../AndroidManifest.xml --java "$GEN" \
+# Mismo banco de voces locales que build.sh (assets voz/, mp3 sin comprimir).
+mkdir -p "$OUT/voice_assets"
+if [ -d ../tools/voice_assets ]; then cp -R ../tools/voice_assets/. "$OUT/voice_assets/"; fi
+"$BT/aapt2" link -A "$OUT/voice_assets" -0 mp3 -I "$JAR" --manifest ../AndroidManifest.xml --java "$GEN" \
   --min-sdk-version 28 --target-sdk-version 36 -o "$RES_APK" "$OUT/res.zip" "$OUT/res-gen.zip"
 
 # 2. Compile app sources + tests.

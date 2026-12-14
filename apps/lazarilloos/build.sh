@@ -112,7 +112,13 @@ else
 fi
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" compile --dir build/res-gen -o build/res-gen.zip
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java build/gen \
+# Banco local de frases grabadas (AbueloOS 3.4, MIT; ver NOTICE): assets
+# voz/ con index.json y mp3 sin comprimir (-0 mp3) para poder abrirlos con
+# openFd desde VoiceBank/VoiceSpeaker. Sin el directorio, la app compila
+# igual y habla solo con TTS.
+mkdir -p build/voice_assets
+if [ -d tools/voice_assets ]; then cp -R tools/voice_assets/. build/voice_assets/; fi
+"$BT/aapt2" link -A build/voice_assets -0 mp3 -I "$JAR" --manifest AndroidManifest.xml --java build/gen \
   --min-sdk-version 28 --target-sdk-version 36 -o build/unsigned.apk build/res.zip build/res-gen.zip
 javac -encoding UTF-8 -Xlint:all -Xlint:-options -Xlint:-deprecation --release 11 -classpath "$JAR" \
   -d build/classes $(find src build/gen -name '*.java')

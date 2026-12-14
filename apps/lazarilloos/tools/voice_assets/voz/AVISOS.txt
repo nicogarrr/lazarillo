@@ -1,0 +1,36 @@
+AbueloOS · Voz sintética en castellano de España
+Atribuciones y origen de las locuciones
+
+Las locuciones se generaron localmente a partir de los textos de la aplicación.
+Se ajustaron pronunciación, pausas, dinámica y nivel. Audio MP3 mono, 24 kHz.
+La voz M2 se diseñó a partir de una descripción. No representa a una persona
+real ni implica el respaldo de los titulares de las marcas mencionadas.
+La licencia del contenido de este directorio figura en LICENSE.txt.
+
+Herramientas de generación y antecedentes, no incluidos como software
+en este directorio
+
+• marcosmaceo, tiny-voca-es, voz M2, revisión 9898eaef9b245d7a5240156eed919ee1bd2a9b84.
+  Código y pesos Apache-2.0. Véase Apache-2.0.txt.
+  https://huggingface.co/marcosmaceo/tiny-voca-es
+  https://github.com/stdevMac/tiny-voca/tree/a4bf2bd979fc40b1bd7e34e13c0164db627d14ec
+  Basado en tiny-voca de Muhammed Nazeem, Apache-2.0
+  https://github.com/n4ze3m/tiny-voca
+
+• marcosmaceo, «tiny-voca-es dataset», y Muhammed Nazeem, «tiny-voca dataset».
+  Créditos de procedencia del entrenamiento, CC BY 4.0.
+  https://huggingface.co/datasets/marcosmaceo/tiny-voca-es
+  https://huggingface.co/datasets/n4ze3m/tiny-voca
+  https://creativecommons.org/licenses/by/4.0/
+  El conjunto español emplea frases de Common Voice (CC0) y textos propios.
+  No se redistribuyen grabaciones ni fragmentos de esos conjuntos.
+
+• El autor del modelo empleó Qwen3-TTS VoiceDesign y Base de Alibaba Cloud
+  para generar las voces y el material de entrenamiento. Apache-2.0.
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
+
+• eSpeak NG 1.52.0 (GPL-3.0) como programa externo de conversión a fonemas.
+  https://github.com/espeak-ng/espeak-ng/tree/1.52.0
+  ONNX Runtime (MIT), FFmpeg y libmp3lame como herramientas de producción.
+  Los MP3 no incluyen motores, pesos, diccionarios ni bibliotecas.

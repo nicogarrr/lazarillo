@@ -1,9 +1,11 @@
 package org.lazarillo.os;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.os.Handler;
-import android.os.LocaleList;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
@@ -11,21 +13,43 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.util.Log;
 
+import java.io.IOException;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Speaks aloud with the warmest voice installed on the phone for the app
- * language (Android TextToSpeech): Spanish, or Italian when the phone is
- * in Italian (AbueloOS 3.4.1). Spanish is the fallback.
+ * Dice frases en español en voz alta, sin conexión siempre que se pueda:
+ *
+ * <ol>
+ *   <li>Si la frase exacta está en el banco local de grabaciones
+ *       ({@link VoiceBank}, voces de AbueloOS 3.4, MIT), suena la grabación.</li>
+ *   <li>Si no, o si la grabación falla, sintetiza el TTS del teléfono
+ *       prefiriendo una voz española instalada (sin red); solo si no hay
+ *       ninguna local se acepta la mejor voz española disponible, como
+ *       hasta ahora, para no dejar el móvil mudo.</li>
+ * </ol>
+ *
+ * Una sola locución cada vez: hablar de nuevo o {@link #stop()} corta la
+ * anterior y cancela su aviso de fin.
  */
 public final class VoiceSpeaker {
     private static final String TAG = "LazarilloVoice";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Si la grabación no arranca en este plazo, se pasa al TTS. */
+    private static final long PLAYER_PREPARE_TIMEOUT_MS = 3_000L;
+
     private static TextToSpeech tts;
     private static boolean ttsReady = false;
+    private static boolean ttsSpeaking = false;
     private static String pendingText = null;
     /** Aviso al terminar la frase (agenda: spoken_at solo si la voz acabó, §3). */
     private static Runnable pendingDone = null;
     private static long utteranceSeq = 0L;
+    /** Invalida callbacks de locuciones ya cortadas o sustituidas. */
+    private static long generation = 0L;
+    private static MediaPlayer player = null;
+    private static Runnable playerDone = null;
+    private static Runnable playerTimeout = null;
 
     private VoiceSpeaker() {}
 
@@ -35,14 +59,139 @@ public final class VoiceSpeaker {
 
     /**
      * Como speak, pero {@code onDone} solo se llama si la frase terminó de
-     * decirse entera. Si el TTS no arranca o la frase se corta, no se
-     * llama: nadie marca «dicho en voz alta» sin que sonara.
+     * decirse entera (grabación completa o TTS completo). Si ni la grabación
+     * ni el TTS arrancan, o la frase se corta, no se llama: nadie marca
+     * «dicho en voz alta» sin que sonara.
      */
     public static synchronized void speakWithCallback(Context c, String text, Runnable onDone) {
         if (text == null || text.trim().isEmpty()) return;
         Context app = c.getApplicationContext();
-        LocaleList locales = app.getResources().getConfiguration().getLocales();
-        if (!locales.isEmpty()) Language.select(locales.get(0));
+        long gen = ++generation;
+        stopCurrentLocked();
+        String recording = VoiceBank.find(app.getAssets(), text);
+        if (recording != null) {
+            LazarilloCoreService.enforceSafeState(app, "tts_speak");
+            if (playRecordingLocked(app, recording, text, onDone, gen)) return;
+            // La grabación ni abrió: se sigue con el TTS de siempre.
+        }
+        speakViaTtsLocked(app, text, onDone);
+    }
+
+    /** Corta la locución en curso (grabación o TTS) y cancela su aviso de fin. */
+    public static synchronized void stop() {
+        generation++;
+        stopCurrentLocked();
+    }
+
+    public static synchronized boolean isSpeaking() {
+        return player != null || ttsSpeaking || pendingText != null;
+    }
+
+    /** Para la clase llamante: ya se posee el monitor de VoiceSpeaker. */
+    private static void stopCurrentLocked() {
+        pendingText = null;
+        pendingDone = null;
+        doneUtteranceId = null;
+        doneCallback = null;
+        releasePlayerLocked();
+        if (tts != null && ttsReady) {
+            try { tts.stop(); } catch (RuntimeException ignored) {}
+        }
+        ttsSpeaking = false;
+    }
+
+    private static void releasePlayerLocked() {
+        if (playerTimeout != null) {
+            MAIN.removeCallbacks(playerTimeout);
+            playerTimeout = null;
+        }
+        playerDone = null;
+        if (player != null) {
+            try { player.release(); } catch (RuntimeException ignored) {}
+            player = null;
+        }
+    }
+
+    /**
+     * Reproduce la grabación; si falla en cualquier punto y la locución sigue
+     * siendo la vigente, cae al TTS con el mismo aviso de fin.
+     *
+     * @return false solo si ni siquiera se pudo preparar (el llamante sigue
+     *         con el TTS en el acto).
+     */
+    private static boolean playRecordingLocked(Context app, String assetPath, String text,
+                                               Runnable onDone, long gen) {
+        MediaPlayer mp = new MediaPlayer();
+        try {
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            try (AssetFileDescriptor fd = app.getAssets().openFd(assetPath)) {
+                mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+            }
+        } catch (IOException | RuntimeException failed) {
+            Log.w(TAG, "Grabación no disponible, se usa TTS: " + assetPath);
+            try { mp.release(); } catch (RuntimeException ignored) {}
+            return false;
+        }
+        player = mp;
+        playerDone = onDone;
+        mp.setOnPreparedListener(prepared -> {
+            synchronized (VoiceSpeaker.class) {
+                if (gen != generation || player != prepared) return;
+                if (playerTimeout != null) MAIN.removeCallbacks(playerTimeout);
+                long limit = Math.max(10_000L, (long) prepared.getDuration() + 4_000L);
+                playerTimeout = () -> fallbackToTts(app, text, gen);
+                MAIN.postDelayed(playerTimeout, limit);
+                try {
+                    prepared.start();
+                } catch (RuntimeException failed) {
+                    fallbackLocked(app, text, gen);
+                }
+            }
+        });
+        mp.setOnCompletionListener(done -> {
+            Runnable callback;
+            synchronized (VoiceSpeaker.class) {
+                if (gen != generation || player != done) return;
+                callback = playerDone;
+                releasePlayerLocked();
+            }
+            if (callback != null) callback.run();
+        });
+        mp.setOnErrorListener((failed, what, extra) -> {
+            fallbackToTts(app, text, gen);
+            return true;
+        });
+        playerTimeout = () -> fallbackToTts(app, text, gen);
+        MAIN.postDelayed(playerTimeout, PLAYER_PREPARE_TIMEOUT_MS);
+        try {
+            mp.prepareAsync();
+        } catch (RuntimeException failed) {
+            releasePlayerLocked();
+            return false;
+        }
+        return true;
+    }
+
+    private static void fallbackToTts(Context app, String text, long gen) {
+        synchronized (VoiceSpeaker.class) {
+            fallbackLocked(app, text, gen);
+        }
+    }
+
+    /** Para la clase llamante: ya se posee el monitor de VoiceSpeaker. */
+    private static void fallbackLocked(Context app, String text, long gen) {
+        if (gen != generation || player == null) return;
+        Runnable onDone = playerDone;
+        releasePlayerLocked();
+        Log.w(TAG, "La grabación falló, se usa TTS");
+        speakViaTtsLocked(app, text, onDone);
+    }
+
+    /** Para la clase llamante: ya se posee el monitor de VoiceSpeaker. */
+    private static void speakViaTtsLocked(Context app, String text, Runnable onDone) {
         if (tts == null) {
             pendingText = humanizePhoneNumbersForSpeech(text);
             pendingDone = onDone;
@@ -50,14 +199,21 @@ public final class VoiceSpeaker {
             tts = new TextToSpeech(app, status -> {
                 synchronized (VoiceSpeaker.class) {
                     if (status == TextToSpeech.SUCCESS && tts != null) {
-                        tts.setLanguage(Language.locale());
-                        selectWarmestVoice(tts, Language.locale());
+                        Locale es = new Locale("es", "ES");
+                        tts.setLanguage(es);
+                        selectWarmestSpanishVoice(tts);
                         tts.setSpeechRate(0.91f);
                         tts.setPitch(0.98f);
                         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                            @Override public void onStart(String id) {}
+                            @Override public void onStart(String id) {
+                                synchronized (VoiceSpeaker.class) { ttsSpeaking = true; }
+                            }
                             @Override public void onDone(String id) { fireDone(id); }
                             @Override public void onError(String id) { dropDone(id); }
+                            @Override public void onError(String id, int code) { dropDone(id); }
+                            @Override public void onStop(String id, boolean interrupted) {
+                                dropDone(id);
+                            }
                         });
                         ttsReady = true;
                         if (pendingText != null) {
@@ -67,12 +223,22 @@ public final class VoiceSpeaker {
                             pendingDone = null;
                             speakNow(textToSpeak, done);
                         }
+                    } else {
+                        // Motor que no arranca: se descarta para poder
+                        // reintentarlo en la próxima frase, en vez de dejar
+                        // todas las frases pendientes para siempre.
+                        Log.w(TAG, "El motor TTS no arrancó");
+                        if (tts != null) {
+                            try { tts.shutdown(); } catch (RuntimeException ignored) {}
+                            tts = null;
+                        }
+                        ttsReady = false;
+                        pendingText = null;
+                        pendingDone = null;
                     }
                 }
             });
         } else if (ttsReady) {
-            tts.setLanguage(Language.locale());
-            selectWarmestVoice(tts, Language.locale());
             LazarilloCoreService.enforceSafeState(app, "tts_speak");
             speakNow(humanizePhoneNumbersForSpeech(text), onDone);
         } else {
@@ -99,6 +265,7 @@ public final class VoiceSpeaker {
     private static void fireDone(String id) {
         Runnable done;
         synchronized (VoiceSpeaker.class) {
+            ttsSpeaking = false;
             if (id == null || !id.equals(doneUtteranceId)) return;
             done = doneCallback;
             doneUtteranceId = null;
@@ -108,15 +275,10 @@ public final class VoiceSpeaker {
     }
 
     private static synchronized void dropDone(String id) {
+        ttsSpeaking = false;
         if (id != null && id.equals(doneUtteranceId)) {
             doneUtteranceId = null;
             doneCallback = null;
-        }
-    }
-
-    public static synchronized void stop() {
-        if (tts != null && ttsReady) {
-            tts.stop();
         }
     }
 
@@ -125,7 +287,6 @@ public final class VoiceSpeaker {
     private static final long AMBIENT_POLL_MS = 2_000L;
     /** Si la llamada dura más que esto, el aviso hablado se descarta. */
     private static final long AMBIENT_MAX_WAIT_MS = 2 * 60_000L;
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Runnable CHECK_AMBIENT = VoiceSpeaker::checkAmbient;
     private static String ambientText;
     private static long ambientQueuedAt;
@@ -174,25 +335,83 @@ public final class VoiceSpeaker {
                 && (am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL);
     }
 
-    private static void selectWarmestVoice(TextToSpeech engine, Locale wanted) {
+    // ---- Elección de voz TTS: primero sin conexión ----------------------------------------------
+
+    /**
+     * Puntuación pura de una voz candidata; -1 si no es española. Una voz
+     * instalada (sin red) siempre gana a una de red, por buena que sea esta:
+     * el móvil de la persona mayor puede no tener conexión. Solo si no hay
+     * ninguna local se acepta una de red, como hasta ahora.
+     */
+    static int spanishVoiceScore(String language, String country, boolean networkRequired,
+                                 boolean notInstalled, int quality, String name) {
+        if (language == null || !"es".equalsIgnoreCase(language)) return -1;
+        int score = quality;
+        if (!networkRequired && !notInstalled) score += 10_000;
+        if ("ES".equalsIgnoreCase(country)) score += 200;
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (lower.contains("wavenet") || lower.contains("neural")) score += 150;
+        return score;
+    }
+
+    private static int score(Voice voice) {
+        Locale loc = voice.getLocale();
+        Set<String> features = voice.getFeatures();
+        boolean notInstalled = features != null
+                && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+        return spanishVoiceScore(
+                loc == null ? null : loc.getLanguage(),
+                loc == null ? null : loc.getCountry(),
+                voice.isNetworkConnectionRequired(), notInstalled,
+                voice.getQuality(), voice.getName());
+    }
+
+    /** True si la voz es española, local y está instalada (sin conexión). */
+    static boolean isOfflineSpanishVoice(Voice voice) {
+        if (voice == null) return false;
+        Locale loc = voice.getLocale();
+        Set<String> features = voice.getFeatures();
+        boolean notInstalled = features != null
+                && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+        return VoiceCheck.isOfflineSpanish(
+                loc == null ? null : loc.getLanguage(),
+                voice.isNetworkConnectionRequired(), notInstalled);
+    }
+
+    /**
+     * Elige la mejor voz española sin conexión; false (sin tocar la voz
+     * actual) si no hay ninguna. Lo usa {@link VoiceCheck}.
+     */
+    static boolean selectOfflineSpanishVoice(TextToSpeech engine) {
+        try {
+            if (engine.getVoices() == null) return isOfflineSpanishVoice(engine.getVoice());
+            Voice best = null;
+            int bestScore = -1;
+            for (Voice voice : engine.getVoices()) {
+                if (!isOfflineSpanishVoice(voice)) continue;
+                int score = score(voice);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = voice;
+                }
+            }
+            return best != null && engine.setVoice(best) == TextToSpeech.SUCCESS
+                    && isOfflineSpanishVoice(engine.getVoice());
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static void selectWarmestSpanishVoice(TextToSpeech engine) {
         try {
             if (engine.getVoices() == null) return;
             Voice best = null;
             int bestScore = -1;
             for (Voice v : engine.getVoices()) {
-                Locale loc = v.getLocale();
-                if (loc != null && wanted.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
-                    int score = v.getQuality();
-                    if (wanted.getCountry().equalsIgnoreCase(loc.getCountry())) score += 200;
-                    if (v.getName().toLowerCase().contains("network")
-                            || v.getName().toLowerCase().contains("wavenet")
-                            || v.getName().toLowerCase().contains("neural")) {
-                        score += 150;
-                    }
-                    if (score > bestScore) {
-                        bestScore = score;
-                        best = v;
-                    }
+                int score = score(v);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = v;
                 }
             }
             if (best != null) {
@@ -205,12 +424,8 @@ public final class VoiceSpeaker {
             "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"
     };
 
-    private static final String[] ITALIAN_DIGITS = {
-            "zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove"
-    };
-
     private static final java.util.regex.Pattern PHONE_IN_SPEECH = java.util.regex.Pattern.compile(
-            "(?<![0-9:])(?:\\+(?:34|39)[\\s-]*)?([0-9][0-9\\s-]{5,16}[0-9])(?![0-9:])");
+            "(?<![0-9:])(?:\\+34[\\s-]*)?([0-9][0-9\\s-]{5,16}[0-9])(?![0-9:])");
 
     /**
      * Converts any 6..13 digit phone number (e.g. "622 331 204") into natural Spanish blocks of three
@@ -225,12 +440,11 @@ public final class VoiceSpeaker {
             if (digits.length() == 11 && digits.startsWith("34")) {
                 digits = digits.substring(2);
             }
-            String[] digitWords = Language.italian() ? ITALIAN_DIGITS : SPANISH_DIGITS;
             if (digits.length() >= 6 && digits.length() <= 13) {
                 StringBuilder words = new StringBuilder();
                 for (int i = 0; i < digits.length(); i++) {
                     int d = digits.charAt(i) - '0';
-                    words.append(digitWords[d]);
+                    words.append(SPANISH_DIGITS[d]);
                     if (i < digits.length() - 1) {
                         words.append(((i + 1) % 3 == 0) ? ", " : " ");
                     }
