@@ -20,6 +20,7 @@ from policy import MotorAlertas
 from snapshot import build_snapshot
 from collections import deque
 from imu.fusion_imu_uwb import FusionIMUUWB
+from espectre.espectre_motion import EspectreMotion, PREFIX as ESPECTRE_PREFIX
 class Product:
     def __init__(self,config,base=None):
         if config.get('schema')!=SCHEMA_PRODUCT or config.get('units')!='m' or config.get('network')!='DISABLED':raise ValueError('only validated offline meter config supported')
@@ -35,6 +36,8 @@ class Product:
                                frame_id=config['frame_id'],
                                csi_max_age_ms=config.get('csi_max_age_ms',2000),
                                solver_timeout_s=config.get('solver_timeout_s',2.0))
+        self.espectre = EspectreMotion(config.get('espectre_devices', {}),
+                                      [z['id'] for z in config['plan']['zones']])
         self.alerts=MotorAlertas(config.get('alerts', {'recipients': {'cuidador_principal':['demo-primary'], 'contacto_secundario':['demo-secondary']}}))
         self.alerts.canal.mensajes=deque(maxlen=1000);self.alerts.historial=deque(maxlen=1000)
         self.latest={}
@@ -43,6 +46,19 @@ class Product:
     def step(self,envelope):
         t=envelope.get('received_s')
         if type(t) not in (int,float) or not math.isfinite(t) or t<0:raise ValueError('explicit finite replay receive time required')
+        topic=envelope['topic']
+        if isinstance(topic, str) and topic.startswith(ESPECTRE_PREFIX + '/'):
+            if envelope.get('frame_id') != self.cfg['frame_id']:
+                raise ValueError('wrong frame')
+            # Solo replay de movimiento. No actualiza reloj UWB, ocupación,
+            # historial, REST, alerta ni hint CSI de estancia vacía.
+            if t >= 2**64 / 1000:
+                raise ValueError('ESPectre: reloj de recepción fuera de rango')
+            obs = self.espectre.ingest(topic, envelope['payload'],
+                                      envelope.get('retained', False), int(t*1000))
+            return {'evidence': EVIDENCE_OFFLINE_ADVISORY,
+                    'accepted': 'ESPECTRE_AUXILIARY', 'observation': obs,
+                    'alarm_control': 'NONE'}
         # Dos relojes: received_s ordena (monotono en vivo, replay en offline);
         # wall_s (epoch) es el UNICO valido para hora del dia y alertas.
         wall=envelope.get('wall_s')
