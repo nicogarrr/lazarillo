@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Lazarillo: cuidado domiciliario sin cámaras</title>
+  <desc id="desc">Plano de una vivienda con anclas ESP32 UWB, un tag que lleva la persona mayor, un móvil simplificado y la app de familia.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f7f3ea"/>
+      <stop offset="1" stop-color="#e7f0ec"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#123c36" flood-opacity="0.14"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+      .title{font-size:76px;font-weight:850;letter-spacing:2px;fill:#123c36}
+      .subtitle{font-size:34px;font-weight:650;fill:#315e57}
+      .small{font-size:24px;fill:#496b65}
+      .label{font-size:23px;font-weight:800;letter-spacing:1.5px;fill:#14705f}
+      .room{font-size:25px;font-weight:800;fill:#173f39}
+      .cardTitle{font-size:36px;font-weight:820;fill:#173f39}
+      .cardText{font-size:27px;fill:#496b65}
+      .white{fill:#fff}
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <circle cx="1450" cy="60" r="230" fill="#bfe0d3" opacity=".45"/>
+  <circle cx="80" cy="860" r="190" fill="#f4d7a1" opacity=".38"/>
+
+  <text class="sans title" x="72" y="112">LAZARILLO</text>
+  <text class="sans subtitle" x="76" y="164">Cuidar en casa sin convertirla en un hospital</text>
+  <text class="sans small" x="76" y="204">Para personas mayores que viven solas · sin cámaras</text>
+  <rect x="1180" y="58" width="340" height="62" rx="31" fill="#123c36"/>
+  <text class="sans white" x="1350" y="99" text-anchor="middle" font-size="24" font-weight="800" letter-spacing="1.5">TODO CONECTADO</text>
+
+  <!-- Casa -->
+  <g filter="url(#shadow)">
+    <rect x="72" y="248" width="880" height="500" rx="34" fill="#fff"/>
+  </g>
+  <text class="sans label" x="112" y="302">EN CASA</text>
+  <g stroke="#173f39" stroke-width="5">
+    <rect x="112" y="330" width="800" height="300" fill="#eef6f1"/>
+    <path d="M610 330v300M112 505h498" fill="none"/>
+    <rect x="112" y="330" width="498" height="175" fill="#e8f3ee"/>
+    <rect x="610" y="330" width="302" height="300" fill="#fbf0d8"/>
+    <rect x="112" y="505" width="498" height="125" fill="#e9e7f5"/>
+  </g>
+  <text class="sans room" x="150" y="374">SALÓN</text>
+  <text class="sans room" x="650" y="374">COCINA</text>
+  <text class="sans room" x="150" y="552">DORMITORIO</text>
+  <text class="sans room" x="650" y="552">BAÑO</text>
+
+  <g stroke="#14705f" stroke-width="3" stroke-dasharray="9 9" opacity=".75">
+    <path d="M142 360 390 452 882 360"/>
+    <path d="M142 600 390 452 882 600"/>
+  </g>
+  <g fill="#123c36">
+    <rect x="118" y="336" width="48" height="48" rx="12"/><rect x="858" y="336" width="48" height="48" rx="12"/>
+    <rect x="118" y="576" width="48" height="48" rx="12"/><rect x="858" y="576" width="48" height="48" rx="12"/>
+  </g>
+  <g fill="#f2a541">
+    <circle cx="142" cy="360" r="9"/><circle cx="882" cy="360" r="9"/>
+    <circle cx="142" cy="600" r="9"/><circle cx="882" cy="600" r="9"/>
+  </g>
+
+  <circle cx="390" cy="452" r="58" fill="#fff" stroke="#f2a541" stroke-width="6"/>
+  <circle cx="390" cy="430" r="20" fill="#e8c7ad"/>
+  <path d="M358 486c8-28 56-28 64 0" fill="#14705f"/>
+  <rect x="366" y="474" width="48" height="30" rx="8" fill="#f2a541"/>
+  <text class="sans" x="390" y="496" text-anchor="middle" font-size="17" font-weight="900" fill="#173f39">TAG</text>
+  <rect x="462" y="390" width="300" height="82" rx="20" fill="#fff8e9" stroke="#f2a541" stroke-width="3"/>
+  <text class="sans" x="486" y="426" font-size="24" font-weight="750" fill="#173f39">TAG = colgante que</text>
+  <text class="sans" x="486" y="457" font-size="24" font-weight="750" fill="#173f39">lleva la persona</text>
+
+  <text class="sans" x="112" y="688" font-size="28" font-weight="850" fill="#173f39">Anclas ESP32 + UWB DW3000 + Wi-Fi CSI · sensores IMU</text>
+  <text class="sans small" x="112" y="724">Localización por radio y contexto de actividad, sin imagen.</text>
+
+  <!-- Móvil -->
+  <g filter="url(#shadow)"><rect x="992" y="248" width="536" height="232" rx="34" fill="#fff"/></g>
+  <text class="sans label" x="1032" y="302">LAZARILLOOS</text>
+  <text class="sans cardTitle" x="1032" y="348">Móvil simplificado</text>
+  <rect x="1032" y="374" width="118" height="76" rx="20" fill="#123c36"/>
+  <rect x="1046" y="388" width="90" height="20" rx="10" fill="#2e9b7f"/>
+  <rect x="1046" y="414" width="90" height="20" rx="10" fill="#e4572e"/>
+  <text class="sans cardText" x="1182" y="402">Botones grandes,</text>
+  <text class="sans cardText" x="1182" y="438">sin líos: llamar,</text>
+  <text class="sans" x="1182" y="474" font-size="27" font-weight="800" fill="#173f39">medicinas y ayuda.</text>
+
+  <!-- Familia -->
+  <g filter="url(#shadow)"><rect x="992" y="512" width="536" height="236" rx="34" fill="#123c36"/></g>
+  <text class="sans label" x="1032" y="566" fill="#f2a541">APP FAMILIA</text>
+  <text class="sans cardTitle white" x="1032" y="612">La familia acompaña</text>
+  <rect x="1032" y="640" width="210" height="76" rx="16" fill="#fff"/>
+  <path d="M1032 678h210M1148 640v38" stroke="#b9cdc7" stroke-width="3"/>
+  <circle cx="1090" cy="659" r="13" fill="#e4572e"/>
+  <text class="sans" x="1048" y="664" font-size="18" font-weight="750" fill="#173f39">Salón</text>
+  <text class="sans" x="1164" y="664" font-size="18" font-weight="750" fill="#173f39">Cocina</text>
+  <text class="sans white" x="1274" y="666" font-size="26">Estado, agenda</text>
+  <text class="sans white" x="1274" y="702" font-size="26">y avisos con acuse*</text>
+
+  <text class="sans" x="72" y="818" font-size="31" font-weight="850" fill="#173f39">Localizar · acompañar · avisar a la familia</text>
+  <text class="sans" x="1528" y="818" text-anchor="end" font-size="29" font-weight="850" fill="#e4572e">Privacidad primero</text>
+  <text class="sans" x="72" y="860" font-size="20" fill="#6a817c">* Piloto en validación. No sustituye a la teleasistencia ni al 112.</text>
+</svg>

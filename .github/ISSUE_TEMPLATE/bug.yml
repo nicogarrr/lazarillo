@@ -1,0 +1,47 @@
+name: Fallo
+description: Algo no funciona como debería
+title: "[Fallo] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No incluyas datos personales, ubicación, fotos, tokens ni capturas
+        con información de una familia real. Usa datos de ejemplo.
+        Vulnerabilidades: sigue SECURITY.md, no abras un issue público.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - LazarilloOS (móvil del mayor)
+        - App Familia Android
+        - App Familia iOS
+        - Nube Supabase
+        - Firmware ESP32 / UWB / CSI
+        - Solver / túnel de viento
+        - Documentación
+        - Otra
+    validations:
+      required: true
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué pasa
+      description: Qué esperabas y qué ocurre en su lugar.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      description: Con datos de ejemplo, sin cuentas ni hardware de una familia real.
+    validations:
+      required: true
+  - type: textarea
+    id: entorno
+    attributes:
+      label: Entorno y evidencia
+      description: Commit/versión, dispositivo o banco, y si es MEDIDO, SIMULADO o DISEÑO.
+    validations:
+      required: true
