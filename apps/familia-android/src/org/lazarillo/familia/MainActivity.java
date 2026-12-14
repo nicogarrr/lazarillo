@@ -139,6 +139,9 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         requestNotificationPermission();
         handler.removeCallbacks(autoRefresh);
         handler.post(autoRefresh);
+        // Videollamadas (flag apagado por defecto): ensure() no hace nada si están apagadas.
+        CallBell.front = new java.lang.ref.WeakReference<>(this);
+        CallBell.ensure(this);
     }
 
     /** Android 13+ pide permiso para las notificaciones; sin él, los avisos no se publican. */
@@ -170,6 +173,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         super.onPause();
         resumed = false;
         handler.removeCallbacks(autoRefresh);
+        if (CallBell.front.get() == this) CallBell.front.clear();
         // The process may be killed in the background: write what was just saved right now.
         store.flush();
     }
