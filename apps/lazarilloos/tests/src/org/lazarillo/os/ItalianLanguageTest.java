@@ -127,4 +127,27 @@ public class ItalianLanguageTest {
         assertEquals("seis dos dos, tres tres uno",
                 VoiceSpeaker.humanizePhoneNumbersForSpeech("+34 622 331"));
     }
+
+    @Test
+    public void spokenDigitsFollowTtsLanguageIncludingUnavailableItalianFallback() {
+        android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
+        android.content.res.Configuration it = new android.content.res.Configuration(app.getResources().getConfiguration());
+        it.setLocales(new android.os.LocaleList(Locale.ITALY));
+        android.content.Context italianContext = app.createConfigurationContext(it);
+        Locale es = new Locale("es", "ES");
+        org.robolectric.shadows.ShadowTextToSpeech.addLanguageAvailability(es);
+        VoiceSpeaker.speak(italianContext, "+39 622 331");
+        android.speech.tts.TextToSpeech engine = org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance();
+        org.robolectric.shadows.ShadowTextToSpeech shadow = org.robolectric.Shadows.shadowOf(engine);
+        shadow.getOnInitListener().onInit(android.speech.tts.TextToSpeech.SUCCESS);
+        assertEquals(es, shadow.getCurrentLanguage());
+        assertEquals("seis dos dos, tres tres uno", shadow.getLastSpokenText());
+
+        org.robolectric.shadows.ShadowTextToSpeech.addLanguageAvailability(Locale.ITALY);
+        VoiceSpeaker.speak(italianContext, "+39 622 331");
+        assertEquals(Locale.ITALY, shadow.getCurrentLanguage());
+        assertEquals("sei due due, tre tre uno", shadow.getLastSpokenText());
+        VoiceSpeaker.stop();
+    }
+
 }
