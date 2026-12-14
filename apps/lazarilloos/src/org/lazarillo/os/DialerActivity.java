@@ -118,6 +118,18 @@ public final class DialerActivity extends Activity {
             actions.addView(nextBtn, nlp);
         }
 
+        // Videollamadas familiares: solo aparecen si la familia las activó (flag apagado por defecto).
+        if (Lines.enabled(this)) {
+            TextView videoBtn = Ui.text(this, "📹 VIDEOLLAMAR", 20, R.color.ink, Ui.WEIGHT_HEAVY);
+            videoBtn.setGravity(Gravity.CENTER);
+            videoBtn.setMinHeight(Ui.dp(this, 64));
+            Ui.styleCard(v -> Lines.open(this), videoBtn, 18f);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            vlp.setMarginEnd(Ui.dp(this, 6));
+            actions.addView(videoBtn, vlp);
+        }
+
         TextView padBtn = Ui.text(this, "🔢 TECLADO", 20, R.color.ink, Ui.WEIGHT_HEAVY);
         padBtn.setGravity(Gravity.CENTER);
         padBtn.setMinHeight(Ui.dp(this, 64));

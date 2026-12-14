@@ -68,6 +68,17 @@ final class PhoneScreen {
             return Ui.scroll(a, page);
         }
 
+        // 0. Videollamadas familiares (AbueloOS 3.4): apagadas por defecto; el botón
+        // abre la configuración y, con vínculos creados, cada cara llama directamente.
+        LinearLayout video = Ui.card(a);
+        video.addView(Ui.primaryButton(a, "Videollamadas", Ui.CALL_GREEN, v -> Lines.open(a)));
+        for (Lines.Line line : Lines.all(a)) {
+            if (line.owner.equals(elderId)) video.addView(Lines.face(a, line));
+        }
+        section(a, page, "Videollamadas", video,
+                "Apagadas por defecto. Al activarlas hacen falta los dos móviles vinculados "
+                        + "a la misma nube y una clave distinta para cada persona.");
+
         // 1. Home preview ------------------------------------------------------------------
         FrameLayout previewHolder = new FrameLayout(a);
         LinearLayout.LayoutParams plp = Ui.matchWrap();

@@ -1,0 +1,116 @@
+/*
+ * Videollamadas familiares: portado de AbueloOS 3.4 (htsecurity/movil-abuelos,
+ * commit 6267447) y adaptado a Lazarillo (paquete, nube propia y flag apagado
+ * por defecto). AbueloOS es MIT: Copyright (c) 2026 AbueloOS contributors;
+ * licencia completa en LICENSES/AbueloOS-MIT.txt de este repo.
+ */
+package org.lazarillo.os;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
+
+/** Un vínculo por persona: cada familiar tiene su propia clave de 24 caracteres. */
+final class Lines {
+    static final boolean ELDER = true;
+    static String base(Context c){ return LazarilloStore.supabaseUrl(c); }
+    static String anon(Context c){ return LazarilloStore.supabaseAnonKey(c); }
+    static String owner(Context c){ return LazarilloStore.elderId(c); }
+    static String hash(String secret,String purpose){ return VideoLineCore.hash(secret,purpose); }
+    static String scope(Context c,String owner){ return VideoLineCore.scope(base(c),anon(c),owner); }
+    static SharedPreferences prefs(Context c){return c.getSharedPreferences("video_lines_v1",0);}
+    /** Flag de videollamadas: APAGADO por defecto; solo lo enciende la familia en LinesActivity. */
+    static boolean enabled(Context c){return prefs(c).getBoolean("enabled",false);}
+    static void setEnabled(Context c,boolean on){prefs(c).edit().putBoolean("enabled",on).apply();}
+    static List<Line> all(Context c){
+        List<Line> out=new ArrayList<>();
+        if(!enabled(c))return out; // flag apagado: ningún vínculo existe a efectos prácticos
+        if(!c.getSystemService(UserManager.class).isUserUnlocked())return out;
+        for(Map.Entry<String,?> entry:prefs(c).getAll().entrySet()){
+            if(!entry.getKey().startsWith("line."))continue;
+            try{
+                JSONObject o=new JSONObject((String)entry.getValue());
+                String owner=o.getString("owner"),scope=scope(c,owner);
+                if(scope.isEmpty()||!scope.equals(o.getString("scope"))||!valid(c,owner))continue;
+                out.add(new Line(o));
+            }catch(Exception ignored){}
+        }
+        Collections.sort(out,(x,y)->x.name.compareToIgnoreCase(y.name));
+        return out;
+    }
+    static boolean valid(Context c,String owner){ return owner.equals(owner(c)); }
+    static Line find(Context c,String id){for(Line l:all(c))if(l.id.equals(id))return l;return null;}
+    static final class Line {
+        final String id,name,owner,secret;
+        Line(JSONObject o)throws Exception {
+            owner=o.getString("owner"); name=o.getString("name");
+            secret=hash(o.getString("token"),o.getString("scope"));
+            id=hash(secret,"id");
+        }
+        JSONObject config(Context c)throws Exception {
+            return VideoActivity.options(secret,base(c),anon(c),ELDER?"elder":"family",name).put("line",id);
+        }
+        Intent intent(Context c){return new Intent(c,VideoActivity.class).putExtra("line",id);}
+        void call(Activity a){
+            if(CallBell.busy()||find(a,id)==null||a.getSystemService(KeyguardManager.class).isKeyguardLocked()){Toast.makeText(a,"Ya hay una llamada.",1).show();return;}
+            a.startActivity(intent(a).putExtra("dial",true));
+        }
+    }
+    static String token(){ return VideoLineCore.token(); }
+    static boolean save(Context c,String owner,String name,String token){
+        try{
+            if(!enabled(c))return false;
+            String scope=scope(c,owner);
+            if(scope.isEmpty()||!VideoLineCore.validToken(token)||name.trim().isEmpty())return false;
+            JSONObject o=new JSONObject().put("name",name.trim()).put("token",token).put("scope",scope).put("owner",owner);
+            Line l=new Line(o);
+            for(Line old:all(c))if(old.id.equals(l.id)||old.name.equalsIgnoreCase(l.name)&&old.owner.equals(owner))return false;
+            return prefs(c).edit().putString("line."+l.id,o.toString()).commit();
+        }catch(Exception e){return false;}
+    }
+    static int dp(Context c,int p){return Math.round(p*c.getResources().getDisplayMetrics().density);}
+    static TextView text(Context c,String label,int size,int ink){
+        TextView t=new TextView(c);t.setText(label);t.setTextSize(size);t.setTextColor(ink);
+        t.setGravity(Gravity.CENTER);t.setPadding(dp(c,6),dp(c,8),dp(c,6),dp(c,8));return t;
+    }
+    static TextView button(Context c,String label,int color,Runnable tap){
+        TextView t=new Button(c,null,android.R.attr.borderlessButtonStyle);
+        ((Button)t).setAllCaps(false);t.setText(label);t.setTextSize(21);t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);t.setPadding(dp(c,10),dp(c,8),dp(c,10),dp(c,8));t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setMinHeight(dp(c,62)); t.setFocusable(true);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(color);bg.setCornerRadius(dp(c,18));
+        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x66ffffff),bg,null));
+        t.setOnClickListener(v->tap.run());t.setOnFocusChangeListener((v,f)->bg.setStroke(dp(c,f?5:0),0xffffc947));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(c,9);t.setLayoutParams(lp);
+        return t;
+    }
+    static android.graphics.drawable.Drawable avatar(Context c,Line l){
+        java.io.File file=new java.io.File(c.getFilesDir(),l.id+".jpg");
+        Bitmap b=file.isFile()?BitmapFactory.decodeFile(file.getPath()):null;
+        int n=dp(c,58);
+        Bitmap face=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888);
+        Canvas cv=new Canvas(face);Paint p=new Paint(3);p.setColor(0xffccf4e3);
+        cv.drawCircle(n/2f,n/2f,n/2f,p);
+        if(b!=null){
+            p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+            int a=Math.min(b.getWidth(),b.getHeight()),x=(b.getWidth()-a)/2,y=(b.getHeight()-a)/2;
+            cv.drawBitmap(b,new Rect(x,y,x+a,y+a),new Rect(0,0,n,n),p);
+        }else{
+            p.setColor(0xff103547);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(n*.48f);
+            cv.drawText(l.name.substring(0,l.name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT),n/2f,n*.67f,p);
+        }
+        android.graphics.drawable.BitmapDrawable d=new android.graphics.drawable.BitmapDrawable(c.getResources(),face);
+        d.setBounds(0,0,n,n);return d;
+    }
+    static TextView face(Activity a,Line l){
+        TextView v=button(a,l.name,0xff006557,()->l.call(a));
+        v.setCompoundDrawables(avatar(a,l),null,null,null);v.setContentDescription("Videollamar a "+l.name);return v;
+    }
+    static void open(Activity a){a.startActivity(new Intent(a,LinesActivity.class));}
+}

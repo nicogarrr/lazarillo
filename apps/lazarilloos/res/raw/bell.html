@@ -1,0 +1,61 @@
+<!-- Videollamadas familiares: portado de AbueloOS 3.4 (htsecurity/movil-abuelos, MIT, Copyright (c) 2026 AbueloOS contributors; LICENSES/AbueloOS-MIT.txt). -->
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src wss:">
+<script>
+'use strict';
+let ws,delay=1000,seq=0,next,deadline,hb,last=0;
+const channels=new Map(),lines=new Map(),enc=new TextEncoder();
+const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+function encode(a){let s='';for(const b of new Uint8Array(a))s+=String.fromCharCode(b);return btoa(s)}
+async function start(cfg){
+ for(const l of cfg){
+  l.crypto=await crypto.subtle.importKey('raw',decode(l.key),'AES-GCM',false,['encrypt','decrypt']);
+  l.topic='realtime:video-'+l.channel;
+  lines.set(l.line,l);channels.set(l.topic,l);
+ }
+ openBell();
+}
+function wire(topic,event,payload){
+ if(ws?.readyState===1)ws.send(JSON.stringify({topic,event,payload,ref:String(++seq)}))
+}
+async function post(line,kind,id,to,data){
+ const l=lines.get(line);if(!l||!l.ready)return;
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const msg=JSON.stringify({role:l.role,from:'bell',kind,id,to,data,at:Date.now()});
+ const body=await crypto.subtle.encrypt({name:'AES-GCM',iv},l.crypto,enc.encode(msg));
+ wire(l.topic,'broadcast',{type:'broadcast',event:'video',payload:{iv:encode(iv),body:encode(body)}})
+}
+async function receive(raw){
+ if(typeof raw!=='string'||raw.length>88000)return;
+ const m=JSON.parse(raw);
+ if(m.event==='phx_reply'&&m.payload.status==='ok')last=Date.now();
+ const l=channels.get(m.topic);if(!l)return;
+ if(m.event==='phx_reply'&&m.payload.status==='ok'){
+  l.ready=true;delay=1000;
+  if([...lines.values()].every(x=>x.ready)){clearTimeout(deadline);Bell.status(true)}
+  return;
+ }
+ if(['phx_error','phx_close'].includes(m.event)){ws.close();return}
+ if(m.event!=='broadcast'||m.payload.event!=='video')return;
+ const {iv,body}=m.payload.payload;
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv)},l.crypto,decode(body));
+ const p=JSON.parse(new TextDecoder().decode(data));
+ if(p.role===l.role||!p.id||!p.from||!Number.isFinite(p.at)||Math.abs(Date.now()-p.at)>30000)return;
+ if(['invite','bye'].includes(p.kind))Bell.event(l.line,JSON.stringify(p))
+}
+function openBell(){
+ clearTimeout(next);clearTimeout(deadline);clearInterval(hb);
+ if(ws){ws.onclose=ws.onmessage=ws.onopen=null;ws.close()}
+ for(const l of lines.values())l.ready=false;
+ Bell.status(false);
+ const w=ws=new WebSocket(lines.values().next().value.url);
+ deadline=setTimeout(openBell,16000);
+ w.onopen=()=>{
+  for(const l of lines.values())wire(l.topic,'phx_join',{config:{broadcast:{self:false,ack:false},presence:{enabled:false},postgres_changes:[],private:false}});
+  hb=setInterval(()=>{if(Date.now()-last>52000)openBell();else wire('phoenix','heartbeat',{})},23000)
+ };
+ w.onmessage=e=>receive(e.data).catch(()=>{});
+ w.onclose=()=>{clearInterval(hb);clearTimeout(deadline);Bell.status(false);next=setTimeout(openBell,delay);delay=Math.min(90000,delay*2)}
+}
+function wake(){if(lines.size&&(ws?.readyState!==1||Date.now()-last>50000))openBell()}
+window.addEventListener('online',wake);
+</script>
