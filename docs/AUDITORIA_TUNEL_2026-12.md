@@ -95,6 +95,40 @@ sin añadir una hipótesis nueva (cola de outliers, puerta temporal, selección
 de anclas, coste de fix) ni sin verdad externa. Tampoco debe importar el
 benchmark de #207 en esta rama: se mantiene aislado.
 
+### 3.1 Control de observabilidad de las variantes (2026-12-14, SIMULADO)
+
+En `5545a9b5`, al perder la única ancla fuera del plano inclinado
+`z = 1 + x/4`, seis rangos seguían disponibles. Cauchy, Cauchy con puerta
+y RSSI aceptaban la posición reflejada: **90 de 90** muestras ambiguas
+(RMSE z ≈ 1,22 m). Al exigir rango 3D también en el subconjunto que
+se refina, aceptan **0 de 90**. Con la séptima ancla operativa conservan
+**90 de 90**. RANSAC ya rechazaba el plano completo. El ensayo usa 1 s a
+5 Hz, σ LOS de 0 y 0,01 m y semillas 11/22/33. Se reproduce desde
+`Indoor-UWB/tests/sim/` con:
+
+```sh
+python3 -m unittest -v test_wind_tunnel_bench.BenchGeometryTest
+```
+
+El control también mantiene un rango antiguo con el bit de respuesta apagado,
+prueba la recuperación y distingue anclas disponibles de las que usa el
+ajuste final. Si no hay fix, `n_used` es cero; la posición retenida sigue
+contando solo en las métricas que incluyen las muestras sin solución.
+
+**Coste en disponibilidad**, sin recalibrar el baseline de #207. Fixes antes
+→ después, sobre 2.340 muestras por columna y variante. Se usó
+`run_matrix` con las tres casas, `static/walk/fall`, 5 Hz, semillas
+11/22/33 y los perfiles del banco. Esta comparación no mide el rendimiento
+de una placa ni la precisión en una vivienda.
+
+| Variante | BENCH_PROFILE | STRESS_PROFILE |
+|---|---:|---:|
+| LS (control) | 2.280 → 2.280 | 1.941 → 1.941 |
+| Cauchy | 2.331 → 2.329 | 2.216 → 2.167 |
+| Cauchy con puerta | 2.299 → 2.298 | 2.067 → 2.035 |
+| RANSAC | 2.327 → 2.325 | 2.197 → 2.190 |
+| RSSI | 2.324 → 2.324 | 2.145 → 2.106 |
+
 ## 4. Mapa de huecos
 
 | Hueco | Estado y evidencia | Qué falta | Dónde se mide | Prioridad |

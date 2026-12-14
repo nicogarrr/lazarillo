@@ -15,6 +15,9 @@ Matriz por defecto (acotada y reproducible):
 Metricas por ejecucion: RMSE xy/z (solo fixes y tambien con hold-last),
 CEP95 xy, fix rate, bias_z, error z en baja altura (z_verdad < 0.5 m),
 outliers (error xy > 1 m y > 2 m) y asentamiento tras caida.
+Las variantes robustas exigen soporte 3D en el ajuste aceptado. El ultimo
+fix no sustituye una medida perdida. n_used cuenta las anclas del ajuste
+final, no todas las que respondieron antes de descartar valores atipicos.
 
 Optimizaciones evaluadas con las MISMAS semillas y matriz que el baseline:
 
@@ -293,29 +296,16 @@ def _solution_ok(solution, anchors, bounds, ceiling_m):
     return True
 
 
+def _no_fix(prior):
+    return np.asarray(prior, float).reshape(3).copy(), False, 0
+
+
 def _linear_solution(used, dist, prior):
-    used = np.asarray(used, dtype=float)
-    dist = np.asarray(dist, dtype=float)
-    prior = np.asarray(prior, dtype=float).reshape(3)
-    if used.shape[0] < 4:
-        return None
-    ref = int(np.argmin(np.linalg.norm(used - prior[None, :], axis=1)))
-    ar = used[ref]
-    dr = dist[ref]
-    a = np.delete(used, ref, axis=0)
-    d = np.delete(dist, ref)
-    A = 2.0 * (a - ar)
-    b = dr * dr - d * d + np.sum(a * a, axis=1) - np.sum(ar * ar)
-    try:
-        solution, _, rank, singular = np.linalg.lstsq(A, b, rcond=None)
-    except np.linalg.LinAlgError:
-        return None
-    if rank < 3 or singular.size < 3 or not np.all(np.isfinite(solution)):
-        return None
-    tol = 1e-4 * max(float(singular[0]), 1.0)
-    if float(singular[-1]) <= tol:
-        return None
-    return solution
+    # Mismo rango y condicionamiento que el LS del tunel. Sin cotas:
+    # el refinado aun puede recuperar una semilla fuera de la casa.
+    solution, fixed, _ = wt.solve_position(
+        used, dist, np.ones(len(used), dtype=bool), prior)
+    return solution if fixed else None
 
 
 def _gauss_newton(used, dist, start, weights=None, robust=False,
@@ -374,8 +364,6 @@ def _best_subset_seed(used, dist, prior):
     keep = max(4, len(used) - 1)
     for combo in itertools.combinations(range(len(used)), 4):
         subset = used[list(combo)]
-        if np.ptp(subset[:, 2]) < wt.MIN_Z_SPAN:
-            continue
         solution = _linear_solution(subset, dist[list(combo)], prior)
         if solution is None:
             continue
@@ -398,13 +386,16 @@ def _refine_with_inliers(used, dist, solution):
     scale = max(0.05, 1.4826 * mad)
     threshold = max(0.5, 3.0 * scale)
     inliers = (residuals >= -threshold) & (residuals <= threshold)
-    if (int(np.sum(inliers)) >= 4 and
-            np.ptp(used[inliers][:, 2]) >= wt.MIN_Z_SPAN):
-        refined = _gauss_newton(used[inliers], dist[inliers], solution,
-                                robust=True)
-        if refined is not None:
-            return refined
-    return solution
+    count = int(np.count_nonzero(inliers))
+    # Descartar justo el ancla fuera del plano deja dos posiciones
+    # indistinguibles. Una semilla anterior no aporta una medida nueva.
+    fallback = solution
+    if count < len(used):
+        fallback = _linear_solution(used[inliers], dist[inliers], solution)
+        if fallback is None:
+            return None, 0
+    refined = _gauss_newton(used[inliers], dist[inliers], solution, robust=True)
+    return (refined if refined is not None else fallback), count
 
 
 class CauchySolver:
@@ -416,33 +407,40 @@ class CauchySolver:
         ranges = np.asarray(ranges, dtype=float)
         idx = _candidate_indices(anchors, ranges, valid)
         if idx is None:
-            return np.asarray(prior, float).reshape(3).copy(), False, 0
+            return _no_fix(prior)
         used = anchors[idx]
         dist = ranges[idx]
-        starts = [np.asarray(prior, float).reshape(3)]
         linear = _linear_solution(used, dist, prior)
-        if linear is not None:
-            starts.insert(0, linear)
+        if linear is None:
+            return _no_fix(prior)
+        starts = [linear, np.asarray(prior, float).reshape(3)]
         subset = _best_subset_seed(used, dist, prior)
         if subset is not None:
             starts.insert(0, subset[0])
         best = None
         best_cost = None
+        unsupported = False
         for start in starts:
             p = _gauss_newton(used, dist, start, robust=True)
             if p is None or not _solution_ok(p, used, bounds, ceiling_m):
                 continue
-            p = _refine_with_inliers(used, dist, p)
+            p, n_used = _refine_with_inliers(used, dist, p)
+            if p is None:
+                unsupported = True
+                continue
             if not _solution_ok(p, used, bounds, ceiling_m):
                 continue
             residual = np.abs(dist - np.linalg.norm(p[None, :] - used, axis=1))
             cost = float(np.sum(np.minimum(residual, 0.5) ** 2))
             if best_cost is None or cost < best_cost:
-                best = p
+                best = p, True, n_used
                 best_cost = cost
         if best is None:
+            if unsupported:
+                # El fallback LS volveria a incluir el rango rechazado.
+                return _no_fix(prior)
             return _fallback(anchors, ranges, valid, prior, bounds, ceiling_m)
-        return best, True, int(idx.size)
+        return best
 
 
 class GatedCauchySolver(CauchySolver):
@@ -465,13 +463,13 @@ class GatedCauchySolver(CauchySolver):
         if fixed:
             if (self.seen_fix and
                     float(np.linalg.norm(solution[:2] - prior[:2])) > self.gate_m):
-                linear, linear_fixed, _ = wt.solve_position(
+                linear, linear_fixed, linear_used = wt.solve_position(
                     anchors, ranges, valid, prior, bounds=bounds,
                     ceiling_m=ceiling_m)
                 if (linear_fixed and
                         float(np.linalg.norm(linear[:2] - prior[:2])) <= self.gate_m):
-                    return np.asarray(linear, float), True, n_used
-                return np.asarray(prior, float).reshape(3).copy(), False, n_used
+                    return np.asarray(linear, float), True, linear_used
+                return _no_fix(prior)
             self.seen_fix = True
         return solution, fixed, n_used
 
@@ -488,7 +486,7 @@ class RansacSolver:
         ranges = np.asarray(ranges, dtype=float)
         idx = _candidate_indices(anchors, ranges, valid)
         if idx is None:
-            return np.asarray(prior, float).reshape(3).copy(), False, 0
+            return _no_fix(prior)
         used = anchors[idx]
         dist = ranges[idx]
         best = _best_subset_seed(used, dist, prior)
@@ -498,18 +496,16 @@ class RansacSolver:
         threshold = max(self.inlier_m,
                         3.0 * float(np.median(residuals[list(combo)])))
         inliers = residuals <= threshold
-        if (int(np.sum(inliers)) >= 4 and
-                np.ptp(used[inliers][:, 2]) >= wt.MIN_Z_SPAN):
-            refined = _linear_solution(used[inliers], dist[inliers], solution)
-            if refined is not None:
-                solution = refined
-            robust = _gauss_newton(used[inliers], dist[inliers], solution,
-                                   robust=True)
-            if robust is not None:
-                solution = robust
+        solution = _linear_solution(used[inliers], dist[inliers], solution)
+        if solution is None:
+            return _no_fix(prior)
+        robust = _gauss_newton(used[inliers], dist[inliers], solution,
+                               robust=True)
+        if robust is not None:
+            solution = robust
         if not _solution_ok(solution, used, bounds, ceiling_m):
             return _fallback(anchors, ranges, valid, prior, bounds, ceiling_m)
-        return solution, True, int(idx.size)
+        return solution, True, int(np.count_nonzero(inliers))
 
 
 class RssiWeightedSolver:
@@ -521,7 +517,7 @@ class RssiWeightedSolver:
         ranges = np.asarray(ranges, dtype=float)
         idx = _candidate_indices(anchors, ranges, valid)
         if idx is None:
-            return np.asarray(prior, float).reshape(3).copy(), False, 0
+            return _no_fix(prior)
         used = anchors[idx]
         dist = ranges[idx]
         if rssi is None:
@@ -533,16 +529,18 @@ class RssiWeightedSolver:
             weights = np.clip(10.0 ** ((rssi - ref) / 10.0), 0.05, 1.0)
         start = _linear_solution(used, dist, prior)
         if start is None:
-            start = np.asarray(prior, float).reshape(3)
+            return _no_fix(prior)
         solution = _gauss_newton(used, dist, start, weights=weights,
                                  robust=False)
-        if solution is not None and _solution_ok(solution, used, bounds,
-                                                 ceiling_m):
-            solution = _refine_with_inliers(used, dist, solution)
         if solution is None or not _solution_ok(solution, used, bounds,
                                                 ceiling_m):
             return _fallback(anchors, ranges, valid, prior, bounds, ceiling_m)
-        return solution, True, int(idx.size)
+        solution, n_used = _refine_with_inliers(used, dist, solution)
+        if solution is None:
+            return _no_fix(prior)
+        if not _solution_ok(solution, used, bounds, ceiling_m):
+            return _fallback(anchors, ranges, valid, prior, bounds, ceiling_m)
+        return solution, True, n_used
 
 
 class BiasOnlineSolver:
