@@ -171,6 +171,9 @@ public class HomeActivity extends Activity {
                 : registerReceiver(systemEvents, f);
         header.refreshBattery(batt);
         header.refreshClock();
+        // Videollamadas (flag apagado por defecto): ensure() no hace nada si están apagadas.
+        CallBell.front = new java.lang.ref.WeakReference<>(this);
+        CallBell.ensure(this);
         // Sin temporizador propio: el sync de 3 min de LazarilloCoreService ya
         // trae los cambios y ACTION_SYNCED redibuja solo si cambió el contenido.
     }
@@ -191,6 +194,7 @@ public class HomeActivity extends Activity {
         } catch (RuntimeException ignored) {}
         handler.removeCallbacks(openFamily);
         handler.removeCallbacks(ensureLocked);
+        if (CallBell.front.get() == this) CallBell.front.clear();
     }
 
     private TextView buildMaintenanceBanner() {
