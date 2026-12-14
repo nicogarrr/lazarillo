@@ -43,9 +43,14 @@ INSTALLER_ID = SCHEMA_INSTALLER
 EVIDENCE_SIM = EVIDENCE_SIMULATED_CONFIG
 EVIDENCE_MEASURED = EVIDENCE_MEASURED_GEOMETRY
 ALLOWED_EVIDENCE = (EVIDENCE_SIM, EVIDENCE_MEASURED)
+_MODULES = str(Path(__file__).resolve().parents[1] / 'modules')
+if _MODULES not in sys.path:
+    sys.path.insert(0, _MODULES)
+from espectre.espectre_motion import validate_devices as validate_espectre_devices
+
 ALLOWED_KEYS = {'schema', 'evidence', 'frame_id', 'units', 'plan', 'anchors_m',
                 'zone_nodes', 'udp_sources', 'max_age_ms', 'csi_max_age_ms',
-                'solver_timeout_s', 'imu_enabled',
+                'solver_timeout_s', 'imu_enabled', 'espectre_devices',
                 'network', 'solver', 'provenance', 'alerts', 'service'}
 
 # Umbrales de contrato (heurísticos, SUPUESTO documentado; no miden precisión).
@@ -293,6 +298,11 @@ def validate_config(cfg, base, require_solver_file=True):
     if isinstance(cfg.get('plan'), dict) and isinstance(cfg['plan'].get('zones'), list) \
             and all(isinstance(z, dict) and 'id' in z for z in cfg['plan']['zones']):
         reasons += _check_zone_nodes(cfg)
+        try:
+            validate_espectre_devices(cfg.get('espectre_devices', {}),
+                                      [z['id'] for z in cfg['plan']['zones']])
+        except ValueError as e:
+            reasons.append(str(e))
     else:
         reasons += ['zone_nodes/udp_sources: no verificables sin plan válido']
     reasons += _check_solver(cfg, base, require_solver_file)
