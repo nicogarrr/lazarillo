@@ -86,11 +86,6 @@ C_RMSE=$(echo "$FF_OUT" | awk '/^C rechaza/ {print $7}')
 [ -n "$A_RMSE" ] && [ -n "$C_RMSE" ] || { echo "FAIL floorfix: salida inesperada"; exit 1; }
 awk "BEGIN{exit !($C_RMSE < $A_RMSE)}" || { echo "FAIL floorfix: la politica C (rechazar z OOB) no mejora a A"; exit 1; }
 echo "PASS floorfix: C (RMSE $C_RMSE) mejora a A (RMSE $A_RMSE)"
-echo "===== fall stress summary guards ====="; python3 emu/test_fall_stress.py
-python3 emu/test_fall_burst_anchor.py
-python3 emu/test_bias_online_diag.py
-python3 emu/test_trace_inventory.py
-echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
 # The stackful scheduler uses glibc ucontext. Do not accidentally check the
 # default sketches when the caller supplied a custom A/B input.
 if [ "$TAG_SKETCH" = "$HOST/firmware/tag/uwb_tag/uwb_tag.ino" ] &&
@@ -100,6 +95,11 @@ if [ "$TAG_SKETCH" = "$HOST/firmware/tag/uwb_tag/uwb_tag.ino" ] &&
 else
   echo "(capacity_task skipped: needs glibc and the default sketches)"
 fi
+echo "===== fall stress summary guards ====="; python3 emu/test_fall_stress.py
+python3 emu/test_fall_burst_anchor.py
+python3 emu/test_bias_online_diag.py
+python3 emu/test_trace_inventory.py
+echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
