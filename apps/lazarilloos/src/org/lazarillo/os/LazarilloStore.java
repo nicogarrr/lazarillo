@@ -1193,7 +1193,7 @@ public final class LazarilloStore {
         if (shown == null || shown.id == null || shown.id.isEmpty() || "demo".equals(shown.id)
                 || !elderId(c).equals(owner) || !reminderDay().equals(day)
                 || (shown.isOneDayOnly() && !day.equals(shown.dateIso))
-                || day.equals(shown.confirmedDate)) return -1;
+                || day.compareTo(shown.confirmedDate) <= 0) return -1;
         int found = -1;
         for (int i = 0; i < items.size(); i++) {
             ReminderItem current = items.get(i);

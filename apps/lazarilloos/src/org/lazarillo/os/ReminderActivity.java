@@ -112,7 +112,7 @@ public final class ReminderActivity extends Activity {
                     : LazarilloStore.findReminder(this, id);
         }
         LazarilloStore.ReminderItem item = displayed;
-        if (item == null || item.id.isEmpty() || displayedDay.equals(item.confirmedDate)
+        if (item == null || item.id.isEmpty() || displayedDay.compareTo(item.confirmedDate) <= 0
                 || (item.isOneDayOnly() && !displayedDay.equals(item.dateIso))) {
             finish();
             return;

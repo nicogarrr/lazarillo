@@ -50,6 +50,25 @@ de ejecución tras el toque.
   pedir una vez y, si se deniega, se le dice por voz que toque el
   botón grande. Nada más del kiosco usa el micrófono.
 
+## Acuse a Familia
+
+- Una sincronización solo conserva una confirmación local más reciente si
+  corresponde al mismo recordatorio. El mismo id con otro título, hora,
+  tipo o fecha de ayuno no basta. Se conserva la fecha confirmada; un día
+  anterior no sustituye al posterior.
+- El envío requiere la migración 018 para identificar el tipo. Comprueba en
+  memoria el título recibido (su valor no viaja en la URL). El `PATCH`
+  filtra por id, mayor, hora, activo, tipo, autor y ayuno, con la fecha
+  específica si la hay; exige que `confirmed_date` sea anterior al día
+  confirmado. Para un despertador, la hora de apagado se envía por separado
+  solo si se actualizó esa fila y la fecha sigue siendo la misma. Si falla
+  esa segunda operación la fecha se mantiene.
+- El título no tiene revisión opaca en `elder_reminders`. Si cambia **entre**
+  la lectura y la escritura remota sin cambiar los otros filtros, la tabla
+  aún podría aceptar el acuse. Para cerrar esa carrera hace falta comparar
+  una revisión o realizar una operación condicional en el servidor.
+  Un fallo de lectura o de red no equivale a un acuse remoto.
+
 ## Límites honestos
 
 - Sin móvil real probado todavía: falta validar en el piloto que el

@@ -286,48 +286,8 @@ public final class FamilySyncClient {
                     base + "/rest/v1/elder_reminders?elder_id=eq." + eid + "&active=eq.true&order=time_hm.asc",
                     "GET", key, null, null);
             if (remRaw != null) {
-                JSONArray arr = new JSONArray(remRaw);
-                Map<String, LazarilloStore.ReminderItem> local = new HashMap<>();
-                for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(c)) local.put(r.id, r);
-                List<LazarilloStore.ReminderItem> list = new ArrayList<>();
-                Set<String> seen = new HashSet<>();
-                // Removed on the phone, but not yet switched off in the cloud: it must not come back.
-                Set<String> removedHere = LazarilloStore.pendingUploads(c, LazarilloStore.PENDING_REMINDER_OFF);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject o = arr.getJSONObject(i);
-                    String id = o.optString("id");
-                    if (removedHere.contains(id)) continue;
-                    seen.add(id);
-                    String timeHm = o.optString("time_hm", "15:00");
-                    boolean fasting = o.optBoolean("is_fasting_alert", false);
-                    String confirmed = o.optString("confirmed_date", "");
-                    LazarilloStore.ReminderItem mine = local.get(id);
-                    // A confirmation whose upload failed must not be undone by an older cloud value.
-                    if (mine != null && mine.confirmedDate.compareTo(confirmed) > 0) confirmed = mine.confirmedDate;
-                    list.add(new LazarilloStore.ReminderItem(
-                            id, timeHm,
-                            o.optString("title", "Medicina"),
-                            mine != null ? mine.boxPhotoPath : "",
-                            mine != null ? mine.voicePath : "",
-                            fasting, confirmed,
-                            fasting ? fastingDay(o, timeHm) : "",
-                            // kind / created_by faltan antes de la migración 018: medication, family.
-                            o.isNull("kind") ? LazarilloStore.KIND_MEDICATION : o.optString("kind", LazarilloStore.KIND_MEDICATION),
-                            o.isNull("created_by") ? "family" : o.optString("created_by", "family"),
-                            o.isNull("family_voice_audio_url") ? "" : o.optString("family_voice_audio_url", ""),
-                            // Ventana 30/60/120 (027); sin columna, defecto 60.
-                            o.isNull("med_window_min") ? MedEscalation.DEFAULT_WINDOW_MIN
-                                    : o.optInt("med_window_min", MedEscalation.DEFAULT_WINDOW_MIN)
-                    ));
-                }
-                Set<String> pending = LazarilloStore.pendingUploads(c, "elder_reminders");
-                for (LazarilloStore.ReminderItem r : local.values()) {
-                    if (pending.contains(r.id) && !seen.contains(r.id)) list.add(r);
-                }
-                LazarilloStore.saveReminders(c, list);
-                // Always re-arm: cancels alarms of removed reminders, keeps snoozes.
-                ReminderScheduler.rescheduleAll(c);
-                reminderCount = list.size();
+                reminderCount = applyReminderRows(c, elderId, new JSONArray(remRaw));
+                if (reminderCount >= 0) ReminderScheduler.rescheduleAll(c);
             }
 
             // 6. Pull church/clinic quiet geofences
@@ -530,36 +490,107 @@ public final class FamilySyncClient {
         }
     }
 
+    /** La descarga y una confirmación local no pueden pisarse entre leer y guardar la lista. */
+    static int applyReminderRows(Context c, String owner, JSONArray rows) throws Exception {
+        synchronized (LazarilloStore.class) {
+            if (!owner.equals(LazarilloStore.elderId(c))) return -1;
+            Map<String, LazarilloStore.ReminderItem> local = new HashMap<>();
+            for (LazarilloStore.ReminderItem r : LazarilloStore.reminders(c)) local.put(r.id, r);
+            List<LazarilloStore.ReminderItem> list = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            Set<String> removed = LazarilloStore.pendingUploads(c, LazarilloStore.PENDING_REMINDER_OFF);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject o = rows.getJSONObject(i);
+                if (!owner.equals(o.optString("elder_id", owner))) return -1;
+                String id = o.optString("id");
+                if (removed.contains(id)) continue;
+                seen.add(id);
+                LazarilloStore.ReminderItem mine = local.get(id);
+                String time = o.optString("time_hm", "15:00");
+                boolean fasting = o.optBoolean("is_fasting_alert", false);
+                String confirmed = o.isNull("confirmed_date") ? "" : o.optString("confirmed_date", "");
+                LazarilloStore.ReminderItem pulled = new LazarilloStore.ReminderItem(
+                        id, time, o.optString("title", "Medicina"),
+                        mine != null ? mine.boxPhotoPath : "", mine != null ? mine.voicePath : "",
+                        fasting, confirmed, fasting ? fastingDay(o, time) : "",
+                        o.isNull("kind") ? LazarilloStore.KIND_MEDICATION : o.optString("kind"),
+                        o.isNull("created_by") ? "family" : o.optString("created_by"),
+                        o.isNull("family_voice_audio_url") ? "" : o.optString("family_voice_audio_url"),
+                        o.optInt("med_window_min", MedEscalation.DEFAULT_WINDOW_MIN));
+                // No deshacer una confirmación pendiente, pero tampoco heredarla
+                // tras editar la toma conservando el id. Solo puede variar la fecha.
+                boolean keep = mine != null && mine.confirmedDate.compareTo(confirmed) > 0
+                        && mine.sameReminder(pulled.withConfirmedDate(mine.confirmedDate));
+                list.add(keep ? mine : pulled);
+            }
+            Set<String> pending = LazarilloStore.pendingUploads(c, "elder_reminders");
+            for (LazarilloStore.ReminderItem r : local.values()) {
+                if (pending.contains(r.id) && !seen.contains(r.id)) list.add(r);
+            }
+            LazarilloStore.saveReminders(c, list);
+            return list.size();
+        }
+    }
+
     /** El hilo no recalcula la fecha ni adopta al usuario que haya iniciado sesión después. */
     static String confirmationPath(Context c, LazarilloStore.ReminderItem confirmed, String owner) {
         if (owner == null || owner.isEmpty() || !owner.equals(LazarilloStore.elderId(c))
                 || confirmed == null || confirmed.id == null || confirmed.id.isEmpty()
                 || "demo".equals(confirmed.id) || confirmed.confirmedDate == null
-                || confirmed.confirmedDate.isEmpty()) return null;
-        LazarilloStore.ReminderItem saved = LazarilloStore.findReminder(c, confirmed.id);
-        if (saved == null || !saved.sameReminder(confirmed)) return null;
+                || !confirmed.confirmedDate.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) return null;
+        int matches = 0;
+        for (LazarilloStore.ReminderItem item : LazarilloStore.reminders(c)) {
+            if (!item.id.equals(confirmed.id)) continue;
+            if (++matches > 1 || !item.sameReminder(confirmed)) return null;
+        }
+        if (matches != 1) return null;
         return "/rest/v1/elder_reminders?id=eq." + enc(confirmed.id)
-                + "&elder_id=eq." + enc(owner) + "&time_hm=eq." + enc(confirmed.timeHm) + "&active=eq.true";
+                + "&elder_id=eq." + enc(owner) + "&time_hm=eq." + enc(confirmed.timeHm)
+                + "&active=eq.true&kind=eq." + enc(confirmed.kind)
+                + "&created_by=eq." + enc(confirmed.createdBy)
+                + "&is_fasting_alert=eq." + confirmed.fastingAlert
+                + (confirmed.isOneDayOnly() ? "&fasting_date=eq." + enc(confirmed.dateIso) : "");
     }
 
     static void reportReminderConfirmed(Context c, LazarilloStore.ReminderItem confirmed, String owner) {
         String base = LazarilloStore.supabaseUrl(c);
         String key = LazarilloStore.supabaseAnonKey(c);
-        String path = confirmationPath(c, confirmed, owner);
-        if (base.isEmpty() || key.isEmpty() || path == null) return;
+        if (base.isEmpty() || key.isEmpty() || confirmationPath(c, confirmed, owner) == null) return;
         try {
             sessionBearer = SupabaseAuth.bearerToken(c);
-            if (!owner.equals(LazarilloStore.elderId(c))) return;
-            JSONObject body = new JSONObject();
-            body.put("confirmed_date", confirmed.confirmedDate);
-            httpJson(base + path, "PATCH", key, body.toString(), "return=minimal");
-            // Migración 018: si falta confirmed_at, la primera marca sigue siendo válida.
-            if (confirmed.isAlarm() && owner.equals(LazarilloStore.elderId(c))) {
-                JSONObject stopped = new JSONObject();
-                stopped.put("confirmed_at", nowIsoUtc());
-                httpJson(base + path, "PATCH", key, stopped.toString(), "return=minimal");
-            }
+            sendConfirmation(c, confirmed, owner, base, key, FamilySyncClient::httpJson);
         } catch (Exception ignored) {}
+    }
+
+    static void sendConfirmation(Context c, LazarilloStore.ReminderItem confirmed, String owner,
+                                 String base, String key, Http http) throws Exception {
+        String path = confirmationPath(c, confirmed, owner);
+        if (path == null) return;
+        // confirmed_date es TEXT NOT NULL: '' sin confirmar, o una fecha ISO.
+        // La comparación se aplica en el PATCH, no solo en la lectura previa.
+        String date = enc(confirmed.confirmedDate);
+        String url = base + path + "&confirmed_date=lt." + date;
+        // El título puede revelar información privada: se compara en memoria,
+        // nunca como parámetro de la URL. Sin revisión en la tabla no es un CAS
+        // para una edición del título entre el GET y el PATCH.
+        String raw = http.json(url + "&select=title", "GET", key, null, null);
+        if (raw == null) return;
+        JSONArray rows = new JSONArray(raw);
+        if (rows.length() != 1 || !confirmed.title.equals(rows.getJSONObject(0).optString("title"))
+                || !path.equals(confirmationPath(c, confirmed, owner))) return;
+        JSONObject body = new JSONObject().put("confirmed_date", confirmed.confirmedDate);
+        boolean alarm = confirmed.isAlarm();
+        String updated = http.json(url + (alarm ? "&select=id" : ""), "PATCH", key, body.toString(),
+                alarm ? "return=representation" : "return=minimal");
+        if (!alarm || updated == null) return;
+        // confirmed_at es opcional: solo tras actualizar esa fila, y nunca
+        // cambiar la hora de otra fecha ni volver a escribir confirmed_date.
+        JSONArray changed = new JSONArray(updated);
+        if (changed.length() != 1 || !confirmed.id.equals(changed.getJSONObject(0).optString("id"))
+                || !path.equals(confirmationPath(c, confirmed, owner))) return;
+        JSONObject stopped = new JSONObject().put("confirmed_at", nowIsoUtc());
+        http.json(base + path + "&confirmed_date=eq." + date, "PATCH", key, stopped.toString(),
+                "return=minimal");
     }
 
     /** Switches off (active=false) in the cloud the reminders she removed on the phone. */

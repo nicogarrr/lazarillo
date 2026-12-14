@@ -236,7 +236,8 @@ public class ReminderVoiceTest {
     @Test public void elEnvioDiferidoSoloPuedeApuntarAlPerfilYAlAvisoOriginales() {
         assertTrue(LazarilloStore.confirmIfCurrent(app, first, "profile-1", today()));
         LazarilloStore.ReminderItem done = LazarilloStore.findReminder(app, "a");
-        assertEquals("/rest/v1/elder_reminders?id=eq.a&elder_id=eq.profile-1&time_hm=eq.09%3A00&active=eq.true",
+        assertEquals("/rest/v1/elder_reminders?id=eq.a&elder_id=eq.profile-1&time_hm=eq.09%3A00"
+                        + "&active=eq.true&kind=eq.medication&created_by=eq.family&is_fasting_alert=eq.false",
                 FamilySyncClient.confirmationPath(app, done, "profile-1"));
         LazarilloStore.saveReminders(app, Arrays.asList(item("a", "10:00", "Otra hora"), second));
         assertNull(FamilySyncClient.confirmationPath(app, done, "profile-1"));
