@@ -91,6 +91,15 @@ python3 emu/test_fall_burst_anchor.py
 python3 emu/test_bias_online_diag.py
 python3 emu/test_trace_inventory.py
 echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
+# The stackful scheduler uses glibc ucontext. Do not accidentally check the
+# default sketches when the caller supplied a custom A/B input.
+if [ "$TAG_SKETCH" = "$HOST/firmware/tag/uwb_tag/uwb_tag.ino" ] &&
+   [ "$ANCHOR_SKETCH" = "$HOST/firmware/anchors/anchor/anchor.ino" ] &&
+   getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+  echo "===== TaskUWB on shared air ====="; python3 -B emu/capacity_task.py --check
+else
+  echo "(capacity_task skipped: needs glibc and the default sketches)"
+fi
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
