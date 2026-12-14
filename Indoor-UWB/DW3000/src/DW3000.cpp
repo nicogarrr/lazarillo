@@ -662,14 +662,11 @@ void DW3000Class::setDestinationID(int destID) {
  @return 1 if successfully received; 2 if RX Status Error occured; 0 if no frame got received
 */
 int DW3000Class::receivedFrameSucc() {
-    int sys_stat = read(GEN_CFG_AES_LOW_REG, 0x44);
-    if ((sys_stat & SYS_STATUS_FRAME_RX_SUCC) > 0) {
-        return 1;
-    }
-    else if ((sys_stat & SYS_STATUS_RX_ERR) > 0) {
-        return 2;
-    }
-    return 0;
+    // A single snapshot: reject errors even if frame flags are also set.
+    // On RXFR alone keep polling; callers clear status on any nonzero result.
+    const uint32_t sys_stat = read(GEN_CFG_AES_LOW_REG, 0x44);
+    if (sys_stat & SYS_STATUS_RX_ERR) return 2;
+    return (sys_stat & SYS_STATUS_FRAME_RX_SUCC) ? 1 : 0;
 }
 
 /*
