@@ -414,8 +414,10 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
     write(0x14, 0x03, 4);
-    write(0x14, 0x04, t_roundB);
-    write(0x14, 0x08, t_replyB);
+    // The tag and the maintenance initiator read two little-endian uint32s.
+    // Auto-sizing a shorter delta would retain old high bytes in TX_BUFFER.
+    write(0x14, 0x04, t_roundB, 4);
+    write(0x14, 0x08, t_replyB, 4);
 
     setFrameLength(12);
     write(GEN_CFG_AES_LOW_REG, 0x44, SYS_STATUS_FRAME_TX_SUCC);
