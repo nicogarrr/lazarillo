@@ -165,6 +165,8 @@ static int maint_t_replyA = 0;
 static MaintRange maint_last[MAINT_NUM_IDS + 1]; // last attempt per target ID (for tests/diagnostics)
 static char maint_cmd[17];
 static int maint_cmd_len = 0;
+static bool maint_cmd_invalid = false;
+static bool maint_cmd_saw_cr = false;
 
 void setup() {
   Serial.begin(115200); // Standard speed for stability
@@ -873,13 +875,26 @@ void pollSerialCommands() {
   // stage timeouts never run while this loop is fed at line rate.
   for (int budget = 32; budget > 0 && Serial.available() > 0; budget--) {
     char c = (char)Serial.read();
-    if (c == '\r') continue;
     if (c == '\n') {
-      maint_cmd[maint_cmd_len] = '\0';
-      handleMaintCommand(maint_cmd);
+      if (!maint_cmd_invalid) {
+        maint_cmd[maint_cmd_len] = '\0';
+        handleMaintCommand(maint_cmd);
+      }
       maint_cmd_len = 0;
-    } else if (maint_cmd_len < (int)sizeof(maint_cmd) - 1) {
-      maint_cmd[maint_cmd_len++] = c;
-    } // a longer line is truncated and harmlessly ignored
+      maint_cmd_invalid = false;
+      maint_cmd_saw_cr = false;
+    } else if (!maint_cmd_invalid) {
+      // Reject the whole malformed line, not just its tail: a truncated
+      // prefix or an embedded NUL can otherwise become a valid command.
+      if (maint_cmd_saw_cr || c == '\0') {
+        maint_cmd_invalid = true;
+      } else if (c == '\r') {
+        maint_cmd_saw_cr = true; // CR is valid only immediately before LF.
+      } else if (maint_cmd_len == (int)sizeof(maint_cmd) - 1) {
+        maint_cmd_invalid = true;
+      } else {
+        maint_cmd[maint_cmd_len++] = c;
+      }
+    }
   }
 }
