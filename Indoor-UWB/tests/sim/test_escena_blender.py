@@ -101,18 +101,16 @@ class BandAndValidateTest(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 escena.check_blender_version(version)
 
-    def test_reserve_output_is_exclusive(self):
+    def test_publish_is_exclusive(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "escena.blend"
-            inode = escena._reserve_output(out)
+            staged = Path(d) / "resultado.blend"
+            staged.write_bytes(b"escena creada")
             out.write_bytes(b"ajeno")
             with self.assertRaises(ValueError):
-                escena._reserve_output(out)
+                escena._publish_scene(staged, out)
             self.assertEqual(out.read_bytes(), b"ajeno")
-            escena._discard_reserved(out, inode + 1)
-            self.assertTrue(out.exists())
-            escena._discard_reserved(out, inode)
-            self.assertFalse(out.exists())
+            self.assertEqual(staged.read_bytes(), b"escena creada")
 
     @unittest.skipIf(escena.bpy is not None, "hay Blender real en este host")
     def test_save_without_blender_fails_without_creating_file(self):
@@ -181,6 +179,21 @@ class _Bag:
     def __init__(self, **kw):
         self.__dict__.update(kw)
 
+    def __setitem__(self, key, value):
+        self.__dict__[key] = value
+
+    def __getitem__(self, key):
+        return self.__dict__[key]
+
+
+class _Text:
+    def __init__(self, name):
+        self.name = name
+        self.body = ""
+
+    def write(self, text):
+        self.body += text
+
 
 class _Nodes(list):
     def new(self, _kind):
@@ -226,6 +239,7 @@ class FakeBlender:
         self.bpy = types.ModuleType("bpy")
         self.bpy.app = _Bag(background=True, version=(4, 3, 2))
         self.bpy.data = _Bag(filepath="", worlds=_Registry(lambda n: _Bag(name=n)),
+                             texts=_Registry(_Text),
                              collections=_Registry(lambda n: _Bag(name=n)),
                              materials=_Registry(_Material))
         self.bpy.context = _Bag(
@@ -252,6 +266,12 @@ class FakeBlender:
 
     def _save(self, filepath, copy):
         self.saved.append((filepath, copy))
+        # Igual que Blender 4.3 con su configuración de fábrica: también
+        # rota el destino si era un marcador vacío creado por el exportador.
+        path = Path(filepath)
+        if path.exists():
+            path.replace(Path(filepath + "1"))
+        path.write_bytes(b"escena simulada")
         return {"FINISHED"}
 
     def _add(self, kind, kw):
@@ -291,8 +311,13 @@ class SaveSceneMockTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "escena.blend"
             escena.save_scene(model(), out)
+            self.assertEqual(out.read_bytes(), b"escena simulada")
+            self.assertEqual(list(Path(d).iterdir()), [out])
+            self.assertEqual(len(self.fake.saved), 1)
+            where, copy = self.fake.saved[0]
+            self.assertTrue(copy)
+            self.assertNotEqual(Path(where), out)
         self.assertEqual(self.fake.factory_resets, 1)
-        self.assertEqual(self.fake.saved, [(str(out), True)])
         kinds = [o.kind for o in self.fake.objects]
         # Barras: estancia 4 de 5 (punto repetido fuera), alturas 1 de 2
         # (A1 a ras de suelo) y recorrido 1 de 2 (truth repetido).
@@ -307,6 +332,56 @@ class SaveSceneMockTest(unittest.TestCase):
         self.assertIn("3 celdas de 10–40 muestras/celda", texts)
         self.assertIn("A5  OFF", texts)
         self.assertIn("Morado: 2/3 posiciones", texts)
+
+    def test_existing_backup_is_not_rotated(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "piso.blend"
+            backup = out.with_suffix(".blend1")
+            backup.write_bytes(b"copia conservada")
+            escena.save_scene(model(), out)
+            self.assertEqual(backup.read_bytes(), b"copia conservada")
+            self.assertEqual(out.read_bytes(), b"escena simulada")
+            self.assertCountEqual(Path(d).iterdir(), [out, backup])
+
+    def test_other_writer_wins_during_blender_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "piso.blend"
+
+            def race(filepath, copy):
+                out.write_bytes(b"otro proyecto")
+                return self.fake._save(filepath, copy)
+
+            self.fake.bpy.ops.wm.save_as_mainfile = race
+            with self.assertRaises(ValueError):
+                escena.save_scene(model(), out)
+            self.assertEqual(out.read_bytes(), b"otro proyecto")
+            self.assertEqual(list(Path(d).iterdir()), [out])
+
+    def test_partial_missing_or_empty_output_is_never_published(self):
+        for state in ("cancelled", "missing", "empty"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "piso.blend"
+
+                def broken_save(filepath, copy):
+                    if state == "cancelled":
+                        Path(filepath).write_bytes(b"incompleto")
+                        return {"CANCELLED"}
+                    if state == "empty":
+                        Path(filepath).touch()
+                    return {"FINISHED"}
+
+                self.fake.bpy.ops.wm.save_as_mainfile = broken_save
+                with self.assertRaises(OSError):
+                    escena.save_scene(model(), out)
+                self.assertEqual(list(Path(d).iterdir()), [])
+
+    def test_no_hard_link_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(escena.os, "link", side_effect=OSError("no soportado")):
+            out = Path(d) / "piso.blend"
+            with self.assertRaises(OSError):
+                escena.save_scene(model(), out)
+            self.assertEqual(list(Path(d).iterdir()), [])
 
     def test_invalid_model_or_existing_out_never_touches_scene(self):
         bad = model()
@@ -337,6 +412,23 @@ class SaveSceneMockTest(unittest.TestCase):
             with self.assertRaises(OSError):
                 escena.save_scene(model(), out)
             self.assertFalse(out.exists())
+
+    def test_snapshot_matches_the_model_including_missing_fixes(self):
+        import hashlib
+        import json
+
+        m = model()
+        with tempfile.TemporaryDirectory() as d:
+            escena.save_scene(m, Path(d) / "prueba.blend")
+        text = self.fake.bpy.data.texts.get("Lazarillo.modelo.json")
+        self.assertIsNotNone(text)
+        self.assertTrue(text.use_fake_user)
+        self.assertFalse(text.use_module)
+        self.assertEqual(json.loads(text.body), m)
+        self.assertEqual(text.body, json.dumps(m, indent=2, ensure_ascii=False) + "\n")
+        scene = self.fake.bpy.context.scene
+        self.assertEqual(scene["lazarillo_model_sha256"],
+                         hashlib.sha256(text.body.encode("utf-8")).hexdigest())
 
 
 if __name__ == "__main__":

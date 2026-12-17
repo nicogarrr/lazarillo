@@ -6,12 +6,15 @@ escena). Un modelo incoherente se rechaza antes de tocar la escena, para
 no pintar como «sin solución» una celda válida ni colorear por RMSE una
 celda sin ninguna solución aceptada.
 """
+import hashlib
+import json
 import math
 import os
 from numbers import Real
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 try:
     import bpy
@@ -150,6 +153,22 @@ def validate_model(m):
     return m
 
 
+def model_json(model):
+    """El mismo JSON de datos UTF-8 y LF para el archivo y la escena."""
+    return json.dumps(model, indent=2, allow_nan=False, ensure_ascii=False) + "\n"
+
+
+def _attach_model(scene, model):
+    # Texto de datos, no un módulo ejecutable. Sin usuario ficticio Blender
+    # puede purgar el bloque cuando no hay un editor que lo tenga abierto.
+    payload = model_json(model)
+    text = bpy.data.texts.new("Lazarillo.modelo.json")
+    text.use_module = False
+    text.use_fake_user = True
+    text.write(payload)
+    scene["lazarillo_model_sha256"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def check_blender_version(version):
     try:
         parsed = tuple(int(v) for v in version)
@@ -162,29 +181,20 @@ def check_blender_version(version):
     return parsed[:3]
 
 
-def _reserve_output(out):
-    """Reserva atómica O_EXCL: cierra la ventana entre comprobar y guardar.
-
-    Sin esto, un .blend creado por otro proceso tras la comprobación de
-    existencia sería sobrescrito en silencio por save_as_mainfile.
-    Devuelve el inode reservado para limpiar solo nuestro marcador.
-    """
+def _publish_scene(staged, out):
+    """Publica solo una escena completa sin reemplazar un destino sobrevenido."""
+    if staged.is_symlink() or not staged.is_file() or staged.stat().st_size == 0:
+        raise OSError("Blender no produjo una escena .blend válida")
     try:
-        fd = os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        # Mismo sistema de archivos. A diferencia de rename/replace, link
+        # falla si ya hay una entrada en out, incluso un enlace colgante.
+        os.link(staged, out)
     except FileExistsError:
         raise ValueError("La ruta .blend ya existe; no se sobrescribe") from None
-    try:
-        return os.fstat(fd).st_ino
-    finally:
-        os.close(fd)
-
-
-def _discard_reserved(out, inode):
-    try:
-        if out.stat().st_ino == inode:
-            out.unlink()
-    except OSError:
-        pass
+    except OSError as exc:
+        # Sin enlaces físicos no hay una copia alternativa que garantice
+        # a la vez publicación completa y exclusividad en todas las plataformas.
+        raise OSError(f"No se pudo publicar el .blend mediante enlace físico: {exc}") from exc
 
 
 def save_scene(m, out):
@@ -198,12 +208,13 @@ def save_scene(m, out):
     if not bpy.app.background or bpy.data.filepath or "--factory-startup" not in sys.argv:
         raise ValueError("Ejecuta Blender con -b --factory-startup sin abrir un proyecto")
     check_blender_version(getattr(bpy.app, "version", None))
-    inode = _reserve_output(out)
-    try:
-        _build_and_save(m, out)
-    except BaseException:
-        _discard_reserved(out, inode)
-        raise
+    # Blender rota incluso un marcador de cero bytes a .blend1 y con
+    # ello podría borrar una copia previa del usuario. Solo ve una ruta
+    # nueva en una carpeta privada, nunca el destino ni sus copias.
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".lazarillo-") as tmp:
+        staged = Path(tmp) / "escena.blend"
+        _build_and_save(m, staged)
+        _publish_scene(staged, out)
 
 
 def _build_and_save(m, out):
@@ -216,6 +227,7 @@ def _build_and_save(m, out):
     s.cycles.use_denoising = False
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = 1920, 1080, 100
     s.view_settings.view_transform = "Standard"
+    _attach_model(s, m)
     s.world = bpy.data.worlds.new("Fondo")
     s.world.color = rgb("101d2d")[:3]
     x0, y0, x1, y1 = m["bounds"]
@@ -339,7 +351,5 @@ def _build_and_save(m, out):
             area.spaces.active.shading.color_type = "MATERIAL"
             area.spaces.active.shading.light = "FLAT"
             area.spaces.active.overlay.show_overlays = False
-    # out es nuestro marcador O_EXCL: save_as_mainfile lo sustituye por la
-    # escena sin poder pisar un archivo ajeno creado entre medias.
     if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(out), copy=True):
         raise OSError("Blender no pudo guardar la escena")

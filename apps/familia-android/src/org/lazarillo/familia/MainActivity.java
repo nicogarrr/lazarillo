@@ -61,6 +61,8 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     private FamilyStore store;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int tab = TAB_STATUS;
+    private String alertElderId;
+    private long alertMessageId;
     private String builtForElderId;
     private int builtForTab = -1;
     private int builtForRevision = -1;
@@ -108,10 +110,11 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = FamilyStore.get(this);
-        if (savedInstanceState != null) tab = savedInstanceState.getInt("tab", TAB_STATUS);
-        if (getIntent() != null && getIntent().hasExtra("tab")) {
-            // La notificación de avisos abre directamente la pestaña «Avisos».
-            tab = getIntent().getIntExtra("tab", tab);
+        // No repetir el toque original si después se eligió otro perfil o pestaña.
+        if (savedInstanceState != null) {
+            openDestination(savedInstanceState);
+        } else if (getIntent() != null) {
+            openDestination(getIntent().getExtras());
         }
         AlertsNotifier.ensureChannel(this);
         // Avisos con la app cerrada: con nube configurada, la alarma periódica
@@ -129,6 +132,10 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("tab", tab);
+        if (alertElderId != null) {
+            out.putString(AlertsNotifier.EXTRA_ELDER, alertElderId);
+            out.putLong(AlertsNotifier.EXTRA_MESSAGE, alertMessageId);
+        }
     }
 
     @Override
@@ -159,13 +166,28 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent != null && intent.hasExtra("tab")) {
-            int requested = intent.getIntExtra("tab", tab);
-            if (requested != tab) {
-                tab = requested;
-                rebuild();
-            }
+        if (intent != null && openDestination(intent.getExtras())) {
+            // singleTask: también puede ser otro aviso del mismo perfil y pestaña.
+            builtForTab = -1;
+            rebuild();
         }
+    }
+
+    private boolean openDestination(Bundle extras) {
+        if (extras == null) return false;
+        int requested = extras.getInt("tab", -1);
+        if (requested < 0 || requested >= TAB_TITLES.length) return false;
+        tab = requested;
+        alertElderId = tab == TAB_ALERTS ? extras.getString(AlertsNotifier.EXTRA_ELDER) : null;
+        alertMessageId = alertElderId != null ? extras.getLong(AlertsNotifier.EXTRA_MESSAGE) : 0;
+        selectAlertProfile();
+        return true;
+    }
+
+    private void selectAlertProfile() {
+        if (alertElderId == null) return;
+        Models.Elder target = store.elder(alertElderId);
+        if (target != null && !target.isSample) store.selectElder(target.id);
     }
 
     @Override
@@ -248,7 +270,9 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
     }
 
     void selectTab(int newTab) {
-        if (newTab == tab) return;
+        if (newTab == tab && alertElderId == null) return;
+        alertElderId = null;
+        alertMessageId = 0;
         tab = newTab;
         rebuild();
     }
@@ -343,6 +367,8 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
 
     @Override
     public void onStoreChanged() {
+        // En arranque en frío, el perfil puede llegar con la primera lectura.
+        selectAlertProfile();
         updateChrome();
         if (!store.selectedElderId().equals(builtForElderId)) {
             // Another grandparent: the page on screen belongs to the previous one, so it goes now,
@@ -619,7 +645,10 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
         chip.setFocusable(true);
         chip.setForeground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x1A000000), null, Ui.rounded(Color.WHITE, Ui.dp(this, 26))));
-        chip.setOnClickListener(v -> store.selectElder(e.id));
+        chip.setOnClickListener(v -> {
+            store.selectElder(e.id);
+            if (alertElderId != null) selectTab(TAB_ALERTS);
+        });
         return chip;
     }
 
@@ -710,7 +739,7 @@ public final class MainActivity extends Activity implements FamilyStore.Listener
             case TAB_CONTACTS: return ContactsScreen.build(this);
             case TAB_REMINDERS: return RemindersScreen.build(this);
             case TAB_PHONE: return PhoneScreen.build(this);
-            case TAB_ALERTS: return AlertsScreen.build(this);
+            case TAB_ALERTS: return AlertsScreen.build(this, alertElderId, alertMessageId);
             case TAB_AGENDA: return AgendaScreen.build(this);
             default: return StatusScreen.build(this);
         }
