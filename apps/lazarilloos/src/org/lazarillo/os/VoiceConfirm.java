@@ -53,15 +53,17 @@ final class VoiceConfirm {
 
     private final Activity activity;
     private final Listener listener;
+    private final VoiceConfirmCore.Prompt prompt;
     private final VoiceConfirmCore.Session session = new VoiceConfirmCore.Session();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
     private boolean onDevice;
     private boolean retriedWithDefault;
 
-    VoiceConfirm(Activity activity, Listener listener) {
+    VoiceConfirm(Activity activity, VoiceConfirmCore.Prompt prompt, Listener listener) {
         this.activity = activity;
         this.listener = listener;
+        this.prompt = prompt;
     }
 
     /** ¿Hay algún reconocedor de voz en este móvil? Si no, ni botón. */
@@ -142,15 +144,20 @@ final class VoiceConfirm {
             recognizer = null;
         }
         if (recognizer == null) return false;
-        recognizer.setRecognitionListener(new RecognitionListener() {
+        // El reconocedor anterior aún puede entregar callbacks tras cancelar
+        // o cambiar de motor. No deben confirmar ni cerrar un turno posterior.
+        final SpeechRecognizer source = recognizer;
+        source.setRecognitionListener(new RecognitionListener() {
             @Override public void onResults(Bundle results) {
+                if (source != recognizer) return;
                 ArrayList<String> heard = results != null
                         ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         : null;
-                finish(session.result(VoiceConfirmCore.parse(heard)));
+                finish(session.result(VoiceConfirmCore.parse(prompt, heard)));
             }
 
             @Override public void onError(int error) {
+                if (source != recognizer) return;
                 // En el dispositivo sin español: un único reintento con el
                 // reconocedor por defecto, dentro del mismo turno tocado.
                 if (onDevice && !retriedWithDefault
@@ -232,14 +239,15 @@ final class VoiceConfirm {
     }
 
     private void destroyRecognizer() {
-        if (recognizer != null) {
+        SpeechRecognizer previous = recognizer;
+        recognizer = null;
+        if (previous != null) {
             try {
-                recognizer.cancel();
+                previous.cancel();
             } catch (RuntimeException ignored) {}
             try {
-                recognizer.destroy();
+                previous.destroy();
             } catch (RuntimeException ignored) {}
-            recognizer = null;
         }
     }
 }
