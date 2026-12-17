@@ -122,9 +122,17 @@ El monitor (`imu_contract.ImuMonitor`) mantiene UN estado por tag:
 
 - **Perdida**: huecos de `seq` dentro del mismo `boot_id` se cuentan
   (`lost_msgs`), como en el collector UWB. La frescura la mide el reloj del
-  consumidor, nunca `utc_s` (puede ir a 0 sin SNTP).
-- **Reboot**: cambio de `boot_id` = boot nuevo: `seq` reiniciado NO cuenta
-  como perdida y la estimacion de bias se reinicia.
+  consumidor, nunca `utc_s` (puede ir a 0 sin SNTP). La secuencia u32 es
+  comun a eventos y ventanas de un tag. Se acepta el avance modular de 1
+  a 2^31 - 1, incluido el paso por cero. Duplicados, mensajes tardios y el
+  caso ambiguo de media vuelta se rechazan (`stale_payload`): no renuevan
+  el latido, no abren avisos y no cambian la cuenta de perdidas. El monitor
+  los cuenta en `stale_payloads`, separados de los payloads mal formados.
+- **Reboot**: al cambiar de `boot_id`, la secuencia reiniciada NO cuenta
+  como perdida. Se descartan la ventana, la estimacion de bias y los eventos
+  anteriores. Un evento por si solo no trae de vuelta un latido. Se ignoran
+  entregas de los ultimos ocho arranques retirados; un identificador anterior
+  a ese historial acotado no se distingue de un arranque nuevo.
 - **Deriva (bias)**: en ventanas quietas sin impacto, \|a\| medio debe
   rondar G=9.81 m/s2 [leido: fisica]. Una EMA (alfa 0.2) de ese medio, con
   \|EMA - G\| > 1.5 m/s2 sostenido 5 ventanas, marca `bias_suspect`;

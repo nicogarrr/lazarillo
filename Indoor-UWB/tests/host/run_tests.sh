@@ -93,6 +93,11 @@ python3 emu/test_bias_online_diag.py
 python3 emu/test_trace_inventory.py
 echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
+if command -v node >/dev/null; then
+  node webui/test_packet_order.mjs "$TAG_SKETCH"
+else
+  echo "(test_packet_order omitido: Node.js no disponible)"
+fi
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
 bash run_diag_tests.sh
