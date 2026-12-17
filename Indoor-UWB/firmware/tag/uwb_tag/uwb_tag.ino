@@ -1161,6 +1161,8 @@ const ROOM_HOLD_S = 1.5;       // histeresis: cambio de habitacion solo si se ma
 const NO_DATA_MS = 3000;       // sin mensajes del tag durante esto = sin datos
 const S = { room: undefined, roomSince: 0, cand: undefined, candSince: 0, lastMsg: 0, freshSince: 0, staleSince: 0, lost: false, fall: false, fallSince: 0, fallAcked: false, hadFix: false, outside: false, z: null, ever: false };
 let lastPacketSeq = null, lastPacketBoot = null;
+const retiredPacketBoots = []; // acotado: descarta respuestas tardías de arranques anteriores
+const RETIRED_PACKET_BOOTS_MAX = 8;
 const logs = [];
 const fmt = (t) => new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function logEv(msg, bad) { logs.unshift({ t: Date.now(), msg, bad: !!bad }); logs.length = Math.min(logs.length, 30); renderLog(); }
@@ -1173,14 +1175,30 @@ function isStaleFix(d) { return d.fix_valid !== true || !Number.isFinite(d.fix_a
 const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min'; };
 
 function onData(d, now) {
-  if (!d || typeof d !== 'object' || d.error) { S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return; }
+  if (!d || typeof d !== 'object' || d.error) { S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return false; }
   // /data may return the same cached packet repeatedly after UWB stops.
   // Repeated packets are not new measurements or renewed freshness.
   if (!Number.isSafeInteger(d.seq) || d.seq < 0 || d.seq > 0xFFFFFFFF || (!Number.isSafeInteger(d.boot_id) || d.boot_id < 0 || d.boot_id > 0xFFFFFFFF)) {
-    S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return;
+    S.staleSince = S.staleSince || now; S.freshSince = 0; S.fallSince = 0; return false;
   }
-  if (d.seq === lastPacketSeq && d.boot_id === lastPacketBoot) return;
-  if (d.boot_id !== lastPacketBoot) S.fallSince = 0;
+  if (d.boot_id === lastPacketBoot) {
+    // Distancia unsigned: acepta el rollover a cero, no duplicados ni
+    // muestras fuera de orden. Los paquetes descartados no renuevan lastMsg.
+    const step = (d.seq - lastPacketSeq) >>> 0;
+    if (step === 0 || step >= 0x80000000) return false;
+  } else {
+    if (retiredPacketBoots.includes(d.boot_id)) return false;
+    if (lastPacketBoot !== null) {
+      retiredPacketBoots.push(lastPacketBoot);
+      if (retiredPacketBoots.length > RETIRED_PACKET_BOOTS_MAX) retiredPacketBoots.shift();
+    }
+    // No mezclar una candidata a habitación ni una caída en formación
+    // entre arranques. Un aviso ya presentado sigue pendiente de atender.
+    S.fallSince = 0;
+    S.freshSince = 0;
+    S.cand = undefined;
+    S.candSince = 0;
+  }
   lastPacketSeq = d.seq; lastPacketBoot = d.boot_id;
   if (S.lastMsg && now - S.lastMsg > STALE_FIX_MS) S.fallSince = 0;
   S.lastMsg = now; window.currentAnchorsData = d.anchors; renderAnchors(d);
@@ -1209,6 +1227,7 @@ function onData(d, now) {
       else { S.fallSince = 0; S.fallAcked = false; }
     }
   }
+  return true;
 }
 function raiseFall() { S.fall = true; logEv('Posible caída en ' + (S.room || 'zona desconocida') + ' (altura baja)', true); if (cfg.sound) alertSound(); }
 $('b-ack').addEventListener('click', () => { S.fall = false; S.fallAcked = true; logEv('Aviso de caída atendido'); render(Date.now()); });
@@ -1257,14 +1276,33 @@ setInterval(() => render(Date.now()), 500);
 
 // ---- transporte: WebSocket con reconexion; /data a 1 Hz si no hay WS ----
 let socket = null;
+let pollIssued = 0, pollAccepted = 0, wsAccepted = 0;
 function connectWS() {
-  socket = new WebSocket(`ws://${window.location.host}/ws`);
-  socket.addEventListener('message', (evt) => { try { onData(JSON.parse(evt.data), Date.now()); render(Date.now()); } catch (e) { console.error('WS parse error', e); } });
-  socket.addEventListener('close', () => setTimeout(connectWS, 2000));
-  socket.addEventListener('error', () => socket.close());
+  const conn = new WebSocket(`ws://${window.location.host}/ws`);
+  socket = conn;
+  conn.addEventListener('message', (evt) => {
+    if (socket !== conn) return;
+    try {
+      const now = Date.now();
+      if (onData(JSON.parse(evt.data), now)) wsAccepted++;
+      render(now);
+    } catch (e) { console.error('WS parse error', e); }
+  });
+  conn.addEventListener('close', () => { if (socket === conn) setTimeout(connectWS, 2000); });
+  conn.addEventListener('error', () => conn.close());
 }
 connectWS();
-function fetchData() { fetch('/data').then(r => r.json()).then(d => { onData(d, Date.now()); render(Date.now()); }).catch(() => {}); }
+function fetchData() {
+  const request = ++pollIssued, wsAtStart = wsAccepted;
+  fetch('/data').then(r => r.json()).then(d => {
+    // Solo una muestra posterior YA aceptada puede invalidar esta
+    // respuesta: con red lenta puede haber siempre otro poll en vuelo.
+    if (request < pollAccepted || wsAtStart !== wsAccepted) return;
+    const now = Date.now();
+    if (onData(d, now)) pollAccepted = request;
+    render(now);
+  }).catch(() => {});
+}
 setInterval(() => { if (!socket || socket.readyState !== WebSocket.OPEN) fetchData(); }, 1000);
 
 // ---- navegacion y ajustes ----

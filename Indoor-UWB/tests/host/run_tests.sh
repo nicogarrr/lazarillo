@@ -26,7 +26,8 @@ awk '/BEGIN HOST-TESTABLE/,/END HOST-TESTABLE/' "$TAG_SKETCH" > tag_helpers.inc
 g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.cpp -o "$BUILDDIR/test_anchor"
 g++ -std=c++17 -Wall -Wextra -pthread -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o "$BUILDDIR/test_rtinfo"
-g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
+awk '/^int DW3000Class::receivedFrameSucc\(/,/^}/; /^void DW3000Class::clearSystemStatus\(/,/^}/' "$HOST/DW3000/src/DW3000.cpp" | sed 's/DW3000Class:://' > "$BUILDDIR/rx_status_real.inc"
+g++ -std=c++17 -Wall -Wextra -I"$BUILDDIR" test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
 # deltaTs40 usa MAX_DELTA_TS40 (linea anterior en el sketch): extraer ambos
 awk '/static const long long MAX_DELTA_TS40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
 LIBCPP="$HOST/DW3000/src/DW3000.cpp"
@@ -92,6 +93,11 @@ python3 emu/test_bias_online_diag.py
 python3 emu/test_trace_inventory.py
 echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
+if command -v node >/dev/null; then
+  node webui/test_packet_order.mjs "$TAG_SKETCH"
+else
+  echo "(test_packet_order omitido: Node.js no disponible)"
+fi
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
 bash run_diag_tests.sh
