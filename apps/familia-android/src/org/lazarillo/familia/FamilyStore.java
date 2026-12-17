@@ -118,6 +118,10 @@ final class FamilyStore {
     private int cloudIdentityGeneration;
     private final List<Models.BandState> bandStates = new ArrayList<>();
     private final List<AlertsCore.AlertMsg> alertMessages = new ArrayList<>();
+    // La línea base persistida evita duplicar notificaciones; no contiene una
+    // lista que la pantalla pueda mostrar tras reiniciar. La tabla puede faltar
+    // incluso cuando la comprobación general de la nube da resultado positivo.
+    private final Set<String> alertProfilesRead = new LinkedHashSet<>();
     private final List<Models.Contact> contacts = new ArrayList<>();
     private final List<Models.Reminder> reminders = new ArrayList<>();
     private final List<Models.Geofence> geofences = new ArrayList<>();
@@ -263,6 +267,10 @@ final class FamilyStore {
         List<AlertsCore.AlertMsg> out = new ArrayList<>();
         for (AlertsCore.AlertMsg m : alertMessages) if (m.elderId.equals(elderId)) out.add(m);
         return out;
+    }
+
+    boolean hasCurrentAlerts(String elderId) {
+        return hasLiveData() && alertProfilesRead.contains(elderId);
     }
 
     Models.BandState bandStateFor(String elderId) {
@@ -425,6 +433,8 @@ final class FamilyStore {
     }
 
     private void clearExpiredNotices() {
+        alertMessages.clear();
+        alertProfilesRead.clear();
         expiredNotices.clear();
         expiredNoticesStatus = "";
         agendaEvents.clear();
@@ -2264,6 +2274,7 @@ final class FamilyStore {
     }
 
     private void setFailed(String why) {
+        alertProfilesRead.clear();
         boolean same = cloudState == CLOUD_FAILED && why.equals(cloudError);
         cloudState = CLOUD_FAILED;
         cloudError = why;
@@ -2457,10 +2468,10 @@ final class FamilyStore {
     }
 
     private String alertsFingerprint() {
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder().append(alertProfilesRead).append('|');
         for (AlertsCore.AlertMsg m : alertMessages) {
             sb.append(m.elderId).append('|').append(m.alertaId).append('|')
-                    .append(m.occurredAt).append('|').append(m.texto).append('|')
+                    .append(m.nivel).append('|').append(m.occurredAt).append('|').append(m.texto).append('|')
                     .append(m.messageId).append('|').append(m.acknowledgedAt).append('|')
                     .append(m.acknowledgedBy).append('|').append(m.resolvedAt).append('|')
                     .append(m.resolvedBy).append('\n');
@@ -2551,7 +2562,7 @@ final class FamilyStore {
         res.band = CloudClient.request(url, key, "GET", "elder_band_state?elder_id=" + ids, null, null);
         res.bandTableMissing = res.band != null && res.band.status == 404;
         // Avisos del AlertEngine (006). Una nube sin la migración responde 404
-        // y no debe romper el refresco: simplemente no hay avisos (como la pulsera).
+        // y no debe romper el refresco, pero tampoco confirma que no haya avisos.
         res.alerts = CloudClient.request(url, key, "GET",
                 "elder_alert_messages?elder_id=" + ids
                         + "&select=id,elder_id,alerta_id,nivel,accion,destinatarios,texto,certeza,"
@@ -2697,7 +2708,9 @@ final class FamilyStore {
         // 7. Alert messages (escudo anti-estafa, SOS, pulsera, bienestar). En la primera
         // carga solo se aprende la lista; a partir de ahí, lo nuevo se avisa con una
         // notificación local (sin FCM ni dependencias).
+        alertProfilesRead.clear();
         if (res.alerts != null && res.alerts.ok()) {
+            alertProfilesRead.addAll(res.ids);
             List<AlertsCore.AlertMsg> fresh = AlertsCore.parse(res.alerts.rows());
             List<AlertsCore.AlertMsg> nuevos = new ArrayList<>();
             if (alertsBaselineLoaded) {

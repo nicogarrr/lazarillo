@@ -93,6 +93,38 @@ class WindTunnelAuditTest(unittest.TestCase):
                            burst_all["fix_rate"]["mean"])
         self.assertGreater(burst_low["dop_z_p95"]["mean"], 1.0)
 
+    def test_one_fix_cannot_recover_two_bursts(self):
+        # A 1 Hz se inyectan cortes [3, 5) y [7.2, 9.2). Con esta semilla
+        # no hay fix entre cortes; el de t=10 solo corresponde al segundo.
+        for house in audit.HOUSE_NAMES:
+            with self.subTest(house=house):
+                run = audit.run_case(house, "fall", 1, 38, "stress", "burst_all")
+                metrics = run["metrics"]
+                self.assertEqual(metrics["burst_recovered_frac"], 0.5)
+                self.assertEqual(metrics["reacq_mean_s"], 0.0)
+                self.assertEqual(metrics["reacq_p95_s"], 0.0)
+                self.assertEqual(metrics["gap_total_p95_s"], 2.0)
+
+    def test_fix_inside_next_partial_outage_is_not_a_recovery(self):
+        # Durante la segunda ventana se sigue fijando en t=8 y t=9.
+        # Ninguno recupera la primera. El siguiente fix es t=11.
+        run = audit.run_case("es_t2_65", "fall", 1, 63, "stress", "burst_low")
+        metrics = run["metrics"]
+        self.assertEqual(metrics["burst_recovered_frac"], 0.5)
+        self.assertEqual(metrics["reacq_mean_s"], 1.0)
+        self.assertEqual(metrics["gap_total_p95_s"], 3.0)
+
+    def test_last_eligible_cycle_and_no_recovery(self):
+        # El ciclo t=7 aun precede al segundo corte, que empieza en 7.2.
+        live = audit.run_case("es_t2_65", "fall", 1, 2, "stress", "burst_all")
+        self.assertEqual(live["metrics"]["burst_recovered_frac"], 1.0)
+        self.assertEqual(live["metrics"]["reacq_mean_s"], 1.0)
+        lost = audit.run_case("es_t2_65", "fall", 1, 424, "stress", "burst_all")
+        self.assertEqual(lost["metrics"]["burst_recovered_frac"], 0.0)
+        for key in ("reacq_mean_s", "reacq_p95_s", "gap_total_p95_s",
+                    "first_fix_after_burst_xy_mean", "first_fix_after_burst_z_mean"):
+            self.assertIsNone(lost["metrics"][key])
+
     def test_missing_low_anchor_degrades_vertical_geometry(self):
         base = self._group("nominal", "none")
         missing = self._group("nominal", "low_missing")

@@ -307,11 +307,16 @@ def run_case(house_name, trajectory_kind, rate_hz, seed, profile_name,
     first_fix_xy = []
     first_fix_z = []
     burst_recovered = 0
-    for start, end in windows:
+    for index, (start, end) in enumerate(windows):
         first_sample = int(math.ceil(end / dt - 1e-9))
         burst_start = int(math.ceil(start / dt - 1e-9))
         limit = min(n_samples, first_sample
                     + int(math.ceil(REACQ_WINDOW_S / dt)) + 1)
+        if index + 1 < len(windows):
+            # El siguiente corte cierra esta busqueda, incluso si solo cae
+            # un ancla. Un mismo fix no puede recuperar ambas ventanas.
+            next_start = windows[index + 1][0]
+            limit = min(limit, int(math.ceil(next_start / dt - 1e-9)))
         next_fix = next((k for k in range(first_sample, limit)
                          if fixed_flags[k]), None)
         if next_fix is not None:
@@ -543,8 +548,9 @@ def summary_markdown(report):
         "- `dw3000_sim` no traza paredes ni muebles; el NLOS y los huecos son "
         "parametros declarados, no medidas de una vivienda.",
         "- Las casas son tipologias sinteticas, no planos reales.",
-        "- La re-adquisicion se mide contra ventanas inyectadas de 2 s; no "
-        "sustituye al jitter real de los CSV ni a una placa.",
+        "- La re-adquisicion cuenta ciclos desde la primera muestra tras "
+        "cada ventana de 2 s. El siguiente corte cierra la busqueda anterior. "
+        "No equivale a latencia de radio ni a jitter real.",
         "- Sin verdad externa (mocap/vision/cinta) no hay validacion de "
         "exactitud en hardware.",
         "",

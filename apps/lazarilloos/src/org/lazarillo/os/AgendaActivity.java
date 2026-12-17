@@ -1,40 +1,95 @@
 package org.lazarillo.os;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 
 /**
- * Pantalla AVISO de la agenda (docs/AGENDA.md §8): cuándo, qué y dónde
- * en grande, sin botón de llamar y sin enlaces. ENTENDIDO confirma
- * tocando; REPÍTELO vuelve a decirlo sin gastar reintentos. La
- * confirmación por voz («TOCA Y DI QUE SÍ», §7) necesita permiso de
- * micrófono y prueba en móvil real: la regla de conjunto cerrado ya
- * vive en AgendaRules.confirmationFromSpeech y se prueba en JVM, pero
- * aquí no se abre el micrófono todavía. Nunca se confirma por descarte.
- *
- * Con el flag apagado se cierra sin enseñar nada.
+ * Avisos y consulta de agenda (§7–8). Una tarjeta por cita, sin enlaces ni
+ * micrófono. Solo ENTENDIDO confirma, y solo la tarjeta que se está leyendo.
  */
 public final class AgendaActivity extends Activity {
-
     private static volatile boolean showing;
 
     static boolean isShowing() { return showing; }
 
     private LinearLayout root;
-    private List<AgendaRules.NoticeWindow> shown = new ArrayList<>();
-    private boolean dueNow;
+    private String owner;
+    private Card current;
+    private int index;
+    private String selected;
+    private List<Card> displayed = Collections.emptyList();
+
+    private enum Change { OPEN, PAGE, CONFIRM, SYNC }
+
+    private final BroadcastReceiver changes = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent intent) {
+            if (current != null && !isFinishing()) render(Change.SYNC);
+        }
+    };
+
+    // Dos registros con exactamente la misma cita comparten tarjeta (§7).
+    // No basta con que coincidan el título, la fecha o la hora por separado.
+    private static final class Card {
+        final AgendaRules.NoticeWindow first;
+        final List<AgendaRules.NoticeWindow> copies = new ArrayList<>();
+        final boolean notice;
+
+        Card(AgendaRules.NoticeWindow w, boolean notice) {
+            first = w;
+            copies.add(w);
+            this.notice = notice;
+        }
+
+        boolean identical(AgendaRules.NoticeWindow w) {
+            return first.occurrence.equals(w.occurrence)
+                    && Objects.equals(first.event.timeHm, w.event.timeHm)
+                    && first.event.title.equals(w.event.title)
+                    && first.event.place.equals(w.event.place);
+        }
+
+        boolean sameRevision(Card other) {
+            if (notice != other.notice || !identical(other.first)
+                    || copies.size() != other.copies.size()) return false;
+            for (int i = 0; i < copies.size(); i++) {
+                AgendaRules.NoticeWindow a = copies.get(i);
+                AgendaRules.NoticeWindow b = other.copies.get(i);
+                if (!a.ackKey().equals(b.ackKey()) || a.kind != b.kind
+                        || a.event.versionAt != b.event.versionAt
+                        || !Objects.equals(a.event.scheduleChangedAt, b.event.scheduleChangedAt)
+                        || !a.fireAt.equals(b.fireAt) || !a.expiresAt.equals(b.expiresAt)) return false;
+            }
+            return true;
+        }
+    }
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        owner = LazarilloStore.elderId(this);
+        if (state != null) selected = state.getString("selected");
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(getColor(R.color.page));
@@ -44,158 +99,252 @@ public final class AgendaActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("selected", selected);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         showing = true;
-        render();
+        IntentFilter filter = new IntentFilter(FamilySyncClient.ACTION_SYNCED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(changes, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(changes, filter);
+        }
+        render(Change.OPEN);
     }
 
     @Override
     protected void onPause() {
         showing = false;
+        current = null;
+        unregisterReceiver(changes);
         super.onPause();
     }
 
-    private void render() {
-        if (!AgendaStore.enabled(this)) {
-            finish();
-            return;
+    private static List<Card> cards(Context c, String owner, LocalDateTime now) {
+        List<Card> cards = new ArrayList<>();
+        if (owner.isEmpty() || !AgendaStore.enabled(c) || !owner.equals(LazarilloStore.elderId(c))) {
+            return cards;
         }
-        LocalDateTime now = LocalDateTime.now();
-        List<AgendaRules.NoticeWindow> due = new ArrayList<>();
-        for (AgendaRules.NoticeWindow w
-                : AgendaRules.dueWindows(AgendaStore.events(this), now)) {
-            if (!AgendaStore.ackState(this, w.ackKey()).confirmed()) due.add(w);
+        List<AgendaRules.Event> events = AgendaStore.events(c);
+        events.removeIf(e -> !AgendaRules.idBoundTo(owner, e.id));
+        // Los avisos van primero. Que haya uno pendiente no debe esconder
+        // las demás citas de consulta de hoy o mañana que anuncia Inicio.
+        Set<String> due = new HashSet<>();
+        for (AgendaRules.NoticeWindow w : AgendaRules.dueWindows(events, now)) {
+            due.add(w.ackKey());
+            if (!AgendaStore.ackState(c, w.ackKey()).confirmed()) addCard(cards, w, true);
         }
-        dueNow = !due.isEmpty();
-        shown = dueNow ? due
-                : AgendaRules.upcomingTodayTomorrow(AgendaStore.events(this), now);
-        if (shown.isEmpty()) {
-            finish();
-            return;
+        for (AgendaRules.NoticeWindow w : AgendaRules.upcomingTodayTomorrow(events, now)) {
+            if (!due.contains(w.ackKey())) addCard(cards, w, false);
         }
-        if (dueNow) {
-            for (AgendaRules.NoticeWindow w : shown) {
-                AgendaStore.recordNoticeGiven(this, w);
-                AgendaStore.recordSeen(this, w);
+        return cards;
+    }
+
+    private static void addCard(List<Card> cards, AgendaRules.NoticeWindow w, boolean notice) {
+        for (Card card : cards) {
+            if (card.identical(w)) {
+                if (card.notice == notice) card.copies.add(w);
+                return; // Una copia sin aviso no recibe el acuse de otra que sí lo tiene.
             }
         }
+        cards.add(new Card(w, notice));
+    }
+
+    private boolean unchanged(List<Card> cards) {
+        if (cards.size() != displayed.size()) return false;
+        for (int i = 0; i < cards.size(); i++) {
+            if (!cards.get(i).sameRevision(displayed.get(i))) return false;
+        }
+        return true;
+    }
+
+    private void render(Change change) {
+        LocalDateTime now = LocalDateTime.now();
+        List<Card> cards = cards(this, owner, now);
+        if (cards.isEmpty() || (change == Change.CONFIRM && !cards.get(0).notice)) {
+            finish();
+            return;
+        }
+        // Con una sincronización sin cambios, conserva el foco y el desplazamiento.
+        if (change == Change.SYNC && unchanged(cards)) return;
+        displayed = cards;
+        index = Math.min(index, cards.size() - 1);
+        for (int i = 0; i < cards.size(); i++) {
+            if (cards.get(i).first.ackKey().equals(selected)) index = i;
+        }
+        if (change == Change.CONFIRM && !cards.get(index).notice) index = 0;
+        Card card = cards.get(index);
+        current = card;
+        selected = card.first.ackKey();
         root.removeAllViews();
 
-        TextView band = Ui.text(this, "📅  TU AGENDA", 24, R.color.on_band, Ui.WEIGHT_HEAVY);
+        String progress = cards.size() == 1 ? "TU AGENDA"
+                : "AGENDA · " + (index + 1) + " DE " + cards.size();
+        TextView band = label(progress, 21, R.color.on_band);
+        band.setAccessibilityHeading(true);
         band.setBackground(Ui.rounded(this, R.color.band, 16));
-        int tp = Ui.dp(this, 14);
-        band.setPadding(tp, tp, tp, tp);
-        band.setGravity(Gravity.CENTER);
-        root.addView(band, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        int pad = Ui.dp(this, 10);
+        band.setPadding(0, pad, 0, pad);
+        root.addView(band);
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-        card.setBackground(Ui.rounded(this, R.color.card, 24));
-        int pad = Ui.dp(this, 20);
-        card.setPadding(pad, pad, pad, pad);
+        String when = AgendaRules.cardWhenLabel(card.first, now.toLocalDate());
+        ScrollView reader = new ScrollView(this);
+        reader.setFillViewport(true);
+        reader.setScrollbarFadingEnabled(false);
+        reader.setScrollBarStyle(View.SCROLLBARS_INSIDE_INSET);
+        reader.setBackground(Ui.rounded(this, R.color.card, 20));
+        reader.setAccessibilityPaneTitle(progress + ". " + when + ". " + card.first.event.title);
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setGravity(Gravity.CENTER);
+        details.setPadding(pad, pad, pad, pad);
+        details.addView(label(when, 22, R.color.photos_blue_dark));
+        TextView title = label(card.first.event.title, Ui.isTiny(this) ? 27 : 32, R.color.ink);
+        title.setPadding(0, pad, 0, pad);
+        details.addView(title);
+        if (!card.first.event.place.trim().isEmpty()) {
+            details.addView(label(card.first.event.place, 22, R.color.ink_muted));
+        }
+        reader.addView(details, new ScrollView.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        root.addView(reader, row(0));
 
-        int n = Math.min(3, shown.size());
-        for (int i = 0; i < n; i++) {
-            AgendaRules.NoticeWindow w = shown.get(i);
-            TextView when = Ui.text(this,
-                    AgendaRules.cardWhenLabel(w, now.toLocalDate()),
-                    26, R.color.photos_blue_dark, Ui.WEIGHT_HEAVY);
-            when.setGravity(Gravity.CENTER);
-            card.addView(when);
-            TextView title = Ui.text(this, w.event.title, 34, R.color.ink, Ui.WEIGHT_HEAVY);
-            title.setGravity(Gravity.CENTER);
-            title.setMaxLines(2);
-            card.addView(title);
-            if (!w.event.place.trim().isEmpty()) {
-                TextView place = Ui.text(this, w.event.place, 24,
-                        R.color.ink_muted, Ui.WEIGHT_BOLD);
-                place.setGravity(Gravity.CENTER);
-                place.setMaxLines(2);
-                card.addView(place);
+        if (card.notice) {
+            TextView understood = button("ENTENDIDO", 23, R.color.call_green,
+                    R.color.call_green_dark, () -> confirm(card));
+            understood.setContentDescription("Entendido: " + when + ". " + card.first.event.title
+                    + ". " + card.first.event.place);
+            root.addView(understood, row(WRAP_CONTENT));
+        }
+
+        if (cards.size() > 1) {
+            LinearLayout nav = new LinearLayout(this);
+            nav.addView(step("ANTERIOR", card, index - 1), half(false));
+            nav.addView(step("SIGUIENTE", card, index + 1), half(true));
+            root.addView(nav, row(WRAP_CONTENT));
+        }
+        boolean compact = getResources().getConfiguration().screenHeightDp < 680;
+        TextView repeat = button("REPÍTELO", compact ? 17 : 22,
+                R.color.photos_blue, R.color.photos_blue_dark,
+                () -> { if (valid(card)) speak(card, LocalDateTime.now()); });
+        TextView back = button("VOLVER", compact ? 17 : 22,
+                R.color.more_apps_gray, R.color.more_apps_gray_dark, this::finish);
+        if (compact) {
+            LinearLayout actions = new LinearLayout(this);
+            actions.addView(repeat, half(false));
+            actions.addView(back, half(true));
+            root.addView(actions, row(WRAP_CONTENT));
+        } else {
+            root.addView(repeat, row(WRAP_CONTENT));
+            root.addView(back, row(WRAP_CONTENT));
+        }
+
+        if (card.notice) {
+            boolean unspoken = false;
+            for (AgendaRules.NoticeWindow w : card.copies) {
+                AgendaStore.recordNoticeGiven(this, w);
+                AgendaStore.recordSeen(this, w);
+                unspoken |= AgendaStore.ackState(this, w.ackKey()).spokenAt.isEmpty();
             }
-        }
-        if (shown.size() > n) {
-            TextView more = Ui.text(this, "Y " + (shown.size() - n) + " cosas más",
-                    20, R.color.ink_muted, Ui.WEIGHT_BOLD);
-            more.setGravity(Gravity.CENTER);
-            card.addView(more);
-        }
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        cardLp.topMargin = Ui.dp(this, 14);
-        root.addView(card, cardLp);
-
-        if (dueNow) {
-            root.addView(bigButton("✅  ENTENDIDO", R.color.call_green,
-                    R.color.call_green_dark, () -> {
-                        for (AgendaRules.NoticeWindow w : shown) {
-                            AgendaStore.recordConfirmed(this, w, "tap");
-                        }
-                        AgendaScheduler.reschedule(this);
-                        finish();
-                    }));
-        }
-        root.addView(bigButton("🔊  REPÍTELO", R.color.photos_blue,
-                R.color.photos_blue_dark, this::speakShown));
-        root.addView(bigButton("🏠  VOLVER", R.color.more_apps_gray,
-                R.color.more_apps_gray_dark, this::finish));
-
-        // Al abrirla la lee en voz alta (§8) si aún no se dijo en esta
-        // ventana y la voz está permitida ahora.
-        if (dueNow) {
-            boolean anyUnspoken = false;
-            for (AgendaRules.NoticeWindow w : shown) {
-                if (AgendaStore.ackState(this, w.ackKey()).spokenAt.isEmpty()) {
-                    anyUnspoken = true;
-                }
-            }
-            if (anyUnspoken) speakShown();
+            if (change != Change.SYNC && unspoken) speak(card, now);
         }
     }
 
-    private TextView bigButton(String label, int bg, int border, Runnable onPress) {
-        TextView b = Ui.text(this, label, 26, R.color.on_green, Ui.WEIGHT_HEAVY);
-        int p = Ui.dp(this, 18);
-        b.setPadding(p, p, p, p);
-        b.setGravity(Gravity.CENTER);
+    private LinearLayout.LayoutParams row(int height) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 12);
-        b.setLayoutParams(lp);
-        Ui.styleColoredCard(b, bg, border, 18f, onPress);
+                MATCH_PARENT, height, height == 0 ? 1f : 0f);
+        lp.topMargin = Ui.dp(this, 8);
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams half(boolean second) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
+        if (second) lp.leftMargin = Ui.dp(this, 8);
+        return lp;
+    }
+
+    private TextView label(String text, int size, int color) {
+        TextView t = Ui.text(this, text, size, color, Ui.WEIGHT_HEAVY);
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private TextView button(String text, int size, int bg, int border, Runnable press) {
+        TextView b = label(text, size, R.color.on_green);
+        b.setMinHeight(Ui.dp(this, size < 20 ? 52 : 60));
+        b.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 12));
+        Ui.styleColoredCard(b, bg, border, 16f, press);
+        b.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.Button.class.getName());
+            }
+        });
         return b;
     }
 
-    private void speakShown() {
-        if (shown.isEmpty()) return;
-        LocalDateTime now = LocalDateTime.now();
-        AudioManager am = getSystemService(AudioManager.class);
-        boolean ringerNormal = am == null
-                || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL;
-        boolean quiet = LazarilloStore.isTemporaryQuietActive(this);
-        List<AgendaRules.NoticeWindow> toSpeak = new ArrayList<>();
-        for (AgendaRules.NoticeWindow w : shown) {
-            if (!dueNow || AgendaRules.voiceAllowed(w, now, false, quiet, ringerNormal)) {
-                toSpeak.add(w);
+    private TextView step(String text, Card card, int target) {
+        TextView b = button(text, Ui.isTiny(this) ? 16 : 18, R.color.band_soft, R.color.ink, () -> {
+            if (current != card || target < 0 || target >= displayed.size() || isFinishing()) {
+                return;
             }
+            selected = displayed.get(target).first.ackKey();
+            render(Change.PAGE);
+        });
+        if (target < 0 || target >= displayed.size()) {
+            b.setEnabled(false);
+            b.setFocusable(false);
+            b.setClickable(false);
+            b.setElevation(0f);
+            b.setTextColor(getColor(R.color.ink_muted));
+            b.setBackground(Ui.rounded(this, R.color.page, 16));
         }
-        if (toSpeak.isEmpty()) return;
-        String phrase = AgendaRules.speechPhrase(toSpeak, now.toLocalDate());
-        if (!dueNow) {
-            // Mirar la agenda no es un aviso: se dice sin «¿Lo has entendido?»
-            phrase = phrase.replace(" ¿Lo has entendido?", "");
-            VoiceSpeaker.speak(this, phrase);
+        return b;
+    }
+
+    // El índice puede apuntar ya a otra cita si se sincronizó mientras se leía.
+    private boolean valid(Card card) {
+        if (current != card || isFinishing()) return false;
+        for (Card fresh : cards(this, owner, LocalDateTime.now())) {
+            if (card.sameRevision(fresh)) return true;
+        }
+        render(Change.SYNC);
+        return false;
+    }
+
+    private void confirm(Card card) {
+        if (!card.notice || !valid(card)) return;
+        for (AgendaRules.NoticeWindow w : card.copies) AgendaStore.recordConfirmed(this, w, "tap");
+        AgendaScheduler.reschedule(this);
+        render(Change.CONFIRM);
+    }
+
+    private void speak(Card card, LocalDateTime now) {
+        AudioManager am = getSystemService(AudioManager.class);
+        boolean normal = am == null || am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL;
+        boolean quiet = LazarilloStore.isTemporaryQuietActive(this);
+        if (card.notice && !AgendaRules.voiceAllowed(card.first, now, false, quiet, normal)) return;
+        String phrase = AgendaRules.speechPhrase(Collections.singletonList(card.first), now.toLocalDate());
+        if (!card.notice) {
+            VoiceSpeaker.speak(this, phrase.replace(" ¿Lo has entendido?", ""));
             return;
         }
-        List<AgendaRules.NoticeWindow> spoken = new ArrayList<>(toSpeak);
-        VoiceSpeaker.speakWithCallback(getApplicationContext(), phrase, () -> {
-            AgendaStore.recordSpoken(getApplicationContext(), spoken);
-            AgendaScheduler.reschedule(getApplicationContext());
+        Context app = getApplicationContext();
+        String profile = owner;
+        VoiceSpeaker.speakWithCallback(app, phrase, () -> {
+            for (Card fresh : cards(app, profile, LocalDateTime.now())) {
+                if (!card.sameRevision(fresh)) continue;
+                // REPÍTELO no gasta reintentos de una cita que ya sonó.
+                fresh.copies.removeIf(w -> !AgendaStore.ackState(app, w.ackKey()).spokenAt.isEmpty());
+                AgendaStore.recordSpoken(app, fresh.copies);
+                AgendaScheduler.reschedule(app);
+                break;
+            }
         });
     }
 }

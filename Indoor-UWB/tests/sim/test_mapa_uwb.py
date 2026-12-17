@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +63,25 @@ class MapaUwbTest(unittest.TestCase):
                     mapa.main(["--out", str(bad)])
                 self.assertEqual(raised.exception.code, 2)
                 self.assertFalse(bad.exists())
+
+    @unittest.skipUnless(os.environ.get("LAZARILLO_TEST_BLENDER") == "1",
+                         "opcional: Blender >= 4.3 en segundo plano")
+    def test_real_blender_does_not_rotate_existing_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "piso.blend"
+            backup = out.with_suffix(".blend1")
+            backup.write_bytes(b"copia de prueba")
+            cmd = ["blender", "--background", "--factory-startup", "--disable-autoexec",
+                   "--threads", "1", "--python-exit-code", "1", "--python",
+                   str(mapa.HERE / "mapa_uwb.py"), "--", "--offline", "A5", "A6",
+                   "--out", str(out)]
+            proc = subprocess.run(cmd, capture_output=True, cwd=d, timeout=120,
+                                  env={**os.environ, "OMP_NUM_THREADS": "1",
+                                       "OPENBLAS_NUM_THREADS": "1"})
+            self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+            self.assertEqual(backup.read_bytes(), b"copia de prueba")
+            self.assertGreater(out.stat().st_size, 0)
+            self.assertCountEqual(Path(d).iterdir(), [out, backup])
 
     def test_unknown_layout_or_anchor_fails_closed(self):
         for name, ids in [("real", []), ("es_t2_78", ["A0"]), ("es_t3_88", ["A5", "A5"])]:

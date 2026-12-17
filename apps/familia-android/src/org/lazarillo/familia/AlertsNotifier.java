@@ -19,6 +19,8 @@ import java.util.List;
 final class AlertsNotifier {
     static final String CHANNEL_ID = "avisos";
     static final String EMERGENCY_CHANNEL_ID = "emergencias";
+    static final String EXTRA_ELDER = "alert_elder_id";
+    static final String EXTRA_MESSAGE = "alert_message_id";
     private static final int NOTIFICATION_ID = 6001;
 
     private AlertsNotifier() {}
@@ -54,24 +56,32 @@ final class AlertsNotifier {
         if (nm == null) return;
         ensureChannel(c);
 
+        // La consulta viene en orden descendente. Si se mezclan perfiles, la
+        // emergencia pendiente debe encabezar tanto el resumen como su destino.
+        int lead = 0;
         boolean emergency = false;
-        for (AlertsCore.AlertMsg a : alerts) {
-            if (AlertsCore.nivelRank(a.nivel) >= 3) emergency = true;
+        for (int i = 0; i < alerts.size(); i++) {
+            AlertsCore.AlertMsg candidate = alerts.get(i);
+            if (AlertsCore.nivelRank(candidate.nivel) < 3) continue;
+            if (!emergency || candidate.pendingAck()) lead = i;
+            emergency = true;
+            if (candidate.pendingAck()) break;
         }
+        AlertsCore.AlertMsg first = alerts.get(lead);
         String title = emergency
-                ? "Emergencia: confirma si vas tú"
+                ? (first.pendingAck() ? "Emergencia: confirma si vas tú" : "Aviso crítico")
                 : alerts.size() == 1
                         ? "Nuevo aviso"
                         : alerts.size() + " avisos nuevos";
-        StringBuilder all = new StringBuilder();
+        StringBuilder all = new StringBuilder(first.texto);
         for (int i = 0; i < alerts.size(); i++) {
-            if (i > 0) all.append('\n');
-            all.append(alerts.get(i).texto);
+            if (i != lead) all.append('\n').append(alerts.get(i).texto);
         }
-        String first = alerts.get(0).texto;
 
         Intent open = new Intent(c, MainActivity.class);
         open.putExtra("tab", MainActivity.TAB_ALERTS);
+        open.putExtra(EXTRA_ELDER, first.elderId);
+        open.putExtra(EXTRA_MESSAGE, first.messageId);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pending = PendingIntent.getActivity(c, 0, open,
@@ -81,7 +91,7 @@ final class AlertsNotifier {
                 emergency ? EMERGENCY_CHANNEL_ID : CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle(title)
-                .setContentText(first)
+                .setContentText(first.texto)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString()))
                 .setContentIntent(pending)
                 .setAutoCancel(true)
