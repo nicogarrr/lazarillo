@@ -179,9 +179,13 @@ class FusionIMUUWB(object):
         mode = self.monitor.mode(now_s)
         if mode == MODO_UWB_ONLY:
             return
+        # Un evento que ya no existe en el monitor nunca puede volver a
+        # elegirse: no acumular un ID por impacto durante toda la sesion.
+        recent = self.monitor.recent_events(now_s, EVENT_MAX_AGE_S)
+        if self._processed_events:
+            self._processed_events.intersection_update(t for t, _, _ in recent)
         # Un impacto reciente abre advisory (en bias solo cuenta el pico).
-        for t_ev, peak, ffb in self.monitor.recent_events(now_s,
-                                                          EVENT_MAX_AGE_S):
+        for t_ev, peak, ffb in recent:
             if peak < IMPACT_TH_MS2 or t_ev in self._processed_events:
                 continue
             self._processed_events.add(t_ev)
