@@ -23,3 +23,10 @@ Incluye los perfiles de reloj, tasas de posiciones nuevas y límites de la web.
 - tag: matriz de aceptacion de tramas (stage/destino/error), distancias
   plausibles, slots TDMA disjuntos, base de tiempo TDMA por reloj de pared,
   y demostracion de por que la base millis() sin sincronizar colisiona.
+
+### Orden de la telemetría del tag
+
+Con Node.js 20 o posterior, `node --test webui/test_packet_order.mjs`
+ejecuta el manejador JS real del sketch con datos sintéticos, sin dispositivo.
+Comprueba duplicados, retrasos, rollover de `seq`, reinicios y un caso
+positivo de aviso con muestras frescas. `run_tests.sh` lo ejecuta si hay Node.

@@ -249,7 +249,12 @@ void DW3000Class::writeSysConfig() {
 
     write(FS_CTRL_REG, 0x08, 0x81);
 
-    write(GEN_CFG_AES_LOW_REG, 0x44, 0x02);
+    // CP_LOCK is a write-one-to-clear event in SYS_STATUS, not DEV_ID:
+    // both supported IDs already have bit 1 set. init() configures the PLL
+    // again later, so this is not a final lock check or a boot gate.
+    const int sys_status_offset = 0x44;
+    const uint32_t cp_lock = 0x02;
+    write(GEN_CFG_AES_LOW_REG, sys_status_offset, cp_lock);
 
     write(PMSC_REG, 0x04, 0x300200); //Set clock to auto mode
 
@@ -257,17 +262,17 @@ void DW3000Class::writeSysConfig() {
 
     int success = 0;
     for (int i = 0; i < 100; i++) {
-        if (read(GEN_CFG_AES_LOW_REG, 0x0) & 0x2) {
+        if (read(GEN_CFG_AES_LOW_REG, sys_status_offset) & cp_lock) {
             success = 1;
             break;
         }
     }
 
     if (!success) {
-        Serial.println("[ERROR] Couldn't lock PLL Clock!");
+        Serial.println("[ERROR] PLL: no CP_LOCK observed during initial configuration.");
     }
     else {
-        Serial.println("[INFO] PLL is now locked.");
+        Serial.println("[INFO] PLL: CP_LOCK observed during initial configuration.");
     }
 
     int otp_val = read(OTP_IF_REG, 0x08);
@@ -414,8 +419,10 @@ bool DW3000Class::ds_sendRTInfo(int t_roundB, int t_replyB) {
     write(0x14, 0x01, destination & 0xFF);
     write(0x14, 0x02, sender & 0xFF);
     write(0x14, 0x03, 4);
-    write(0x14, 0x04, t_roundB);
-    write(0x14, 0x08, t_replyB);
+    // The tag and the maintenance initiator read two little-endian uint32s.
+    // Auto-sizing a shorter delta would retain old high bytes in TX_BUFFER.
+    write(0x14, 0x04, t_roundB, 4);
+    write(0x14, 0x08, t_replyB, 4);
 
     setFrameLength(12);
     write(GEN_CFG_AES_LOW_REG, 0x44, SYS_STATUS_FRAME_TX_SUCC);
@@ -662,14 +669,11 @@ void DW3000Class::setDestinationID(int destID) {
  @return 1 if successfully received; 2 if RX Status Error occured; 0 if no frame got received
 */
 int DW3000Class::receivedFrameSucc() {
-    int sys_stat = read(GEN_CFG_AES_LOW_REG, 0x44);
-    if ((sys_stat & SYS_STATUS_FRAME_RX_SUCC) > 0) {
-        return 1;
-    }
-    else if ((sys_stat & SYS_STATUS_RX_ERR) > 0) {
-        return 2;
-    }
-    return 0;
+    // A single snapshot: reject errors even if frame flags are also set.
+    // On RXFR alone keep polling; callers clear status on any nonzero result.
+    const uint32_t sys_stat = read(GEN_CFG_AES_LOW_REG, 0x44);
+    if (sys_stat & SYS_STATUS_RX_ERR) return 2;
+    return (sys_stat & SYS_STATUS_FRAME_RX_SUCC) ? 1 : 0;
 }
 
 /*
