@@ -117,7 +117,19 @@ PubSubClient client(espClient);
 // One slot per tag. The cycle must be NUM_TAGS * slot, otherwise
 // (TAG_ID-1)*slot lies outside [0, cycle) and tags with TAG_ID >= 2 never
 // get a slot. Per-tag rate is 1000 / cycle (~15 Hz with 2 tags).
+// Build-time bench profile for one isolated TAG_ID=1. Never mix with
+// a multi-tag deployment: this transmitter reuses the second tag's slot.
+// Keep the factory definition first for the default-profile host extractor.
+#ifndef UWB_SINGLE_TAG_33MS
+#define UWB_SINGLE_TAG_33MS 0
+#endif
+#if UWB_SINGLE_TAG_33MS == 0
 #define TDMA_NUM_TAGS 2
+#elif UWB_SINGLE_TAG_33MS == 1
+#define TDMA_NUM_TAGS 1
+#else
+#error "UWB_SINGLE_TAG_33MS must be 0 or 1"
+#endif
 static_assert(TAG_ID >= 1 && TAG_ID <= TDMA_NUM_TAGS, "TAG_ID must be in 1..TDMA_NUM_TAGS");
 const unsigned long TDMA_SLOT_DURATION_MS = 33;
 const unsigned long TDMA_CYCLE_MS = TDMA_NUM_TAGS * TDMA_SLOT_DURATION_MS;
