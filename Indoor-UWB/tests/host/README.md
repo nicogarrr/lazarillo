@@ -13,6 +13,9 @@ Solo g++ (C++17). Nada de Arduino ni ESP32.
 Para probar otra copia del anchor (p.ej. la original de main):
     SKETCH=/ruta/a/anchor.ino ./run_tests.sh
 
+Banco de capacidad: [TaskUWB, múltiples tags y seis anclas](emu/CAPACITY.md).
+Incluye los perfiles de reloj, tasas de posiciones nuevas y límites de la web.
+
 ## Cobertura
 - anchor: intercambio DS-TWR completo, tramas ajenas no cuentan en stats,
   recuperacion de etapa colgada sin reiniciar, 30 s de silencio con radio

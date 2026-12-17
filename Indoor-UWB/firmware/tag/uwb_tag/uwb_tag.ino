@@ -2106,7 +2106,12 @@ void TaskUWB(void *pvParameters) {
                 // (poll + 3 ms timeout) before the next tag's slot. The
                 // remaining anchors are simply not ranged this cycle
                 // (published as resp=false with sentinel values).
-                if (!tdmaCanStartExchange(tdmaTimeInCycle(millis()), TAG_ID, RESPONSE_TIMEOUT + 1)) {
+                // Phase alone can look valid again after a long recovery or
+                // the switch from uptime to SNTP. Never carry the old sweep
+                // (and its partial ranges) into a different cycle.
+                const TdmaTick exchange_tick = tdmaTick(millis());
+                if (exchange_tick.cycle != tick.cycle ||
+                    !tdmaCanStartExchange(exchange_tick.in_cycle, TAG_ID, RESPONSE_TIMEOUT + 1)) {
                     break;
                 }
 
