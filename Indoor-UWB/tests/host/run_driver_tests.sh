@@ -15,6 +15,8 @@ awk '/^double DW3000Class::getSignalStrength\(/,/^}/; /^double DW3000Class::getF
 awk '/int xtrim_value = readOTP/{f=1} f{print} f&&/write\(FS_CTRL_REG, 0x14, xtrim_value\)/{exit}' "$LIB" > "$W/xtrim_real.inc"
 awk '/^void DW3000Class::setFrameLength\(/,/^}/' "$LIB" | sed 's/DW3000Class:://' > "$W/framelen_real.inc"
 awk '/^unsigned long long DW3000Class::readRXTimestamp\(/,/^}/; /^unsigned long long DW3000Class::readTXTimestamp\(/,/^}/' "$LIB" | sed 's/DW3000Class:://' > "$W/ts_real.inc"
+cp ../../DW3000/src/DW3000Constants.h "$W/pll_constants.inc"
+awk '/^void DW3000Class::writeSysConfig\(/,/^}/' "$LIB" | sed 's/DW3000Class:://' > "$W/pll_lock_real.inc"
 awk '/PLL_CFG to 0x1F3C/,/PLL_CAL config/' "$LIB" > "$W/pll_real.inc"
 [ -s "$W/pll_real.inc" ] || { echo "PLL_CFG/PLL_CAL writes not found in lib"; exit 1; }
 for n in antenna_write spi_frames rtinfo_wire setbit rssi_inf init_framelen pll_cal timestamp_snapshot; do
