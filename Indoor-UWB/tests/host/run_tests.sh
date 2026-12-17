@@ -26,7 +26,8 @@ awk '/BEGIN HOST-TESTABLE/,/END HOST-TESTABLE/' "$TAG_SKETCH" > tag_helpers.inc
 g++ -std=c++17 -Wall -Wextra -I mock -DSKETCH_FILE="$ANCHOR_SKETCH" test_anchor.cpp -o "$BUILDDIR/test_anchor"
 g++ -std=c++17 -Wall -Wextra -pthread -I mock test_tag.cpp -o "$BUILDDIR/test_tag"
 g++ -std=c++17 -Wall -Wextra test_rtinfo.cpp -o "$BUILDDIR/test_rtinfo"
-g++ -std=c++17 -Wall -Wextra test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
+awk '/^int DW3000Class::receivedFrameSucc\(/,/^}/; /^void DW3000Class::clearSystemStatus\(/,/^}/' "$HOST/DW3000/src/DW3000.cpp" | sed 's/DW3000Class:://' > "$BUILDDIR/rx_status_real.inc"
+g++ -std=c++17 -Wall -Wextra -I"$BUILDDIR" test_lib_constants.cpp -o "$BUILDDIR/test_lib_constants"
 # deltaTs40 usa MAX_DELTA_TS40 (linea anterior en el sketch): extraer ambos
 awk '/static const long long MAX_DELTA_TS40/,/^}/' "$ANCHOR_SKETCH" > deltats40.inc
 LIBCPP="$HOST/DW3000/src/DW3000.cpp"
@@ -86,12 +87,26 @@ C_RMSE=$(echo "$FF_OUT" | awk '/^C rechaza/ {print $7}')
 [ -n "$A_RMSE" ] && [ -n "$C_RMSE" ] || { echo "FAIL floorfix: salida inesperada"; exit 1; }
 awk "BEGIN{exit !($C_RMSE < $A_RMSE)}" || { echo "FAIL floorfix: la politica C (rechazar z OOB) no mejora a A"; exit 1; }
 echo "PASS floorfix: C (RMSE $C_RMSE) mejora a A (RMSE $A_RMSE)"
+# The stackful scheduler uses glibc ucontext. Do not accidentally check the
+# default sketches when the caller supplied a custom A/B input.
+if [ "$TAG_SKETCH" = "$HOST/firmware/tag/uwb_tag/uwb_tag.ino" ] &&
+   [ "$ANCHOR_SKETCH" = "$HOST/firmware/anchors/anchor/anchor.ino" ] &&
+   getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
+  echo "===== TaskUWB on shared air ====="; python3 -B emu/capacity_task.py --check
+else
+  echo "(capacity_task skipped: needs glibc and the default sketches)"
+fi
 echo "===== fall stress summary guards ====="; python3 emu/test_fall_stress.py
 python3 emu/test_fall_burst_anchor.py
 python3 emu/test_bias_online_diag.py
 python3 emu/test_trace_inventory.py
 echo "===== tdma scheduler (static, firmware vs emulator) ====="; python3 emu/test_tdma_scheduler.py
 echo "===== webui ====="; python3 webui/test_webui.py "$TAG_SKETCH"
+if command -v node >/dev/null; then
+  node webui/test_packet_order.mjs "$TAG_SKETCH"
+else
+  echo "(test_packet_order omitido: Node.js no disponible)"
+fi
 
 # Opt-in raw diagnostic must remain buildable; does not enable it in firmware.
 bash run_diag_tests.sh

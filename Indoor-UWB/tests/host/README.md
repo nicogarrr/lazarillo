@@ -13,6 +13,9 @@ Solo g++ (C++17). Nada de Arduino ni ESP32.
 Para probar otra copia del anchor (p.ej. la original de main):
     SKETCH=/ruta/a/anchor.ino ./run_tests.sh
 
+Banco de capacidad: [TaskUWB, múltiples tags y seis anclas](emu/CAPACITY.md).
+Incluye los perfiles de reloj, tasas de posiciones nuevas y límites de la web.
+
 ## Cobertura
 - anchor: intercambio DS-TWR completo, tramas ajenas no cuentan en stats,
   recuperacion de etapa colgada sin reiniciar, 30 s de silencio con radio
@@ -20,3 +23,10 @@ Para probar otra copia del anchor (p.ej. la original de main):
 - tag: matriz de aceptacion de tramas (stage/destino/error), distancias
   plausibles, slots TDMA disjuntos, base de tiempo TDMA por reloj de pared,
   y demostracion de por que la base millis() sin sincronizar colisiona.
+
+### Orden de la telemetría del tag
+
+Con Node.js 20 o posterior, `node --test webui/test_packet_order.mjs`
+ejecuta el manejador JS real del sketch con datos sintéticos, sin dispositivo.
+Comprueba duplicados, retrasos, rollover de `seq`, reinicios y un caso
+positivo de aviso con muestras frescas. `run_tests.sh` lo ejecuta si hay Node.
