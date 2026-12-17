@@ -47,6 +47,9 @@ static void fresh(unsigned long now) {
     maint_abort = 0;
     maint_in_my_slot = false;
     Serial.input.clear();
+    maint_cmd_len = 0;
+    maint_cmd_invalid = false;
+    maint_cmd_saw_cr = false;
     lastSuccessfulActivityTime = now;
     lastDebugOutput = now;
     consecutive_silences = 0;
@@ -679,6 +682,37 @@ int main() {
         loop();
         CHECK(maint_stage == 2, "id4: real response accepted after foreign frame");
     }
+
+    // Serial framing: an oversized record or a NUL cannot become a
+    // valid command just because the copied prefix looks valid.
+    fresh(1000);
+    Serial.injectInput(std::string("MAINT 2") + std::string(40, '1') + "x\n");
+    while (Serial.available()) pollSerialCommands();
+    CHECK(!maint_active, "serial: oversized frame ignored through newline");
+    fresh(1000);
+    Serial.injectInput(std::string("MAINT 2\0x\n", 10));
+    pollSerialCommands();
+    CHECK(!maint_active, "serial: embedded NUL cannot execute truncated prefix");
+    fresh(1000);
+    Serial.injectInput("MAI\rNT 2\n");
+    pollSerialCommands();
+    CHECK(!maint_active, "serial: interior CR does not glue a command together");
+    fresh(1000);
+    Serial.injectInput("MAINT 2\r");
+    pollSerialCommands();
+    CHECK(!maint_active, "serial: partial CRLF waits for newline");
+    Serial.injectInput("\n");
+    pollSerialCommands();
+    CHECK(maint_active && maint_rounds == 2, "serial: following CRLF command works");
+    Serial.injectInput(std::string("MAINTSTOP\0x\n", 12));
+    pollSerialCommands();
+    CHECK(maint_active, "serial: corrupt stop does not interrupt a session");
+    Serial.injectInput("MAINTSTOP\n");
+    pollSerialCommands();
+    CHECK(!maint_active, "serial: following LF stop works");
+    Serial.injectInput("MAINT 0000000002\n");
+    pollSerialCommands();
+    CHECK(maint_active && maint_rounds == 2, "serial: maximum fitting command works");
 
     printf(failures ? "\nANCHOR TESTS: %d FAILURES\n" : "\nANCHOR TESTS: ALL PASS\n", failures);
     return failures ? 1 : 0;
