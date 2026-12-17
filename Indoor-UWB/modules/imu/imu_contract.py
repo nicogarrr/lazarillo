@@ -251,7 +251,7 @@ class ImuMonitor(object):
     - `note_capability(has_imu)`: del status UWB ("sensors":{"imu":bool}).
       False => uwb_only permanente (no esperamos mensajes IMU). True solo
       acorta la espera: los mensajes son la verdad de presencia.
-    - `ingest(msg, now_s)`: mensaje ya validado (validate_imu_payload).
+    - `ingest_valid(msg, now_s)`: False si esta repetido o fuera de orden.
     - `mode(now_s)`: modo actual segun frescura/deriva.
 
     Reboots: un cambio de boot_id reinicia seq y la EMA (un boot nuevo no
@@ -264,6 +264,8 @@ class ImuMonitor(object):
         self.last_window_ms = None
         self.last_seq = None
         self.last_boot = None
+        self._previous_boots = []
+        self.stale_payloads = 0
         self.lost_msgs = 0
         self.reboots = 0
         self.invalid_payloads = 0
@@ -280,19 +282,34 @@ class ImuMonitor(object):
 
     def ingest_valid(self, msg, now_s):
         """Ingesta un ImuMessage validado. `now_s` en segundos (reloj del
-        consumidor; NUNCA se confia en utc_s para frescura: puede ir a 0)."""
+        consumidor; NUNCA se confia en utc_s para frescura: puede ir a 0).
+        Devuelve True si se incorpora al estado; False si es tardio o repetido."""
+        # No rejuvenecer el sensor con un duplicado ni con una entrega
+        # tardia. El contrato usa una secuencia u32 por tag y por arranque,
+        # compartida entre ventanas y eventos. Exactamente media vuelta es
+        # ambigua. El historial de arranques es deliberadamente acotado.
         if self.last_boot is not None and msg.boot_id != self.last_boot:
+            if msg.boot_id in self._previous_boots:
+                self.stale_payloads += 1
+                return False
+            self._previous_boots.append(self.last_boot)
+            del self._previous_boots[:-8]
             self.reboots += 1
+            self.last_features_s = self.last_window_ms = None
+            self.last_still = self.last_acc = None
             self._bias_ema = None
             self._bias_run = 0
             self.bias_suspect = False
             self.events = []
             self.last_seq = None
         self.last_boot = msg.boot_id
-        if self.last_seq is not None and msg.seq > self.last_seq + 1:
-            self.lost_msgs += msg.seq - self.last_seq - 1
-        if self.last_seq is None or msg.seq > self.last_seq:
-            self.last_seq = msg.seq
+        if self.last_seq is not None:
+            delta = (msg.seq - self.last_seq) % 2**32
+            if not 0 < delta < 2**31:
+                self.stale_payloads += 1
+                return False
+            self.lost_msgs += delta - 1
+        self.last_seq = msg.seq
         if msg.mtype == TYPE_FEATURES:
             self.last_features_s = now_s
             self.last_window_ms = msg.window_ms
@@ -306,6 +323,7 @@ class ImuMonitor(object):
             del self.events[:-64]
         if self.capability is None:
             self.capability = True  # los mensajes son la verdad de presencia
+        return True
 
     def ingest_payload(self, payload, now_s):
         """Atajo: valida y, si valido, ingesta. Devuelve (ok, motivo)."""
@@ -313,7 +331,8 @@ class ImuMonitor(object):
         if msg is None:
             self.invalid_payloads += 1
             return False, why
-        self.ingest_valid(msg, now_s)
+        if not self.ingest_valid(msg, now_s):
+            return False, "stale_payload"
         return True, None
 
     def _update_bias(self, msg):
