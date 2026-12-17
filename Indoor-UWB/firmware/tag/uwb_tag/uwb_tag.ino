@@ -391,11 +391,16 @@ bool anchorCfgMailboxTake(AnchorCfgSnapshot* out) {
 void anchorCfgResetFrameState() {
   for (int i = 0; i < NUM_ANCHORS; i++) {
     median_init[i] = false;        // las medianas del marco viejo no contaminan
+    kalman_dist_init[i] = false;   // la primera distancia resiembra valor y varianza
     anchor_is_active[i] = true;    // fallos/backoff miden el marco nuevo
     anchor_fail_count[i] = 0;
     anchor_backoff_ms[i] = 0;
     anchor_inactive_ts[i] = 0;
   }
+  // Las coordenadas y su confianza tampoco se pueden mezclar entre
+  // marcos. Mismo estado que en arranque, antes del primer fix.
+  kalman_x = kalman_y = kalman_z = 0.0f;
+  kalman_p_x = kalman_p_y = kalman_p_z = 1.0f;
   last_wlsq_time = 0;              // el ultimo fix era de OTRO marco: no servirlo
   last_valid_position_3d[0] = 0.0f;
   last_valid_position_3d[1] = 0.0f;

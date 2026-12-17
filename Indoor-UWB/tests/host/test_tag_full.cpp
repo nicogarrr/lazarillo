@@ -377,6 +377,26 @@ int main() {
     loop();
     mock_run = false;
     t_uwb.join(); t_com.join();
+
+    // After stopping the tasks, exercise a hot geometry change without races.
+    // Reassigning anchor IDs changes ranges for the same stationary tag.
+    {
+        float next[NUM_ANCHORS][3];
+        for (int i = 0; i < NUM_ANCHORS; i++)
+            memcpy(next[i], anchorsPos[NUM_ANCHORS - 1 - i], sizeof(next[i]));
+        CHECK(anchorConfigValid(next, NUM_ANCHORS), "frame: replacement geometry valid");
+        anchorCfgMailboxPut(next, 1, "test");
+        CHECK(anchorCfgApplyMailbox(), "frame: replacement applied at boundary");
+        bool fresh = true;
+        for (int i = 0; i < NUM_ANCHORS; i++) {
+            float dx = TX - next[i][0], dy = TY - next[i][1], dz = TZ - next[i][2];
+            float range = sqrtf(dx*dx + dy*dy + dz*dz);
+            float first = kalmanFilterDistance(calculateMedian(range, i), i);
+            float expected = fmaxf(0.2f, range - ANCHOR_BIAS_M[i]);
+            fresh &= fabsf(first - expected) < 1e-5f && kalman_dist[i][1] == kalman_dist_r;
+        }
+        CHECK(fresh, "frame: first new ranges seed filters, never blended with old IDs");
+    }
     printf(failures ? "TAG FULL-SKETCH: %d FAILURES\n" : "TAG FULL-SKETCH: ALL PASS\n", failures);
     return failures ? 1 : 0;
 }
