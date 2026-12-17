@@ -22,7 +22,9 @@
 #define STDRD_SYS_CONFIG 0x188
 #define DTUNE0_CONFIG 0x0F
 
-#define SYS_STATUS_FRAME_RX_SUCC 0x2000
+// Lazarillo transmits payload + FCS and leaves SYS_CFG.DIS_FCE clear.
+// RXFR (0x2000) only means a frame arrived; RXFCG confirms a good FCS.
+#define SYS_STATUS_FRAME_RX_SUCC 0x4000
 // RXPHE 0x1000 | RXFCE 0x8000 | RXFSL 0x10000 | RXFTO 0x20000 |
 // CIAERR 0x40000 | RXPTO 0x200000 | RXSTO 0x4000000 |
 // + CPERR 0x10000000 | ARFE 0x20000000 (added: official SYS_STATUS_ALL_RX_ERR
