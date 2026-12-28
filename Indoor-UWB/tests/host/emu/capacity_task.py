@@ -117,6 +117,7 @@ def summarize(trace, case, warm, stop):
     """Use a fixed observation window, not span(first, last), even for a dead tag."""
     by_tag = {i: [] for i in range(1, case.tags + 1)}
     overlap = 0
+    last_seq = {}
     for row in csv.DictReader(io.StringIO(trace)):
         packet = {k: (float(v) if k in ('x', 'y', 'z') else int(v)) for k, v in row.items()}
         if packet['t_us'] >= stop:
@@ -126,7 +127,15 @@ def summarize(trace, case, warm, stop):
                 or not 0 <= packet['n_resp'] <= packet['attempts'] <= 6
                 or (packet['fix_valid'] and packet['n_resp'] < 4)):
             raise ValueError(f'Inconsistent response: {row}')
-        by_tag[packet['tag_id']].append(packet)
+        tag = packet['tag_id']
+        seq = packet['seq']
+        # The emulator never reboots a tag mid-run. Require forward uint32
+        # sequence progress per tag, allowing gaps and counter rollover.
+        if (tag in last_seq
+                and not 0 < (seq - last_seq[tag]) % (1 << 32) < (1 << 31)):
+            raise ValueError(f'Non-increasing sequence for tag {tag}: {last_seq[tag]} -> {seq}')
+        last_seq[tag] = seq
+        by_tag[tag].append(packet)
         overlap = packet['overlap_total']  # global counter up to last observed packet
     duration = (stop - warm) / 1e6
     for tag_id, packets in by_tag.items():
