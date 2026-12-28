@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Confirmación por voz «TOCA Y DI QUE SÍ»: lógica pura, sin Android, para
+ * Confirmación por voz tras un toque: lógica pura, sin Android, para
  * poder probarla en el host (VoiceConfirmCoreTest). El pegamento con
  * SpeechRecognizer vive en VoiceConfirm.
  *
@@ -79,34 +79,37 @@ final class VoiceConfirmCore {
     private static final String[] NO_TOKENS = {
             "no", "luego", "despues", "espera", "esperate", "nunca",
     };
-    private static final String[] YES_PHRASES = {
-            "ya me la tome", "ya la tome", "me la he tomado", "ya me la he tomado",
-            "ya esta", "ya me he levantado", "me he levantado", "de acuerdo",
-    };
-    private static final String[] YES_TOKENS = {
-            "si", "tomada", "hecho", "vale", "claro", "entendido",
-            "levantada", "levantado", "despierta", "despierto",
-    };
+    /** Un «sí» del despertador no da fe de una toma. */
+    enum Prompt { MEDICATION, ALARM, FASTING }
 
-    /**
-     * Veredicto sobre las hipótesis del reconocedor (la primera es la más
-     * probable). La negación en CUALQUIER hipótesis gana: son lecturas
-     * alternativas del mismo audio, y marcar una medicina exige certeza.
-     */
-    static Verdict parse(List<String> hypotheses) {
-        if (hypotheses == null || hypotheses.isEmpty()) return Verdict.UNCLEAR;
-        boolean yes = false;
+    private static boolean affirmative(Prompt prompt, String raw, String words) {
+        // No borrar preguntas, cifras, etc. y convertirlas en afirmaciones al normalizar.
+        if (raw == null || !raw.matches("[a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\\p{M}¡!,.\\s]+")) return false;
+        String answer = words.startsWith("si ") ? words.substring(3) : words;
+        if (prompt == Prompt.MEDICATION) {
+            // Frase completa, en pasado. Ni «sí», ni «creo que sí», ni una promesa.
+            return answer.matches("ya (me )?(la|lo) (tome|he tomado)");
+        }
+        if (prompt == Prompt.ALARM && (answer.matches("(ya )?me he levantado")
+                || answer.matches("(estoy )?(despiert[ao]|levantad[ao])"))) return true;
+        return answer.equals("si") || answer.equals("entendido") || answer.equals("de acuerdo")
+                || answer.equals("vale") || answer.equals("hecho") || answer.equals("vale hecho")
+                || answer.equals("ya esta") || answer.equals("claro");
+    }
+
+    /** Todas las hipótesis finales deben coincidir en la intención para este aviso.
+     * Una negación siempre prevalece, incluso después de una lectura incierta. */
+    static Verdict parse(Prompt prompt, List<String> hypotheses) {
+        if (prompt == null || hypotheses == null || hypotheses.isEmpty()) return Verdict.UNCLEAR;
+        boolean clear = true;
         for (String h : hypotheses) {
             String norm = normalize(h);
-            if (norm.isEmpty()) continue;
             if (containsAny(norm, NO_PHRASES) || hasToken(norm, NO_TOKENS)) {
                 return Verdict.NO;
             }
-            if (containsAny(norm, YES_PHRASES) || hasToken(norm, YES_TOKENS)) {
-                yes = true;
-            }
+            if (!affirmative(prompt, h, norm)) clear = false;
         }
-        return yes ? Verdict.YES : Verdict.UNCLEAR;
+        return clear ? Verdict.YES : Verdict.UNCLEAR;
     }
 
     /** Minúsculas, sin acentos ni puntuación: «¡Sí, ya me la tomé!» → «si ya me la tome». */
@@ -156,7 +159,7 @@ final class VoiceConfirmCore {
             return state == State.LISTENING;
         }
 
-        /** Toque en «TOCA Y DI QUE SÍ». Sin permiso: pedirlo, sin escuchar. */
+        /** Toque en el micrófono. Sin permiso: pedirlo, sin escuchar. */
         Action tap(boolean permissionGranted, boolean recognizerAvailable) {
             if (state != State.IDLE) return Action.NONE; // ya en un turno o confirmado
             if (!recognizerAvailable) return Action.ANSWER_UNAVAILABLE;

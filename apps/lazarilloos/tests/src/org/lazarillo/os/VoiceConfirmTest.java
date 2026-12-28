@@ -53,7 +53,7 @@ public class VoiceConfirmTest {
         Shadows.shadowOf(app.getPackageManager()).addResolveInfoForIntent(
                 new Intent("android.speech.RecognitionService"), info);
         activity = Robolectric.buildActivity(Activity.class).create().get();
-        voice = new VoiceConfirm(activity, new VoiceConfirm.Listener() {
+        voice = new VoiceConfirm(activity, VoiceConfirmCore.Prompt.MEDICATION, new VoiceConfirm.Listener() {
             @Override public void onListening() { calls[0]++; }
             @Override public void onYes() { calls[1]++; }
             @Override public void onNo() { calls[2]++; }
